@@ -210,6 +210,22 @@ func TestShortcutWorkspaceRestart(t *testing.T) {
 		stdout, _ := guidedResult(t, h, "", ExitOK, "ws", "restart", "wks_test", "--json", "--wait-timeout", "4s")
 		requireText(t, stdout, `"status": "available"`)
 	})
+	t.Run("restart with --no-timeout", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopping},
+			expectedRequest{"GET", wave3Workspace + "/wait?status=stopped&timeout=4", "", shortcutStopped},
+			expectedRequest{"POST", wave3Workspace + "/start", `{"timeout":{"seconds":0}}`, availableWorkspace},
+		)
+		stdout := expectSuccess(t, h, "ws", "restart", "wks_test", "--no-timeout", "--no-wait", "--wait-timeout", "4s", "--json")
+		requireText(t, stdout, `"status": "available"`)
+	})
+	t.Run("timeout with --no-timeout", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"POST", wave3Workspace + "/timeout", `{"seconds":0}`, availableWorkspace},
+		)
+		stdout := expectSuccess(t, h, "ws", "timeout", "wks_test", "--no-timeout", "--json")
+		requireText(t, stdout, `"status": "available"`)
+	})
 	t.Run("force confirmation defaults to no", func(t *testing.T) {
 		_, stderr := guidedResult(t, wave3Harness(t), "\n", ExitError, "ws", "restart", "wks_test", "--force")
 		requireText(t, stderr, "Force power-off workspace wks_test before starting it again? [y/N]:", "operation cancelled")
@@ -435,6 +451,10 @@ func TestShortcutValidationBeforeAuth(t *testing.T) {
 	}{
 		{[]string{"ws", "restart"}, "Pass a workspace ID or name"},
 		{[]string{"ws", "restart", "wks_test", "--timeout-action", "stop"}, "Pass --timeout with --timeout-action"},
+		{[]string{"ws", "restart", "wks_test", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined"},
+		{[]string{"ws", "start", "wks_test", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined"},
+		{[]string{"ws", "create", "-t", "debian", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined"},
+		{[]string{"ws", "timeout", "wks_test", "--no-timeout", "--seconds", "1h"}, "--no-timeout cannot be combined"},
 		{[]string{"ws", "restart", "wks_test", "--no-wait", "--wait-timeout", "bogus"}, "--wait-timeout"},
 		{[]string{"ws", "pack", "add"}, "Pass a workspace ID or name"},
 		{[]string{"ws", "pack", "add", "wks_test"}, "Pass a Pack ID"},

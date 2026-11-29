@@ -176,7 +176,10 @@ type CreateWorkspaceParams struct {
 	Volumes   []WorkspaceVolumeInput  `json:"volumes,omitempty"`
 	Packs     []string                `json:"packs,omitempty"`
 	Timeout   *TimeoutSpec            `json:"timeout,omitempty"`
-	Labels    map[string]string       `json:"labels,omitempty"`
+	// NoTimeout disables automatic workspace expiration (sends timeout.seconds=0).
+	// Cannot be combined with Timeout.
+	NoTimeout bool              `json:"-"`
+	Labels    map[string]string `json:"labels,omitempty"`
 }
 
 type CreateWorkspaceRequest = CreateWorkspaceParams
@@ -223,6 +226,9 @@ func (p UpdateWorkspaceParams) MarshalJSON() ([]byte, error) {
 // StartWorkspaceParams defines optional parameters for POST /v1/workspaces/{id}/start.
 type StartWorkspaceParams struct {
 	Timeout *TimeoutSpec `json:"timeout,omitempty"`
+	// NoTimeout disables automatic workspace expiration on start (sends timeout.seconds=0).
+	// Cannot be combined with Timeout.
+	NoTimeout bool `json:"-"`
 }
 
 // StopWorkspaceParams defines optional parameters for POST /v1/workspaces/{id}/stop.
@@ -264,6 +270,12 @@ type WorkspacesService struct {
 func (s *WorkspacesService) Create(ctx context.Context, params CreateWorkspaceParams, opts ...RequestOption) (*Workspace, error) {
 	if params.Template.ID == "" {
 		return nil, errors.New("kibotos: template.id is required")
+	}
+	if params.NoTimeout {
+		if params.Timeout != nil {
+			return nil, errors.New("kibotos: cannot combine NoTimeout with Timeout")
+		}
+		params.Timeout = &TimeoutSpec{Seconds: 0}
 	}
 	var ws Workspace
 	if err := s.client.do(ctx, http.MethodPost, "/workspaces", nil, params, &ws, opts...); err != nil {
@@ -362,7 +374,14 @@ func (s *WorkspacesService) Start(ctx context.Context, id string, params *StartW
 	}
 	var body any
 	if params != nil {
-		body = params
+		payload := *params
+		if payload.NoTimeout {
+			if payload.Timeout != nil {
+				return nil, errors.New("kibotos: cannot combine NoTimeout with Timeout")
+			}
+			payload.Timeout = &TimeoutSpec{Seconds: 0}
+		}
+		body = &payload
 	}
 	var ws Workspace
 	path := "/workspaces/" + url.PathEscape(id) + "/start"
@@ -400,6 +419,12 @@ func (s *WorkspacesService) SetTimeout(ctx context.Context, id string, params Se
 		return nil, err
 	}
 	return &ws, nil
+}
+
+// ClearTimeout removes a workspace's auto-timeout so it does not expire automatically
+// (POST /v1/workspaces/{id}/timeout with seconds=0).
+func (s *WorkspacesService) ClearTimeout(ctx context.Context, id string, opts ...RequestOption) (*Workspace, error) {
+	return s.SetTimeout(ctx, id, SetWorkspaceTimeoutParams{Seconds: 0}, opts...)
 }
 
 // SetNetwork updates a workspace's outbound network policy (PUT /v1/workspaces/{id}/network).

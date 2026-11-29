@@ -128,11 +128,14 @@ For scripts, pass `--restart` to opt in explicitly. Without it, these commands l
 
 ## Update Timeout Policy
 
-Extend or change the auto-timeout on a workspace (`--seconds` accepts durations like `2h` or bare seconds like `7200`; prompted in TTY if omitted):
+Extend, change, or disable the auto-timeout on a workspace (`--seconds` accepts durations like `2h` or bare seconds like `7200`; prompted in TTY if omitted):
 
 ```bash
 kibo ws timeout agent-sandbox --seconds 2h --action stop
+kibo ws timeout agent-sandbox --no-timeout
 ```
+
+Pass `--no-timeout` on `kibo ws create`, `kibo ws start`, `kibo ws restart`, or `kibo ws timeout` to keep a workspace running without automatic expiration. `--no-timeout` cannot be combined with `--timeout` / `--timeout-action` (or `--seconds` / `--action`).
 
 ## Configure Outbound Network
 

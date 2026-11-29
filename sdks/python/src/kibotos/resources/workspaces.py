@@ -112,8 +112,11 @@ def _build_create_body(
     volumes: Sequence[_VolumeInput] | None,
     packs: Sequence[str] | None,
     timeout: WorkspaceTimeoutSpec | Mapping[str, Any] | None,
+    no_timeout: bool,
     labels: Mapping[str, str] | None,
 ) -> dict[str, Any]:
+    if no_timeout and timeout is not None:
+        raise ValueError("cannot combine no_timeout with timeout")
     template_payload = {"id": template} if isinstance(template, str) else to_payload(template)
     body: dict[str, Any] = {"template": template_payload}
     if name is not None:
@@ -130,7 +133,9 @@ def _build_create_body(
         body["volumes"] = [to_payload(attachment) for attachment in volumes]
     if packs is not None:
         body["packs"] = list(packs)
-    if timeout is not None:
+    if no_timeout:
+        body["timeout"] = {"seconds": 0}
+    elif timeout is not None:
         body["timeout"] = to_payload(timeout)
     if labels is not None:
         body["labels"] = dict(labels)
@@ -235,6 +240,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         volumes: Sequence[_VolumeInput] | None = None,
         packs: Sequence[str] | None = None,
         timeout: WorkspaceTimeoutSpec | Mapping[str, Any] | None = None,
+        no_timeout: bool = False,
         labels: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> Workspace:
@@ -249,6 +255,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
             volumes=volumes,
             packs=packs,
             timeout=timeout,
+            no_timeout=no_timeout,
             labels=labels,
         )
         data = self._transport.request(
@@ -343,12 +350,17 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         workspace_id: str,
         *,
         timeout: WorkspaceTimeoutSpec | Mapping[str, Any] | None = None,
+        no_timeout: bool = False,
         idempotency_key: str | None = None,
     ) -> Workspace:
         """Start a stopped workspace."""
-        body: dict[str, Any] | None = (
-            {"timeout": to_payload(timeout)} if timeout is not None else None
-        )
+        if no_timeout and timeout is not None:
+            raise ValueError("cannot combine no_timeout with timeout")
+        body: dict[str, Any] | None = None
+        if no_timeout:
+            body = {"timeout": {"seconds": 0}}
+        elif timeout is not None:
+            body = {"timeout": to_payload(timeout)}
         data = self._transport.request(
             "POST",
             f"/workspaces/{encode_path_segment(workspace_id)}/start",
@@ -393,6 +405,19 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
             idempotency_key=idempotency_key,
         )
         return Workspace.model_validate(data)
+
+    def clear_timeout(
+        self,
+        workspace_id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> Workspace:
+        """Remove a workspace's auto-timeout so it does not expire automatically."""
+        return self.set_timeout(
+            workspace_id,
+            seconds=0,
+            idempotency_key=idempotency_key,
+        )
 
     def set_network(
         self,
@@ -680,6 +705,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         volumes: Sequence[_VolumeInput] | None = None,
         packs: Sequence[str] | None = None,
         timeout: WorkspaceTimeoutSpec | Mapping[str, Any] | None = None,
+        no_timeout: bool = False,
         labels: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
     ) -> Workspace:
@@ -694,6 +720,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
             volumes=volumes,
             packs=packs,
             timeout=timeout,
+            no_timeout=no_timeout,
             labels=labels,
         )
         data = await self._transport.request(
@@ -789,12 +816,17 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         workspace_id: str,
         *,
         timeout: WorkspaceTimeoutSpec | Mapping[str, Any] | None = None,
+        no_timeout: bool = False,
         idempotency_key: str | None = None,
     ) -> Workspace:
         """Start a stopped workspace."""
-        body: dict[str, Any] | None = (
-            {"timeout": to_payload(timeout)} if timeout is not None else None
-        )
+        if no_timeout and timeout is not None:
+            raise ValueError("cannot combine no_timeout with timeout")
+        body: dict[str, Any] | None = None
+        if no_timeout:
+            body = {"timeout": {"seconds": 0}}
+        elif timeout is not None:
+            body = {"timeout": to_payload(timeout)}
         data = await self._transport.request(
             "POST",
             f"/workspaces/{encode_path_segment(workspace_id)}/start",
@@ -839,6 +871,19 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
             idempotency_key=idempotency_key,
         )
         return Workspace.model_validate(data)
+
+    async def clear_timeout(
+        self,
+        workspace_id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> Workspace:
+        """Remove a workspace's auto-timeout so it does not expire automatically."""
+        return await self.set_timeout(
+            workspace_id,
+            seconds=0,
+            idempotency_key=idempotency_key,
+        )
 
     async def set_network(
         self,

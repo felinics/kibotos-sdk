@@ -172,7 +172,7 @@ await client.workspaces.wait(ws.id, { status: 'available', timeoutSeconds: 120 }
 
 `client.workspaces.setTimeout(id: string, body: SetWorkspaceTimeoutRequest, opts?: RequestOptions): Promise<Workspace>`
 
-Resets the expiration policy on an available workspace:
+Resets or disables the expiration policy on an available workspace:
 
 ```ts
 const extended = await client.workspaces.setTimeout(ws.id, {
@@ -180,7 +180,12 @@ const extended = await client.workspaces.setTimeout(ws.id, {
   action: 'stop', // 'stop' | 'delete'
 });
 console.log('New expiry:', extended.timeout?.expires_at);
+
+// Disable automatic expiration (sends seconds: 0)
+await client.workspaces.clearTimeout(ws.id);
 ```
+
+You can also pass `noTimeout: true` to `client.workspaces.create(...)` or `client.workspaces.start(...)` so the workspace does not expire automatically.
 
 ## Configure Outbound Network
 

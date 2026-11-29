@@ -54,10 +54,15 @@ export class WorkspacesResource {
    * `POST /v1/workspaces`
    */
   create(body: CreateWorkspaceRequest, opts?: RequestOptions): Promise<Workspace> {
+    const { noTimeout, ...rest } = body;
+    if (noTimeout && rest.timeout !== undefined) {
+      return Promise.reject(new TypeError('Cannot combine noTimeout with timeout'));
+    }
+    const payload = noTimeout ? { ...rest, timeout: { seconds: 0 } } : rest;
     return this.http.request<Workspace>({
       method: 'POST',
       path: '/workspaces',
-      body,
+      body: payload,
       opts,
     });
   }
@@ -140,10 +145,18 @@ export class WorkspacesResource {
    * `POST /v1/workspaces/{id}/start`
    */
   start(id: string, body?: StartWorkspaceRequest, opts?: RequestOptions): Promise<Workspace> {
+    let payload: Record<string, unknown> | undefined;
+    if (body !== undefined) {
+      const { noTimeout, ...rest } = body;
+      if (noTimeout && rest.timeout !== undefined) {
+        return Promise.reject(new TypeError('Cannot combine noTimeout with timeout'));
+      }
+      payload = noTimeout ? { ...rest, timeout: { seconds: 0 } } : rest;
+    }
     return this.http.request<Workspace>({
       method: 'POST',
       path: `/workspaces/${encodeURIComponent(id)}/start`,
-      body,
+      body: payload,
       opts,
     });
   }
@@ -172,6 +185,14 @@ export class WorkspacesResource {
       body,
       opts,
     });
+  }
+
+  /**
+   * Removes the auto-timeout policy so the workspace does not expire automatically.
+   * `POST /v1/workspaces/{id}/timeout` with `{ seconds: 0 }`.
+   */
+  clearTimeout(id: string, opts?: RequestOptions): Promise<Workspace> {
+    return this.setTimeout(id, { seconds: 0 }, opts);
   }
 
   /**

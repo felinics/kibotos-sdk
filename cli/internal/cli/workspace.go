@@ -199,6 +199,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 		deleteVolume  bool
 		timeoutRaw    string
 		timeoutAction string
+		noTimeout     bool
 		labels        []string
 		wait          bool
 		noWait        bool
@@ -287,6 +288,9 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+			}
+			if noTimeout && (cmd.Flags().Changed("timeout") || cmd.Flags().Changed("timeout-action")) {
+				return usageError("--no-timeout cannot be combined with --timeout or --timeout-action")
 			}
 			if cmd.Flags().Changed("timeout") || cmd.Flags().Changed("timeout-action") {
 				if !cmd.Flags().Changed("timeout") {
@@ -396,7 +400,9 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				}
 			}
 
-			if timeoutSec > 0 {
+			if noTimeout {
+				params.NoTimeout = true
+			} else if timeoutSec > 0 {
 				act, err := parseTimeoutAction(timeoutAction)
 				if err != nil {
 					return err
@@ -470,6 +476,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	f.BoolVar(&deleteVolume, "delete-volume", false, "Delete the attached volume when this workspace is deleted")
 	f.StringVar(&timeoutRaw, "timeout", "", "Auto-timeout duration (e.g. 1h, 30m, 3600; bare integer is seconds)")
 	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop or delete")
+	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration so the workspace does not auto-stop")
 	f.StringArrayVarP(&labels, "label", "l", nil, "Workspace label (key=value, repeatable)")
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the workspace reaches available")
 	return cmd
@@ -627,6 +634,7 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 	var (
 		timeoutRaw    string
 		timeoutAction string
+		noTimeout     bool
 		wait          bool
 		noWait        bool
 		waitTimeout   string
@@ -637,7 +645,7 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 		Short: "Start a stopped workspace",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			params, err := parseStartWorkspaceParams(cmd, timeoutRaw, timeoutAction)
+			params, err := parseStartWorkspaceParams(cmd, timeoutRaw, timeoutAction, noTimeout)
 			if err != nil {
 				return err
 			}
@@ -664,16 +672,17 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 
 			if shouldWait && ws.Status != kibotos.WorkspaceStatusAvailable {
 				p := a.printer()
-				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for workspace %s to reach available...", ws.ID))
-				ws, err = client.Workspaces.Wait(ctx, ws.ID, kibotos.WaitWorkspaceParams{
+				startedID := ws.ID
+				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for workspace %s to reach available...", startedID))
+				ws, err = client.Workspaces.Wait(ctx, startedID, kibotos.WaitWorkspaceParams{
 					Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable},
 					Timeout:  waitDur,
 				})
 				if err != nil {
-					stopSpin(fmt.Sprintf("Failed starting workspace %s", ws.ID), false)
+					stopSpin(fmt.Sprintf("Failed starting workspace %s", startedID), false)
 					return err
 				}
-				stopSpin(fmt.Sprintf("Workspace %s is available", ws.ID), true)
+				stopSpin(fmt.Sprintf("Workspace %s is available", startedID), true)
 			}
 			return a.renderWorkspace(ws)
 		},
@@ -682,11 +691,18 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&timeoutRaw, "timeout", "", "Auto-timeout duration (e.g. 1h, 30m, 3600; bare integer is seconds)")
 	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop or delete")
+	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration so the workspace does not auto-stop")
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the workspace reaches available")
 	return cmd
 }
 
-func parseStartWorkspaceParams(cmd *cobra.Command, timeoutRaw, timeoutAction string) (*kibotos.StartWorkspaceParams, error) {
+func parseStartWorkspaceParams(cmd *cobra.Command, timeoutRaw, timeoutAction string, noTimeout bool) (*kibotos.StartWorkspaceParams, error) {
+	if noTimeout {
+		if cmd.Flags().Changed("timeout") || cmd.Flags().Changed("timeout-action") {
+			return nil, usageError("--no-timeout cannot be combined with --timeout or --timeout-action")
+		}
+		return &kibotos.StartWorkspaceParams{NoTimeout: true}, nil
+	}
 	if !cmd.Flags().Changed("timeout") {
 		if cmd.Flags().Changed("timeout-action") {
 			return nil, missingFlagError("--timeout", "Pass --timeout with --timeout-action, for example --timeout 1h.")
@@ -705,7 +721,7 @@ func parseStartWorkspaceParams(cmd *cobra.Command, timeoutRaw, timeoutAction str
 }
 
 func (a *App) newWorkspaceRestartCmd() *cobra.Command {
-	var force, wait, noWait bool
+	var force, noTimeout, wait, noWait bool
 	var timeoutRaw, timeoutAction, waitTimeout string
 	cmd := &cobra.Command{
 		Use:     "restart [id-or-name]",
@@ -713,7 +729,7 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 		Example: "  kibo ws restart\n  kibo ws restart wks_123 --timeout 1h --no-input --json",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			params, err := parseStartWorkspaceParams(cmd, timeoutRaw, timeoutAction)
+			params, err := parseStartWorkspaceParams(cmd, timeoutRaw, timeoutAction, noTimeout)
 			if err != nil {
 				return err
 			}
@@ -754,6 +770,7 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 	f.BoolVar(&force, "force", false, "Force immediate power-off before starting again")
 	f.StringVar(&timeoutRaw, "timeout", "", "Auto-timeout after starting (e.g. 1h, 30m, 3600)")
 	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop or delete")
+	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration after starting")
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the workspace reaches available again")
 	return cmd
 }
@@ -838,24 +855,30 @@ func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 	var (
 		secondsRaw string
 		action     string
+		noTimeout  bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "timeout [id-or-name]",
-		Short: "Set or extend a workspace's auto-timeout",
+		Short: "Set, extend, or disable a workspace's auto-timeout",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if noTimeout && (cmd.Flags().Changed("seconds") || cmd.Flags().Changed("action")) {
+				return usageError("--no-timeout cannot be combined with --seconds or --action")
+			}
 			var (
 				seconds int
 				err     error
 			)
-			if cmd.Flags().Changed("seconds") {
-				seconds, err = parseDurationSeconds(secondsRaw, "seconds")
-				if err != nil {
-					return err
+			if !noTimeout {
+				if cmd.Flags().Changed("seconds") {
+					seconds, err = parseDurationSeconds(secondsRaw, "seconds")
+					if err != nil {
+						return err
+					}
+				} else if !a.isInteractive() {
+					return missingFlagError("--seconds", "Pass --seconds <duration> (e.g. --seconds 2h or --seconds 7200), or --no-timeout to disable expiration.")
 				}
-			} else if !a.isInteractive() {
-				return missingFlagError("--seconds", "Pass --seconds <duration> (e.g. --seconds 2h or --seconds 7200).")
 			}
 
 			act, err := parseTimeoutAction(action)
@@ -872,6 +895,14 @@ func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 			)
 			if err != nil {
 				return err
+			}
+
+			if noTimeout {
+				ws, err := client.Workspaces.ClearTimeout(ctx, wsID)
+				if err != nil {
+					return err
+				}
+				return a.renderWorkspace(ws)
 			}
 
 			if seconds == 0 {
@@ -899,6 +930,7 @@ func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&secondsRaw, "seconds", "", "New timeout duration from now (e.g. 2h, 30m, 7200; bare integer is seconds)")
 	f.StringVar(&action, "action", "", "Timeout action: stop or delete")
+	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration so the workspace does not auto-stop")
 	return cmd
 }
 

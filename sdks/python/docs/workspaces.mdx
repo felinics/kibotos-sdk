@@ -48,6 +48,7 @@ with Kibotos() as client:
 | `volume` | `WorkspaceVolumeInput \| Mapping \| None` | Legacy single-volume form of `volumes`. |
 | `packs` | `Sequence[str] \| None` | Up to four unique Pack IDs. |
 | `timeout` | `WorkspaceTimeoutSpec \| Mapping \| None` | Auto-timeout: `seconds` and optional `action` (`"stop"` or `"delete"`). |
+| `no_timeout` | `bool` | Disable automatic expiration (sends `timeout: {"seconds": 0}`). Cannot be combined with `timeout`. |
 | `labels` | `Mapping[str, str] \| None` | Key-value metadata labels. |
 | `idempotency_key` | `str \| None` | Explicit `Idempotency-Key`. Generated when omitted. |
 
@@ -167,7 +168,7 @@ client.workspaces.wait(ws.id, status="available", timeout=120)
 
 ## Update Timeout Policy
 
-Resets the expiration policy on an available workspace:
+Resets or disables the expiration policy on an available workspace:
 
 ```python
 ws = client.workspaces.set_timeout(
@@ -176,7 +177,12 @@ ws = client.workspaces.set_timeout(
     action="stop",  # "stop" or "delete"
 )
 print(ws.timeout.expires_at if ws.timeout else None)
+
+# Disable automatic expiration (sends seconds=0)
+ws = client.workspaces.clear_timeout(ws.id)
 ```
+
+You can also pass `no_timeout=True` to `client.workspaces.create(...)` or `client.workspaces.start(...)` so the workspace does not expire automatically.
 
 ## Configure Outbound Network
 

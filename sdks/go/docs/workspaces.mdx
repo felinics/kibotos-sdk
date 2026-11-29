@@ -57,6 +57,7 @@ ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceParams{
 | `Volume` | `*WorkspaceVolumeSpec` | Legacy single-volume form of `Volumes`. |
 | `Packs` | `[]string` | Up to four unique Pack IDs. |
 | `Timeout` | `*TimeoutSpec` | Auto-timeout: `Seconds` and optional `Action`. |
+| `NoTimeout` | `bool` | Disable automatic expiration (sends `timeout.seconds = 0`). Cannot be combined with `Timeout`. |
 | `Labels` | `map[string]string` | Key-value metadata labels. |
 
 `CreateWorkspaceRequest` is an alias of `CreateWorkspaceParams`. The returned `Workspace` reports attachments in `Volumes` (and the legacy `Volume` field), bound Packs in `Packs` (`WorkspacePack` with `ID`, `Revision`, `ProvidedCapabilities`), and the active policy in `Network`.
@@ -201,14 +202,19 @@ _, err = client.Workspaces.Start(ctx, ws.ID, &kibotos.StartWorkspaceParams{
 
 ## Update Timeout Policy
 
-Resets the expiration policy on an available workspace:
+Resets or disables the expiration policy on an available workspace:
 
 ```go
 ws, err = client.Workspaces.SetTimeout(ctx, ws.ID, kibotos.SetWorkspaceTimeoutParams{
 	Seconds: 7200,
 	Action:  kibotos.TimeoutActionStop, // or kibotos.TimeoutActionDelete
 })
+
+// Disable automatic expiration (sends seconds=0)
+ws, err = client.Workspaces.ClearTimeout(ctx, ws.ID)
 ```
+
+You can also pass `NoTimeout: true` on `CreateWorkspaceParams` or `StartWorkspaceParams` to start a workspace without automatic expiration.
 
 ## Configure Outbound Network
 

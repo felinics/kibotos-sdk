@@ -306,6 +306,8 @@ export interface CreateWorkspaceRequest {
   volumes?: WorkspaceVolumeAttachmentInput[];
   packs?: string[];
   timeout?: WorkspaceTimeoutInput;
+  /** Disable automatic expiration (serializes as `timeout: { seconds: 0 }`). Cannot be combined with `timeout`. */
+  noTimeout?: boolean;
   labels?: Record<string, string>;
 }
 
@@ -325,6 +327,8 @@ export interface UpdateWorkspaceRequest {
 
 export interface StartWorkspaceRequest {
   timeout?: WorkspaceTimeoutInput;
+  /** Disable automatic expiration on start (serializes as `timeout: { seconds: 0 }`). Cannot be combined with `timeout`. */
+  noTimeout?: boolean;
 }
 
 export interface StopWorkspaceRequest {
