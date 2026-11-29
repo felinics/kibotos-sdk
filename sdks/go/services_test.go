@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -569,5 +571,102 @@ func TestVolumesAndExposuresAllEndpoints(t *testing.T) {
 	revoked, err := c.Exposures.Revoke(ctx, "wks_1", "exp_1")
 	if err != nil || revoked.Status != kibotos.ExposureStatusRevoked || revoked.RevokedAt == nil {
 		t.Fatalf("Exposures.Revoke: %v, %+v", err, revoked)
+	}
+}
+
+func TestWorkspacesTimeoutSerializationAndGuards(t *testing.T) {
+	var seen []struct {
+		method string
+		path   string
+		body   string
+	}
+	srv := newPipeServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("read body: %v", err)
+		}
+		seen = append(seen, struct {
+			method string
+			path   string
+			body   string
+		}{method: r.Method, path: r.URL.Path, body: string(raw)})
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/workspaces" || strings.HasSuffix(r.URL.Path, "/start") {
+			w.WriteHeader(http.StatusAccepted)
+		}
+		_, _ = w.Write([]byte(`{"id":"wks_1","status":"available"}`))
+	}))
+	defer srv.Close()
+
+	c, _ := kibotos.NewClient("kb_test", kibotos.WithBaseURL(srv.URL), kibotos.WithHTTPClient(srv.Client()))
+	ctx := context.Background()
+
+	// ClearTimeout must explicitly serialize {"seconds":0}.
+	if _, err := c.Workspaces.ClearTimeout(ctx, "wks_1"); err != nil {
+		t.Fatalf("ClearTimeout: %v", err)
+	}
+	// Backwards-compatible SetTimeout{Seconds: 0} must also explicitly serialize {"seconds":0}.
+	if _, err := c.Workspaces.SetTimeout(ctx, "wks_1", kibotos.SetWorkspaceTimeoutParams{Seconds: 0}); err != nil {
+		t.Fatalf("SetTimeout(0): %v", err)
+	}
+	// Create with NoTimeout must explicitly serialize timeout.seconds=0.
+	if _, err := c.Workspaces.Create(ctx, kibotos.CreateWorkspaceParams{
+		Template:  kibotos.WorkspaceTemplateSpec{ID: "debian"},
+		NoTimeout: true,
+	}); err != nil {
+		t.Fatalf("Create(NoTimeout): %v", err)
+	}
+	// Start with NoTimeout must explicitly serialize {"timeout":{"seconds":0}}.
+	if _, err := c.Workspaces.Start(ctx, "wks_1", &kibotos.StartWorkspaceParams{NoTimeout: true}); err != nil {
+		t.Fatalf("Start(NoTimeout): %v", err)
+	}
+
+	want := []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodPost, "/v1/workspaces/wks_1/timeout", `{"seconds":0}`},
+		{http.MethodPost, "/v1/workspaces/wks_1/timeout", `{"seconds":0}`},
+		{http.MethodPost, "/v1/workspaces", `{"template":{"id":"debian"},"timeout":{"seconds":0}}`},
+		{http.MethodPost, "/v1/workspaces/wks_1/start", `{"timeout":{"seconds":0}}`},
+	}
+	if !reflect.DeepEqual(seen, want) {
+		t.Fatalf("recorded requests =\n%+v\nwant =\n%+v", seen, want)
+	}
+
+	// Guard against accidentally omitting Seconds when setting Action (zero int trap).
+	callsBefore := len(seen)
+	if _, err := c.Workspaces.SetTimeout(ctx, "wks_1", kibotos.SetWorkspaceTimeoutParams{
+		Action: kibotos.TimeoutActionDelete,
+	}); err == nil {
+		t.Fatalf("expected error for SetTimeout with zero Seconds and non-empty Action")
+	}
+	if _, err := c.Workspaces.Create(ctx, kibotos.CreateWorkspaceParams{
+		Template: kibotos.WorkspaceTemplateSpec{ID: "debian"},
+		Timeout:  &kibotos.TimeoutSpec{Action: kibotos.TimeoutActionDelete},
+	}); err == nil {
+		t.Fatalf("expected error for Create with zero Timeout.Seconds and non-empty Action")
+	}
+	if _, err := c.Workspaces.Start(ctx, "wks_1", &kibotos.StartWorkspaceParams{
+		Timeout: &kibotos.TimeoutSpec{Action: kibotos.TimeoutActionStop},
+	}); err == nil {
+		t.Fatalf("expected error for Start with zero Timeout.Seconds and non-empty Action")
+	}
+	if _, err := c.Workspaces.Create(ctx, kibotos.CreateWorkspaceParams{
+		Template:  kibotos.WorkspaceTemplateSpec{ID: "debian"},
+		NoTimeout: true,
+		Timeout:   &kibotos.TimeoutSpec{Seconds: 3600},
+	}); err == nil {
+		t.Fatalf("expected error combining NoTimeout with Timeout on Create")
+	}
+	if _, err := c.Workspaces.Start(ctx, "wks_1", &kibotos.StartWorkspaceParams{
+		NoTimeout: true,
+		Timeout:   &kibotos.TimeoutSpec{Seconds: 3600},
+	}); err == nil {
+		t.Fatalf("expected error combining NoTimeout with Timeout on Start")
+	}
+	if len(seen) != callsBefore {
+		t.Fatalf("invalid timeout calls should fail client-side without issuing HTTP requests, got %d extra calls", len(seen)-callsBefore)
 	}
 }

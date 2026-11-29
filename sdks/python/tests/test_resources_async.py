@@ -280,6 +280,44 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([e.id for e in exps], ["exp_01"])
             self.assertEqual((await client.exposures.get("wks_01", "exp_01")).port, 8080)
 
+    async def test_async_workspace_timeout_explicit_seconds_serialization(self) -> None:
+        recorded: list[tuple[str, str, dict[str, object] | None]] = []
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content.decode()) if request.content else None
+            recorded.append((request.method, request.url.path, body))
+            status = 200 if request.url.path.endswith("/timeout") else 202
+            return httpx.Response(status, json=make_workspace("wks_01", status="available"))
+
+        async with AsyncKibotos("kb_test", transport=httpx.MockTransport(handler)) as client:
+            await client.workspaces.clear_timeout("wks_01")
+            await client.workspaces.set_timeout("wks_01", seconds=0)
+            await client.workspaces.create(template="python-3.12", no_timeout=True)
+            await client.workspaces.start("wks_01", no_timeout=True)
+
+            with self.assertRaises(ValueError):
+                await client.workspaces.create(
+                    template="python-3.12",
+                    no_timeout=True,
+                    timeout={"seconds": 3600},
+                )
+            with self.assertRaises(ValueError):
+                await client.workspaces.start(
+                    "wks_01",
+                    no_timeout=True,
+                    timeout={"seconds": 3600},
+                )
+
+        self.assertEqual(
+            recorded,
+            [
+                ("POST", "/v1/workspaces/wks_01/timeout", {"seconds": 0}),
+                ("POST", "/v1/workspaces/wks_01/timeout", {"seconds": 0}),
+                ("POST", "/v1/workspaces", {"template": {"id": "python-3.12"}, "timeout": {"seconds": 0}}),
+                ("POST", "/v1/workspaces/wks_01/start", {"timeout": {"seconds": 0}}),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

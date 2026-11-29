@@ -254,16 +254,17 @@ func (a *App) newVolumeCreateCmd() *cobra.Command {
 
 			if shouldWait && vol.Status != kibotos.VolumeStatusAvailable {
 				p := a.printer()
-				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for volume %s to reach available...", vol.ID))
-				vol, err = client.Volumes.Wait(ctx, vol.ID, kibotos.WaitVolumeParams{
+				volID := vol.ID
+				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for volume %s to reach available...", volID))
+				vol, err = client.Volumes.Wait(ctx, volID, kibotos.WaitVolumeParams{
 					Statuses: []kibotos.VolumeStatus{kibotos.VolumeStatusAvailable},
 					Timeout:  waitDur,
 				})
 				if err != nil {
-					stopSpin(fmt.Sprintf("Failed creating volume %s", vol.ID), false)
+					stopSpin(fmt.Sprintf("Failed creating volume %s", volID), false)
 					return err
 				}
-				stopSpin(fmt.Sprintf("Volume %s is available", vol.ID), true)
+				stopSpin(fmt.Sprintf("Volume %s is available", volID), true)
 			}
 			return a.renderVolume(vol)
 		},
@@ -443,16 +444,17 @@ func (a *App) newVolumeResizeCmd() *cobra.Command {
 
 			if shouldWait && vol.Status != kibotos.VolumeStatusAvailable {
 				p := a.printer()
-				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for volume %s resize to complete...", vol.ID))
-				vol, err = client.Volumes.Wait(ctx, vol.ID, kibotos.WaitVolumeParams{
+				resizedID := vol.ID
+				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for volume %s resize to complete...", resizedID))
+				vol, err = client.Volumes.Wait(ctx, resizedID, kibotos.WaitVolumeParams{
 					Statuses: []kibotos.VolumeStatus{kibotos.VolumeStatusAvailable},
 					Timeout:  waitDur,
 				})
 				if err != nil {
-					stopSpin(fmt.Sprintf("Failed resizing volume %s", vol.ID), false)
+					stopSpin(fmt.Sprintf("Failed resizing volume %s", resizedID), false)
 					return err
 				}
-				stopSpin(fmt.Sprintf("Volume %s resized to %d GiB", vol.ID, vol.SizeGiB), true)
+				stopSpin(fmt.Sprintf("Volume %s resized to %d GiB", resizedID, vol.SizeGiB), true)
 			}
 			return a.renderVolume(vol)
 		},
@@ -505,13 +507,14 @@ func (a *App) newVolumeDeleteCmd() *cobra.Command {
 
 			if shouldWait {
 				p := a.printer()
-				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for volume %s to be deleted...", vol.ID))
+				deletedID := vol.ID
+				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for volume %s to be deleted...", deletedID))
 				vol, err = a.waitVolumeDeleted(ctx, client, vol, waitDur)
 				if err != nil {
-					stopSpin(fmt.Sprintf("Failed deleting volume %s", vol.ID), false)
+					stopSpin(fmt.Sprintf("Failed deleting volume %s", deletedID), false)
 					return err
 				}
-				stopSpin(fmt.Sprintf("Volume %s deleted", vol.ID), true)
+				stopSpin(fmt.Sprintf("Volume %s deleted", deletedID), true)
 			}
 			return a.renderVolume(vol)
 		},

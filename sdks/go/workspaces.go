@@ -237,6 +237,7 @@ type StopWorkspaceParams struct {
 }
 
 // SetWorkspaceTimeoutParams defines parameters for POST /v1/workspaces/{id}/timeout.
+// Seconds is always serialized (including 0 to remove the timeout; prefer [WorkspacesService.ClearTimeout]).
 type SetWorkspaceTimeoutParams struct {
 	Seconds int           `json:"seconds"`
 	Action  TimeoutAction `json:"action,omitempty"`
@@ -276,6 +277,8 @@ func (s *WorkspacesService) Create(ctx context.Context, params CreateWorkspacePa
 			return nil, errors.New("kibotos: cannot combine NoTimeout with Timeout")
 		}
 		params.Timeout = &TimeoutSpec{Seconds: 0}
+	} else if params.Timeout != nil && params.Timeout.Seconds == 0 && params.Timeout.Action != "" {
+		return nil, errors.New("kibotos: timeout seconds must be positive when action is set (use NoTimeout to disable timeout)")
 	}
 	var ws Workspace
 	if err := s.client.do(ctx, http.MethodPost, "/workspaces", nil, params, &ws, opts...); err != nil {
@@ -380,6 +383,8 @@ func (s *WorkspacesService) Start(ctx context.Context, id string, params *StartW
 				return nil, errors.New("kibotos: cannot combine NoTimeout with Timeout")
 			}
 			payload.Timeout = &TimeoutSpec{Seconds: 0}
+		} else if payload.Timeout != nil && payload.Timeout.Seconds == 0 && payload.Timeout.Action != "" {
+			return nil, errors.New("kibotos: timeout seconds must be positive when action is set (use NoTimeout to disable timeout)")
 		}
 		body = &payload
 	}
@@ -412,6 +417,9 @@ func (s *WorkspacesService) Stop(ctx context.Context, id string, params *StopWor
 func (s *WorkspacesService) SetTimeout(ctx context.Context, id string, params SetWorkspaceTimeoutParams, opts ...RequestOption) (*Workspace, error) {
 	if id == "" {
 		return nil, errors.New("kibotos: workspace id is required")
+	}
+	if params.Seconds == 0 && params.Action != "" {
+		return nil, errors.New("kibotos: timeout seconds must be positive when action is set (use ClearTimeout to remove timeout)")
 	}
 	var ws Workspace
 	path := "/workspaces/" + url.PathEscape(id) + "/timeout"

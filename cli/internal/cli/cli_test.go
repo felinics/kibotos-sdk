@@ -769,3 +769,119 @@ func TestExitCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestWaitFailureDoesNotPanic(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+
+	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces/wks_123/stop":
+			writeJSON(w, http.StatusAccepted, kibotos.Workspace{
+				ID: "wks_123", Zone: "global-1", Status: kibotos.WorkspaceStatusStopping,
+				CreatedAt: now, UpdatedAt: now,
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_123/wait":
+			writeAPIError(w, http.StatusConflict, "unexpected_status", "workspace entered failed while stopping", false)
+
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/workspaces/wks_123":
+			writeJSON(w, http.StatusAccepted, kibotos.Workspace{
+				ID: "wks_123", Zone: "global-1", Status: kibotos.WorkspaceStatusDeleting,
+				CreatedAt: now, UpdatedAt: now,
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_123":
+			writeJSON(w, http.StatusOK, kibotos.Workspace{
+				ID: "wks_123", Zone: "global-1", Status: kibotos.WorkspaceStatusFailed,
+				Failure:   &kibotos.FailureInfo{Code: "delete_err", Message: "workspace deletion failed on host", Retryable: false},
+				CreatedAt: now, UpdatedAt: now,
+			})
+
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/volumes":
+			writeJSON(w, http.StatusAccepted, kibotos.Volume{
+				ID: "vol_100", Zone: "global-1", SizeGiB: 50, Status: kibotos.VolumeStatusCreating,
+				CreatedAt: now, UpdatedAt: now,
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/volumes/vol_100/resize":
+			writeJSON(w, http.StatusAccepted, kibotos.Volume{
+				ID: "vol_100", Zone: "global-1", SizeGiB: 100, Status: kibotos.VolumeStatusResizing,
+				CreatedAt: now, UpdatedAt: now,
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/volumes/vol_100/wait":
+			writeAPIError(w, http.StatusConflict, "unexpected_status", "volume entered failed", false)
+
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/volumes/vol_100":
+			writeJSON(w, http.StatusAccepted, kibotos.Volume{
+				ID: "vol_100", Zone: "global-1", SizeGiB: 100, Status: kibotos.VolumeStatusDeleting,
+				CreatedAt: now, UpdatedAt: now,
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/volumes/vol_100":
+			writeJSON(w, http.StatusOK, kibotos.Volume{
+				ID: "vol_100", Zone: "global-1", SizeGiB: 100, Status: kibotos.VolumeStatusFailed,
+				Failure:   &kibotos.FailureInfo{Code: "vol_del_err", Message: "volume still mounted", Retryable: false},
+				CreatedAt: now, UpdatedAt: now,
+			})
+
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	h := newTestHarness(t, srv.Client())
+	h.env["KIBOTOS_API_KEY"] = "kb_test_wait_fail_1234"
+	h.env["KIBOTOS_API_URL"] = srv.URL
+
+	cases := []struct {
+		name        string
+		args        []string
+		wantCode    string
+		wantMessage string
+	}{
+		{
+			name:        "ws stop",
+			args:        []string{"ws", "stop", "wks_123", "--wait", "--wait-timeout", "5s", "--json"},
+			wantCode:    `"code": "unexpected_status"`,
+			wantMessage: "workspace entered failed while stopping",
+		},
+		{
+			name:        "ws delete",
+			args:        []string{"ws", "delete", "wks_123", "--wait", "--wait-timeout", "5s", "--json"},
+			wantCode:    `"code": "delete_failed"`,
+			wantMessage: "workspace deletion failed on host",
+		},
+		{
+			name:        "vol create",
+			args:        []string{"vol", "create", "--size", "50", "--wait", "--wait-timeout", "5s", "--json"},
+			wantCode:    `"code": "unexpected_status"`,
+			wantMessage: "volume entered failed",
+		},
+		{
+			name:        "vol resize",
+			args:        []string{"vol", "resize", "vol_100", "--size", "100", "--wait", "--wait-timeout", "5s", "--json"},
+			wantCode:    `"code": "unexpected_status"`,
+			wantMessage: "volume entered failed",
+		},
+		{
+			name:        "vol delete",
+			args:        []string{"vol", "delete", "vol_100", "--wait", "--wait-timeout", "5s", "--json"},
+			wantCode:    `"code": "delete_failed"`,
+			wantMessage: "volume still mounted",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stdout, stderr := h.run(tc.args...)
+			if code != ExitError {
+				t.Fatalf("%s exit = %d, want %d; stdout=%q stderr=%q", tc.name, code, ExitError, stdout, stderr)
+			}
+			if stdout != "" {
+				t.Fatalf("%s expected empty stdout on error in --json mode, got %q", tc.name, stdout)
+			}
+			if !strings.Contains(stderr, tc.wantCode) || !strings.Contains(stderr, tc.wantMessage) {
+				t.Fatalf("%s stderr = %q, want %s and %q", tc.name, stderr, tc.wantCode, tc.wantMessage)
+			}
+		})
+	}
+}

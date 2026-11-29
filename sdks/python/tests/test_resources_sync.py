@@ -242,6 +242,49 @@ class TestSyncResources(unittest.TestCase):
         patch_body = recorded[4][2]
         self.assertEqual(patch_body, {"name": None, "labels": {"k": "v", "del_me": None}})
 
+    def test_workspace_timeout_explicit_seconds_serialization(self) -> None:
+        recorded: list[tuple[str, str, dict[str, object] | None]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content.decode()) if request.content else None
+            recorded.append((request.method, request.url.path, body))
+            status = 200 if request.url.path.endswith("/timeout") else 202
+            return httpx.Response(status, json=make_workspace("wks_01", status="available"))
+
+        with Kibotos("kb_test", transport=httpx.MockTransport(handler)) as client:
+            client.workspaces.clear_timeout("wks_01")
+            client.workspaces.set_timeout("wks_01", seconds=0)
+            client.workspaces.create(template="python-3.12", no_timeout=True)
+            client.workspaces.create(
+                template="python-3.12",
+                timeout=WorkspaceTimeoutSpec(seconds=0),
+            )
+            client.workspaces.start("wks_01", no_timeout=True)
+
+            with self.assertRaises(ValueError):
+                client.workspaces.create(
+                    template="python-3.12",
+                    no_timeout=True,
+                    timeout=WorkspaceTimeoutSpec(seconds=3600),
+                )
+            with self.assertRaises(ValueError):
+                client.workspaces.start(
+                    "wks_01",
+                    no_timeout=True,
+                    timeout=WorkspaceTimeoutSpec(seconds=3600),
+                )
+
+        self.assertEqual(
+            recorded,
+            [
+                ("POST", "/v1/workspaces/wks_01/timeout", {"seconds": 0}),
+                ("POST", "/v1/workspaces/wks_01/timeout", {"seconds": 0}),
+                ("POST", "/v1/workspaces", {"template": {"id": "python-3.12"}, "timeout": {"seconds": 0}}),
+                ("POST", "/v1/workspaces", {"template": {"id": "python-3.12"}, "timeout": {"seconds": 0}}),
+                ("POST", "/v1/workspaces/wks_01/start", {"timeout": {"seconds": 0}}),
+            ],
+        )
+
     def test_workspace_wait_chunks_over_60s_and_raises_on_exhaustion(self) -> None:
         observed_timeouts: list[str] = []
         observed_statuses: list[list[str]] = []

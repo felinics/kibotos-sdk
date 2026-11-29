@@ -182,6 +182,45 @@ describe('Resource namespaces', () => {
     expect(requests[11]?.parsedUrl.pathname).toBe('/v1/workspaces/wks_123');
   });
 
+  it('workspaces timeout helpers always serialize explicit seconds (including 0)', async () => {
+    const { fetch, requests } = createMockFetch((req) =>
+      jsonResponse(sampleWorkspace, { status: req.parsedUrl.pathname.endsWith('/timeout') ? 200 : 202 }),
+    );
+    const client = new Kibotos({ apiKey: 'kb_test', fetch });
+
+    await client.workspaces.clearTimeout('wks_123');
+    expect(requests[0]?.method).toBe('POST');
+    expect(requests[0]?.parsedUrl.pathname).toBe('/v1/workspaces/wks_123/timeout');
+    expect(requests[0]?.rawBody).toBe('{"seconds":0}');
+
+    await client.workspaces.setTimeout('wks_123', { seconds: 0 });
+    expect(requests[1]?.rawBody).toBe('{"seconds":0}');
+
+    await client.workspaces.create({ template: { id: 'python-3.12' }, noTimeout: true });
+    expect(requests[2]?.body).toEqual({ template: { id: 'python-3.12' }, timeout: { seconds: 0 } });
+    expect(requests[2]?.rawBody).toBe('{"template":{"id":"python-3.12"},"timeout":{"seconds":0}}');
+
+    await client.workspaces.start('wks_123', { noTimeout: true });
+    expect(requests[3]?.rawBody).toBe('{"timeout":{"seconds":0}}');
+
+    await expect(
+      client.workspaces.create({
+        template: { id: 'python-3.12' },
+        noTimeout: true,
+        timeout: { seconds: 3600 },
+      }),
+    ).rejects.toThrow(TypeError);
+
+    await expect(
+      client.workspaces.start('wks_123', {
+        noTimeout: true,
+        timeout: { seconds: 3600 },
+      }),
+    ).rejects.toThrow(TypeError);
+
+    expect(requests).toHaveLength(4);
+  });
+
   it('volumes resource covers create, list (with attached + labels), get, update, resize, delete', async () => {
     const { fetch, requests } = createMockFetch((req) => {
       if (req.method === 'GET' && req.parsedUrl.pathname === '/v1/volumes') {

@@ -614,13 +614,14 @@ func (a *App) newWorkspaceDeleteCmd() *cobra.Command {
 
 			if shouldWait {
 				p := a.printer()
-				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for workspace %s to be deleted...", ws.ID))
+				deletedID := ws.ID
+				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for workspace %s to be deleted...", deletedID))
 				ws, err = a.waitWorkspaceDeleted(ctx, client, ws, waitDur)
 				if err != nil {
-					stopSpin(fmt.Sprintf("Failed deleting workspace %s", ws.ID), false)
+					stopSpin(fmt.Sprintf("Failed deleting workspace %s", deletedID), false)
 					return err
 				}
-				stopSpin(fmt.Sprintf("Workspace %s deleted", ws.ID), true)
+				stopSpin(fmt.Sprintf("Workspace %s deleted", deletedID), true)
 			}
 			return a.renderWorkspace(ws)
 		},
@@ -830,16 +831,17 @@ func (a *App) newWorkspaceStopCmd() *cobra.Command {
 
 			if shouldWait && ws.Status != kibotos.WorkspaceStatusStopped {
 				p := a.printer()
-				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for workspace %s to reach stopped...", ws.ID))
-				ws, err = client.Workspaces.Wait(ctx, ws.ID, kibotos.WaitWorkspaceParams{
+				stoppedID := ws.ID
+				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for workspace %s to reach stopped...", stoppedID))
+				ws, err = client.Workspaces.Wait(ctx, stoppedID, kibotos.WaitWorkspaceParams{
 					Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusStopped},
 					Timeout:  waitDur,
 				})
 				if err != nil {
-					stopSpin(fmt.Sprintf("Failed stopping workspace %s", ws.ID), false)
+					stopSpin(fmt.Sprintf("Failed stopping workspace %s", stoppedID), false)
 					return err
 				}
-				stopSpin(fmt.Sprintf("Workspace %s is stopped", ws.ID), true)
+				stopSpin(fmt.Sprintf("Workspace %s is stopped", stoppedID), true)
 			}
 			return a.renderWorkspace(ws)
 		},
