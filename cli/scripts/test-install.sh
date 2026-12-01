@@ -46,7 +46,7 @@ VERSION="$VERSION" COMMIT="testcommit123" DATE="2026-12-01T00:00:00Z" \
   OUT_DIR="$DIST_DIR" TARGETS="${HOST_OS}/${HOST_ARCH}" \
   "${SCRIPT_DIR}/build-release.sh" >/dev/null
 
-# 3. Start a local mock server mimicking GitHub Releases + Releases API + Atom feed
+# 3. Start a local mock server mimicking GitHub /releases/latest redirect, Releases API, and Atom feed
 PORT_FILE="${WORK_DIR}/port"
 python3 - "$DIST_DIR" "$VERSION" "$PORT_FILE" <<'PY' &
 import http.server
@@ -56,47 +56,35 @@ import socketserver
 import sys
 
 dist_dir, version, port_file = sys.argv[1], sys.argv[2], sys.argv[3]
-tag = f"cli/v{version}"
+tag = f"v{version}"
 
-# Includes non-CLI SDK releases, a CLI prerelease, a CLI draft, and body text
-# containing deceptive JSON-like substrings to stress-test the awk fallback parser.
+# Includes a prerelease, a draft, and body text containing deceptive JSON-like
+# substrings to stress-test the pure POSIX awk fallback parser.
 RELEASES_PRETTY = json.dumps([
     {
-        "tag_name": "ts/v1.4.0",
-        "draft": False,
-        "prerelease": False,
-        "author": {"login": "bot", "draft": False},
-        "body": 'mentions "tag_name": "cli/v9.9.9" and "draft": false',
-    },
-    {
-        "tag_name": "cli/v0.10.0-rc.1",
+        "tag_name": "v0.10.0-rc.1",
         "draft": False,
         "prerelease": True,
-        "body": "prerelease",
+        "author": {"login": "bot", "draft": False},
+        "body": 'mentions "tag_name": "v9.9.9" and "draft": false',
     },
     {
-        "tag_name": "cli/v0.10.0",
+        "tag_name": "v0.10.0",
         "draft": True,
         "prerelease": False,
         "body": "draft release",
     },
     {
-        "tag_name": "python/v0.5.0",
-        "draft": False,
-        "prerelease": False,
-        "body": "python sdk",
-    },
-    {
         "draft": False,
         "prerelease": False,
         "tag_name": tag,
-        "body": "stable cli release",
+        "body": "stable unified release",
     },
     {
-        "tag_name": "cli/v0.8.0",
+        "tag_name": "v0.8.0",
         "draft": False,
         "prerelease": False,
-        "body": "older cli release",
+        "body": "older release",
     },
 ], indent=2).encode("utf-8")
 
@@ -105,13 +93,10 @@ RELEASES_MINIFIED = json.dumps(json.loads(RELEASES_PRETTY), separators=(",", ":"
 ATOM_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/felinics/kibotos-sdk/releases/tag/ts%2Fv1.4.0"/>
+    <link rel="alternate" type="text/html" href="https://github.com/felinics/kibotos-sdk/releases/tag/v0.10.0-rc.1"/>
   </entry>
   <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/felinics/kibotos-sdk/releases/tag/cli%2Fv0.10.0-rc.1"/>
-  </entry>
-  <entry>
-    <link rel="alternate" type="text/html" href="https://github.com/felinics/kibotos-sdk/releases/tag/cli%2Fv{version}"/>
+    <link rel="alternate" type="text/html" href="https://github.com/felinics/kibotos-sdk/releases/tag/v{version}"/>
   </entry>
 </feed>
 """.encode("utf-8")
@@ -121,26 +106,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-    def _send(self, code, body, content_type="application/octet-stream"):
+    def _send(self, code, body, content_type="application/octet-stream", head_only=False):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if not head_only:
+            self.wfile.write(body)
 
-    def do_GET(self):
+    def _handle(self, head_only=False):
         path = self.path.split("?", 1)[0]
+
+        # Primary mode: /releases/latest redirects to /releases/tag/v<version>
+        if path == "/felinics/kibotos-sdk/releases/latest":
+            self.send_response(302)
+            self.send_header("Location", f"/felinics/kibotos-sdk/releases/tag/{tag}")
+            self.end_headers()
+            return
+        if path == f"/felinics/kibotos-sdk/releases/tag/{tag}":
+            self._send(200, b"ok", "text/html", head_only=head_only)
+            return
+
+        # Fallback mode: /no-redirect disables /releases/latest redirect to exercise API & Atom paths
+        if path == "/no-redirect/felinics/kibotos-sdk/releases/latest":
+            self._send(404, b"no redirect", "text/plain", head_only=head_only)
+            return
+        if path == "/no-redirect/felinics/kibotos-sdk/releases.atom":
+            self._send(200, ATOM_XML, "application/atom+xml", head_only=head_only)
+            return
+
         if path == "/api-pretty/repos/felinics/kibotos-sdk/releases":
-            self._send(200, RELEASES_PRETTY, "application/json")
+            self._send(200, RELEASES_PRETTY, "application/json", head_only=head_only)
             return
         if path == "/api-minified/repos/felinics/kibotos-sdk/releases":
-            self._send(200, RELEASES_MINIFIED, "application/json")
+            self._send(200, RELEASES_MINIFIED, "application/json", head_only=head_only)
             return
         if path == "/api-ratelimit/repos/felinics/kibotos-sdk/releases":
-            self._send(403, b'{"message":"API rate limit exceeded"}', "application/json")
-            return
-        if path == "/felinics/kibotos-sdk/releases.atom":
-            self._send(200, ATOM_XML, "application/atom+xml")
+            self._send(403, b'{"message":"API rate limit exceeded"}', "application/json", head_only=head_only)
             return
 
         bad_prefix = f"/bad-checksum/felinics/kibotos-sdk/releases/download/{tag}/"
@@ -149,24 +151,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if fname == "SHA256SUMS":
                 bad = f"0000000000000000000000000000000000000000000000000000000000000000  kibo_{version}_{os.uname().sysname.lower()}_amd64.tar.gz\n"
                 bad += f"0000000000000000000000000000000000000000000000000000000000000000  kibo_{version}_{os.uname().sysname.lower()}_arm64.tar.gz\n"
-                self._send(200, bad.encode("utf-8"), "text/plain")
+                self._send(200, bad.encode("utf-8"), "text/plain", head_only=head_only)
                 return
             fpath = os.path.join(dist_dir, fname)
             if os.path.isfile(fpath):
                 with open(fpath, "rb") as fh:
-                    self._send(200, fh.read())
+                    self._send(200, fh.read(), head_only=head_only)
                 return
 
-        dl_prefix = f"/felinics/kibotos-sdk/releases/download/{tag}/"
-        if path.startswith(dl_prefix):
-            fname = path[len(dl_prefix):]
-            fpath = os.path.join(dist_dir, fname)
-            if os.path.isfile(fpath):
-                with open(fpath, "rb") as fh:
-                    self._send(200, fh.read())
-                return
+        for dl_prefix in (
+            f"/felinics/kibotos-sdk/releases/download/{tag}/",
+            f"/no-redirect/felinics/kibotos-sdk/releases/download/{tag}/",
+        ):
+            if path.startswith(dl_prefix):
+                fname = path[len(dl_prefix):]
+                fpath = os.path.join(dist_dir, fname)
+                if os.path.isfile(fpath):
+                    with open(fpath, "rb") as fh:
+                        self._send(200, fh.read(), head_only=head_only)
+                    return
 
-        self._send(404, b"not found", "text/plain")
+        self._send(404, b"not found", "text/plain", head_only=head_only)
+
+    def do_GET(self):
+        self._handle(head_only=False)
+
+    def do_HEAD(self):
+        self._handle(head_only=True)
 
 
 class ReusableTCPServer(socketserver.TCPServer):
@@ -210,16 +221,25 @@ run_checked() {
   fi
 }
 
-# Test A: Latest release discovery via GitHub API (pretty JSON, skips SDK/prerelease/draft)
+# Test A: Primary /releases/latest redirect (zero GitHub API calls)
 DIR_A="${WORK_DIR}/bin-a"
-run_checked "Test A (GitHub API)" env \
+run_checked "Test A (/releases/latest redirect)" env \
   KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
-  KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-pretty" \
+  KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-ratelimit" \
   sh "$INSTALL_SCRIPT" --dir "$DIR_A"
 verify_installed_binary "${DIR_A}/kibo"
-echo "PASS: latest release discovery via GitHub API (skips SDKs, prereleases, drafts)"
+echo "PASS: /releases/latest redirect discovery (no API calls needed)"
 
-# Test B: Pure POSIX awk fallback (no python3 / jq in PATH) on BOTH pretty and minified JSON
+# Test B: GitHub API fallback (skips prereleases and drafts)
+DIR_B="${WORK_DIR}/bin-b"
+run_checked "Test B (GitHub API fallback)" env \
+  KIBO_INSTALL_GITHUB_URL="${BASE_URL}/no-redirect" \
+  KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-pretty" \
+  sh "$INSTALL_SCRIPT" --dir "$DIR_B"
+verify_installed_binary "${DIR_B}/kibo"
+echo "PASS: GitHub API fallback discovery (skips prereleases and drafts)"
+
+# Test C: Pure POSIX awk fallback (no python3 / jq in PATH) on BOTH pretty and minified JSON
 SHIM_BIN="${WORK_DIR}/shim-bin"
 mkdir -p "$SHIM_BIN"
 for tool in sh awk sed grep tr tar gzip gunzip cp mv rm mkdir mktemp chmod find head uname id basename cat curl wget sha256sum shasum openssl sysctl; do
@@ -228,49 +248,49 @@ for tool in sh awk sed grep tr tar gzip gunzip cp mv rm mkdir mktemp chmod find 
   fi
 done
 
-DIR_B1="${WORK_DIR}/bin-b1"
-run_checked "Test B1 (awk pretty JSON)" env \
+DIR_C1="${WORK_DIR}/bin-c1"
+run_checked "Test C1 (awk pretty JSON)" env \
   PATH="$SHIM_BIN" \
-  KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
+  KIBO_INSTALL_GITHUB_URL="${BASE_URL}/no-redirect" \
   KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-pretty" \
-  sh "$INSTALL_SCRIPT" --dir "$DIR_B1"
-verify_installed_binary "${DIR_B1}/kibo"
+  sh "$INSTALL_SCRIPT" --dir "$DIR_C1"
+verify_installed_binary "${DIR_C1}/kibo"
 echo "PASS: pure POSIX awk JSON parser (pretty JSON, without python3/jq)"
 
-DIR_B2="${WORK_DIR}/bin-b2"
-run_checked "Test B2 (awk minified JSON)" env \
+DIR_C2="${WORK_DIR}/bin-c2"
+run_checked "Test C2 (awk minified JSON)" env \
   PATH="$SHIM_BIN" \
-  KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
+  KIBO_INSTALL_GITHUB_URL="${BASE_URL}/no-redirect" \
   KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-minified" \
-  sh "$INSTALL_SCRIPT" --dir "$DIR_B2"
-verify_installed_binary "${DIR_B2}/kibo"
+  sh "$INSTALL_SCRIPT" --dir "$DIR_C2"
+verify_installed_binary "${DIR_C2}/kibo"
 echo "PASS: pure POSIX awk JSON parser (minified JSON, without python3/jq)"
 
-# Test C: Atom feed fallback when GitHub API returns 403 rate-limit
-DIR_C="${WORK_DIR}/bin-c"
-run_checked "Test C (Atom fallback)" env \
-  KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
-  KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-ratelimit" \
-  sh "$INSTALL_SCRIPT" --dir "$DIR_C"
-verify_installed_binary "${DIR_C}/kibo"
-echo "PASS: releases.atom fallback on GitHub API rate limit"
-
-# Test D: Explicit pinned versions (0.9.1, v0.9.1, cli/v0.9.1) + piped `sh -s --`
+# Test D: Atom feed fallback when both /releases/latest and GitHub API fail
 DIR_D="${WORK_DIR}/bin-d"
-run_checked "Test D (piped explicit version)" bash -c \
-  'cat "$1" | KIBO_INSTALL_GITHUB_URL="$2" sh -s -- --version "cli/v$3" --dir "$4"' _ \
-  "$INSTALL_SCRIPT" "$BASE_URL" "$VERSION" "$DIR_D"
+run_checked "Test D (Atom fallback)" env \
+  KIBO_INSTALL_GITHUB_URL="${BASE_URL}/no-redirect" \
+  KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-ratelimit" \
+  sh "$INSTALL_SCRIPT" --dir "$DIR_D"
 verify_installed_binary "${DIR_D}/kibo"
-echo "PASS: piped execution with explicit --version cli/v${VERSION}"
+echo "PASS: releases.atom fallback when redirect and API both fail"
 
-# Test E: Checksum mismatch MUST fail and NOT install the binary
+# Test E: Explicit pinned version (`v0.9.1`) via piped `sh -s --`
 DIR_E="${WORK_DIR}/bin-e"
+run_checked "Test E (piped explicit version)" bash -c \
+  'cat "$1" | KIBO_INSTALL_GITHUB_URL="$2" sh -s -- --version "v$3" --dir "$4"' _ \
+  "$INSTALL_SCRIPT" "$BASE_URL" "$VERSION" "$DIR_E"
+verify_installed_binary "${DIR_E}/kibo"
+echo "PASS: piped execution with explicit --version v${VERSION}"
+
+# Test F: Checksum mismatch MUST fail and NOT install the binary
+DIR_F="${WORK_DIR}/bin-f"
 if KIBO_INSTALL_GITHUB_URL="${BASE_URL}/bad-checksum" \
-  sh "$INSTALL_SCRIPT" --version "$VERSION" --dir "$DIR_E" >/dev/null 2>&1; then
+  sh "$INSTALL_SCRIPT" --version "$VERSION" --dir "$DIR_F" >/dev/null 2>&1; then
   echo "FAIL: installer succeeded despite SHA-256 mismatch" >&2
   exit 1
 fi
-if [[ -e "${DIR_E}/kibo" ]]; then
+if [[ -e "${DIR_F}/kibo" ]]; then
   echo "FAIL: binary was left behind after SHA-256 mismatch" >&2
   exit 1
 fi

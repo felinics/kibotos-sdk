@@ -2,7 +2,7 @@
 # Cross-compile and package release archives + SHA256SUMS for the `kibo` CLI.
 #
 # Environment variables:
-#   VERSION   Required semantic version without prefix (e.g. 0.1.0; cli/v and v prefixes are stripped)
+#   VERSION   Required semantic version without prefix (e.g. 0.2.0; leading v is stripped)
 #   COMMIT    Optional git commit SHA (defaults to `git rev-parse HEAD`)
 #   DATE      Optional RFC3339 UTC build timestamp (defaults to current UTC time)
 #   OUT_DIR   Output directory (defaults to <repo-root>/dist/cli)
@@ -16,12 +16,11 @@ CLI_DIR="${REPO_ROOT}/cli"
 
 RAW_VERSION="${VERSION:-${1:-}}"
 if [[ -z "$RAW_VERSION" ]]; then
-  echo "Usage: VERSION=0.1.0 $0" >&2
+  echo "Usage: VERSION=0.2.0 $0" >&2
   exit 1
 fi
 
-VERSION="${RAW_VERSION#cli/}"
-VERSION="${VERSION#v}"
+VERSION="${RAW_VERSION#v}"
 
 COMMIT="${COMMIT:-$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo "unknown")}"
 DATE="${DATE:-$(date -u +"%Y-%m-%dT%H:%M:%SZ")}"

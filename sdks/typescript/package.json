@@ -1,6 +1,6 @@
 {
   "name": "@kibotos/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Official zero-dependency TypeScript and JavaScript SDK for the Kibotos v1 API",
   "license": "MIT",
   "homepage": "https://docs.kibo.to",

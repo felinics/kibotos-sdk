@@ -16,7 +16,7 @@ By default, `kibo` is installed to `~/.local/bin` (or `/usr/local/bin` when run 
 
 ```bash
 # Pin a specific version
-curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.1.0
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.2.0
 
 # Install to a custom directory
 curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --dir /usr/local/bin
@@ -24,7 +24,7 @@ curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.s
 
 ### Download a Pre-Built Archive (macOS, Linux & Windows)
 
-Pre-built archives (`linux`, `darwin`, `windows` for `amd64` and `arm64`) with `SHA256SUMS` are published on [GitHub Releases](https://github.com/felinics/kibotos-sdk/releases) under tags `cli/v*`. Download the archive for your platform, verify its checksum, and place `kibo` (or `kibo.exe`) on your `PATH`.
+Pre-built archives (`linux`, `darwin`, `windows` for `amd64` and `arm64`) with `SHA256SUMS` are published on [GitHub Releases](https://github.com/felinics/kibotos-sdk/releases) under unified version tags `v*`. Download the archive for your platform, verify its checksum, and place `kibo` (or `kibo.exe`) on your `PATH`.
 
 ### Build from Source (Development)
 

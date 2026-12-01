@@ -131,7 +131,7 @@ fmt.Println("Base URL:", client.BaseURL())
 | `WithTimeout(d time.Duration)` | `DefaultTimeout` (`30s`) | Default per-attempt HTTP timeout. |
 | `WithMaxRetries(n int)` | `DefaultMaxRetries` (`3`) | Maximum retry attempts after the initial request. Clamped to `0` if negative. |
 | `WithRetryBackoff(minDelay, maxDelay time.Duration)` | `500ms` / `8s` | Bounds for exponential retry backoff with jitter. |
-| `WithUserAgent(ua string)` | `"kibotos-go/0.1.0"` | Custom `User-Agent` header value. |
+| `WithUserAgent(ua string)` | `"kibotos-go/0.2.0"` | Custom `User-Agent` header value. |
 | `WithHTTPClient(hc *http.Client)` | `&http.Client{}` | Custom `*http.Client` for transport, TLS, or testing. |
 
 When using `NewClientFromEnv(opts...)`, explicit options passed to `opts` take precedence over `KIBOTOS_API_URL`.

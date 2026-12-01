@@ -27,7 +27,7 @@ const (
 	// DefaultMaxRetries is the default maximum number of retry attempts.
 	DefaultMaxRetries = 3
 	// Version is the Go SDK version.
-	Version = "0.1.0"
+	Version = "0.2.0"
 
 	defaultMinBackoff = 500 * time.Millisecond
 	defaultMaxBackoff = 8 * time.Second

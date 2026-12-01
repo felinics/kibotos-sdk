@@ -22,7 +22,7 @@ kibo whoami --json
   ```bash
   curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh
   ```
-  On Windows, guide the user to download the `.zip` archive from `https://github.com/felinics/kibotos-sdk/releases` (`cli/v*`) and add `kibo.exe` to `PATH`. Then re-run `kibo -v --json`.
+  On Windows, guide the user to download the `.zip` archive from `https://github.com/felinics/kibotos-sdk/releases` and add `kibo.exe` to `PATH`. Then re-run `kibo -v --json`.
 - **Exit `0`**: Authenticated and connected. Inspect `organization_name`, `api_url`, `profile`, and `zones` (note the default zone).
 - **Exit `3` (`unauthenticated`)**: No valid credentials are configured. Guide the user to authenticate — do **not** fabricate keys:
   - **Interactive (recommended for humans)**: Ask the user to run `kibo login` (opens the browser Device Authorization Flow and saves a profile to `~/.config/kibo/config.json`). In remote/SSH terminals, use `kibo login --no-browser`.

@@ -141,6 +141,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Verify SDK & CLI version lockstep
+        run: ./scripts/check-versions.sh
+
       - name: Validate colocated docs, meta.json, frontmatter, and naming
         run: |
           python3 - <<'PY'

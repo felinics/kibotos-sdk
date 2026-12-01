@@ -22,7 +22,7 @@ from .errors import (
     parse_retry_after,
 )
 
-SDK_VERSION: Final[str] = "0.1.0"
+SDK_VERSION: Final[str] = "0.2.0"
 DEFAULT_BASE_URL: Final[str] = "https://api.kibo.to/v1"
 DEFAULT_TIMEOUT: Final[float] = 30.0
 DEFAULT_MAX_RETRIES: Final[int] = 3

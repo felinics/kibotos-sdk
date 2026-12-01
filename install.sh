@@ -3,22 +3,22 @@
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.1.0
+#   curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.2.0
 #   curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --dir /usr/local/bin
 #
 # Environment variables:
-#   KIBO_VERSION                 Install a specific version (e.g. 0.1.0, v0.1.0, or cli/v0.1.0)
+#   KIBO_VERSION                 Install a specific version (e.g. 0.2.0 or v0.2.0)
 #   KIBO_INSTALL_DIR             Target directory (default: ~/.local/bin, or /usr/local/bin as root)
 #   KIBO_INSTALL_NO_VERIFY       Set to 1 to skip SHA256SUMS verification
 #   KIBO_INSTALL_REPO            Override GitHub repository (default: felinics/kibotos-sdk)
 #   KIBO_INSTALL_GITHUB_URL      Override GitHub web base URL (default: https://github.com)
 #   KIBO_INSTALL_GITHUB_API_URL  Override GitHub API base URL (default: https://api.github.com)
-#   GITHUB_TOKEN / GH_TOKEN      Optional token used only for GitHub API requests
+#   GITHUB_TOKEN / GH_TOKEN      Optional token used only for GitHub API fallback requests
 
 set -eu
 
 BINARY_NAME="kibo"
-TAG_PREFIX="cli/v"
+TAG_PREFIX="v"
 DEFAULT_REPO="felinics/kibotos-sdk"
 DEFAULT_GITHUB_URL="https://github.com"
 DEFAULT_GITHUB_API_URL="https://api.github.com"
@@ -54,7 +54,7 @@ Usage:
   install.sh [options]
 
 Options:
-  --version <ver>   Install a specific version (e.g. 0.1.0, v0.1.0, cli/v0.1.0)
+  --version <ver>   Install a specific version (e.g. 0.2.0 or v0.2.0)
   --dir <path>      Installation directory (default: ~/.local/bin, or /usr/local/bin as root)
   --no-verify       Skip SHA256SUMS checksum verification
   -h, --help        Show this help message
@@ -63,7 +63,7 @@ Environment variables:
   KIBO_VERSION                 Same as --version
   KIBO_INSTALL_DIR             Same as --dir
   KIBO_INSTALL_NO_VERIFY       Set to 1 to skip checksum verification
-  GITHUB_TOKEN / GH_TOKEN      Optional token for GitHub API rate limits
+  GITHUB_TOKEN / GH_TOKEN      Optional token for GitHub API fallback requests
 EOF
 }
 
@@ -217,7 +217,6 @@ detect_arch() {
 
 normalize_version() {
   v="$1"
-  v="${v#cli/}"
   v="${v#v}"
   if [ -z "$v" ]; then
     die "Version cannot be empty."
@@ -230,9 +229,40 @@ normalize_version() {
   printf '%s' "$v"
 }
 
+# Primary discovery (no GitHub API rate limit): follow the HTTP redirect on
+# /releases/latest -> /releases/tag/vX.Y.Z.
+resolve_latest_from_redirect() {
+  latest_url="${GITHUB_URL}/${REPO}/releases/latest"
+  final_url=""
+  if [ "$DOWNLOADER" = "curl" ]; then
+    final_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' -H "User-Agent: kibo-installer" "$latest_url" 2>/dev/null || true)"
+  else
+    final_url="$(wget --spider -S --header="User-Agent: kibo-installer" "$latest_url" 2>&1 \
+      | awk 'tolower($1) == "location:" { loc = $2 } END { gsub(/\r$/, "", loc); print loc }')"
+  fi
+
+  case "$final_url" in
+    */releases/tag/v*)
+      tag="${final_url##*/releases/tag/}"
+      tag="${tag%%\?*}"
+      tag="${tag%%\#*}"
+      case "$tag" in
+        */* | "")
+          return 1
+          ;;
+        v*)
+          printf '%s\n' "$tag"
+          return 0
+          ;;
+      esac
+      ;;
+  esac
+  return 1
+}
+
 # Parse a GitHub Releases API JSON array from file $1 and print the first
-# published, non-draft, non-prerelease tag starting with "cli/v".
-extract_latest_cli_tag_from_json() {
+# published, non-draft, non-prerelease tag starting with "v" (without '/').
+extract_latest_tag_from_json() {
   json_file="$1"
 
   if need_cmd python3; then
@@ -251,7 +281,7 @@ for rel in data:
     if rel.get("draft") or rel.get("prerelease"):
         continue
     tag = rel.get("tag_name")
-    if isinstance(tag, str) and tag.startswith(prefix):
+    if isinstance(tag, str) and tag.startswith(prefix) and "/" not in tag:
         print(tag)
         break
 PY
@@ -261,7 +291,7 @@ PY
   if need_cmd jq; then
     jq -r --arg prefix "$TAG_PREFIX" '
       if type != "array" then error("expected array") else . end
-      | map(select((.draft | not) and (.prerelease | not) and ((.tag_name // "") | startswith($prefix))))
+      | map(select((.draft | not) and (.prerelease | not) and ((.tag_name // "") | startswith($prefix)) and (((.tag_name // "") | contains("/")) | not)))
       | .[0].tag_name // ""
     ' "$json_file"
     return
@@ -286,7 +316,7 @@ PY
       found = 0
     }
     function flush_release() {
-      if (!found && cur_tag != "" && index(cur_tag, prefix) == 1 && cur_draft == "false" && cur_pre == "false") {
+      if (!found && cur_tag != "" && index(cur_tag, prefix) == 1 && index(cur_tag, "/") == 0 && cur_draft == "false" && cur_pre == "false") {
         print cur_tag
         found = 1
       }
@@ -415,22 +445,19 @@ json_array_is_empty() {
   [ "$stripped" = "[]" ]
 }
 
-# Fallback using GitHub's public Atom feed when the GitHub API is rate-limited.
+# Fallback using GitHub's public Atom feed when /releases/latest and API fail.
 resolve_latest_from_atom() {
   atom_file="$TMP_DIR/releases.atom"
   atom_url="${GITHUB_URL}/${REPO}/releases.atom"
   if ! http_get "$atom_url" "$atom_file" "download" 2>/dev/null; then
     return 1
   fi
-  # Match release tag hrefs like releases/tag/cli%2Fv0.1.0 or releases/tag/cli/v0.1.0
-  # and skip prereleases (containing '-').
+  # Match release tag hrefs like releases/tag/v0.2.0 and skip prereleases ('-').
   awk '
     {
       line = $0
-      while (match(line, /\/releases\/tag\/cli(%2F|\/)v[^"<> \t\r\n]+/)) {
+      while (match(line, /\/releases\/tag\/v[^"<> \t\r\n\/%]+/)) {
         tag = substr(line, RSTART + 14, RLENGTH - 14)
-        gsub(/%2F/, "/", tag)
-        gsub(/%2f/, "/", tag)
         if (index(tag, "-") == 0) {
           print tag
           exit 0
@@ -442,6 +469,12 @@ resolve_latest_from_atom() {
 }
 
 resolve_latest_version() {
+  redirect_tag="$(resolve_latest_from_redirect || true)"
+  if [ -n "$redirect_tag" ]; then
+    normalize_version "$redirect_tag"
+    return 0
+  fi
+
   page=1
   api_failed=0
   while [ "$page" -le 5 ]; do
@@ -452,7 +485,7 @@ resolve_latest_version() {
       break
     fi
 
-    tag="$(extract_latest_cli_tag_from_json "$json_file" 2>/dev/null || true)"
+    tag="$(extract_latest_tag_from_json "$json_file" 2>/dev/null || true)"
     if [ -n "$tag" ]; then
       normalize_version "$tag"
       return 0
@@ -475,7 +508,7 @@ resolve_latest_version() {
     die "Failed to determine the latest ${BINARY_NAME} release from GitHub. Pass --version <ver> (or set GITHUB_TOKEN) and retry."
   fi
 
-  die "No published ${BINARY_NAME} CLI release (tag ${TAG_PREFIX}*) was found in ${REPO}. Check ${GITHUB_URL}/${REPO}/releases or pass --version <ver>."
+  die "No published release (tag ${TAG_PREFIX}*) was found in ${REPO}. Check ${GITHUB_URL}/${REPO}/releases or pass --version <ver>."
 }
 
 compute_sha256() {

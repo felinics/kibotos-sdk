@@ -1,0 +1,355 @@
+name: Release Kibotos SDKs & CLI
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Tag & Version Lockstep
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Extract and verify unified version
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag '${TAG}'. Expected format: vX.Y.Z or vX.Y.Z-prerelease"
+            exit 1
+          fi
+          PRERELEASE="false"
+          if [[ "$VERSION" == *-* ]]; then
+            PRERELEASE="true"
+          fi
+          ./scripts/check-versions.sh "$VERSION"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+
+  build-ts:
+    name: Test & Build TypeScript SDK
+    needs: validate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdks/typescript
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: sdks/typescript/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build package
+        run: pnpm build
+
+      - name: Run tests
+        run: pnpm test
+
+  build-python:
+    name: Test & Build Python SDK
+    needs: validate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdks/python
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies and build tools
+        run: python -m pip install --upgrade pip build "httpx>=0.27" "pydantic>=2.7"
+
+      - name: Run unit tests
+        env:
+          PYTHONPATH: src
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - name: Upload Python build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: sdks/python/dist/*
+          if-no-files-found: error
+
+  test-go:
+    name: Test Go SDK
+    needs: validate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdks/go
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: sdks/go/go.mod
+
+      - name: Run tests with race detector
+        run: go test -race -v ./...
+
+      - name: Run go vet
+        run: go vet ./...
+
+  build-cli:
+    name: Test & Build kibo CLI
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: cli/go.sum
+
+      - name: Run CLI tests with race detector
+        working-directory: cli
+        run: go test -race -v ./... && go vet ./...
+
+      - name: Build cross-platform archives and checksums
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          COMMIT: ${{ github.sha }}
+          OUT_DIR: dist/cli
+        run: ./cli/scripts/build-release.sh
+
+      - name: Verify release archive and installer
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          (cd dist/cli && sha256sum -c SHA256SUMS)
+          TMP_VERIFY="$(mktemp -d)"
+          tar -xzf "dist/cli/kibo_${VERSION}_linux_amd64.tar.gz" -C "$TMP_VERIFY"
+          GOT_VERSION="$("${TMP_VERIFY}/kibo" version -q)"
+          if [[ "$GOT_VERSION" != "$VERSION" ]]; then
+            echo "::error::Built binary reported version '${GOT_VERSION}', expected '${VERSION}'."
+            exit 1
+          fi
+          "${TMP_VERIFY}/kibo" version --json
+          rm -rf "$TMP_VERIFY"
+          ./cli/scripts/test-install.sh
+
+      - name: Upload CLI build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-dist
+          path: dist/cli/*
+          if-no-files-found: error
+
+  publish-npm:
+    name: Publish @kibotos/sdk to npm
+    needs: [validate, build-ts, build-python, test-go, build-cli]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: sdks/typescript
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+          cache: pnpm
+          cache-dependency-path: sdks/typescript/pnpm-lock.yaml
+
+      - name: Upgrade npm for OIDC Trusted Publishing
+        run: npm install -g npm@latest
+
+      - name: Install dependencies and build
+        run: pnpm install --frozen-lockfile && pnpm build
+
+      - name: Publish @kibotos/sdk to npm (OIDC Trusted Publishing)
+        env:
+          IS_PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+        run: |
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            npm publish --provenance --access public --tag next
+          else
+            npm publish --provenance --access public
+          fi
+
+  publish-pypi:
+    name: Publish kibotos to PyPI
+    needs: [validate, build-ts, build-python, test-go, build-cli]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download Python build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: sdks/python/dist
+
+      - name: Publish to PyPI (OIDC Trusted Publishing)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: sdks/python/dist/
+
+  publish-go:
+    name: Tag & Index Go SDK Module
+    needs: [validate, build-ts, build-python, test-go, build-cli]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ensure Go submodule mirror tag (sdks/go/vX.Y.Z)
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          # Go requires a <subdir>/vX.Y.Z tag for modules located under a subdirectory
+          # (github.com/felinics/kibotos-sdk/sdks/go). This lightweight tag mirrors
+          # the unified vX.Y.Z release commit without creating a second GitHub Release.
+          GO_TAG="sdks/go/v${VERSION}"
+          EXISTING_SHA="$(git ls-remote origin "refs/tags/${GO_TAG}" | awk '{print $1}')"
+          if [ -n "$EXISTING_SHA" ] && [ "$EXISTING_SHA" = "$TARGET_SHA" ]; then
+            echo "Tag ${GO_TAG} already points to ${TARGET_SHA}."
+          else
+            git tag -f "$GO_TAG" "$TARGET_SHA"
+            git push origin "refs/tags/${GO_TAG}"
+          fi
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: sdks/go/go.mod
+
+      - name: Trigger proxy.golang.org indexing
+        working-directory: sdks/go
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          GOPROXY=https://proxy.golang.org go list -m "github.com/felinics/kibotos-sdk/sdks/go@v${VERSION}" || true
+
+  github-release:
+    name: Create Unified GitHub Release
+    needs: [validate, publish-npm, publish-pypi, publish-go]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download CLI build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: cli-dist
+          path: release-assets
+
+      - name: Download Python build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: release-assets
+
+      - name: Regenerate SHA256SUMS for all release assets
+        run: |
+          (
+            cd release-assets
+            rm -f SHA256SUMS
+            LC_ALL=C sha256sum kibo_* kibotos-* | LC_ALL=C sort -k2 > SHA256SUMS
+            cat SHA256SUMS
+          )
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "v${{ needs.validate.outputs.version }}"
+          prerelease: ${{ needs.validate.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.validate.outputs.prerelease == 'true' && 'false' || 'true' }}
+          files: release-assets/*
+          generate_release_notes: true
+          body: |
+            ### Install `kibo` CLI (macOS & Linux)
+
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version ${{ needs.validate.outputs.version }}
+            ```
+
+            Windows `.zip` archives and `SHA256SUMS` are attached below.
+
+            ### Install SDKs (`v${{ needs.validate.outputs.version }}`)
+
+            - **TypeScript / JavaScript**: `npm install @kibotos/sdk@${{ needs.validate.outputs.version }}`
+            - **Python**: `pip install kibotos==${{ needs.validate.outputs.version }}`
+            - **Go**: `go get github.com/felinics/kibotos-sdk/sdks/go@v${{ needs.validate.outputs.version }}`
+
+  notify-docs:
+    name: Notify Docs Sync (${{ matrix.sdk }})
+    needs: [validate, github-release]
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [typescript, python, go, cli]
+    uses: ./.github/workflows/_notify-docs.yml
+    with:
+      sdk: ${{ matrix.sdk }}
+      version: ${{ needs.validate.outputs.version }}
+      tag: ${{ needs.validate.outputs.tag }}
+    secrets: inherit

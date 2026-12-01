@@ -10,7 +10,7 @@ import type { KibotosClientOptions, RequestOptions } from './types';
 export const DEFAULT_BASE_URL = 'https://api.kibo.to/v1';
 export const DEFAULT_MAX_RETRIES = 3;
 export const DEFAULT_TIMEOUT_MS = 30_000;
-export const SDK_VERSION = '0.1.0';
+export const SDK_VERSION = '0.2.0';
 
 const INITIAL_RETRY_DELAY_MS = 500;
 const MAX_RETRY_DELAY_MS = 8_000;
