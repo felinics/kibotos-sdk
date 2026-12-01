@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   publish:
-    name: Test & Release kibo CLI
+    name: Test, Build & Release kibo CLI
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -21,13 +21,22 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Extract version from tag
+      - name: Extract and validate version from tag
         id: meta
         run: |
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#cli/v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid CLI release tag '${TAG}'. Expected format: cli/vX.Y.Z or cli/vX.Y.Z-prerelease"
+            exit 1
+          fi
+          PRERELEASE="false"
+          if [[ "$VERSION" == *-* ]]; then
+            PRERELEASE="true"
+          fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -39,14 +48,44 @@ jobs:
         working-directory: cli
         run: go test -race -v ./... && go vet ./...
 
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
-        with:
-          distribution: goreleaser
-          version: "~> v2"
-          args: release --clean
+      - name: Build cross-platform archives and checksums
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          COMMIT: ${{ github.sha }}
+          OUT_DIR: dist/cli
+        run: ./cli/scripts/build-release.sh
+
+      - name: Verify release archive and checksums
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          (cd dist/cli && sha256sum -c SHA256SUMS)
+          TMP_VERIFY="$(mktemp -d)"
+          tar -xzf "dist/cli/kibo_${VERSION}_linux_amd64.tar.gz" -C "$TMP_VERIFY"
+          GOT_VERSION="$("${TMP_VERIFY}/kibo" version -q)"
+          if [[ "$GOT_VERSION" != "$VERSION" ]]; then
+            echo "::error::Built binary reported version '${GOT_VERSION}', expected '${VERSION}'."
+            exit 1
+          fi
+          "${TMP_VERIFY}/kibo" version --json
+          rm -rf "$TMP_VERIFY"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "kibo v${{ steps.meta.outputs.version }}"
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          make_latest: ${{ steps.meta.outputs.prerelease == 'true' && 'false' || 'true' }}
+          files: dist/cli/*
+          generate_release_notes: true
+          body: |
+            ### Quick Install (macOS & Linux)
+
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version ${{ steps.meta.outputs.version }}
+            ```
+
+            Verify downloads against `SHA256SUMS`. Windows `.zip` archives are attached below.
 
   notify-docs:
     name: Notify Docs Sync

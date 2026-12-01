@@ -4,7 +4,31 @@
 
 ## Installation
 
-Build from source (requires Go 1.24+):
+### Quick Install (macOS & Linux)
+
+Download and verify the latest prebuilt `kibo` release from [GitHub Releases](https://github.com/felinics/kibotos-sdk/releases):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh
+```
+
+By default, `kibo` is installed to `~/.local/bin` (or `/usr/local/bin` when run as root). Re-run the command to upgrade, or customize the version and install directory:
+
+```bash
+# Pin a specific version
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.1.0
+
+# Install to a custom directory
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --dir /usr/local/bin
+```
+
+### Download a Pre-Built Archive (macOS, Linux & Windows)
+
+Pre-built archives (`linux`, `darwin`, `windows` for `amd64` and `arm64`) with `SHA256SUMS` are published on [GitHub Releases](https://github.com/felinics/kibotos-sdk/releases) under tags `cli/v*`. Download the archive for your platform, verify its checksum, and place `kibo` (or `kibo.exe`) on your `PATH`.
+
+### Build from Source (Development)
+
+Requires Go 1.24+:
 
 ```bash
 cd cli

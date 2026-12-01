@@ -7,11 +7,29 @@ description: Install kibo, run your first commands, and learn global flags, JSON
 
 ## Installation
 
-### Download a Pre-Built Binary
+### Quick Install (macOS & Linux)
+
+Install the latest pre-built `kibo` binary from [GitHub Releases](https://github.com/felinics/kibotos-sdk/releases) with automatic `SHA256SUMS` verification:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh
+```
+
+The script installs `kibo` to `~/.local/bin` (or `/usr/local/bin` when run as root). Re-run it to upgrade, or customize the version and destination directory:
+
+```bash
+# Pin a specific version
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.1.0
+
+# Install to a custom directory
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --dir /usr/local/bin
+```
+
+### Download a Pre-Built Binary (Manual & Windows)
 
 Pre-built archives (`linux`, `darwin`, `windows` for `amd64` and `arm64`) with `SHA256SUMS` are published on [GitHub Releases](https://github.com/felinics/kibotos-sdk/releases) under tags `cli/v*`.
 
-Download and unpack the archive for your platform, then place `kibo` on your `PATH`:
+Download and unpack the archive for your platform (`.tar.gz` on macOS/Linux, `.zip` on Windows), verify it against `SHA256SUMS`, and place `kibo` on your `PATH`:
 
 ```bash
 tar -xzf kibo_<version>_<os>_<arch>.tar.gz

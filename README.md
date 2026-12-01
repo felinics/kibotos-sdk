@@ -52,11 +52,13 @@ Please install the `use-kibo` agent skill from https://github.com/felinics/kibot
 
 ### Install and use `kibo` manually
 
-Install `kibo` with Go (or download a prebuilt binary from [GitHub Releases](https://github.com/felinics/kibotos-sdk/releases)):
+Install the prebuilt `kibo` binary on macOS or Linux (downloads from [GitHub Releases](https://github.com/felinics/kibotos-sdk/releases) and verifies `SHA256SUMS`):
 
 ```bash
-go install github.com/felinics/kibotos-sdk/cli/cmd/kibo@latest
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh
 ```
+
+To pin a version or choose a custom directory, pass `--version <ver>` or `--dir <path>` via `sh -s --`. Windows `.zip` archives and manual downloads are available on [GitHub Releases](https://github.com/felinics/kibotos-sdk/releases).
 
 Sign in to your Kibotos account (opens a browser authorization flow and saves a local profile) and spin up your first workspace:
 

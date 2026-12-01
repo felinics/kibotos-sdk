@@ -61,6 +61,16 @@ jobs:
       - name: Build kibo binary
         run: go build -o /tmp/kibo ./cmd/kibo && /tmp/kibo version
 
+      - name: Package cross-platform release archives
+        working-directory: .
+        run: |
+          VERSION="0.0.0-ci" OUT_DIR="/tmp/kibo-dist" ./cli/scripts/build-release.sh
+          (cd /tmp/kibo-dist && sha256sum -c SHA256SUMS)
+
+      - name: Test install.sh
+        working-directory: .
+        run: ./cli/scripts/test-install.sh
+
   typescript-sdk:
     name: TypeScript SDK
     runs-on: ubuntu-latest
