@@ -268,10 +268,15 @@ jobs:
           # the unified vX.Y.Z release commit without creating a second GitHub Release.
           GO_TAG="sdks/go/v${VERSION}"
           EXISTING_SHA="$(git ls-remote origin "refs/tags/${GO_TAG}" | awk '{print $1}')"
-          if [ -n "$EXISTING_SHA" ] && [ "$EXISTING_SHA" = "$TARGET_SHA" ]; then
-            echo "Tag ${GO_TAG} already points to ${TARGET_SHA}."
+          if [ -n "$EXISTING_SHA" ]; then
+            if [ "$EXISTING_SHA" = "$TARGET_SHA" ] || git diff --quiet "${EXISTING_SHA}" "${TARGET_SHA}" -- sdks/go; then
+              echo "Tag ${GO_TAG} already exists at ${EXISTING_SHA} with identical sdks/go/ contents; preserving immutable Go module tag."
+            else
+              echo "::error::Tag ${GO_TAG} already exists at ${EXISTING_SHA} with different sdks/go/ contents than ${TARGET_SHA}."
+              exit 1
+            fi
           else
-            git tag -f "$GO_TAG" "$TARGET_SHA"
+            git tag "$GO_TAG" "$TARGET_SHA"
             git push origin "refs/tags/${GO_TAG}"
           fi
 
