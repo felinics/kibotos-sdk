@@ -199,51 +199,67 @@ verify_installed_binary() {
   fi
 }
 
+run_checked() {
+  local label="$1"
+  shift
+  local log_file="${WORK_DIR}/last-test.log"
+  if ! "$@" >"$log_file" 2>&1; then
+    echo "FAIL: ${label}" >&2
+    cat "$log_file" >&2
+    exit 1
+  fi
+}
+
 # Test A: Latest release discovery via GitHub API (pretty JSON, skips SDK/prerelease/draft)
 DIR_A="${WORK_DIR}/bin-a"
-KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
-KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-pretty" \
-  sh "$INSTALL_SCRIPT" --dir "$DIR_A" >/dev/null 2>&1
+run_checked "Test A (GitHub API)" env \
+  KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
+  KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-pretty" \
+  sh "$INSTALL_SCRIPT" --dir "$DIR_A"
 verify_installed_binary "${DIR_A}/kibo"
 echo "PASS: latest release discovery via GitHub API (skips SDKs, prereleases, drafts)"
 
 # Test B: Pure POSIX awk fallback (no python3 / jq in PATH) on BOTH pretty and minified JSON
 SHIM_BIN="${WORK_DIR}/shim-bin"
 mkdir -p "$SHIM_BIN"
-for tool in sh awk sed grep tr tar cp mv rm mkdir mktemp chmod find head uname id basename cat curl wget sha256sum shasum openssl sysctl; do
+for tool in sh awk sed grep tr tar gzip gunzip cp mv rm mkdir mktemp chmod find head uname id basename cat curl wget sha256sum shasum openssl sysctl; do
   if p="$(command -v "$tool" 2>/dev/null)"; then
     ln -sf "$p" "${SHIM_BIN}/${tool}"
   fi
 done
 
 DIR_B1="${WORK_DIR}/bin-b1"
-PATH="$SHIM_BIN" \
-KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
-KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-pretty" \
-  sh "$INSTALL_SCRIPT" --dir "$DIR_B1" >/dev/null 2>&1
+run_checked "Test B1 (awk pretty JSON)" env \
+  PATH="$SHIM_BIN" \
+  KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
+  KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-pretty" \
+  sh "$INSTALL_SCRIPT" --dir "$DIR_B1"
 verify_installed_binary "${DIR_B1}/kibo"
 echo "PASS: pure POSIX awk JSON parser (pretty JSON, without python3/jq)"
 
 DIR_B2="${WORK_DIR}/bin-b2"
-PATH="$SHIM_BIN" \
-KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
-KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-minified" \
-  sh "$INSTALL_SCRIPT" --dir "$DIR_B2" >/dev/null 2>&1
+run_checked "Test B2 (awk minified JSON)" env \
+  PATH="$SHIM_BIN" \
+  KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
+  KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-minified" \
+  sh "$INSTALL_SCRIPT" --dir "$DIR_B2"
 verify_installed_binary "${DIR_B2}/kibo"
 echo "PASS: pure POSIX awk JSON parser (minified JSON, without python3/jq)"
 
 # Test C: Atom feed fallback when GitHub API returns 403 rate-limit
 DIR_C="${WORK_DIR}/bin-c"
-KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
-KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-ratelimit" \
-  sh "$INSTALL_SCRIPT" --dir "$DIR_C" >/dev/null 2>&1
+run_checked "Test C (Atom fallback)" env \
+  KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
+  KIBO_INSTALL_GITHUB_API_URL="${BASE_URL}/api-ratelimit" \
+  sh "$INSTALL_SCRIPT" --dir "$DIR_C"
 verify_installed_binary "${DIR_C}/kibo"
 echo "PASS: releases.atom fallback on GitHub API rate limit"
 
 # Test D: Explicit pinned versions (0.9.1, v0.9.1, cli/v0.9.1) + piped `sh -s --`
 DIR_D="${WORK_DIR}/bin-d"
-cat "$INSTALL_SCRIPT" | KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
-  sh -s -- --version "cli/v${VERSION}" --dir "$DIR_D" >/dev/null 2>&1
+run_checked "Test D (piped explicit version)" bash -c \
+  'cat "$1" | KIBO_INSTALL_GITHUB_URL="$2" sh -s -- --version "cli/v$3" --dir "$4"' _ \
+  "$INSTALL_SCRIPT" "$BASE_URL" "$VERSION" "$DIR_D"
 verify_installed_binary "${DIR_D}/kibo"
 echo "PASS: piped execution with explicit --version cli/v${VERSION}"
 

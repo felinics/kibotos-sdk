@@ -32,6 +32,7 @@ LDFLAGS="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=
 
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kibo-release.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT INT TERM

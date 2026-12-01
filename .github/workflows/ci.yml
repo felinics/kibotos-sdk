@@ -64,8 +64,9 @@ jobs:
       - name: Package cross-platform release archives
         working-directory: .
         run: |
-          VERSION="0.0.0-ci" OUT_DIR="/tmp/kibo-dist" ./cli/scripts/build-release.sh
-          (cd /tmp/kibo-dist && sha256sum -c SHA256SUMS)
+          VERSION="0.0.0-ci" OUT_DIR="dist/cli" ./cli/scripts/build-release.sh
+          (cd dist/cli && sha256sum -c SHA256SUMS)
+          rm -rf dist/cli
 
       - name: Test install.sh
         working-directory: .

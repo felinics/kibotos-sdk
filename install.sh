@@ -427,7 +427,7 @@ resolve_latest_from_atom() {
   awk '
     {
       line = $0
-      while (match(line, /\/releases\/tag\/cli(%2F|\/)v[^"<>[:space:]]+/)) {
+      while (match(line, /\/releases\/tag\/cli(%2F|\/)v[^"<> \t\r\n]+/)) {
         tag = substr(line, RSTART + 14, RLENGTH - 14)
         gsub(/%2F/, "/", tag)
         gsub(/%2f/, "/", tag)
