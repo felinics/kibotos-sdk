@@ -14,7 +14,8 @@ Pre-built archives (`linux`, `darwin`, `windows` for `amd64` and `arm64`) with `
 Download and unpack the archive for your platform, then place `kibo` on your `PATH`:
 
 ```bash
-tar -xzf kibo_<version>_<os>_<arch>.tar.gz
+# Set KIBO_ARCHIVE to the downloaded archive path.
+tar -xzf "$KIBO_ARCHIVE"
 sudo mv kibo /usr/local/bin/kibo
 kibo --version
 ```
@@ -71,19 +72,20 @@ kibo ws delete devbox
 | `kibo volume` | `vol`, `volumes` | `list`, `get`, `create`, `update`, `resize`, `delete`, `wait` |
 | `kibo exposure` | `exp`, `exposures` | `list`, `get`, `create`, `revoke` |
 | `kibo zone` | `zones` | `list` |
-| `kibo template` | `tpl`, `templates` | `list`, `get`, `revisions`, `revision` |
+| `kibo registry` | — | `credential` (aliases `credentials`, `cred`) |
+| `kibo template` | `tpl`, `templates` | `list`, `get`, `revisions`, `revision`, `register`, `delete`, `revision register/delete`, `tag set/delete` |
 | `kibo exec` | — | Run a command, stream output, or open a login shell with `-it` |
 | `kibo shell` | — | Open a login shell, with `--start` for a stopped workspace |
 | `kibo cp` | — | Copy a local file to or from a workspace |
 | `kibo open` | — | Reuse or create a temporary HTTPS exposure, then open or print its URL |
 | `kibo files` | — | `ls`, `stat`, `get`, `put`, `mkdir`, `mv`, `rm` |
 | `kibo tunnel` | — | Forward a local TCP listener to a guest port or Unix socket |
-| `kibo pack` | `packs` | `list`, `get` |
+| `kibo pack` | `packs` | `list`, `get`, `revision` |
 | `kibo egress` | `egresses` | `list`, `get`, `create`, `update`, `delete` |
 | `kibo resolver` | `resolvers` | `list`, `get`, `create`, `update`, `delete` |
 | `kibo version` | `kibo --version`, `kibo -v` | Print CLI version, Go SDK version, Go runtime, and platform. Use `-q` for just the CLI version |
 
-[Workspaces](workspaces) · [Exec, files, and tunnels](exec-files-and-tunnels) · [Packs and networking](packs-and-networking)
+[Templates, registry, and zones](templates-and-zones) · [Workspaces](workspaces) · [Exec, files, and tunnels](exec-files-and-tunnels) · [Packs and networking](packs-and-networking)
 
 ## Global Flags
 

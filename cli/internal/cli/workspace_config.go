@@ -202,26 +202,13 @@ func (a *App) confirmVolumeRemoval(ws *kibotos.Workspace, restart bool, question
 	return nil
 }
 
-func validatePacks(packs []string) error {
-	if len(packs) > 4 {
-		return usageError("a workspace can bind at most four Packs")
-	}
-	seen := make(map[string]bool, len(packs))
-	for _, pack := range packs {
-		if strings.TrimSpace(pack) == "" || seen[pack] {
-			return usageError("Pack IDs must be nonempty and unique")
-		}
-		seen[pack] = true
-	}
-	return nil
-}
-
 func splitPackCSV(value string) []string {
 	return strings.FieldsFunc(value, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 }
 
 func validatePackCSV(value string) error {
-	return validatePacks(splitPackCSV(value))
+	_, err := parsePackSelectors(splitPackCSV(value))
+	return err
 }
 
 func (a *App) newWorkspaceResizeCmd() *cobra.Command {

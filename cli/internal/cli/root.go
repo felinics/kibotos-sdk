@@ -130,6 +130,7 @@ func NewRootCommand(opts Options) *cobra.Command {
 		app.newProfileCmd(),
 		app.newZoneCmd(),
 		app.newTemplateCmd(),
+		app.newRegistryCmd(),
 		app.newWorkspaceCmd(),
 		app.newDesktopCmd(),
 		app.newVolumeCmd(),
@@ -171,11 +172,14 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 	root := NewRootCommand(opts)
 	root.SetArgs(args)
 
-	if err := root.ExecuteContext(ctx); err != nil {
+	if cmd, err := root.ExecuteContextC(ctx); err != nil {
 		if status, ok := err.(processStatus); ok {
 			return int(status)
 		}
 		code, detail := classifyError(err)
+		if code == ExitUsage && detail.Hint == "" && cmd != nil {
+			detail.Hint = fmt.Sprintf("Run `%s --help` for accepted arguments and flags.", cmd.CommandPath())
+		}
 		if argsWantJSON(args, envLookup) {
 			p := &output.Printer{Out: opts.Stdout, Err: opts.Stderr, Format: output.FormatJSON}
 			p.ErrorJSON(jsonErrorEnvelope{Error: detail})

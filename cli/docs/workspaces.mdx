@@ -26,7 +26,8 @@ kibo workspace create \
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
 | `-t`, `--template <id>` | Yes (prompted in TTY) | — | Template ID (also accepts `template@revision`). |
-| `--revision <rev>` | No | template default | Specific template revision ID. |
+| `--template-tag <tag>` | No | template default | Select the revision bound to this tag at creation. Mutually exclusive with any revision selector. |
+| `--template-revision <rev>`, `--revision <rev>` | No | template default | Specific template revision ID. |
 | `-n`, `--name <name>` | No | — | Human-readable workspace name. |
 | `-z`, `--zone <zone>` | No | org default zone | Target zone ID. |
 | `--vcpus <n>` | No | template default | vCPU count override. |
@@ -34,7 +35,7 @@ kibo workspace create \
 | `--disk <size>` | No | template default | Root disk size (`20Gi`, `20480`; bare integer is MiB). |
 | `--network <mode>` | No | API default | Outbound network mode: `public_internet` or `deny_all`. Add allow, deny, egress, and resolver rules after creation with [`kibo ws network`](packs-and-networking#referencing-networking-resources). |
 | `--volume <vol_id:/path>` | No | — | Repeat for multiple bindings. A single legacy volume ID or name can be paired with `--mount-path`. |
-| `--pack <pack_id>` | No | — | Bind a Pack. Repeat for up to four unique IDs. |
+| `--pack <pack_id>` | No | — | Use `id` to follow latest, `id:tag` to follow a named tag, or `id@revision` to pin. Repeat for up to four unique IDs. |
 | `--desktop` | No | `false` | Attach a Pack that provides `desktop.v1` and show the Desktop URL in human output. The Pack counts toward the four-Pack limit. |
 | `--open` | No | `false` | Open the Desktop URL when the new workspace is available. Requires `--desktop`. |
 | `--console-url <url>` | No | resolved console URL | Override the HTTP or HTTPS base URL for the Desktop link. |
@@ -74,13 +75,23 @@ When neither `--limit` nor `--page-token` is provided, `kibo workspace list` aut
 kibo ws list --status available --zone global-1 --label team=ml
 
 # Fetch a single page in JSON
-kibo ws list --limit 20 --page-token <token> --json
+kibo ws list --limit 20 --page-token "$PAGE_TOKEN" --json
 
 # Inspect a specific workspace
 kibo ws get wks_01j9...
 ```
 
 Valid `--status` values: `creating`, `available`, `stopping`, `stopped`, `starting`, `deleting`, `failed`, `unknown`.
+
+### Guest and storage observations
+
+```bash
+kibo workspace list --guest-condition unresponsive --no-input --json
+kibo workspace get "$WS_ID" --no-input --json |
+  jq '{last_stop, storage_observations, guest_observation, packs}'
+```
+
+Use `--guest-condition responding` or `unresponsive` to filter by guest health independently of workspace lifecycle status. When present, `last_stop` records the cause, durability, and message. Storage observations identify the writable layer or the affected volume ID. Guest observations summarize responsiveness, memory condition and kill count, the default account, process limits, and tmpfs usage. On `storage_full`, free space on the reported filesystem or grow the corresponding root disk or volume.
 
 ## Update Name and Labels
 
@@ -184,10 +195,11 @@ kibo ws metrics wks_123 --start 2026-11-16T10:00:00Z --end 2026-11-16T11:00:00Z 
 
 ## Manage Pack bindings
 
-Run `kibo ws packs set` without arguments to choose a workspace, see the available Pack IDs, and enter up to four unique IDs separated by commas or spaces. Leave the field blank or pass only a workspace to clear the list. Add or remove one binding with `kibo ws pack add` and `kibo ws pack remove`. A terminal can pick a Pack available in the workspace zone for add or choose among bound Packs for remove. Adding an existing binding or removing an absent one does nothing.
+Run `kibo ws packs set` without arguments to choose a workspace, see the available Pack IDs, and enter up to four unique IDs separated by commas or spaces. Leave the field blank or pass only a workspace to clear the list. Add or remove one binding with `kibo ws pack add` and `kibo ws pack remove`. A terminal can pick a Pack available in the workspace zone for add or choose among bound Packs for remove. An add or remove preserves the other bindings and their tag or revision. To change the selector for an already-bound ID, use `packs set`. Workspace details show a tagged binding as `id:tag (resolved_revision)` and a pin as `id@revision`.
 
 ```bash
-kibo ws packs set wks_123 node-22 kibotos-desktop-env --no-input --json
+kibo ws create --template "$TEMPLATE_ID" --template-tag stable --pack node-22:lts --no-input --json
+kibo ws packs set wks_123 node-22:lts python-3.12@r2 kibotos-desktop-env --no-input --json
 kibo ws packs set wks_123 --no-input --json # Clear the list
 kibo ws pack add wks_123 node-22 --restart --no-input --json
 kibo ws pack remove wks_123 node-22 --no-input --json
