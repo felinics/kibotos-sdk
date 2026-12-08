@@ -1,5 +1,28 @@
 components:
   schemas:
+    WorkspacePackSelectorInput:
+      oneOf:
+        - minLength: 1
+          type: string
+        - additionalProperties: false
+          description: Use a string ID to follow latest, or an object with id and an optional tag or revision.
+          not:
+            required:
+              - tag
+              - revision
+          properties:
+            id:
+              minLength: 1
+              type: string
+            revision:
+              minLength: 1
+              type: string
+            tag:
+              minLength: 1
+              type: string
+          required:
+            - id
+          type: object
     openapi.APIError:
       properties:
         code:
@@ -23,6 +46,9 @@ components:
       type: object
     openapi.CreateEgressRequest:
       properties:
+        icmp_enabled:
+          description: ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+          type: boolean
         labels:
           additionalProperties:
             type: string
@@ -33,14 +59,20 @@ components:
         protocol:
           enum:
             - socks5
+            - wireguard
+            - shadowsocks
           example: socks5
           type: string
+        shadowsocks:
+          $ref: '#/components/schemas/openapi.EgressShadowsocksInput'
         socks5:
           $ref: '#/components/schemas/openapi.EgressSocks5Input'
         udp_enabled:
-          description: UDPEnabled Lets a udp resolver send its queries through this egress.
+          description: UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
           example: true
           type: boolean
+        wireguard:
+          $ref: '#/components/schemas/openapi.EgressWireGuardInput'
         zone:
           example: global-1
           type: string
@@ -53,6 +85,16 @@ components:
         ttl_seconds:
           example: 3600
           type: integer
+      type: object
+    openapi.CreateRegistryCredentialRequest:
+      properties:
+        lifetime_seconds:
+          default: 3600
+          maximum: 3600
+          minimum: 60
+          type: integer
+        zone:
+          type: string
       type: object
     openapi.CreateResolverRequest:
       properties:
@@ -83,6 +125,121 @@ components:
           example: global-1
           type: string
       type: object
+    openapi.CreateTemplateRequest:
+      properties:
+        description:
+          maxLength: 1024
+          minLength: 1
+          type: string
+        digest:
+          pattern: ^sha256:[0-9a-f]{64}$
+          type: string
+        display_name:
+          maxLength: 63
+          minLength: 1
+          type: string
+        repository:
+          minLength: 1
+          type: string
+        shell:
+          type: string
+        tags:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        user:
+          type: string
+        zone:
+          type: string
+      required:
+        - description
+        - digest
+        - display_name
+        - repository
+      type: object
+    openapi.CreateTemplateResponse:
+      properties:
+        created_at:
+          type:
+            - string
+            - "null"
+        default_revision:
+          example: r42
+          type:
+            - string
+            - "null"
+        description:
+          type:
+            - string
+            - "null"
+        display_name:
+          example: Python 3.12
+          type: string
+        id:
+          example: python-3.12
+          type: string
+        latest_revision:
+          anyOf:
+            - $ref: '#/components/schemas/openapi.LatestTemplateRevision'
+            - type: "null"
+        owner:
+          enum:
+            - platform
+            - organization
+          example: platform
+          type: string
+        revision:
+          $ref: '#/components/schemas/openapi.TemplateRevision'
+        tags:
+          additionalProperties:
+            type: string
+          type: object
+        updated_at:
+          type:
+            - string
+            - "null"
+        zone:
+          type:
+            - string
+            - "null"
+        zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - revision
+        - tags
+        - zone
+      type: object
+    openapi.CreateTemplateRevisionRequest:
+      properties:
+        description:
+          maxLength: 1024
+          type: string
+        digest:
+          pattern: ^sha256:[0-9a-f]{64}$
+          type: string
+        display_name:
+          maxLength: 63
+          type: string
+        repository:
+          minLength: 1
+          type: string
+        shell:
+          type: string
+        tags:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        user:
+          type: string
+      required:
+        - digest
+        - repository
+      type: object
     openapi.CreateVolumeRequest:
       properties:
         labels:
@@ -112,7 +269,7 @@ components:
           $ref: '#/components/schemas/openapi.WorkspaceNetworkInput'
         packs:
           items:
-            type: string
+            $ref: '#/components/schemas/WorkspacePackSelectorInput'
           maxItems: 4
           type: array
           uniqueItems: false
@@ -132,11 +289,16 @@ components:
         zone:
           example: global-1
           type: string
+      required:
+        - template
       type: object
     openapi.Egress:
       properties:
         created_at:
           type: string
+        icmp_enabled:
+          description: ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+          type: boolean
         id:
           example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
           type: string
@@ -152,23 +314,31 @@ components:
         protocol:
           enum:
             - socks5
+            - wireguard
+            - shadowsocks
           example: socks5
           type: string
         revision:
           description: Revision Increases by one each time the configuration is replaced.
           example: 1
           type: integer
+        shadowsocks:
+          $ref: '#/components/schemas/openapi.EgressShadowsocks'
         socks5:
           $ref: '#/components/schemas/openapi.EgressSocks5'
         udp_enabled:
-          description: UDPEnabled Lets a udp resolver send its queries through this egress.
+          description: UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
           example: true
           type: boolean
         updated_at:
           type: string
+        wireguard:
+          $ref: '#/components/schemas/openapi.EgressWireGuard'
         zone:
           example: global-1
           type: string
+      required:
+        - icmp_enabled
       type: object
     openapi.EgressPage:
       properties:
@@ -186,6 +356,40 @@ components:
             type: string
           type: array
           uniqueItems: false
+      type: object
+    openapi.EgressShadowsocks:
+      properties:
+        address:
+          type: string
+        method:
+          enum:
+            - 2022-blake3-aes-128-gcm
+            - 2022-blake3-aes-256-gcm
+            - 2022-blake3-chacha20-poly1305
+          type: string
+      required:
+        - address
+        - method
+      type: object
+    openapi.EgressShadowsocksInput:
+      properties:
+        address:
+          type: string
+        method:
+          enum:
+            - 2022-blake3-aes-128-gcm
+            - 2022-blake3-aes-256-gcm
+            - 2022-blake3-chacha20-poly1305
+          type: string
+        password:
+          description: Password Standard base64 user key, optionally preceded by up to three colon-separated identity keys for AES methods.
+          format: password
+          type: string
+          writeOnly: true
+      required:
+        - address
+        - method
+        - password
       type: object
     openapi.EgressSocks5:
       properties:
@@ -256,6 +460,61 @@ components:
             - string
             - "null"
       type: object
+    openapi.EgressWireGuard:
+      properties:
+        addresses:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        endpoint:
+          type: string
+        mtu:
+          type: integer
+        peer_public_key:
+          description: PeerPublicKey The endpoint's public key, in standard base64.
+          type: string
+        public_key:
+          description: PublicKey The client public key derived by the server, in standard base64.
+          type: string
+      required:
+        - addresses
+        - endpoint
+        - mtu
+        - peer_public_key
+        - public_key
+      type: object
+    openapi.EgressWireGuardInput:
+      properties:
+        addresses:
+          description: Addresses Tunnel client IPs, one per address family, without prefix lengths.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        endpoint:
+          type: string
+        mtu:
+          description: MTU Accepts 1280 to 1420. Zero or omission selects 1420.
+          type: integer
+        peer_public_key:
+          type: string
+        preshared_key:
+          format: password
+          type:
+            - string
+            - "null"
+          writeOnly: true
+        private_key:
+          format: password
+          type: string
+          writeOnly: true
+      required:
+        - addresses
+        - endpoint
+        - peer_public_key
+        - private_key
+      type: object
     openapi.ErrorResponse:
       properties:
         error:
@@ -289,8 +548,9 @@ components:
             - string
             - "null"
         timeout_seconds:
-          description: TimeoutSeconds defaults to 30. Synchronous JSON responses accept at most 600; use the event stream or the WebSocket channel for longer runs.
+          description: TimeoutSeconds defaults to 30. Synchronous JSON responses accept at most 600 and streaming event-stream responses accept at most 3600; use the WebSocket channel for longer runs.
           example: 60
+          maximum: 3600
           minimum: 1
           type: integer
         user:
@@ -440,6 +700,152 @@ components:
           example: 1024
           type: integer
       type: object
+    openapi.GuestDefaultAccount:
+      properties:
+        available:
+          type: boolean
+        name:
+          type: string
+        unavailable_reason:
+          enum:
+            - not_found
+            - lookup_failed
+            - privileged
+            - no_home
+            - null
+          type:
+            - string
+            - "null"
+      required:
+        - available
+        - name
+        - unavailable_reason
+      type: object
+    openapi.GuestMemoryKill:
+      properties:
+        anon_bytes:
+          type: integer
+        command:
+          type: string
+        full_stall_permille:
+          type: integer
+        killed_at:
+          format: date-time
+          type: string
+        pid:
+          type: integer
+        process_count:
+          type: integer
+        rss_bytes:
+          type: integer
+        saturated_for_ms:
+          type: integer
+        window_ms:
+          type: integer
+      required:
+        - anon_bytes
+        - command
+        - full_stall_permille
+        - killed_at
+        - pid
+        - process_count
+        - rss_bytes
+        - saturated_for_ms
+        - window_ms
+      type: object
+    openapi.GuestObservation:
+      properties:
+        condition:
+          enum:
+            - responding
+            - unresponsive
+          type: string
+        default_account:
+          anyOf:
+            - $ref: '#/components/schemas/openapi.GuestDefaultAccount'
+            - type: "null"
+        error:
+          type:
+            - string
+            - "null"
+        latest_memory_kill:
+          anyOf:
+            - $ref: '#/components/schemas/openapi.GuestMemoryKill'
+            - type: "null"
+        memory_condition:
+          enum:
+            - normal
+            - saturated
+            - null
+          type:
+            - string
+            - "null"
+        memory_kill_count:
+          type: integer
+        memory_saturated_since:
+          format: date-time
+          type:
+            - string
+            - "null"
+        observed_at:
+          format: date-time
+          type: string
+        process_limits:
+          anyOf:
+            - $ref: '#/components/schemas/openapi.GuestProcessLimits'
+            - type: "null"
+        tmpfs:
+          items:
+            $ref: '#/components/schemas/openapi.GuestTmpfsUsage'
+          type: array
+          uniqueItems: false
+        unresponsive_since:
+          format: date-time
+          type:
+            - string
+            - "null"
+      required:
+        - condition
+        - default_account
+        - error
+        - latest_memory_kill
+        - memory_condition
+        - memory_kill_count
+        - memory_saturated_since
+        - observed_at
+        - process_limits
+        - tmpfs
+        - unresponsive_since
+      type: object
+    openapi.GuestProcessLimits:
+      properties:
+        guest_oom_kills:
+          type: integer
+        managed_oom_kills:
+          type: integer
+        managed_task_limit_hits:
+          type: integer
+        session_task_limit_hits:
+          type: integer
+      required:
+        - guest_oom_kills
+        - managed_oom_kills
+        - managed_task_limit_hits
+        - session_task_limit_hits
+      type: object
+    openapi.GuestTmpfsUsage:
+      properties:
+        path:
+          type: string
+        size_bytes:
+          type: integer
+        used_bytes:
+          type: integer
+      required:
+        - path
+        - size_bytes
+        - used_bytes
+      type: object
     openapi.LatestTemplateRevision:
       properties:
         id:
@@ -518,6 +924,11 @@ components:
       properties:
         architecture:
           type: string
+        architectures:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
         default_revision:
           type: string
         description:
@@ -538,6 +949,10 @@ components:
           uniqueItems: false
         published_at:
           type: string
+        tags:
+          additionalProperties:
+            type: string
+          type: object
         version:
           type: string
         zones:
@@ -547,6 +962,7 @@ components:
           uniqueItems: false
       required:
         - architecture
+        - architectures
         - default_revision
         - description
         - display_name
@@ -554,6 +970,7 @@ components:
         - id
         - provided_capabilities
         - published_at
+        - tags
         - version
         - zones
       type: object
@@ -582,6 +999,17 @@ components:
       properties:
         architecture:
           type: string
+        architectures:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        delivery_reason:
+          type:
+            - string
+            - "null"
+        delivery_state:
+          type: string
         guest_requirements:
           items:
             type: string
@@ -598,6 +1026,12 @@ components:
           uniqueItems: false
         published_at:
           type: string
+        selection_reason:
+          type:
+            - string
+            - "null"
+        selection_state:
+          type: string
         version:
           type: string
         zones:
@@ -607,33 +1041,71 @@ components:
           uniqueItems: false
       required:
         - architecture
+        - architectures
+        - delivery_reason
+        - delivery_state
         - guest_requirements
         - id
         - pack_id
         - provided_capabilities
         - published_at
+        - selection_reason
+        - selection_state
         - version
         - zones
+      type: object
+    openapi.RegistryCredential:
+      properties:
+        expires_at:
+          format: date-time
+          type: string
+        password:
+          format: password
+          type: string
+        registry:
+          type: string
+        repository_prefix:
+          type: string
+        username:
+          type: string
+        zone:
+          type: string
+      required:
+        - expires_at
+        - password
+        - registry
+        - repository_prefix
+        - username
+        - zone
       type: object
     openapi.ReplaceEgressRequest:
       properties:
         drain_seconds:
-          description: DrainSeconds Seconds established connections keep running on the previous configuration (default 600).
+          description: DrainSeconds Seconds established connections can use the previous configuration. Defaults to 600 for SOCKS5 and Shadowsocks. Omit or pass zero for WireGuard.
           example: 60
           maximum: 3600
           minimum: 0
           type: integer
+        icmp_enabled:
+          description: ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+          type: boolean
         protocol:
           enum:
             - socks5
+            - wireguard
+            - shadowsocks
           example: socks5
           type: string
+        shadowsocks:
+          $ref: '#/components/schemas/openapi.EgressShadowsocksInput'
         socks5:
           $ref: '#/components/schemas/openapi.EgressSocks5Input'
         udp_enabled:
-          description: UDPEnabled Lets a udp resolver send its queries through this egress.
+          description: UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
           example: true
           type: boolean
+        wireguard:
+          $ref: '#/components/schemas/openapi.EgressWireGuardInput'
       type: object
     openapi.ReplaceResolverRequest:
       properties:
@@ -733,11 +1205,24 @@ components:
           type: array
           uniqueItems: false
       type: object
+    openapi.SetTemplateTagRequest:
+      properties:
+        expect_absent:
+          type: boolean
+        expected_revision:
+          minLength: 1
+          type: string
+        revision:
+          minLength: 1
+          type: string
+      required:
+        - revision
+      type: object
     openapi.SetWorkspacePacksRequest:
       properties:
         packs:
           items:
-            type: string
+            $ref: '#/components/schemas/WorkspacePackSelectorInput'
           maxItems: 4
           type: array
           uniqueItems: false
@@ -764,6 +1249,25 @@ components:
         force:
           example: false
           type: boolean
+      type: object
+    openapi.StorageObservation:
+      properties:
+        observed_at:
+          format: date-time
+          type: string
+        target:
+          enum:
+            - writable_layer
+            - volume
+          type: string
+        volume_id:
+          type:
+            - string
+            - "null"
+      required:
+        - observed_at
+        - target
+        - volume_id
       type: object
     openapi.Template:
       properties:
@@ -796,7 +1300,15 @@ components:
             - organization
           example: platform
           type: string
+        tags:
+          additionalProperties:
+            type: string
+          type: object
         updated_at:
+          type:
+            - string
+            - "null"
+        zone:
           type:
             - string
             - "null"
@@ -805,6 +1317,9 @@ components:
             type: string
           type: array
           uniqueItems: false
+      required:
+        - tags
+        - zone
       type: object
     openapi.TemplatePage:
       properties:
@@ -842,6 +1357,16 @@ components:
           type:
             - string
             - "null"
+        delivery_reason:
+          type:
+            - string
+            - "null"
+        delivery_state:
+          enum:
+            - ready
+            - not_ready
+            - unknown
+          type: string
         failure:
           anyOf:
             - $ref: '#/components/schemas/openapi.Failure'
@@ -853,18 +1378,42 @@ components:
           anyOf:
             - $ref: '#/components/schemas/openapi.TemplateProcess'
             - type: "null"
+        published_at:
+          format: date-time
+          type:
+            - string
+            - "null"
         ready_at:
           type:
             - string
             - "null"
+        selection_reason:
+          type:
+            - string
+            - "null"
+        selection_state:
+          enum:
+            - selectable
+            - not_selectable
+          type: string
         size_mib:
           type:
             - integer
             - "null"
         source:
           additionalProperties: {}
-          type: object
+          type:
+            - object
+            - "null"
         status:
+          enum:
+            - building
+            - deleting
+            - disabled
+            - failed
+            - pending
+            - publishing
+            - ready
           example: ready
           type: string
         template_id:
@@ -875,6 +1424,12 @@ components:
             type: string
           type: array
           uniqueItems: false
+      required:
+        - delivery_reason
+        - delivery_state
+        - published_at
+        - selection_reason
+        - selection_state
       type: object
     openapi.TemplateRevisionPage:
       properties:
@@ -887,6 +1442,16 @@ components:
           type:
             - string
             - "null"
+      type: object
+    openapi.TemplateTag:
+      properties:
+        revision:
+          type: string
+        tag:
+          type: string
+      required:
+        - revision
+        - tag
       type: object
     openapi.UpdateEgressRequest:
       properties:
@@ -1016,6 +1581,10 @@ components:
           anyOf:
             - $ref: '#/components/schemas/openapi.Failure'
             - type: "null"
+        guest_observation:
+          anyOf:
+            - $ref: '#/components/schemas/openapi.GuestObservation'
+            - type: "null"
         id:
           example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
           type: string
@@ -1023,6 +1592,10 @@ components:
           additionalProperties:
             type: string
           type: object
+        last_stop:
+          anyOf:
+            - $ref: '#/components/schemas/openapi.WorkspaceStop'
+            - type: "null"
         name:
           example: agent-runner
           type:
@@ -1049,6 +1622,11 @@ components:
             - unknown
           example: available
           type: string
+        storage_observations:
+          items:
+            $ref: '#/components/schemas/openapi.StorageObservation'
+          type: array
+          uniqueItems: false
         template:
           $ref: '#/components/schemas/openapi.WorkspaceTemplate'
         timeout:
@@ -1069,6 +1647,10 @@ components:
         zone:
           example: global-1
           type: string
+      required:
+        - guest_observation
+        - last_stop
+        - storage_observations
       type: object
     openapi.WorkspaceGuestMetricsPoint:
       properties:
@@ -1249,10 +1831,15 @@ components:
           uniqueItems: false
         revision:
           type: string
+        tag:
+          type:
+            - string
+            - "null"
       required:
         - id
         - provided_capabilities
         - revision
+        - tag
       type: object
     openapi.WorkspacePage:
       properties:
@@ -1295,6 +1882,36 @@ components:
           example: 2
           type: integer
       type: object
+    openapi.WorkspaceStop:
+      properties:
+        cause:
+          enum:
+            - requested
+            - expired
+            - host_memory_exhausted
+            - guest_shutdown
+            - guest_reset
+            - machine_exited
+            - host_isolated
+            - execution_lost
+          type: string
+        durability:
+          enum:
+            - confirmed
+            - unconfirmed
+            - null
+          type:
+            - string
+            - "null"
+        message:
+          type:
+            - string
+            - "null"
+      required:
+        - cause
+        - durability
+        - message
+      type: object
     openapi.WorkspaceTemplate:
       properties:
         id:
@@ -1305,6 +1922,10 @@ components:
           type: string
       type: object
     openapi.WorkspaceTemplateInput:
+      not:
+        required:
+          - tag
+          - revision
       properties:
         id:
           example: python-3.12
@@ -1312,6 +1933,11 @@ components:
         revision:
           example: r42
           type: string
+        tag:
+          minLength: 1
+          type: string
+      required:
+        - id
       type: object
     openapi.WorkspaceTimeout:
       properties:
@@ -1327,14 +1953,19 @@ components:
     openapi.WorkspaceTimeoutInput:
       properties:
         action:
+          description: Action taken when the timeout expires (stop or delete, default stop). Ignored when seconds is 0.
           enum:
             - stop
             - delete
           example: stop
           type: string
         seconds:
+          description: Seconds from now until the workspace expires. Pass 0 to disable automatic expiration (allowed by default; organizations may restrict it).
           example: 3600
+          minimum: 0
           type: integer
+      required:
+        - seconds
       type: object
     openapi.WorkspaceVolume:
       properties:
@@ -1463,19 +2094,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Forbidden
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Insufficient Storage
       security:
         - BearerAuth: []
       summary: List egresses
       tags:
         - Egresses
     post:
-      description: Create a SOCKS5 outbound proxy in a zone. Workspaces in the same zone can send selected destinations through it from their network policy. The password is write-only and never returned. Requires workspaces:write.
+      description: Create a SOCKS5, WireGuard, or Shadowsocks 2022 outbound proxy. Provide only the selected protocol configuration. A WireGuard egress can serve one workspace. Credentials are write-only. Requires workspaces:write.
       operationId: createEgress
       parameters:
         - description: Idempotency key (1-255 chars)
@@ -1523,6 +2172,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Zone lacks the requested network capability.
         "503":
           content:
             application/json:
@@ -1584,7 +2239,7 @@ paths:
       tags:
         - Egresses
     get:
-      description: Retrieve an egress by ID. The password is never returned. Requires workspaces:read.
+      description: Retrieve an egress, including the derived client public key for WireGuard. Private keys, preshared keys, and passwords are write-only. Requires workspaces:read.
       operationId: getEgress
       parameters:
         - description: Egress ID
@@ -1618,12 +2273,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Insufficient Storage
       security:
         - BearerAuth: []
       summary: Get egress
@@ -1697,7 +2370,7 @@ paths:
       tags:
         - Egresses
     put:
-      description: Replace the protocol, endpoint, credentials, and UDP setting of an egress. The password must be sent again because it is never returned. Turning udp_enabled off while a workspace still routes a udp resolver through the egress returns 409 resource_in_use. Requires workspaces:write.
+      description: Replace the complete SOCKS5, WireGuard, or Shadowsocks 2022 configuration and resend its credentials. Omit drain_seconds or pass zero for WireGuard. A referenced egress cannot change protocol, lose an address family in use, or disable UDP while a UDP resolver uses it (409 resource_in_use). Requires workspaces:write.
       operationId: replaceEgress
       parameters:
         - description: Egress ID
@@ -1757,6 +2430,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Zone lacks the requested network capability.
         "503":
           content:
             application/json:
@@ -1964,6 +2643,112 @@ paths:
       summary: Get Pack revision
       tags:
         - Packs
+  /v1/registry/credentials:
+    post:
+      description: The credential permits pushes under the tenant repository prefix until expiry. The password is returned once. Requires templates:write.
+      operationId: createRegistryCredential
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/openapi.CreateRegistryCredentialRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.RegistryCredential'
+          description: Created
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Issue a registry push credential
+      tags:
+        - Registry
   /v1/resolvers:
     get:
       description: List resolvers across zones permitted for the API key. Supports filtering by zone and label.<key>=<value>. Requires workspaces:read.
@@ -2316,7 +3101,9 @@ paths:
         - Resolvers
   /v1/templates:
     get:
-      description: List available templates across zones permitted for the API key.
+      description: |-
+        List available templates across zones permitted for the API key.
+        Platform templates are public to authenticated callers. Organization templates require templates:read.
       operationId: listTemplates
       parameters:
         - description: Filter by owner (platform or organization)
@@ -2358,6 +3145,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Forbidden
         "503":
           content:
             application/json:
@@ -2369,9 +3162,228 @@ paths:
       summary: List templates
       tags:
         - Templates
+    post:
+      description: Register the first OCI image revision and bind the latest tag in the target zone. Requires templates:write.
+      operationId: createTemplate
+      parameters:
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/openapi.CreateTemplateRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.CreateTemplateResponse'
+          description: Created
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Create an organization template
+      tags:
+        - Templates
   /v1/templates/{id}:
+    delete:
+      description: All revisions must be deleted first. Requires templates:write.
+      operationId: deleteTemplate
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Delete an organization template
+      tags:
+        - Templates
     get:
-      description: Retrieve a template by ID, with zones filtered to those permitted for the API key.
+      description: |-
+        Retrieve a template by ID, with zones filtered to those permitted for the API key.
+        Platform templates are public to authenticated callers. Organization templates require templates:read.
       operationId: getTemplate
       parameters:
         - description: Template ID
@@ -2393,6 +3405,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -2412,7 +3430,9 @@ paths:
         - Templates
   /v1/templates/{id}/revisions:
     get:
-      description: List revisions of a template available in zones permitted for the API key.
+      description: |-
+        List the projected revision and all currently tagged revisions in zones permitted for the API key.
+        Platform templates are public to authenticated callers. Organization templates require templates:read.
       operationId: listTemplateRevisions
       parameters:
         - description: Template ID
@@ -2444,6 +3464,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -2461,9 +3487,240 @@ paths:
       summary: List template revisions
       tags:
         - Templates
+    post:
+      description: Register the OCI image in the template zone and move the supplied tags to the new revision. Requires templates:write.
+      operationId: createTemplateRevision
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/openapi.CreateTemplateRevisionRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.TemplateRevision'
+          description: Created
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Register a template revision
+      tags:
+        - Templates
   /v1/templates/{id}/revisions/{revision_id}:
+    delete:
+      description: Tags and workspaces referencing the revision prevent deletion. Requires templates:write.
+      operationId: deleteTemplateRevision
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Revision ID
+          in: path
+          name: revision_id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Delete a template revision
+      tags:
+        - Templates
     get:
-      description: Retrieve a specific revision of a template.
+      description: |-
+        Retrieve a specific revision of a template.
+        Platform templates are public to authenticated callers. Organization templates require templates:read.
       operationId: getTemplateRevision
       parameters:
         - description: Template ID
@@ -2491,6 +3748,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -2506,6 +3769,248 @@ paths:
       security:
         - BearerAuth: []
       summary: Get template revision
+      tags:
+        - Templates
+  /v1/templates/{id}/tags/{tag}:
+    delete:
+      description: The current tag binding must match expected_revision. A changed binding returns 409 conflict. Requires templates:write.
+      operationId: deleteTemplateTag
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Tag name
+          in: path
+          name: tag
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+        - description: Current revision of the tag
+          in: query
+          name: expected_revision
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Delete a template tag
+      tags:
+        - Templates
+    put:
+      description: Supply either the expected revision or expect_absent=true. A changed binding returns 409 conflict. Requires templates:write.
+      operationId: setTemplateTag
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Tag name
+          in: path
+          name: tag
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/openapi.SetTemplateTagRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.TemplateTag'
+          description: OK
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Set a template tag
       tags:
         - Templates
   /v1/volumes:
@@ -2624,6 +4129,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Workspace storage is full.
       security:
         - BearerAuth: []
       summary: Create volume
@@ -2863,6 +4374,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Workspace storage is full.
       security:
         - BearerAuth: []
       summary: Resize volume
@@ -2948,13 +4465,21 @@ paths:
         - Volumes
   /v1/workspaces:
     get:
-      description: List workspaces across zones permitted for the API key. Supports filtering by status, zone, and label.<key>=<value>.
+      description: List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>.
       operationId: listWorkspaces
       parameters:
         - description: Filter by workspace status
           in: query
           name: status
           schema:
+            type: string
+        - description: Filter by guest condition
+          in: query
+          name: guest_condition
+          schema:
+            enum:
+              - responding
+              - unresponsive
             type: string
         - description: Filter by zone ID
           in: query
@@ -3074,6 +4599,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Workspace storage is full.
       security:
         - BearerAuth: []
       summary: Create workspace
@@ -3234,6 +4765,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Workspace storage is full.
       security:
         - BearerAuth: []
       summary: Update workspace
@@ -3360,6 +4897,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Workspace storage is full.
       security:
         - BearerAuth: []
       summary: Execute a command
@@ -3954,6 +5500,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Workspace storage is full.
       security:
         - BearerAuth: []
       summary: Write file
@@ -4022,6 +5574,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Workspace storage is full.
       security:
         - BearerAuth: []
       summary: Create directory
@@ -4090,6 +5648,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Workspace storage is full.
       security:
         - BearerAuth: []
       summary: Move file
@@ -5251,6 +6815,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/openapi.ErrorResponse'
           description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Workspace storage is full.
       security:
         - BearerAuth: []
       summary: Start workspace
