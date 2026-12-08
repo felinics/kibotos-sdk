@@ -3,11 +3,25 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any
 
-from .._transport import UNSET, AsyncTransport, SyncTransport, _UnsetType, encode_path_segment
-from ..models import Egress, EgressPage, EgressSocks5Input
-from ._network import config_body, list_params, metadata_body
+from .._transport import (
+    UNSET,
+    AsyncTransport,
+    SyncTransport,
+    _UnsetType,
+    config_body,
+    encode_path_segment,
+)
+from ..models import (
+    Egress,
+    EgressPage,
+    EgressProtocol,
+    EgressShadowsocksInput,
+    EgressSocks5Input,
+    EgressWireGuardInput,
+)
+from ._network import list_params, metadata_body
 
 
 class EgressesResource:
@@ -17,8 +31,11 @@ class EgressesResource:
     def create(
         self,
         *,
-        socks5: EgressSocks5Input | Mapping[str, Any],
-        protocol: Literal["socks5"] = "socks5",
+        socks5: EgressSocks5Input | Mapping[str, Any] | None = None,
+        wireguard: EgressWireGuardInput | Mapping[str, Any] | None = None,
+        shadowsocks: EgressShadowsocksInput | Mapping[str, Any] | None = None,
+        icmp_enabled: bool | None = None,
+        protocol: EgressProtocol = "socks5",
         udp_enabled: bool | None = None,
         name: str | None = None,
         zone: str | None = None,
@@ -26,6 +43,7 @@ class EgressesResource:
         idempotency_key: str | None = None,
     ) -> Egress:
         body = config_body(
+            wireguard=wireguard, shadowsocks=shadowsocks, icmp_enabled=icmp_enabled,
             protocol=protocol, socks5=socks5, udp_enabled=udp_enabled, name=name, zone=zone,
             labels=labels,
         )
@@ -55,12 +73,16 @@ class EgressesResource:
         self,
         egress_id: str,
         *,
-        socks5: EgressSocks5Input | Mapping[str, Any],
-        protocol: Literal["socks5"] = "socks5",
+        socks5: EgressSocks5Input | Mapping[str, Any] | None = None,
+        wireguard: EgressWireGuardInput | Mapping[str, Any] | None = None,
+        shadowsocks: EgressShadowsocksInput | Mapping[str, Any] | None = None,
+        icmp_enabled: bool | None = None,
+        protocol: EgressProtocol = "socks5",
         udp_enabled: bool | None = None,
         drain_seconds: int | None = None,
     ) -> Egress:
         body = config_body(
+            wireguard=wireguard, shadowsocks=shadowsocks, icmp_enabled=icmp_enabled,
             protocol=protocol, socks5=socks5, udp_enabled=udp_enabled, drain_seconds=drain_seconds,
         )
         data = self._transport.request(
@@ -92,8 +114,11 @@ class AsyncEgressesResource:
     async def create(
         self,
         *,
-        socks5: EgressSocks5Input | Mapping[str, Any],
-        protocol: Literal["socks5"] = "socks5",
+        socks5: EgressSocks5Input | Mapping[str, Any] | None = None,
+        wireguard: EgressWireGuardInput | Mapping[str, Any] | None = None,
+        shadowsocks: EgressShadowsocksInput | Mapping[str, Any] | None = None,
+        icmp_enabled: bool | None = None,
+        protocol: EgressProtocol = "socks5",
         udp_enabled: bool | None = None,
         name: str | None = None,
         zone: str | None = None,
@@ -101,6 +126,7 @@ class AsyncEgressesResource:
         idempotency_key: str | None = None,
     ) -> Egress:
         body = config_body(
+            wireguard=wireguard, shadowsocks=shadowsocks, icmp_enabled=icmp_enabled,
             protocol=protocol, socks5=socks5, udp_enabled=udp_enabled, name=name, zone=zone,
             labels=labels,
         )
@@ -130,12 +156,16 @@ class AsyncEgressesResource:
         self,
         egress_id: str,
         *,
-        socks5: EgressSocks5Input | Mapping[str, Any],
-        protocol: Literal["socks5"] = "socks5",
+        socks5: EgressSocks5Input | Mapping[str, Any] | None = None,
+        wireguard: EgressWireGuardInput | Mapping[str, Any] | None = None,
+        shadowsocks: EgressShadowsocksInput | Mapping[str, Any] | None = None,
+        icmp_enabled: bool | None = None,
+        protocol: EgressProtocol = "socks5",
         udp_enabled: bool | None = None,
         drain_seconds: int | None = None,
     ) -> Egress:
         body = config_body(
+            wireguard=wireguard, shadowsocks=shadowsocks, icmp_enabled=icmp_enabled,
             protocol=protocol, socks5=socks5, udp_enabled=udp_enabled, drain_seconds=drain_seconds,
         )
         data = await self._transport.request(

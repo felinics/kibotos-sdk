@@ -7,6 +7,7 @@ import time
 from collections.abc import (
     AsyncGenerator,
     AsyncIterable,
+    AsyncIterator,
     Generator,
     Iterable,
     Iterator,
@@ -26,6 +27,7 @@ from .._transport import (
     AsyncTransport,
     SyncTransport,
     _UnsetType,
+    config_body,
     encode_path_segment,
     query_params,
     serialize_labels,
@@ -44,6 +46,7 @@ from ..models import (
     Workspace,
     WorkspaceMetrics,
     WorkspaceNetworkInput,
+    WorkspacePackSelectorInput,
     WorkspacePage,
     WorkspaceResources,
     WorkspaceTemplateRef,
@@ -52,12 +55,13 @@ from ..models import (
     WorkspaceVolumeInput,
 )
 from ..websocket import web_socket_url
-from ._network import config_body, metadata_body
+from ._network import metadata_body
 
 MAX_SERVER_WAIT_SECONDS = 60
 _NO_STREAM_TIMEOUT = httpx.Timeout(None)
 
 _VolumeInput = WorkspaceVolumeInput | WorkspaceVolume | Mapping[str, Any]
+_PackInput = str | WorkspacePackSelectorInput | Mapping[str, Any]
 _NetworkInput = WorkspaceNetworkInput | Mapping[str, Any]
 _Transport = TypeVar("_Transport", SyncTransport, AsyncTransport)
 
@@ -101,6 +105,17 @@ def _normalize_statuses(status: str | Sequence[str]) -> list[str]:
     return statuses
 
 
+def _selector_payload(value: WorkspaceTemplateRef | Mapping[str, Any]) -> dict[str, Any]:
+    payload = to_payload(value)
+    if "tag" in payload and "revision" in payload:
+        raise ValueError("tag and revision are mutually exclusive")
+    return payload
+
+
+def _pack_payload(packs: Sequence[_PackInput]) -> list[str | dict[str, Any]]:
+    return [pack if isinstance(pack, str) else _selector_payload(pack) for pack in packs]
+
+
 def _build_create_body(
     *,
     template: str | WorkspaceTemplateRef | Mapping[str, Any],
@@ -110,14 +125,14 @@ def _build_create_body(
     network: _NetworkInput | None,
     volume: _VolumeInput | None,
     volumes: Sequence[_VolumeInput] | None,
-    packs: Sequence[str] | None,
+    packs: Sequence[_PackInput] | None,
     timeout: WorkspaceTimeoutSpec | Mapping[str, Any] | None,
     no_timeout: bool,
     labels: Mapping[str, str] | None,
 ) -> dict[str, Any]:
     if no_timeout and timeout is not None:
         raise ValueError("cannot combine no_timeout with timeout")
-    template_payload = {"id": template} if isinstance(template, str) else to_payload(template)
+    template_payload = {"id": template} if isinstance(template, str) else _selector_payload(template)
     body: dict[str, Any] = {"template": template_payload}
     if name is not None:
         body["name"] = name
@@ -132,7 +147,7 @@ def _build_create_body(
     if volumes is not None:
         body["volumes"] = [to_payload(attachment) for attachment in volumes]
     if packs is not None:
-        body["packs"] = list(packs)
+        body["packs"] = _pack_payload(packs)
     if no_timeout:
         body["timeout"] = {"seconds": 0}
     elif timeout is not None:
@@ -145,12 +160,15 @@ def _build_create_body(
 def _list_params(
     *,
     status: str | None,
+    guest_condition: Literal["responding", "unresponsive"] | None,
     zone: str | None,
     labels: Mapping[str, str] | None,
     limit: int | None,
     page_token: str | None,
 ) -> list[tuple[str, str]]:
     params: list[tuple[str, str]] = []
+    if guest_condition is not None:
+        params.append(("guest_condition", guest_condition))
     if status is not None:
         params.append(("status", status))
     if zone is not None:
@@ -165,7 +183,7 @@ def _list_params(
 
 class _WorkspaceURLs(Generic[_Transport]):
     def __init__(self, transport: _Transport) -> None:
-        self._transport = transport
+        self._transport: _Transport = transport
 
     def ws_url(self, workspace_id: str) -> str:
         return web_socket_url(f"{self._transport.base_url}{_workspace_path(workspace_id)}/ws")
@@ -238,7 +256,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         network: _NetworkInput | None = None,
         volume: _VolumeInput | None = None,
         volumes: Sequence[_VolumeInput] | None = None,
-        packs: Sequence[str] | None = None,
+        packs: Sequence[_PackInput] | None = None,
         timeout: WorkspaceTimeoutSpec | Mapping[str, Any] | None = None,
         no_timeout: bool = False,
         labels: Mapping[str, str] | None = None,
@@ -270,6 +288,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         self,
         *,
         status: str | None = None,
+        guest_condition: Literal["responding", "unresponsive"] | None = None,
         zone: str | None = None,
         labels: Mapping[str, str] | None = None,
         limit: int | None = None,
@@ -281,6 +300,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
             "/workspaces",
             params=_list_params(
                 status=status,
+                guest_condition=guest_condition,
                 zone=zone,
                 labels=labels,
                 limit=limit,
@@ -293,6 +313,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         self,
         *,
         status: str | None = None,
+        guest_condition: Literal["responding", "unresponsive"] | None = None,
         zone: str | None = None,
         labels: Mapping[str, str] | None = None,
         limit: int | None = None,
@@ -302,6 +323,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         while True:
             page = self.list(
                 status=status,
+                guest_condition=guest_condition,
                 zone=zone,
                 labels=labels,
                 limit=limit,
@@ -311,6 +333,8 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
             if not page.next_page_token:
                 break
             page_token = page.next_page_token
+
+    iter = iterate
 
     def get(self, workspace_id: str) -> Workspace:
         """Fetch a single workspace by ID."""
@@ -452,10 +476,10 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         )
         return Workspace.model_validate(data)
 
-    def set_packs(self, workspace_id: str, *, packs: Sequence[str]) -> Workspace:
+    def set_packs(self, workspace_id: str, *, packs: Sequence[_PackInput]) -> Workspace:
         """Replace the Pack list, effective on the next start."""
         data = self._transport.request(
-            "PUT", f"{_workspace_path(workspace_id)}/packs", json_body={"packs": list(packs)},
+            "PUT", f"{_workspace_path(workspace_id)}/packs", json_body={"packs": _pack_payload(packs)},
         )
         return Workspace.model_validate(data)
 
@@ -703,7 +727,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         network: _NetworkInput | None = None,
         volume: _VolumeInput | None = None,
         volumes: Sequence[_VolumeInput] | None = None,
-        packs: Sequence[str] | None = None,
+        packs: Sequence[_PackInput] | None = None,
         timeout: WorkspaceTimeoutSpec | Mapping[str, Any] | None = None,
         no_timeout: bool = False,
         labels: Mapping[str, str] | None = None,
@@ -735,6 +759,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         self,
         *,
         status: str | None = None,
+        guest_condition: Literal["responding", "unresponsive"] | None = None,
         zone: str | None = None,
         labels: Mapping[str, str] | None = None,
         limit: int | None = None,
@@ -746,6 +771,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
             "/workspaces",
             params=_list_params(
                 status=status,
+                guest_condition=guest_condition,
                 zone=zone,
                 labels=labels,
                 limit=limit,
@@ -758,6 +784,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         self,
         *,
         status: str | None = None,
+        guest_condition: Literal["responding", "unresponsive"] | None = None,
         zone: str | None = None,
         labels: Mapping[str, str] | None = None,
         limit: int | None = None,
@@ -767,6 +794,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         while True:
             page = await self.list(
                 status=status,
+                guest_condition=guest_condition,
                 zone=zone,
                 labels=labels,
                 limit=limit,
@@ -777,6 +805,8 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
             if not page.next_page_token:
                 break
             page_token = page.next_page_token
+
+    iter = iterate
 
     async def get(self, workspace_id: str) -> Workspace:
         """Fetch a single workspace by ID."""
@@ -918,10 +948,10 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         )
         return Workspace.model_validate(data)
 
-    async def set_packs(self, workspace_id: str, *, packs: Sequence[str]) -> Workspace:
+    async def set_packs(self, workspace_id: str, *, packs: Sequence[_PackInput]) -> Workspace:
         """Replace the Pack list, effective on the next start."""
         data = await self._transport.request(
-            "PUT", f"{_workspace_path(workspace_id)}/packs", json_body={"packs": list(packs)},
+            "PUT", f"{_workspace_path(workspace_id)}/packs", json_body={"packs": _pack_payload(packs)},
         )
         return Workspace.model_validate(data)
 

@@ -39,20 +39,20 @@ with Kibotos() as client:
 
 | Argument | Type | Description |
 | --- | --- | --- |
-| `template` | `str \| WorkspaceTemplateRef \| Mapping` | Required. `template="python-3.12"` is shorthand for `{"id": "python-3.12"}`. |
+| `template` | `str \| WorkspaceTemplateRef \| Mapping` | Use `WorkspaceTemplateInput(id=..., tag=...)` to select a tag, or supply a revision. `template="python-3.12"` is shorthand for `{"id": "python-3.12"}`. |
 | `name` | `str \| None` | Human-readable workspace name. |
 | `zone` | `str \| None` | Target zone ID (defaults to the organization's default zone). |
 | `resources` | `WorkspaceResources \| Mapping \| None` | `vcpus`, `memory_mib`, `disk_mib` overrides. |
 | `network` | `WorkspaceNetworkInput \| Mapping \| None` | Outbound policy: `mode` plus optional `allow`, `deny`, `egresses`, `resolvers`. See [Packs & Networking](./packs-and-networking#outbound-network-policy). |
 | `volumes` | `Sequence[WorkspaceVolumeInput \| Mapping] \| None` | Volumes to attach at creation. Each must be in the workspace's zone. |
 | `volume` | `WorkspaceVolumeInput \| Mapping \| None` | Legacy single-volume form of `volumes`. |
-| `packs` | `Sequence[str] \| None` | Up to four unique Pack IDs. |
+| `packs` | `Sequence[str \| WorkspacePackSelectorInput \| Mapping] \| None` | Up to four unique Pack selections. |
 | `timeout` | `WorkspaceTimeoutSpec \| Mapping \| None` | Auto-timeout: `seconds` and optional `action` (`"stop"` or `"delete"`). |
 | `no_timeout` | `bool` | Disable automatic expiration (sends `timeout: {"seconds": 0}`). Cannot be combined with `timeout`. |
 | `labels` | `Mapping[str, str] \| None` | Key-value metadata labels. |
 | `idempotency_key` | `str \| None` | Explicit `Idempotency-Key`. Generated when omitted. |
 
-The returned `Workspace` reports attachments in `volumes` (and the legacy `volume` field), bound Packs in `packs` (`WorkspacePack` with `id`, `revision`, `provided_capabilities`), and the active policy in `network`.
+The returned `Workspace` reports attachments in `volumes` (and the legacy `volume` field), bound Packs in `packs` (`WorkspacePack` with `id`, `tag`, `revision`, `provided_capabilities`), and the active policy in `network`.
 
 ## Wait for a Target Status
 
@@ -74,6 +74,8 @@ ws = await async_client.workspaces.wait(created.id, status="available", timeout=
 
 ## List and Iterate Workspaces
 
+Pass `guest_condition` to filter by `responding` or `unresponsive`. The filter applies to single-page and paginated requests.
+
 ### Single Page (`list`)
 
 Returns a `WorkspacePage` (`data: list[Workspace]`, `unavailable_zones: list[str]`, `next_page_token: str | None`):
@@ -81,6 +83,7 @@ Returns a `WorkspacePage` (`data: list[Workspace]`, `unavailable_zones: list[str
 ```python
 page = client.workspaces.list(
     status="available",
+    guest_condition="responding",
     zone="global-1",
     labels={"team": "ml"},
     limit=20,
@@ -102,6 +105,16 @@ for ws in client.workspaces.iterate(status="available", labels={"team": "ml"}, l
 async for ws in async_client.workspaces.iterate(status="available"):
     print(ws.id, ws.name)
 ```
+
+### Stop and guest observations
+
+| Workspace field | What it reports |
+| --- | --- |
+| `last_stop` | Nullable stop record with a cause, nullable durability (`confirmed` or `unconfirmed`), and an optional message. |
+| `storage_observations` | Timestamped observations of the writable layer or a volume. Each includes `target`, nullable `volume_id`, and `observed_at`. |
+| `guest_observation` | Nullable snapshot with `observed_at`, responsiveness, `unresponsive_since`, and a nullable error. Memory fields include `memory_condition`, `memory_saturated_since`, `memory_kill_count`, and nullable `latest_memory_kill`. |
+
+The latest memory kill includes the command, PID, memory and process counts, and the two durations `window_ms` and `saturated_for_ms` in milliseconds. A guest snapshot also reports nullable `process_limits`, per-mount `tmpfs` usage in bytes, and nullable `default_account` availability.
 
 ## Get, Update (`UNSET` PATCH Semantics), and Delete
 
@@ -233,11 +246,21 @@ ws = client.workspaces.detach_volume(ws.id)
 
 `client.workspaces.set_packs(workspace_id, *, packs) -> Workspace`
 
-Replaces the Pack list with up to four unique Pack IDs (`PUT /v1/workspaces/{id}/packs`). The change takes effect on the next start. An empty list clears it.
+Replaces the Pack list with up to four unique Pack selections (`PUT /v1/workspaces/{id}/packs`). The change takes effect on the next start. An empty list clears it.
 
 ```python
 ws = client.workspaces.set_packs(ws.id, packs=["node-22"])
 print([(p.id, p.revision) for p in ws.packs])
 ```
+
+Pass a sequence of strings, `WorkspacePackSelectorInput` models, or dictionaries to `create` and `set_packs`. A string follows the latest revision.
+
+```python
+client.workspaces.set_packs(
+    workspace_id, packs=["desktop", {"id": "compiler", "tag": "stable"}, {"id": "node", "revision": "r2"}]
+)
+```
+
+The response includes the resolved revision and a nullable tag for each Pack. A template or Pack selector can specify one of tag and revision.
 
 Browse available Packs with `client.packs`. See [Packs & Networking](./packs-and-networking#packs).

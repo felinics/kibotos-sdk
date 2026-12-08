@@ -11,7 +11,11 @@ import (
 
 type EgressProtocol string
 
-const EgressProtocolSocks5 EgressProtocol = "socks5"
+const (
+	EgressProtocolSocks5      EgressProtocol = "socks5"
+	EgressProtocolWireGuard   EgressProtocol = "wireguard"
+	EgressProtocolShadowsocks EgressProtocol = "shadowsocks"
+)
 
 type EgressTLS struct {
 	ServerName *string `json:"server_name,omitempty"`
@@ -33,12 +37,44 @@ type EgressSocks5Input struct {
 	TLS      *EgressTLSInput `json:"tls,omitempty"`
 }
 
+type EgressWireGuard struct {
+	Addresses     []string `json:"addresses"`
+	Endpoint      string   `json:"endpoint"`
+	MTU           int      `json:"mtu"`
+	PeerPublicKey string   `json:"peer_public_key"`
+	PublicKey     string   `json:"public_key"`
+}
+
+type EgressWireGuardInput struct {
+	Addresses     []string `json:"addresses"`
+	Endpoint      string   `json:"endpoint"`
+	MTU           int      `json:"mtu,omitempty"`
+	PeerPublicKey string   `json:"peer_public_key"`
+	PresharedKey  *string  `json:"preshared_key,omitempty"`
+	PrivateKey    string   `json:"private_key"`
+}
+
+type EgressShadowsocks struct {
+	Address string `json:"address"`
+	Method  string `json:"method"`
+}
+
+type EgressShadowsocksInput struct {
+	Address  string `json:"address"`
+	Method   string `json:"method"`
+	Password string `json:"password"`
+}
+
 type Egress struct {
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Zone       string            `json:"zone"`
-	Protocol   EgressProtocol    `json:"protocol"`
-	Socks5     EgressSocks5      `json:"socks5"`
+	WireGuard   *EgressWireGuard   `json:"wireguard,omitempty"`
+	Shadowsocks *EgressShadowsocks `json:"shadowsocks,omitempty"`
+	ICMPEnabled bool               `json:"icmp_enabled"`
+	ID          string             `json:"id"`
+	Name        string             `json:"name"`
+	Zone        string             `json:"zone"`
+	Protocol    EgressProtocol     `json:"protocol"`
+	Socks5      EgressSocks5       `json:"socks5,omitzero"`
+	// UDPEnabled forwards UDP to policy destinations. SOCKS5 uses an unencrypted UDP relay.
 	UDPEnabled bool              `json:"udp_enabled"`
 	Revision   int64             `json:"revision"`
 	Labels     map[string]string `json:"labels"`
@@ -47,19 +83,28 @@ type Egress struct {
 }
 
 type CreateEgressRequest struct {
-	Name       string            `json:"name,omitempty"`
-	Zone       string            `json:"zone,omitempty"`
-	Labels     map[string]string `json:"labels,omitempty"`
-	Protocol   EgressProtocol    `json:"protocol"`
-	Socks5     EgressSocks5Input `json:"socks5"`
-	UDPEnabled bool              `json:"udp_enabled"`
+	WireGuard   *EgressWireGuardInput   `json:"wireguard,omitempty"`
+	Shadowsocks *EgressShadowsocksInput `json:"shadowsocks,omitempty"`
+	ICMPEnabled *bool                   `json:"icmp_enabled,omitempty"`
+	Name        string                  `json:"name,omitempty"`
+	Zone        string                  `json:"zone,omitempty"`
+	Labels      map[string]string       `json:"labels,omitempty"`
+	Protocol    EgressProtocol          `json:"protocol"`
+	Socks5      EgressSocks5Input       `json:"socks5,omitzero"`
+	// UDPEnabled forwards UDP to policy destinations. SOCKS5 uses an unencrypted UDP relay.
+	UDPEnabled bool `json:"udp_enabled"`
 }
 
 type ReplaceEgressRequest struct {
-	Protocol     EgressProtocol    `json:"protocol"`
-	Socks5       EgressSocks5Input `json:"socks5"`
-	UDPEnabled   bool              `json:"udp_enabled"`
-	DrainSeconds *int              `json:"drain_seconds,omitempty"`
+	WireGuard   *EgressWireGuardInput   `json:"wireguard,omitempty"`
+	Shadowsocks *EgressShadowsocksInput `json:"shadowsocks,omitempty"`
+	ICMPEnabled *bool                   `json:"icmp_enabled,omitempty"`
+	Protocol    EgressProtocol          `json:"protocol"`
+	Socks5      EgressSocks5Input       `json:"socks5,omitzero"`
+	// UDPEnabled forwards UDP to policy destinations. SOCKS5 uses an unencrypted UDP relay.
+	UDPEnabled bool `json:"udp_enabled"`
+	// DrainSeconds defaults to 600 for SOCKS5 and Shadowsocks. Omit or use zero for WireGuard.
+	DrainSeconds *int `json:"drain_seconds,omitempty"`
 }
 
 type ResolverProtocol string
@@ -153,7 +198,7 @@ func (p *NetworkResourceListParams) query() url.Values {
 	return query
 }
 
-// EgressesService manages SOCKS5 egresses.
+// EgressesService manages network egresses.
 type EgressesService struct{ client *Client }
 
 func (s *EgressesService) Create(ctx context.Context, body CreateEgressRequest, opts ...RequestOption) (*Egress, error) {

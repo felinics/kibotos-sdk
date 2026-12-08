@@ -25,6 +25,8 @@ type TemplateRevisionSummary struct {
 
 // Template represents a workspace template.
 type Template struct {
+	Zone            *string                  `json:"zone"`
+	Tags            map[string]string        `json:"tags"`
 	ID              string                   `json:"id"`
 	Owner           TemplateOwner            `json:"owner"`
 	DisplayName     string                   `json:"display_name"`
@@ -36,18 +38,71 @@ type Template struct {
 	UpdatedAt       *time.Time               `json:"updated_at"`
 }
 
+// Template revision lifecycle values returned in Status.
+const (
+	TemplateRevisionStatusBuilding   = "building"
+	TemplateRevisionStatusDeleting   = "deleting"
+	TemplateRevisionStatusDisabled   = "disabled"
+	TemplateRevisionStatusFailed     = "failed"
+	TemplateRevisionStatusPending    = "pending"
+	TemplateRevisionStatusPublishing = "publishing"
+	TemplateRevisionStatusReady      = "ready"
+)
+
 // TemplateRevision represents a specific immutable revision of a template.
 type TemplateRevision struct {
-	ID         string         `json:"id"`
-	TemplateID string         `json:"template_id"`
-	Status     string         `json:"status"`
-	Failure    *FailureInfo   `json:"failure"`
-	Source     map[string]any `json:"source"`
-	Process    map[string]any `json:"process"`
-	SizeMiB    *int64         `json:"size_mib"`
-	Zones      []string       `json:"zones"`
-	CreatedAt  *time.Time     `json:"created_at"`
-	ReadyAt    *time.Time     `json:"ready_at"`
+	SelectionState  string         `json:"selection_state"`
+	SelectionReason *string        `json:"selection_reason"`
+	DeliveryState   string         `json:"delivery_state"`
+	DeliveryReason  *string        `json:"delivery_reason"`
+	PublishedAt     *time.Time     `json:"published_at"`
+	ID              string         `json:"id"`
+	TemplateID      string         `json:"template_id"`
+	Status          string         `json:"status"`
+	Failure         *FailureInfo   `json:"failure"`
+	Source          map[string]any `json:"source"`
+	Process         map[string]any `json:"process"`
+	SizeMiB         *int64         `json:"size_mib"`
+	Zones           []string       `json:"zones"`
+	CreatedAt       *time.Time     `json:"created_at"`
+	ReadyAt         *time.Time     `json:"ready_at"`
+}
+
+type CreateTemplateRequest struct {
+	Description string   `json:"description"`
+	Digest      string   `json:"digest"`
+	DisplayName string   `json:"display_name"`
+	Repository  string   `json:"repository"`
+	Shell       string   `json:"shell,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	User        string   `json:"user,omitempty"`
+	Zone        string   `json:"zone,omitempty"`
+}
+
+type CreateTemplateRevisionRequest struct {
+	Description *string  `json:"description,omitempty"`
+	Digest      string   `json:"digest"`
+	DisplayName *string  `json:"display_name,omitempty"`
+	Repository  string   `json:"repository"`
+	Shell       string   `json:"shell,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	User        string   `json:"user,omitempty"`
+}
+
+type SetTemplateTagRequest struct {
+	ExpectAbsent     *bool  `json:"expect_absent,omitempty"`
+	ExpectedRevision string `json:"expected_revision,omitempty"`
+	Revision         string `json:"revision"`
+}
+
+type TemplateTag struct {
+	Revision string `json:"revision"`
+	Tag      string `json:"tag"`
+}
+
+type CreateTemplateResponse struct {
+	Template
+	Revision TemplateRevision `json:"revision"`
 }
 
 // TemplateListParams specifies optional filters and pagination for listing templates.
@@ -158,4 +213,46 @@ func (s *TemplatesService) GetRevision(ctx context.Context, templateID, revision
 		return nil, err
 	}
 	return &rev, nil
+}
+
+func (s *TemplatesService) Create(ctx context.Context, body CreateTemplateRequest, opts ...RequestOption) (*CreateTemplateResponse, error) {
+	return requestJSON[CreateTemplateResponse](ctx, s.client, http.MethodPost, "/templates", nil, body, opts)
+}
+
+func (s *TemplatesService) Delete(ctx context.Context, id string, opts ...RequestOption) error {
+	if id == "" {
+		return errors.New("kibotos: template id is required")
+	}
+	return s.client.do(ctx, http.MethodDelete, "/templates/"+url.PathEscape(id), nil, nil, nil, opts...)
+}
+
+func (s *TemplatesService) CreateRevision(ctx context.Context, id string, body CreateTemplateRevisionRequest, opts ...RequestOption) (*TemplateRevision, error) {
+	if id == "" {
+		return nil, errors.New("kibotos: template id is required")
+	}
+	return requestJSON[TemplateRevision](ctx, s.client, http.MethodPost, "/templates/"+url.PathEscape(id)+"/revisions", nil, body, opts)
+}
+
+func (s *TemplatesService) DeleteRevision(ctx context.Context, id, revisionID string, opts ...RequestOption) error {
+	if id == "" || revisionID == "" {
+		return errors.New("kibotos: template id and revision id are required")
+	}
+	path := "/templates/" + url.PathEscape(id) + "/revisions/" + url.PathEscape(revisionID)
+	return s.client.do(ctx, http.MethodDelete, path, nil, nil, nil, opts...)
+}
+
+func (s *TemplatesService) SetTag(ctx context.Context, id, tag string, body SetTemplateTagRequest, opts ...RequestOption) (*TemplateTag, error) {
+	if id == "" || tag == "" {
+		return nil, errors.New("kibotos: template id and tag are required")
+	}
+	path := "/templates/" + url.PathEscape(id) + "/tags/" + url.PathEscape(tag)
+	return requestJSON[TemplateTag](ctx, s.client, http.MethodPut, path, nil, body, opts)
+}
+
+func (s *TemplatesService) DeleteTag(ctx context.Context, id, tag, expectedRevision string, opts ...RequestOption) error {
+	if id == "" || tag == "" || expectedRevision == "" {
+		return errors.New("kibotos: template id, tag and expected revision are required")
+	}
+	path := "/templates/" + url.PathEscape(id) + "/tags/" + url.PathEscape(tag)
+	return s.client.do(ctx, http.MethodDelete, path, url.Values{"expected_revision": {expectedRevision}}, nil, nil, opts...)
 }

@@ -36,10 +36,14 @@ PATH = "/some/a b+?.txt"
 PACK_RELEASE = {
     "id": "pack/a", "architecture": "x86_64", "guest_requirements": [],
     "provided_capabilities": ["desktop.v1"], "published_at": TIME,
-    "version": "1.0", "zones": ["global-1"],
+    "version": "1.0", "zones": ["global-1"], "architectures": ["x86_64", "aarch64"],
 }
-PACK = {**PACK_RELEASE, "display_name": "Desktop", "description": "", "default_revision": "r?1"}
-REVISION = {**PACK_RELEASE, "id": "r?1", "pack_id": PACK["id"]}
+PACK = {**PACK_RELEASE, "tags": {"stable": "r?1"}, "display_name": "Desktop", "description": "", "default_revision": "r?1"}
+REVISION = {
+    **PACK_RELEASE, "id": "r?1", "pack_id": PACK["id"],
+    "selection_state": "selectable", "selection_reason": None,
+    "delivery_state": "not_ready", "delivery_reason": "replicating",
+}
 ATTACHMENT = {"id": "vol_1", "mount_path": "/mnt", "delete_with_workspace": False}
 NETWORK = {
     "mode": "deny_all", "allow": ["203.0.113.0/24"], "deny": ["198.51.100.0/24"],
@@ -223,8 +227,14 @@ class TestWave3Sync(unittest.TestCase):
         self.assertEqual(page.data[0].id, "pack/a")
         self.assertEqual(page.unavailable_zones, ["global-2"])
         self.assertEqual(page.next_page_token, "next")
-        self.assertEqual(packs.get("pack/a").default_revision, "r?1")
-        self.assertEqual(packs.get_revision("pack/a", "r?1").pack_id, "pack/a")
+        pack = packs.get("pack/a")
+        self.assertEqual(pack.default_revision, "r?1")
+        self.assertEqual(pack.tags["stable"], pack.default_revision)
+        self.assertEqual(pack.architectures, ["x86_64", "aarch64"])
+        revision = packs.get_revision("pack/a", "r?1")
+        self.assertEqual(revision.pack_id, "pack/a")
+        self.assertEqual(revision.delivery_reason, "replicating")
+        self.assertEqual(revision.selection_state, "selectable")
         self.assertEqual([raw_path(r) for r in self.api.requests], [
             "/v1/packs", "/v1/packs/pack%2Fa", "/v1/packs/pack%2Fa/revisions/r%3F1",
         ])

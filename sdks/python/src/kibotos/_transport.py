@@ -28,7 +28,6 @@ DEFAULT_TIMEOUT: Final[float] = 30.0
 DEFAULT_MAX_RETRIES: Final[int] = 3
 DEFAULT_INITIAL_BACKOFF: Final[float] = 0.5
 DEFAULT_MAX_BACKOFF: Final[float] = 8.0
-AUTO_RETRY_STATUS_CODES: Final[frozenset[int]] = frozenset({429, 500, 502, 503, 504})
 
 
 class _UnsetType:
@@ -78,10 +77,22 @@ def to_payload(value: BaseModel | Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in value.items() if v is not None}
 
 
+def config_body(**fields: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {}
+    for key, value in fields.items():
+        if isinstance(value, BaseModel):
+            body[key] = value.model_dump(mode="json", exclude_unset=True)
+        elif isinstance(value, Mapping):
+            body[key] = dict(value)
+        elif value is not None:
+            body[key] = value
+    return body
+
+
 def _should_retry_error(error: APIError) -> bool:
     if error.code == "wait_timeout":
         return False
-    return error.retryable or error.status in AUTO_RETRY_STATUS_CODES
+    return error.retryable
 
 
 def _compute_backoff(
@@ -93,7 +104,7 @@ def _compute_backoff(
 ) -> float:
     if retry_after is not None:
         return max(0.0, retry_after)
-    exp = min(max_backoff, initial_backoff * (2**attempt))
+    exp = min(max_backoff, initial_backoff * (2.0**attempt))
     return exp * random.uniform(0.5, 1.0)
 
 
@@ -257,7 +268,7 @@ class SyncTransport:
         request_headers.update(headers)
         try:
             with self._client.stream(
-                method, url, params=params, json=json_body, headers=request_headers,
+                method, url, params=tuple(params) if params is not None else None, json=json_body, headers=request_headers,
                 timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
             ) as response:
                 if not response.is_success and response.status_code not in success_statuses:
@@ -393,7 +404,7 @@ class AsyncTransport:
         request_headers.update(headers)
         try:
             async with self._client.stream(
-                method, url, params=params, json=json_body, headers=request_headers,
+                method, url, params=tuple(params) if params is not None else None, json=json_body, headers=request_headers,
                 timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
             ) as response:
                 if not response.is_success and response.status_code not in success_statuses:

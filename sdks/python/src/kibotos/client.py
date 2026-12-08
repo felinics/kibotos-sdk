@@ -6,6 +6,7 @@ import os
 from types import TracebackType
 
 import httpx
+from typing_extensions import Self
 
 from ._transport import (
     DEFAULT_BASE_URL,
@@ -18,17 +19,19 @@ from ._transport import (
 )
 from .resources import (
     AsyncEgressesResource,
-    AsyncPacksResource,
-    AsyncResolversResource,
     AsyncExposuresResource,
+    AsyncPacksResource,
+    AsyncRegistryResource,
+    AsyncResolversResource,
     AsyncTemplatesResource,
     AsyncVolumesResource,
     AsyncWorkspacesResource,
     AsyncZonesResource,
     EgressesResource,
-    PacksResource,
-    ResolversResource,
     ExposuresResource,
+    PacksResource,
+    RegistryResource,
+    ResolversResource,
     TemplatesResource,
     VolumesResource,
     WorkspacesResource,
@@ -87,6 +90,7 @@ class Kibotos:
             max_backoff=max_backoff,
         )
         self.zones = ZonesResource(self._transport)
+        self.registry = RegistryResource(self._transport)
         self.templates = TemplatesResource(self._transport)
         self.workspaces = WorkspacesResource(self._transport)
         self.volumes = VolumesResource(self._transport)
@@ -104,7 +108,7 @@ class Kibotos:
         """Close the underlying HTTP client if owned by this client."""
         self._transport.close()
 
-    def __enter__(self) -> Kibotos:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(
@@ -148,6 +152,7 @@ class AsyncKibotos:
             max_backoff=max_backoff,
         )
         self.zones = AsyncZonesResource(self._transport)
+        self.registry = AsyncRegistryResource(self._transport)
         self.templates = AsyncTemplatesResource(self._transport)
         self.workspaces = AsyncWorkspacesResource(self._transport)
         self.volumes = AsyncVolumesResource(self._transport)
@@ -165,7 +170,7 @@ class AsyncKibotos:
         """Close the underlying async HTTP client if owned by this client."""
         await self._transport.aclose()
 
-    async def __aenter__(self) -> AsyncKibotos:
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(

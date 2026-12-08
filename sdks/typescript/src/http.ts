@@ -14,7 +14,6 @@ export const SDK_VERSION = '0.1.0';
 
 const INITIAL_RETRY_DELAY_MS = 500;
 const MAX_RETRY_DELAY_MS = 8_000;
-const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
@@ -409,6 +408,6 @@ export class HttpClient {
     if (disableWaitTimeoutRetry && error.status === 408 && error.code === 'wait_timeout') {
       return false;
     }
-    return error.retryable || RETRYABLE_HTTP_STATUSES.has(error.status);
+    return error.retryable;
   }
 }

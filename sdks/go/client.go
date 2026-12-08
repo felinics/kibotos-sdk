@@ -45,6 +45,7 @@ type Client struct {
 	maxBackoff time.Duration
 
 	Zones      *ZonesService
+	Registry   *RegistryService
 	Templates  *TemplatesService
 	Workspaces *WorkspacesService
 	Volumes    *VolumesService
@@ -169,6 +170,7 @@ func NewClient(apiKey string, opts ...ClientOption) (*Client, error) {
 		maxBackoff: cfg.maxBackoff,
 	}
 	c.Zones = &ZonesService{client: c}
+	c.Registry = &RegistryService{client: c}
 	c.Templates = &TemplatesService{client: c}
 	c.Workspaces = &WorkspacesService{client: c}
 	c.Volumes = &VolumesService{client: c}
@@ -393,10 +395,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 			return apiErr
 		}
 
-		shouldRetry := apiErr.Retryable || isRetryableStatus(resp.StatusCode) ||
-			(!reqOpts.skipTimeoutRetry && resp.StatusCode == http.StatusRequestTimeout)
-
-		if attempt < c.maxRetries && shouldRetry {
+		if attempt < c.maxRetries && apiErr.Retryable {
 			delay := c.backoffDelay(attempt)
 			if resp.StatusCode == http.StatusTooManyRequests {
 				if ra, ok := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()); ok {

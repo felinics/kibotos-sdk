@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
+RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
 
 class KibotosError(Exception):
@@ -65,6 +65,14 @@ class NotFoundError(APIError):
 
 class ConflictError(APIError):
     """Raised on HTTP 409 state conflicts, attached volumes, or reused idempotency keys."""
+
+
+class StorageFullError(APIError):
+    """The target storage is full."""
+
+
+class CapabilityUnavailableError(APIError):
+    """The requested capability is unavailable."""
 
 
 class UnexpectedStatusError(ConflictError):
@@ -160,6 +168,15 @@ def error_from_response(response: httpx.Response) -> APIError:
         "details": details,
     }
 
+    if response.status_code == 507 or code == "storage_full":
+        kwargs["retryable"] = False
+        return StorageFullError(message, **kwargs)
+    if response.status_code == 501 or code == "capability_unavailable":
+        kwargs["retryable"] = False
+        return CapabilityUnavailableError(message, **kwargs)
+    if response.status_code == 409 and code in {"template_unavailable", "pack_unavailable", "resource_exhausted"}:
+        kwargs["retryable"] = False
+        return ConflictError(message, **kwargs)
     if code == "wait_timeout" or status == 408:
         return WaitTimeoutError(message, **kwargs)
     if code == "unexpected_status":

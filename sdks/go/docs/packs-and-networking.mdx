@@ -1,9 +1,9 @@
 ---
 title: Packs & Networking
-description: Browse Kibotos Packs, bind Packs and multiple volumes to workspaces, and configure outbound network policies, SOCKS5 egresses, and DNS resolvers in Go.
+description: Browse Kibotos Packs, bind Packs and multiple volumes to workspaces, and configure outbound network policies, egresses, and DNS resolvers in Go.
 ---
 
-Covers the Pack catalog (`client.Packs`), workspace Pack and volume bindings, the outbound network policy, and the zoned network resources it references: SOCKS5 egresses (`client.Egresses`) and DNS resolvers (`client.Resolvers`).
+Covers the Pack catalog (`client.Packs`), workspace Pack and volume bindings, the outbound network policy, and the zoned network resources it references: egresses (`client.Egresses`) and DNS resolvers (`client.Resolvers`).
 
 ## Packs
 
@@ -37,7 +37,7 @@ fmt.Println(revision.PackID, revision.ID, revision.Architecture)
 | `Get(ctx, id, opts...)` | `*Pack` |
 | `GetRevision(ctx, packID, revisionID, opts...)` | `*PackRevision` |
 
-`Pack` fields: `ID`, `DisplayName`, `Description`, `DefaultRevision`, `Version`, `Architecture`, `GuestRequirements`, `ProvidedCapabilities`, `PublishedAt`, `Zones`. `PackRevision` replaces the display fields and `DefaultRevision` with `PackID`.
+The Pack catalog includes the default revision, named tag bindings, the primary architecture, and all supported architectures. A Pack revision reports selection and delivery states with nullable reasons.
 
 There is no `Iter` method. Page with `Token()`:
 
@@ -155,7 +155,7 @@ _, err = client.Workspaces.SetNetwork(ctx, current.ID, kibotos.WorkspaceNetworkI
 
 ## SOCKS5 Egresses
 
-An egress is a SOCKS5 outbound proxy in a zone. Workspaces in the same zone can send selected destinations through it. Manage egresses with `client.Egresses` (`*kibotos.EgressesService`).
+An egress routes selected outbound traffic through a SOCKS5, WireGuard, or Shadowsocks endpoint in a zone. Workspaces in the same zone can send selected destinations through it. Manage egresses with `client.Egresses` (`*kibotos.EgressesService`).
 
 ```go
 // Create
@@ -221,9 +221,20 @@ err = client.Egresses.Delete(ctx, egress.ID)
 - `Socks5.Address` is `host:port`.
 - `Socks5.Password` is write-only. It is never returned, so send it again on every `Replace`.
 - A non-nil `Socks5.TLS` connects to the endpoint over TLS. `ServerName` overrides the SNI and verified name (defaults to the endpoint host), and `CACert` supplies PEM trust roots that replace the system roots.
-- `UDPEnabled` lets a `udp` resolver send its queries through the egress. It is always sent, so set it on every `Create` and `Replace`.
+- `UDPEnabled` forwards UDP to policy destinations, including resolver queries. SOCKS5 uses an unencrypted UDP relay even when TLS is enabled. It is always sent, so set it on every `Create` and `Replace`.
 - `DrainSeconds` on `Replace` keeps established connections on the previous configuration (default `600`).
 - `UpdateEgressRequest` and `UpdateResolverRequest` are aliases of `NetworkResourceUpdate`. `EgressListParams` and `ResolverListParams` are aliases of `NetworkResourceListParams`.
+
+### WireGuard and Shadowsocks 2022
+
+Use `EgressProtocolWireGuard` with `WireGuard: &kibotos.EgressWireGuardInput{...}`, or `EgressProtocolShadowsocks` with `Shadowsocks: &kibotos.EgressShadowsocksInput{...}`.
+
+| Protocol | Fields on create and replace | Fields returned on create, get, and replace |
+| --- | --- | --- |
+| WireGuard | `endpoint`, `peer_public_key`, `private_key`, and `addresses` (one client IP per address family). Optional `preshared_key` and `mtu` (1280–1420, default 1420). | `endpoint`, `peer_public_key`, derived `public_key`, `addresses`, and effective `mtu`. |
+| Shadowsocks | `address`, `method`, and write-only `password`. Supported methods are `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm`, and `2022-blake3-chacha20-poly1305`. | `address` and `method`. |
+
+Enable `icmp_enabled` for ICMP and ICMPv6 echo over WireGuard. When replacing a WireGuard egress, omit `drain_seconds` or set it to zero. For SOCKS5 and Shadowsocks the default drain is 600 seconds. Supply the protocol's write-only credentials again on replacement.
 
 ## DNS Resolvers
 

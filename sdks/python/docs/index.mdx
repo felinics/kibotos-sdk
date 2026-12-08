@@ -142,7 +142,8 @@ Request arguments that take a model (`resources`, `network`, `volumes`, `timeout
 | `client.packs` | [Packs & Networking](./packs-and-networking) | `list`, `get`, `get_revision` |
 | `client.egresses` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
 | `client.resolvers` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
-| `client.templates` | [Templates & Zones](./templates-and-zones) | `list`, `iterate`, `get`, `list_revisions`, `get_revision` |
+| `client.registry` | [Templates & Zones](./templates-and-zones) | `create_credential` |
+| `client.templates` | [Templates & Zones](./templates-and-zones) | `list`, `iterate`, `get`, `list_revisions`, `get_revision`, `create`, `delete`, `create_revision`, `delete_revision`, `set_tag`, `delete_tag` |
 | `client.zones` | [Templates & Zones](./templates-and-zones) | `list`, `iterate` |
 
 `client.packs`, `client.egresses`, and `client.resolvers` have no `iterate` helper. Pass `next_page_token` from the previous page as `page_token`.

@@ -96,27 +96,88 @@ type WorkspaceTimeout struct {
 	Action    TimeoutAction `json:"action"`
 }
 
+type GuestDefaultAccount struct {
+	Available         bool    `json:"available"`
+	Name              string  `json:"name"`
+	UnavailableReason *string `json:"unavailable_reason"`
+}
+
+type GuestMemoryKill struct {
+	AnonBytes         int64     `json:"anon_bytes"`
+	Command           string    `json:"command"`
+	FullStallPermille int       `json:"full_stall_permille"`
+	KilledAt          time.Time `json:"killed_at"`
+	PID               int       `json:"pid"`
+	ProcessCount      int       `json:"process_count"`
+	RSSBytes          int64     `json:"rss_bytes"`
+	SaturatedForMS    int64     `json:"saturated_for_ms"`
+	WindowMS          int64     `json:"window_ms"`
+}
+
+type GuestProcessLimits struct {
+	GuestOOMKills        int `json:"guest_oom_kills"`
+	ManagedOOMKills      int `json:"managed_oom_kills"`
+	ManagedTaskLimitHits int `json:"managed_task_limit_hits"`
+	SessionTaskLimitHits int `json:"session_task_limit_hits"`
+}
+
+type GuestTmpfsUsage struct {
+	Path      string `json:"path"`
+	SizeBytes int64  `json:"size_bytes"`
+	UsedBytes int64  `json:"used_bytes"`
+}
+
+type GuestObservation struct {
+	Condition            string               `json:"condition"`
+	DefaultAccount       *GuestDefaultAccount `json:"default_account"`
+	Error                *string              `json:"error"`
+	LatestMemoryKill     *GuestMemoryKill     `json:"latest_memory_kill"`
+	MemoryCondition      *string              `json:"memory_condition"`
+	MemoryKillCount      int64                `json:"memory_kill_count"`
+	MemorySaturatedSince *time.Time           `json:"memory_saturated_since"`
+	ObservedAt           time.Time            `json:"observed_at"`
+	ProcessLimits        *GuestProcessLimits  `json:"process_limits"`
+	Tmpfs                []GuestTmpfsUsage    `json:"tmpfs"`
+	UnresponsiveSince    *time.Time           `json:"unresponsive_since"`
+}
+
+type StorageObservation struct {
+	ObservedAt time.Time `json:"observed_at"`
+	Target     string    `json:"target"`
+	VolumeID   *string   `json:"volume_id"`
+}
+
+type WorkspaceStop struct {
+	Cause      string  `json:"cause"`
+	Durability *string `json:"durability"`
+	Message    *string `json:"message"`
+}
+
 // Workspace represents a Kibotos workspace resource.
 type Workspace struct {
-	ID        string             `json:"id"`
-	Name      string             `json:"name"`
-	Zone      string             `json:"zone"`
-	Template  WorkspaceTemplate  `json:"template"`
-	Status    WorkspaceStatus    `json:"status"`
-	Failure   *FailureInfo       `json:"failure"`
-	Resources WorkspaceResources `json:"resources"`
-	Network   WorkspaceNetwork   `json:"network"`
-	Volume    *WorkspaceVolume   `json:"volume"`
-	Volumes   []WorkspaceVolume  `json:"volumes"`
-	Packs     []WorkspacePack    `json:"packs"`
-	Timeout   *WorkspaceTimeout  `json:"timeout"`
-	Labels    map[string]string  `json:"labels"`
-	CreatedAt time.Time          `json:"created_at"`
-	UpdatedAt time.Time          `json:"updated_at"`
+	LastStop            *WorkspaceStop       `json:"last_stop"`
+	GuestObservation    *GuestObservation    `json:"guest_observation"`
+	StorageObservations []StorageObservation `json:"storage_observations"`
+	ID                  string               `json:"id"`
+	Name                string               `json:"name"`
+	Zone                string               `json:"zone"`
+	Template            WorkspaceTemplate    `json:"template"`
+	Status              WorkspaceStatus      `json:"status"`
+	Failure             *FailureInfo         `json:"failure"`
+	Resources           WorkspaceResources   `json:"resources"`
+	Network             WorkspaceNetwork     `json:"network"`
+	Volume              *WorkspaceVolume     `json:"volume"`
+	Volumes             []WorkspaceVolume    `json:"volumes"`
+	Packs               []WorkspacePack      `json:"packs"`
+	Timeout             *WorkspaceTimeout    `json:"timeout"`
+	Labels              map[string]string    `json:"labels"`
+	CreatedAt           time.Time            `json:"created_at"`
+	UpdatedAt           time.Time            `json:"updated_at"`
 }
 
 // WorkspacePack is a Pack and its resolved revision on a workspace.
 type WorkspacePack struct {
+	Tag                  *string  `json:"tag"`
 	ID                   string   `json:"id"`
 	Revision             string   `json:"revision"`
 	ProvidedCapabilities []string `json:"provided_capabilities"`
@@ -124,9 +185,12 @@ type WorkspacePack struct {
 
 // WorkspaceTemplateSpec specifies the template when creating a workspace.
 type WorkspaceTemplateSpec struct {
+	Tag      string `json:"tag,omitempty"`
 	ID       string `json:"id"`
 	Revision string `json:"revision,omitempty"`
 }
+
+type WorkspaceTemplateInput = WorkspaceTemplateSpec
 
 // WorkspaceResourcesInput specifies optional compute overrides.
 type WorkspaceResourcesInput struct {
@@ -174,23 +238,64 @@ type CreateWorkspaceParams struct {
 	Network   *WorkspaceNetworkSpec   `json:"network,omitempty"`
 	Volume    *WorkspaceVolumeSpec    `json:"volume,omitempty"`
 	Volumes   []WorkspaceVolumeInput  `json:"volumes,omitempty"`
-	Packs     []string                `json:"packs,omitempty"`
-	Timeout   *TimeoutSpec            `json:"timeout,omitempty"`
+	// PackSelectors accepts ordered shorthand IDs and tagged or pinned selections. Use either Packs or PackSelectors.
+	PackSelectors []WorkspacePackSelectorInput `json:"-"`
+	Packs         []string                     `json:"packs,omitempty"`
+	Timeout       *TimeoutSpec                 `json:"timeout,omitempty"`
 	// NoTimeout disables automatic workspace expiration (sends timeout.seconds=0).
 	// Cannot be combined with Timeout.
 	NoTimeout bool              `json:"-"`
 	Labels    map[string]string `json:"labels,omitempty"`
 }
 
+// WorkspacePackSelectorInput encodes an ID alone as string shorthand.
+type WorkspacePackSelectorInput struct {
+	ID       string `json:"id"`
+	Tag      string `json:"tag,omitempty"`
+	Revision string `json:"revision,omitempty"`
+}
+
+func (p WorkspacePackSelectorInput) MarshalJSON() ([]byte, error) {
+	if p.ID == "" {
+		return nil, errors.New("kibotos: pack id is required")
+	}
+	if p.Tag == "" && p.Revision == "" {
+		return json.Marshal(p.ID)
+	}
+	if p.Tag != "" && p.Revision != "" {
+		return nil, errors.New("kibotos: pack tag and revision are mutually exclusive")
+	}
+	type selector WorkspacePackSelectorInput
+	return json.Marshal(selector(p))
+}
+
+func (p CreateWorkspaceParams) MarshalJSON() ([]byte, error) {
+	if p.Template.Tag != "" && p.Template.Revision != "" {
+		return nil, errors.New("kibotos: template tag and revision are mutually exclusive")
+	}
+	type params CreateWorkspaceParams
+	if p.PackSelectors == nil {
+		return json.Marshal(params(p))
+	}
+	if p.Packs != nil {
+		return nil, errors.New("kibotos: cannot combine Packs and PackSelectors")
+	}
+	return json.Marshal(struct {
+		params
+		Packs []WorkspacePackSelectorInput `json:"packs"`
+	}{params(p), p.PackSelectors})
+}
+
 type CreateWorkspaceRequest = CreateWorkspaceParams
 
 // WorkspaceListParams defines optional filters and pagination for GET /v1/workspaces.
 type WorkspaceListParams struct {
-	Status    WorkspaceStatus
-	Zone      string
-	Labels    map[string]string
-	Limit     int
-	PageToken string
+	GuestCondition string // "responding" or "unresponsive"
+	Status         WorkspaceStatus
+	Zone           string
+	Labels         map[string]string
+	Limit          int
+	PageToken      string
 }
 
 // UpdateWorkspaceParams defines parameters for PATCH /v1/workspaces/{id}.
@@ -291,6 +396,9 @@ func (s *WorkspacesService) Create(ctx context.Context, params CreateWorkspacePa
 func (s *WorkspacesService) List(ctx context.Context, params *WorkspaceListParams, opts ...RequestOption) (*MultiZonePage[Workspace], error) {
 	q := url.Values{}
 	if params != nil {
+		if params.GuestCondition != "" {
+			q.Set("guest_condition", params.GuestCondition)
+		}
 		if params.Status != "" {
 			q.Set("status", string(params.Status))
 		}

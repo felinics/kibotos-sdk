@@ -35,11 +35,10 @@ class TestClientConfiguration(unittest.TestCase):
                 "KIBOTOS_API_URL": "https://sandbox.kibo.to/",
             },
             clear=True,
-        ):
-            with Kibotos(transport=httpx.MockTransport(handler)) as client:
-                self.assertEqual(client.base_url, "https://sandbox.kibo.to/v1")
-                page = client.zones.list()
-                self.assertEqual(len(page.data), 1)
+        ), Kibotos(transport=httpx.MockTransport(handler)) as client:
+            self.assertEqual(client.base_url, "https://sandbox.kibo.to/v1")
+            page = client.zones.list()
+            self.assertEqual(len(page.data), 1)
 
         self.assertEqual(len(captured), 1)
         self.assertEqual(captured[0].headers["Authorization"], "Bearer kb_env_secret_key")

@@ -9,21 +9,28 @@ import (
 )
 
 type Pack struct {
-	ID                   string    `json:"id"`
-	DisplayName          string    `json:"display_name"`
-	Description          string    `json:"description"`
-	DefaultRevision      string    `json:"default_revision"`
-	Architecture         string    `json:"architecture"`
-	Version              string    `json:"version"`
-	GuestRequirements    []string  `json:"guest_requirements"`
-	ProvidedCapabilities []string  `json:"provided_capabilities"`
-	PublishedAt          time.Time `json:"published_at"`
-	Zones                []string  `json:"zones"`
+	Tags                 map[string]string `json:"tags"`
+	ID                   string            `json:"id"`
+	DisplayName          string            `json:"display_name"`
+	Description          string            `json:"description"`
+	DefaultRevision      string            `json:"default_revision"`
+	Architectures        []string          `json:"architectures"`
+	Architecture         string            `json:"architecture"`
+	Version              string            `json:"version"`
+	GuestRequirements    []string          `json:"guest_requirements"`
+	ProvidedCapabilities []string          `json:"provided_capabilities"`
+	PublishedAt          time.Time         `json:"published_at"`
+	Zones                []string          `json:"zones"`
 }
 
 type PackRevision struct {
+	SelectionState       string    `json:"selection_state"`
+	SelectionReason      *string   `json:"selection_reason"`
+	DeliveryState        string    `json:"delivery_state"`
+	DeliveryReason       *string   `json:"delivery_reason"`
 	ID                   string    `json:"id"`
 	PackID               string    `json:"pack_id"`
+	Architectures        []string  `json:"architectures"`
 	Architecture         string    `json:"architecture"`
 	Version              string    `json:"version"`
 	GuestRequirements    []string  `json:"guest_requirements"`

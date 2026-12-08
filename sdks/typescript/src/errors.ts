@@ -96,6 +96,10 @@ export class RateLimitError extends KibotosAPIError {
   }
 }
 
+export class StorageFullError extends KibotosAPIError {}
+
+export class CapabilityUnavailableError extends KibotosAPIError {}
+
 const DEFAULT_RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 /**
@@ -179,6 +183,12 @@ export function createAPIError(
     headers,
   };
 
+  if (status === 507 || code === 'storage_full') {
+    return new StorageFullError({ ...init, retryable: false });
+  }
+  if (status === 501 || code === 'capability_unavailable') {
+    return new CapabilityUnavailableError({ ...init, retryable: false });
+  }
   if (status === 401) {
     return new AuthenticationError(init);
   }
@@ -194,6 +204,9 @@ export function createAPIError(
   if (status === 409) {
     if (code === 'unexpected_status') {
       return new UnexpectedStatusError(init);
+    }
+    if (['template_unavailable', 'pack_unavailable', 'resource_exhausted'].includes(code)) {
+      return new ConflictError({ ...init, retryable: false });
     }
     return new ConflictError(init);
   }

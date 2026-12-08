@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 
-from .._transport import AsyncTransport, SyncTransport, encode_path_segment
-from ..models import Template, TemplatePage, TemplateRevision, TemplateRevisionPage
+from .._transport import AsyncTransport, SyncTransport, config_body, encode_path_segment
+from ..models import (
+    CreateTemplateResponse,
+    Template,
+    TemplatePage,
+    TemplateRevision,
+    TemplateRevisionPage,
+    TemplateTag,
+)
 
 
 def _list_params(
@@ -112,6 +119,112 @@ class TemplatesResource:
         )
         return TemplateRevision.model_validate(data)
 
+    def create(
+        self,
+        *,
+        display_name: str,
+        description: str,
+        repository: str,
+        digest: str,
+        zone: str | None = None,
+        tags: Sequence[str] | None = None,
+        shell: str | None = None,
+        user: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> CreateTemplateResponse:
+        body = config_body(
+            display_name=display_name,
+            description=description,
+            repository=repository,
+            digest=digest,
+            zone=zone,
+            tags=list(tags) if tags is not None else None,
+            shell=shell,
+            user=user,
+        )
+        data = self._transport.request(
+            "POST", "/templates", json_body=body, idempotency_key=idempotency_key
+        )
+        return CreateTemplateResponse.model_validate(data)
+
+    def delete(self, template_id: str, *, idempotency_key: str | None = None) -> None:
+        self._transport.request(
+            "DELETE",
+            f"/templates/{encode_path_segment(template_id)}",
+            idempotency_key=idempotency_key,
+        )
+
+    def create_revision(
+        self,
+        template_id: str,
+        *,
+        repository: str,
+        digest: str,
+        display_name: str | None = None,
+        description: str | None = None,
+        tags: Sequence[str] | None = None,
+        shell: str | None = None,
+        user: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> TemplateRevision:
+        body = config_body(
+            repository=repository,
+            digest=digest,
+            display_name=display_name,
+            description=description,
+            tags=list(tags) if tags is not None else None,
+            shell=shell,
+            user=user,
+        )
+        path = f"/templates/{encode_path_segment(template_id)}/revisions"
+        data = self._transport.request(
+            "POST", path, json_body=body, idempotency_key=idempotency_key
+        )
+        return TemplateRevision.model_validate(data)
+
+    def delete_revision(
+        self,
+        template_id: str,
+        revision_id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> None:
+        path = f"/templates/{encode_path_segment(template_id)}/revisions/{encode_path_segment(revision_id)}"
+        self._transport.request("DELETE", path, idempotency_key=idempotency_key)
+
+    def set_tag(
+        self,
+        template_id: str,
+        tag: str,
+        *,
+        revision: str,
+        expected_revision: str | None = None,
+        expect_absent: bool | None = None,
+        idempotency_key: str | None = None,
+    ) -> TemplateTag:
+        path = f"/templates/{encode_path_segment(template_id)}/tags/{encode_path_segment(tag)}"
+        body = config_body(
+            revision=revision, expected_revision=expected_revision, expect_absent=expect_absent
+        )
+        data = self._transport.request("PUT", path, json_body=body, idempotency_key=idempotency_key)
+        return TemplateTag.model_validate(data)
+
+    def delete_tag(
+        self,
+        template_id: str,
+        tag: str,
+        *,
+        expected_revision: str,
+        idempotency_key: str | None = None,
+    ) -> None:
+        path = f"/templates/{encode_path_segment(template_id)}/tags/{encode_path_segment(tag)}"
+        self._transport.request(
+            "DELETE",
+            path,
+            params=[("expected_revision", expected_revision)],
+            idempotency_key=idempotency_key,
+        )
+
 
 class AsyncTemplatesResource:
     """Asynchronous interface for `/v1/templates`."""
@@ -185,3 +298,111 @@ class AsyncTemplatesResource:
             ),
         )
         return TemplateRevision.model_validate(data)
+
+    async def create(
+        self,
+        *,
+        display_name: str,
+        description: str,
+        repository: str,
+        digest: str,
+        zone: str | None = None,
+        tags: Sequence[str] | None = None,
+        shell: str | None = None,
+        user: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> CreateTemplateResponse:
+        body = config_body(
+            display_name=display_name,
+            description=description,
+            repository=repository,
+            digest=digest,
+            zone=zone,
+            tags=list(tags) if tags is not None else None,
+            shell=shell,
+            user=user,
+        )
+        data = await self._transport.request(
+            "POST", "/templates", json_body=body, idempotency_key=idempotency_key
+        )
+        return CreateTemplateResponse.model_validate(data)
+
+    async def delete(self, template_id: str, *, idempotency_key: str | None = None) -> None:
+        await self._transport.request(
+            "DELETE",
+            f"/templates/{encode_path_segment(template_id)}",
+            idempotency_key=idempotency_key,
+        )
+
+    async def create_revision(
+        self,
+        template_id: str,
+        *,
+        repository: str,
+        digest: str,
+        display_name: str | None = None,
+        description: str | None = None,
+        tags: Sequence[str] | None = None,
+        shell: str | None = None,
+        user: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> TemplateRevision:
+        body = config_body(
+            repository=repository,
+            digest=digest,
+            display_name=display_name,
+            description=description,
+            tags=list(tags) if tags is not None else None,
+            shell=shell,
+            user=user,
+        )
+        path = f"/templates/{encode_path_segment(template_id)}/revisions"
+        data = await self._transport.request(
+            "POST", path, json_body=body, idempotency_key=idempotency_key
+        )
+        return TemplateRevision.model_validate(data)
+
+    async def delete_revision(
+        self,
+        template_id: str,
+        revision_id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> None:
+        path = f"/templates/{encode_path_segment(template_id)}/revisions/{encode_path_segment(revision_id)}"
+        await self._transport.request("DELETE", path, idempotency_key=idempotency_key)
+
+    async def set_tag(
+        self,
+        template_id: str,
+        tag: str,
+        *,
+        revision: str,
+        expected_revision: str | None = None,
+        expect_absent: bool | None = None,
+        idempotency_key: str | None = None,
+    ) -> TemplateTag:
+        path = f"/templates/{encode_path_segment(template_id)}/tags/{encode_path_segment(tag)}"
+        body = config_body(
+            revision=revision, expected_revision=expected_revision, expect_absent=expect_absent
+        )
+        data = await self._transport.request(
+            "PUT", path, json_body=body, idempotency_key=idempotency_key
+        )
+        return TemplateTag.model_validate(data)
+
+    async def delete_tag(
+        self,
+        template_id: str,
+        tag: str,
+        *,
+        expected_revision: str,
+        idempotency_key: str | None = None,
+    ) -> None:
+        path = f"/templates/{encode_path_segment(template_id)}/tags/{encode_path_segment(tag)}"
+        await self._transport.request(
+            "DELETE",
+            path,
+            params=[("expected_revision", expected_revision)],
+            idempotency_key=idempotency_key,
+        )
