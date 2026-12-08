@@ -81,8 +81,15 @@ func parseAPIError(status int, header http.Header, body []byte) *APIError {
 		msg = msg[:512] + "..."
 	}
 
+	code := "http_error"
+	switch status {
+	case http.StatusInsufficientStorage:
+		code = "storage_full"
+	case http.StatusNotImplemented:
+		code = "capability_unavailable"
+	}
 	return &APIError{
-		Code:      "http_error",
+		Code:      code,
 		Message:   msg,
 		Status:    status,
 		RequestID: reqID,

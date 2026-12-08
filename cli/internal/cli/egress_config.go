@@ -30,7 +30,7 @@ func (f *egressFlags) add(cmd *cobra.Command, create bool) {
 	flags.StringVar(&f.presharedKey, "preshared-key", "", "WireGuard preshared key (prefer --preshared-key-env)")
 	flags.StringVar(&f.presharedEnv, "preshared-key-env", "", "Environment variable containing the WireGuard preshared key")
 	flags.StringArrayVar(&f.addresses, "tunnel-address", nil, "WireGuard client IP without a prefix (one per family)")
-	flags.IntVar(&f.mtu, "mtu", 0, "WireGuard MTU (1280–1420)")
+	flags.IntVar(&f.mtu, "mtu", 0, "WireGuard MTU (0 for the platform default of 1420, or 1280–1420)")
 	flags.BoolVar(&f.icmp, "icmp-enabled", false, "Forward ICMP to policy destinations through WireGuard")
 	flags.StringVar(&f.method, "method", "", "Shadowsocks 2022 method (2022-blake3-aes-128-gcm, 2022-blake3-aes-256-gcm, or 2022-blake3-chacha20-poly1305)")
 	flags.StringVar(&f.address, "address", "", "SOCKS5 or Shadowsocks host:port")
@@ -137,8 +137,8 @@ func (f egressFlags) config(cmd *cobra.Command, env func(string) string) (kiboto
 		if f.drain != 0 {
 			return body, usageError("omit --drain-seconds or set it to 0 for WireGuard")
 		}
-		if _, err := optionalIntFlag(cmd, "mtu", f.mtu, 1280, 1420); err != nil {
-			return body, err
+		if f.mtu != 0 && (f.mtu < 1280 || f.mtu > 1420) {
+			return body, usageError("set --mtu to 0 for the platform default or a value from 1280 to 1420")
 		}
 		if cmd.Flags().Changed("icmp-enabled") {
 			body.ICMPEnabled = &f.icmp

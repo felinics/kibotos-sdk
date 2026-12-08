@@ -141,7 +141,7 @@ def error_from_response(response: httpx.Response) -> APIError:
 
     try:
         payload = response.json()
-    except ValueError:
+    except (ValueError, httpx.ResponseNotRead):
         payload = None
 
     if isinstance(payload, dict):

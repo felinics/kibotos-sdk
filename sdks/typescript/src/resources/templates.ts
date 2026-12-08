@@ -102,7 +102,7 @@ export class TemplatesResource {
   }
 
   delete(id: string, opts?: RequestOptions): Promise<void> {
-    return this.http.request({ method: 'DELETE', path: `/templates/${encodeURIComponent(id)}`, opts });
+    return this.http.request({ method: 'DELETE', generateIdempotencyKey: true, path: `/templates/${encodeURIComponent(id)}`, opts });
   }
 
   createRevision(id: string, body: CreateTemplateRevisionRequest, opts?: RequestOptions): Promise<TemplateRevision> {
@@ -111,16 +111,16 @@ export class TemplatesResource {
 
   deleteRevision(id: string, revisionId: string, opts?: RequestOptions): Promise<void> {
     const path = `/templates/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}`;
-    return this.http.request({ method: 'DELETE', path, opts });
+    return this.http.request({ method: 'DELETE', generateIdempotencyKey: true, path, opts });
   }
 
   setTag(id: string, tag: string, body: SetTemplateTagRequest, opts?: RequestOptions): Promise<TemplateTag> {
     const path = `/templates/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`;
-    return this.http.request({ method: 'PUT', path, body, opts });
+    return this.http.request({ method: 'PUT', generateIdempotencyKey: true, path, body, opts });
   }
 
   deleteTag(id: string, tag: string, expectedRevision: string, opts?: RequestOptions): Promise<void> {
     const path = `/templates/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`;
-    return this.http.request({ method: 'DELETE', path, query: buildQueryParams({ expected_revision: expectedRevision }), opts });
+    return this.http.request({ method: 'DELETE', generateIdempotencyKey: true, path, query: buildQueryParams({ expected_revision: expectedRevision }), opts });
   }
 }

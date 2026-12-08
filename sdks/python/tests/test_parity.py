@@ -1,10 +1,11 @@
 """Request and response contracts shared by the synchronous and asynchronous SDKs."""
 
 import json
-from contextlib import asynccontextmanager
+import unittest
+from contextlib import contextmanager
+from uuid import UUID
 
 import httpx
-import pytest
 
 from kibotos import (
     APIError,
@@ -21,60 +22,78 @@ from kibotos import (
 from tests._fixtures import make_template, make_template_revision, make_workspace
 
 
-@pytest.fixture(params=[Kibotos, AsyncKibotos], ids=["sync", "async"])
-def connect(request):
-    client_type = request.param
+class TruncatedStream(httpx.SyncByteStream, httpx.AsyncByteStream):
+    def __iter__(self):
+        yield b'{"error":'
+        raise httpx.ReadError("truncated body")
 
-    @asynccontextmanager
-    async def open_client(handler):
-        client = client_type("test", transport=httpx.MockTransport(handler), max_retries=1)
-
-        async def result(value):
-            return await value if client_type is AsyncKibotos else value
-
-        if client_type is AsyncKibotos:
-            async with client:
-                yield client, result
-        else:
-            with client:
-                yield client, result
-
-    return open_client
+    async def __aiter__(self):
+        for chunk in self:
+            yield chunk
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("status", "code", "flag", "kind"),
-    [
-        (507, "storage_full", True, StorageFullError),
-        (501, "capability_unavailable", True, CapabilityUnavailableError),
-        (503, "storage_full", True, StorageFullError),
-        (503, "capability_unavailable", True, CapabilityUnavailableError),
-        (409, "template_unavailable", True, ConflictError),
-        (409, "pack_unavailable", True, ConflictError),
-        (409, "resource_exhausted", True, ConflictError),
-        (503, "server_error", False, APIError),
-        (429, "rate_limited", False, APIError),
-    ],
-)
-async def test_terminal_errors(connect, status, code, flag, kind):
-    attempts = 0
+@contextmanager
+def terminal_response(test, status, code, flag, kind, *, truncated=False):
+    attempts = []
 
     def handle(request):
-        nonlocal attempts
-        attempts += 1
-        return httpx.Response(status, json={"error": {"code": code, "retryable": flag}})
+        headers = {"Request-Id": "req_test"}
+        if truncated:
+            response = httpx.Response(status, headers=headers, stream=TruncatedStream())
+        else:
+            response = httpx.Response(
+                status, headers=headers, json={"error": {"code": code, "retryable": flag}}
+            )
+        attempts.append(response)
+        return response
 
-    async with connect(handle) as (client, result):
-        with pytest.raises(kind) as error:
-            await result(client.workspaces.get("ws"))
-    assert error.value.retryable is False
-    assert error.value.code == code
-    assert attempts == 1
+    with test.assertRaises(kind) as error:
+        yield httpx.MockTransport(handle)
+    test.assertEqual(len(attempts), 1)
+    test.assertTrue(attempts[0].is_closed)
+    test.assertEqual(error.exception.status, status)
+    test.assertEqual(error.exception.request_id, "req_test")
+    test.assertIs(error.exception.retryable, False)
+    if not truncated:
+        test.assertEqual(error.exception.code, code)
 
 
-@pytest.mark.asyncio
-async def test_template_lifecycle(connect):
+@contextmanager
+def tag_retry(test, key):
+    keys = []
+
+    def handle(request):
+        test.assertEqual(json.loads(request.content), {"revision": "r1", "expect_absent": True})
+        keys.append(request.headers["Idempotency-Key"])
+        if len(keys) == 1:
+            return httpx.Response(503, headers={"Retry-After": "0"})
+        return httpx.Response(200, json={"tag": "stable", "revision": "r1"})
+
+    yield httpx.MockTransport(handle)
+    test.assertEqual(len(keys), 2)
+    test.assertEqual(keys[0], keys[1])
+    if key is None:
+        test.assertEqual(UUID(keys[0]).version, 4)
+    else:
+        test.assertEqual(keys[0], key)
+
+
+ISSUE = {"zone": "z", "lifetime_seconds": 60}
+CREATE = {
+    "display_name": "Demo",
+    "description": "Demo image",
+    "zone": "z",
+    "tags": ["stable"],
+    "repository": "org/demo",
+    "digest": "sha256:" + "1" * 64,
+}
+NEXT_REVISION = {"repository": "org/demo", "digest": "sha256:" + "2" * 64, "user": "runner"}
+BIND = {"revision": "r1", "expect_absent": True}
+MOVE = {"revision": "r2", "expected_revision": "r1"}
+
+
+@contextmanager
+def template_exchanges():
     revision = {
         **make_template_revision("r2", template_id="demo", status="disabled"),
         "selection_state": "not_selectable",
@@ -100,25 +119,13 @@ async def test_template_lifecycle(connect):
         "password": "example",
         "expires_at": "2026-01-01T01:00:00Z",
     }
-    issue = {"zone": "z", "lifetime_seconds": 60}
-    create = {
-        "display_name": "Demo",
-        "description": "Demo image",
-        "zone": "z",
-        "tags": ["stable"],
-        "repository": "org/demo",
-        "digest": "sha256:" + "1" * 64,
-    }
-    next_revision = {"repository": "org/demo", "digest": "sha256:" + "2" * 64, "user": "runner"}
-    bind = {"revision": "r1", "expect_absent": True}
-    move = {"revision": "r2", "expected_revision": "r1"}
     tag_path = b"/v1/templates/demo/tags/canary%2Ftest"
     exchanges = [
-        ("POST", b"/v1/registry/credentials", issue, 201, credential),
-        ("POST", b"/v1/templates", create, 201, template),
-        ("POST", b"/v1/templates/demo/revisions", next_revision, 201, revision),
-        ("PUT", tag_path, bind, 200, {"tag": "canary/test", "revision": "r1"}),
-        ("PUT", tag_path, move, 200, {"tag": "canary/test", "revision": "r2"}),
+        ("POST", b"/v1/registry/credentials", ISSUE, 201, credential),
+        ("POST", b"/v1/templates", CREATE, 201, template),
+        ("POST", b"/v1/templates/demo/revisions", NEXT_REVISION, 201, revision),
+        ("PUT", tag_path, BIND, 200, {"tag": "canary/test", "revision": "r1"}),
+        ("PUT", tag_path, MOVE, 200, {"tag": "canary/test", "revision": "r2"}),
         ("DELETE", tag_path + b"?expected_revision=r2", None, 204, None),
         ("DELETE", b"/v1/templates/demo/revisions/r2", None, 204, None),
         ("DELETE", b"/v1/templates/demo", None, 204, None),
@@ -134,43 +141,12 @@ async def test_template_lifecycle(connect):
     def key():
         return f"step-{len(exchanges)}"
 
-    async with connect(handle) as (client, result):
-        cred = await result(client.registry.create_credential(**issue, idempotency_key=key()))
-        assert (
-            cred.repository_prefix == "org/"
-            and cred.password == "example"
-            and cred.expires_at.hour == 1
-        )
-        tpl = await result(client.templates.create(**create, idempotency_key=key()))
-        assert tpl.zone == "z" and tpl.tags["stable"] == tpl.revision.id
-        rev = await result(
-            client.templates.create_revision(tpl.id, **next_revision, idempotency_key=key())
-        )
-        assert rev.source is None and rev.status == "disabled" and rev.published_at.year == 2026
-        assert (rev.selection_state, rev.delivery_reason) == ("not_selectable", None)
-        for cas in [bind, move]:
-            tag = await result(
-                client.templates.set_tag(tpl.id, "canary/test", **cas, idempotency_key=key())
-            )
-            assert (tag.revision, tag.tag) == (cas["revision"], "canary/test")
-        assert (
-            await result(
-                client.templates.delete_tag(
-                    tpl.id, tag.tag, expected_revision=tag.revision, idempotency_key=key()
-                )
-            )
-            is None
-        )
-        assert (
-            await result(client.templates.delete_revision(tpl.id, rev.id, idempotency_key=key()))
-            is None
-        )
-        assert await result(client.templates.delete(tpl.id, idempotency_key=key())) is None
+    yield httpx.MockTransport(handle), key
     assert not exchanges
 
 
-@pytest.mark.asyncio
-async def test_workspace_selections_and_observations(connect):
+@contextmanager
+def workspace_exchanges():
     observed = "2026-01-01T00:00:00Z"
     workspace = make_workspace(
         extra={
@@ -238,18 +214,13 @@ async def test_workspace_selections_and_observations(connect):
             )
         return httpx.Response(200, json=workspace)
 
-    async with connect(handle) as (client, result):
-        packs = ["desktop", WorkspacePackSelectorInput(id="compiler", tag="stable"), packed[2]]
-        ws = await result(
-            client.workspaces.create(
-                template=WorkspaceTemplateInput(id="demo", tag="stable"), packs=packs
-            )
-        )
-        assert ws.packs[0].tag == "stable"
-        await result(client.workspaces.set_packs("ws", packs=packs))
-        items = client.workspaces.iter(guest_condition="unresponsive")
-        workspaces = [w async for w in items] if isinstance(client, AsyncKibotos) else list(items)
+    packs = ["desktop", WorkspacePackSelectorInput(id="compiler", tag="stable"), packed[2]]
+    yield httpx.MockTransport(handle), packs
     assert pages == [None, "p2"]
+
+
+def check_observations(workspaces):
+    assert len(workspaces) == 2
     for ws in workspaces:
         assert ws.last_stop.durability is None and ws.last_stop.cause == "execution_lost"
         assert ws.storage_observations[0].volume_id == "vol"
@@ -263,9 +234,8 @@ async def test_workspace_selections_and_observations(connect):
         )
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("protocol", ["wireguard", "shadowsocks"])
-async def test_egress_protocols(connect, protocol):
+@contextmanager
+def egress_exchanges(protocol):
     icmp = protocol == "wireguard"
     if icmp:
         cfg = EgressWireGuardInput(
@@ -313,11 +283,241 @@ async def test_egress_protocols(connect, protocol):
             },
         )
 
-    async with connect(handle) as (client, result):
-        created = await result(client.egresses.create(**config))
-        fetched = await result(client.egresses.get(created.id))
-        updated = await result(client.egresses.replace(fetched.id, **config, drain_seconds=0))
+    yield httpx.MockTransport(handle), config, public
     assert methods == ["POST", "GET", "PUT"]
-    for egress in (created, fetched, updated):
-        assert egress.icmp_enabled == icmp and egress.socks5 is None
-        assert getattr(egress, protocol).model_dump() == public
+
+
+class TestSyncParity(unittest.TestCase):
+    def check_terminal(self, status, code, flag, kind, *, truncated=False):
+        with (
+            terminal_response(self, status, code, flag, kind, truncated=truncated) as transport,
+            Kibotos("test", transport=transport, max_retries=1) as client,
+        ):
+            client.workspaces.get("ws")
+
+    def test_storage_full_507(self):
+        self.check_terminal(507, "storage_full", True, StorageFullError)
+
+    def test_capability_unavailable_501(self):
+        self.check_terminal(501, "capability_unavailable", True, CapabilityUnavailableError)
+
+    def test_storage_full_503(self):
+        self.check_terminal(503, "storage_full", True, StorageFullError)
+
+    def test_capability_unavailable_503(self):
+        self.check_terminal(503, "capability_unavailable", True, CapabilityUnavailableError)
+
+    def test_template_unavailable_409(self):
+        self.check_terminal(409, "template_unavailable", True, ConflictError)
+
+    def test_pack_unavailable_409(self):
+        self.check_terminal(409, "pack_unavailable", True, ConflictError)
+
+    def test_resource_exhausted_409(self):
+        self.check_terminal(409, "resource_exhausted", True, ConflictError)
+
+    def test_server_error_503(self):
+        self.check_terminal(503, "server_error", False, APIError)
+
+    def test_rate_limited_429(self):
+        self.check_terminal(429, "rate_limited", False, APIError)
+
+    def test_truncated_507(self):
+        self.check_terminal(507, None, None, StorageFullError, truncated=True)
+
+    def test_truncated_501(self):
+        self.check_terminal(501, None, None, CapabilityUnavailableError, truncated=True)
+
+    def check_tag_retry(self, key):
+        with (
+            tag_retry(self, key) as transport,
+            Kibotos("test", transport=transport, max_retries=1) as client,
+        ):
+            tag = client.templates.set_tag(
+                "demo", "stable", revision="r1", expect_absent=True, idempotency_key=key
+            )
+            self.assertEqual(tag.revision, "r1")
+
+    def test_set_tag_reuses_generated_key(self):
+        self.check_tag_retry(None)
+
+    def test_set_tag_preserves_explicit_key(self):
+        self.check_tag_retry("caller-key")
+
+    def test_template_lifecycle(self):
+        with (
+            template_exchanges() as (transport, key),
+            Kibotos("test", transport=transport) as client,
+        ):
+            cred = client.registry.create_credential(**ISSUE, idempotency_key=key())
+            self.assertEqual(cred.repository_prefix, "org/")
+            self.assertEqual(cred.password, "example")
+            self.assertEqual(cred.expires_at.hour, 1)
+            tpl = client.templates.create(**CREATE, idempotency_key=key())
+            self.assertEqual(tpl.zone, "z")
+            self.assertEqual(tpl.tags["stable"], tpl.revision.id)
+            rev = client.templates.create_revision(tpl.id, **NEXT_REVISION, idempotency_key=key())
+            self.assertIsNone(rev.source)
+            self.assertEqual(rev.status, "disabled")
+            self.assertEqual(rev.published_at.year, 2026)
+            self.assertEqual((rev.selection_state, rev.delivery_reason), ("not_selectable", None))
+            for cas in (BIND, MOVE):
+                tag = client.templates.set_tag(tpl.id, "canary/test", **cas, idempotency_key=key())
+                self.assertEqual((tag.revision, tag.tag), (cas["revision"], "canary/test"))
+            self.assertIsNone(
+                client.templates.delete_tag(
+                    tpl.id, tag.tag, expected_revision=tag.revision, idempotency_key=key()
+                )
+            )
+            self.assertIsNone(
+                client.templates.delete_revision(tpl.id, rev.id, idempotency_key=key())
+            )
+            self.assertIsNone(client.templates.delete(tpl.id, idempotency_key=key()))
+
+    def test_workspace_selections_and_observations(self):
+        with (
+            workspace_exchanges() as (transport, packs),
+            Kibotos("test", transport=transport) as client,
+        ):
+            ws = client.workspaces.create(
+                template=WorkspaceTemplateInput(id="demo", tag="stable"), packs=packs
+            )
+            self.assertEqual(ws.packs[0].tag, "stable")
+            client.workspaces.set_packs("ws", packs=packs)
+            items = client.workspaces.iter(guest_condition="unresponsive")
+            check_observations(list(items))
+
+    def check_egress(self, protocol):
+        with (
+            egress_exchanges(protocol) as (transport, config, public),
+            Kibotos("test", transport=transport) as client,
+        ):
+            created = client.egresses.create(**config)
+            fetched = client.egresses.get(created.id)
+            updated = client.egresses.replace(fetched.id, **config, drain_seconds=0)
+            for egress in (created, fetched, updated):
+                self.assertEqual(egress.icmp_enabled, protocol == "wireguard")
+                self.assertIsNone(egress.socks5)
+                self.assertEqual(getattr(egress, protocol).model_dump(), public)
+
+    def test_wireguard_egress(self):
+        self.check_egress("wireguard")
+
+    def test_shadowsocks_egress(self):
+        self.check_egress("shadowsocks")
+
+
+class TestAsyncParity(unittest.IsolatedAsyncioTestCase):
+    async def check_terminal(self, status, code, flag, kind, *, truncated=False):
+        with terminal_response(self, status, code, flag, kind, truncated=truncated) as transport:
+            async with AsyncKibotos("test", transport=transport, max_retries=1) as client:
+                await client.workspaces.get("ws")
+
+    async def test_storage_full_507(self):
+        await self.check_terminal(507, "storage_full", True, StorageFullError)
+
+    async def test_capability_unavailable_501(self):
+        await self.check_terminal(501, "capability_unavailable", True, CapabilityUnavailableError)
+
+    async def test_storage_full_503(self):
+        await self.check_terminal(503, "storage_full", True, StorageFullError)
+
+    async def test_capability_unavailable_503(self):
+        await self.check_terminal(503, "capability_unavailable", True, CapabilityUnavailableError)
+
+    async def test_template_unavailable_409(self):
+        await self.check_terminal(409, "template_unavailable", True, ConflictError)
+
+    async def test_pack_unavailable_409(self):
+        await self.check_terminal(409, "pack_unavailable", True, ConflictError)
+
+    async def test_resource_exhausted_409(self):
+        await self.check_terminal(409, "resource_exhausted", True, ConflictError)
+
+    async def test_server_error_503(self):
+        await self.check_terminal(503, "server_error", False, APIError)
+
+    async def test_rate_limited_429(self):
+        await self.check_terminal(429, "rate_limited", False, APIError)
+
+    async def test_truncated_507(self):
+        await self.check_terminal(507, None, None, StorageFullError, truncated=True)
+
+    async def test_truncated_501(self):
+        await self.check_terminal(501, None, None, CapabilityUnavailableError, truncated=True)
+
+    async def check_tag_retry(self, key):
+        with tag_retry(self, key) as transport:
+            async with AsyncKibotos("test", transport=transport, max_retries=1) as client:
+                tag = await client.templates.set_tag(
+                    "demo", "stable", revision="r1", expect_absent=True, idempotency_key=key
+                )
+                self.assertEqual(tag.revision, "r1")
+
+    async def test_set_tag_reuses_generated_key(self):
+        await self.check_tag_retry(None)
+
+    async def test_set_tag_preserves_explicit_key(self):
+        await self.check_tag_retry("caller-key")
+
+    async def test_template_lifecycle(self):
+        with template_exchanges() as (transport, key):
+            async with AsyncKibotos("test", transport=transport) as client:
+                cred = await client.registry.create_credential(**ISSUE, idempotency_key=key())
+                self.assertEqual(cred.repository_prefix, "org/")
+                self.assertEqual(cred.password, "example")
+                self.assertEqual(cred.expires_at.hour, 1)
+                tpl = await client.templates.create(**CREATE, idempotency_key=key())
+                self.assertEqual(tpl.zone, "z")
+                self.assertEqual(tpl.tags["stable"], tpl.revision.id)
+                rev = await client.templates.create_revision(
+                    tpl.id, **NEXT_REVISION, idempotency_key=key()
+                )
+                self.assertIsNone(rev.source)
+                self.assertEqual(rev.status, "disabled")
+                self.assertEqual(rev.published_at.year, 2026)
+                self.assertEqual(
+                    (rev.selection_state, rev.delivery_reason), ("not_selectable", None)
+                )
+                for cas in (BIND, MOVE):
+                    tag = await client.templates.set_tag(
+                        tpl.id, "canary/test", **cas, idempotency_key=key()
+                    )
+                    self.assertEqual((tag.revision, tag.tag), (cas["revision"], "canary/test"))
+                self.assertIsNone(
+                    await client.templates.delete_tag(
+                        tpl.id, tag.tag, expected_revision=tag.revision, idempotency_key=key()
+                    )
+                )
+                self.assertIsNone(
+                    await client.templates.delete_revision(tpl.id, rev.id, idempotency_key=key())
+                )
+                self.assertIsNone(await client.templates.delete(tpl.id, idempotency_key=key()))
+
+    async def test_workspace_selections_and_observations(self):
+        with workspace_exchanges() as (transport, packs):
+            async with AsyncKibotos("test", transport=transport) as client:
+                ws = await client.workspaces.create(
+                    template=WorkspaceTemplateInput(id="demo", tag="stable"), packs=packs
+                )
+                self.assertEqual(ws.packs[0].tag, "stable")
+                await client.workspaces.set_packs("ws", packs=packs)
+                items = client.workspaces.iter(guest_condition="unresponsive")
+                check_observations([ws async for ws in items])
+
+    async def check_egress(self, protocol):
+        with egress_exchanges(protocol) as (transport, config, public):
+            async with AsyncKibotos("test", transport=transport) as client:
+                created = await client.egresses.create(**config)
+                fetched = await client.egresses.get(created.id)
+                updated = await client.egresses.replace(fetched.id, **config, drain_seconds=0)
+            for egress in (created, fetched, updated):
+                self.assertEqual(egress.icmp_enabled, protocol == "wireguard")
+                self.assertIsNone(egress.socks5)
+                self.assertEqual(getattr(egress, protocol).model_dump(), public)
+
+    async def test_wireguard_egress(self):
+        await self.check_egress("wireguard")
+
+    async def test_shadowsocks_egress(self):
+        await self.check_egress("shadowsocks")

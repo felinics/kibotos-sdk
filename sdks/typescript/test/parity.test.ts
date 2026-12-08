@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   CapabilityUnavailableError, ConflictError, Kibotos, KibotosAPIError, StorageFullError,
   type CreateEgressRequest, type CreateWorkspaceRequest, type GuestObservation,
@@ -26,6 +26,36 @@ describe('error retry policy', () => {
     await expect(result).rejects.toMatchObject({ retryable: false, status, code });
     expect(requests).toHaveLength(1);
   });
+
+  it.each([
+    [507, StorageFullError],
+    [501, CapabilityUnavailableError],
+  ] as const)('preserves HTTP %i when reading the body fails', async (status, type) => {
+    const { fetch, requests } = createMockFetch(() => {
+      const response = new Response(null, { status, headers: { 'Request-Id': 'req-truncated' } });
+      vi.spyOn(response, 'text').mockRejectedValue(new Error('truncated body'));
+      return response;
+    });
+    const client = new Kibotos({ apiKey: 'test', fetch, maxRetries: 1 });
+    const result = client.workspaces.get('ws');
+    await expect(result).rejects.toBeInstanceOf(type);
+    await expect(result).rejects.toMatchObject({ status, retryable: false, requestId: 'req-truncated' });
+    expect(requests).toHaveLength(1);
+  });
+});
+
+it.each([undefined, 'caller-key'])('reuses the SetTag key across retries (supplied: %s)', async key => {
+  const { fetch, requests } = createMockFetch((_, attempt) => attempt === 0
+    ? new Response(null, { status: 503, headers: { 'Retry-After': '0' } })
+    : jsonResponse({ tag: 'stable', revision: 'r1' }));
+  const client = new Kibotos({ apiKey: 'test', fetch, maxRetries: 1 });
+  const tag = await client.templates.setTag('demo', 'stable', { revision: 'r1', expect_absent: true }, { idempotencyKey: key });
+  expect(tag.revision).toBe('r1');
+  const keys = requests.map(r => r.headers.get('Idempotency-Key'));
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+  if (key) expect(keys[0]).toBe(key);
+  else expect(keys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
 });
 
 it('issues credentials and manages template revisions and tag preconditions', async () => {

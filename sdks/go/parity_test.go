@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 )
@@ -43,6 +44,65 @@ func TestTerminalAPIErrors(t *testing.T) {
 			}
 			if tc.matches != nil && !tc.matches(fmt.Errorf("wrapped: %w", err)) {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestTerminalStatusWithTruncatedBody(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+	}{
+		{http.StatusInsufficientStorage, "storage_full"},
+		{http.StatusNotImplemented, "capability_unavailable"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			calls := 0
+			transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+				return &http.Response{
+					StatusCode: tc.status,
+					Header:     http.Header{"Request-Id": {"req-truncated"}},
+					Body:       io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF)),
+				}, nil
+			})
+			c, err := kibotos.NewClient("test", kibotos.WithHTTPClient(&http.Client{Transport: transport}), kibotos.WithMaxRetries(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = c.Workspaces.Get(context.Background(), "ws")
+			var api *kibotos.APIError
+			if calls != 1 || !errors.As(err, &api) || api.Status != tc.status || api.Code != tc.code || api.Retryable || api.RequestID != "req-truncated" {
+				t.Fatalf("attempts = %d, error = %+v", calls, err)
+			}
+		})
+	}
+}
+
+func TestSetTagRetryReusesIdempotencyKey(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		t.Run(fmt.Sprintf("explicit=%t", explicit), func(t *testing.T) {
+			var keys []string
+			c := clientForHandler(t, func(w http.ResponseWriter, r *http.Request) {
+				keys = append(keys, r.Header.Get("Idempotency-Key"))
+				if len(keys) == 1 {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				io.WriteString(w, `{"tag":"stable","revision":"r1"}`)
+			}, kibotos.WithMaxRetries(1), kibotos.WithRetryBackoff(1, 1))
+			var opts []kibotos.RequestOption
+			if explicit {
+				opts = append(opts, kibotos.WithIdempotencyKey("caller-key"))
+			}
+			body := kibotos.SetTemplateTagRequest{Revision: "r1", ExpectAbsent: kibotos.Ptr(true)}
+			tag, err := c.Templates.SetTag(context.Background(), "demo", "stable", body, opts...)
+			if err != nil || tag.Revision != "r1" || len(keys) != 2 || keys[0] != keys[1] {
+				t.Fatalf("tag = %+v, keys = %q, error = %v", tag, keys, err)
+			}
+			if explicit && keys[0] != "caller-key" || !explicit && !uuidV4Re.MatchString(keys[0]) {
+				t.Fatalf("unexpected key %q", keys[0])
 			}
 		})
 	}

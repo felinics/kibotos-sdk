@@ -152,6 +152,7 @@ class TemplatesResource:
             "DELETE",
             f"/templates/{encode_path_segment(template_id)}",
             idempotency_key=idempotency_key,
+            use_idempotency=True,
         )
 
     def create_revision(
@@ -190,7 +191,9 @@ class TemplatesResource:
         idempotency_key: str | None = None,
     ) -> None:
         path = f"/templates/{encode_path_segment(template_id)}/revisions/{encode_path_segment(revision_id)}"
-        self._transport.request("DELETE", path, idempotency_key=idempotency_key)
+        self._transport.request(
+            "DELETE", path, idempotency_key=idempotency_key, use_idempotency=True
+        )
 
     def set_tag(
         self,
@@ -206,7 +209,9 @@ class TemplatesResource:
         body = config_body(
             revision=revision, expected_revision=expected_revision, expect_absent=expect_absent
         )
-        data = self._transport.request("PUT", path, json_body=body, idempotency_key=idempotency_key)
+        data = self._transport.request(
+            "PUT", path, json_body=body, idempotency_key=idempotency_key, use_idempotency=True
+        )
         return TemplateTag.model_validate(data)
 
     def delete_tag(
@@ -223,6 +228,7 @@ class TemplatesResource:
             path,
             params=[("expected_revision", expected_revision)],
             idempotency_key=idempotency_key,
+            use_idempotency=True,
         )
 
 
@@ -332,6 +338,7 @@ class AsyncTemplatesResource:
             "DELETE",
             f"/templates/{encode_path_segment(template_id)}",
             idempotency_key=idempotency_key,
+            use_idempotency=True,
         )
 
     async def create_revision(
@@ -370,7 +377,9 @@ class AsyncTemplatesResource:
         idempotency_key: str | None = None,
     ) -> None:
         path = f"/templates/{encode_path_segment(template_id)}/revisions/{encode_path_segment(revision_id)}"
-        await self._transport.request("DELETE", path, idempotency_key=idempotency_key)
+        await self._transport.request(
+            "DELETE", path, idempotency_key=idempotency_key, use_idempotency=True
+        )
 
     async def set_tag(
         self,
@@ -387,7 +396,7 @@ class AsyncTemplatesResource:
             revision=revision, expected_revision=expected_revision, expect_absent=expect_absent
         )
         data = await self._transport.request(
-            "PUT", path, json_body=body, idempotency_key=idempotency_key
+            "PUT", path, json_body=body, idempotency_key=idempotency_key, use_idempotency=True
         )
         return TemplateTag.model_validate(data)
 
@@ -405,4 +414,5 @@ class AsyncTemplatesResource:
             path,
             params=[("expected_revision", expected_revision)],
             idempotency_key=idempotency_key,
+            use_idempotency=True,
         )

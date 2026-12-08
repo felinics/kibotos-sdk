@@ -223,7 +223,7 @@ func (s *TemplatesService) Delete(ctx context.Context, id string, opts ...Reques
 	if id == "" {
 		return errors.New("kibotos: template id is required")
 	}
-	return s.client.do(ctx, http.MethodDelete, "/templates/"+url.PathEscape(id), nil, nil, nil, opts...)
+	return s.client.do(ctx, http.MethodDelete, "/templates/"+url.PathEscape(id), nil, nil, nil, withGeneratedKey(opts)...)
 }
 
 func (s *TemplatesService) CreateRevision(ctx context.Context, id string, body CreateTemplateRevisionRequest, opts ...RequestOption) (*TemplateRevision, error) {
@@ -238,7 +238,7 @@ func (s *TemplatesService) DeleteRevision(ctx context.Context, id, revisionID st
 		return errors.New("kibotos: template id and revision id are required")
 	}
 	path := "/templates/" + url.PathEscape(id) + "/revisions/" + url.PathEscape(revisionID)
-	return s.client.do(ctx, http.MethodDelete, path, nil, nil, nil, opts...)
+	return s.client.do(ctx, http.MethodDelete, path, nil, nil, nil, withGeneratedKey(opts)...)
 }
 
 func (s *TemplatesService) SetTag(ctx context.Context, id, tag string, body SetTemplateTagRequest, opts ...RequestOption) (*TemplateTag, error) {
@@ -246,7 +246,7 @@ func (s *TemplatesService) SetTag(ctx context.Context, id, tag string, body SetT
 		return nil, errors.New("kibotos: template id and tag are required")
 	}
 	path := "/templates/" + url.PathEscape(id) + "/tags/" + url.PathEscape(tag)
-	return requestJSON[TemplateTag](ctx, s.client, http.MethodPut, path, nil, body, opts)
+	return requestJSON[TemplateTag](ctx, s.client, http.MethodPut, path, nil, body, withGeneratedKey(opts))
 }
 
 func (s *TemplatesService) DeleteTag(ctx context.Context, id, tag, expectedRevision string, opts ...RequestOption) error {
@@ -254,5 +254,5 @@ func (s *TemplatesService) DeleteTag(ctx context.Context, id, tag, expectedRevis
 		return errors.New("kibotos: template id, tag and expected revision are required")
 	}
 	path := "/templates/" + url.PathEscape(id) + "/tags/" + url.PathEscape(tag)
-	return s.client.do(ctx, http.MethodDelete, path, url.Values{"expected_revision": {expectedRevision}}, nil, nil, opts...)
+	return s.client.do(ctx, http.MethodDelete, path, url.Values{"expected_revision": {expectedRevision}}, nil, nil, withGeneratedKey(opts)...)
 }

@@ -259,7 +259,7 @@ func networkResourceRequest[T any](ctx context.Context, c *Client, method, resou
 		return nil, fmt.Errorf("kibotos: %s id is required", resource)
 	}
 	if method == http.MethodPut {
-		opts = append([]RequestOption{func(o *requestOptions) { o.generateKey = true }}, opts...)
+		opts = withGeneratedKey(opts)
 	}
 	return requestJSON[T](ctx, c, method, collection+"/"+url.PathEscape(id), nil, body, opts)
 }

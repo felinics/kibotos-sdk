@@ -114,7 +114,7 @@ def _build_headers(
     method: str,
     has_body: bool,
     idempotency_key: str | None = None,
-    use_idempotency: bool = True,
+    use_idempotency: bool | None = None,
 ) -> dict[str, str]:
     headers: dict[str, str] = {
         "Authorization": f"Bearer {api_key}",
@@ -123,9 +123,9 @@ def _build_headers(
     }
     if has_body:
         headers["Content-Type"] = "application/json"
-    if use_idempotency and method.upper() == "POST":
+    if use_idempotency is True or (use_idempotency is None and method.upper() == "POST"):
         headers["Idempotency-Key"] = idempotency_key or str(uuid.uuid4())
-    elif use_idempotency and idempotency_key:
+    elif use_idempotency is not False and idempotency_key:
         headers["Idempotency-Key"] = idempotency_key
     return headers
 
@@ -186,7 +186,7 @@ class SyncTransport:
         idempotency_key: str | None = None,
         timeout: float | httpx.Timeout | None = None,
         replayable: bool = True,
-        use_idempotency: bool = True,
+        use_idempotency: bool | None = None,
     ) -> Any:
         url = f"{self.base_url}{path}"
         headers = _build_headers(
@@ -201,6 +201,7 @@ class SyncTransport:
         max_retries = self.max_retries if replayable else 0
 
         for attempt in range(max_retries + 1):
+            response: httpx.Response | None = None
             try:
                 kwargs: dict[str, Any] = {
                     "headers": headers,
@@ -211,8 +212,15 @@ class SyncTransport:
                     kwargs["timeout"] = timeout
                 if content is not None:
                     kwargs["content"] = content
-                response = self._client.request(method, url, **kwargs)
+                request = self._client.build_request(method, url, **kwargs)
+                response = self._client.send(request, stream=True)
+                try:
+                    response.read()
+                finally:
+                    response.close()
             except httpx.TransportError as exc:
+                if response is not None and response.status_code in (501, 507):
+                    raise error_from_response(response) from exc
                 if attempt >= max_retries:
                     raise APIConnectionError(
                         f"Request to {method} {url} failed: {exc}",
@@ -322,7 +330,7 @@ class AsyncTransport:
         idempotency_key: str | None = None,
         timeout: float | httpx.Timeout | None = None,
         replayable: bool = True,
-        use_idempotency: bool = True,
+        use_idempotency: bool | None = None,
     ) -> Any:
         url = f"{self.base_url}{path}"
         headers = _build_headers(
@@ -337,6 +345,7 @@ class AsyncTransport:
         max_retries = self.max_retries if replayable else 0
 
         for attempt in range(max_retries + 1):
+            response: httpx.Response | None = None
             try:
                 kwargs: dict[str, Any] = {
                     "headers": headers,
@@ -347,8 +356,15 @@ class AsyncTransport:
                     kwargs["timeout"] = timeout
                 if content is not None:
                     kwargs["content"] = content
-                response = await self._client.request(method, url, **kwargs)
+                request = self._client.build_request(method, url, **kwargs)
+                response = await self._client.send(request, stream=True)
+                try:
+                    await response.aread()
+                finally:
+                    await response.aclose()
             except httpx.TransportError as exc:
+                if response is not None and response.status_code in (501, 507):
+                    raise error_from_response(response) from exc
                 if attempt >= max_retries:
                     raise APIConnectionError(
                         f"Request to {method} {url} failed: {exc}",

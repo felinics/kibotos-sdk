@@ -200,6 +200,15 @@ func TestEgressProtocols(t *testing.T) {
 	rejectText(t, out, "secret-fixture")
 }
 
+func TestWireGuardMTU(t *testing.T) {
+	const body = `{"protocol":"wireguard","wireguard":{"endpoint":"wg.example:51820","private_key":"test","peer_public_key":"peer","addresses":["10.0.0.2"]},"udp_enabled":false}`
+	h := wave3Harness(t, expectedRequest{"POST", "/v1/egresses", body, wgPublicJSON})
+	args := []string{"egress", "create", "--no-input", "--json", "--protocol", "wireguard", "--endpoint", "wg.example:51820", "--private-key", "test", "--peer-public-key", "peer", "--tunnel-address", "10.0.0.2", "--mtu"}
+	_, stderr := guidedResult(t, h, "", ExitUsage, append(args, "1279")...)
+	requireText(t, stderr, "--mtu")
+	expectSuccess(t, h, append(args, "0")...)
+}
+
 func TestParityUsageBeforeAuth(t *testing.T) {
 	for _, command := range []string{
 		"registry credential --zone=", "registry credential --lifetime-seconds 0", "registry credential --lifetime-seconds 59", "registry credential --lifetime-seconds 3601",

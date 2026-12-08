@@ -53,7 +53,7 @@ kibo egress update "$SS_EGRESS_ID" --protocol shadowsocks --address proxy.exampl
 
 | Protocol | Endpoint and credentials | Options on replacement |
 | --- | --- | --- |
-| WireGuard | Pass `--endpoint host:port`, `--peer-public-key`, and either `--private-key` or `--private-key-env`. An optional preshared key uses `--preshared-key` or `--preshared-key-env`. Supply one or two `--tunnel-address` IPs, at most one per address family, without prefix lengths. | Optional `--mtu` is 1280–1420. `--icmp-enabled` is WireGuard-only. Omit `--drain-seconds` or pass zero. Get and list expose the derived public key, peer public key, tunnel addresses, MTU, and UDP/ICMP settings. |
+| WireGuard | Pass `--endpoint host:port`, `--peer-public-key`, and either `--private-key` or `--private-key-env`. An optional preshared key uses `--preshared-key` or `--preshared-key-env`. Supply one or two `--tunnel-address` IPs, at most one per address family, without prefix lengths. | Use `--mtu 0` for the platform default of 1420, or pass an MTU of 1280–1420. `--icmp-enabled` is WireGuard-only. Omit `--drain-seconds` or pass zero. Get and list expose the derived public key, peer public key, tunnel addresses, MTU, and UDP/ICMP settings. |
 | Shadowsocks | Pass `--address host:port`, `--method`, and either `--password` or `--password-env`. Methods are `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm`, and `2022-blake3-chacha20-poly1305`. | Use `--udp-enabled` for UDP forwarding and `--drain-seconds` (0–3600) to drain existing connections. Get and list show the address, method, and UDP setting. |
 
 ## DNS resolvers

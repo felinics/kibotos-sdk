@@ -28,6 +28,7 @@ export interface InternalRequestConfig {
   successStatuses?: readonly number[];
   nonReplayable?: boolean;
   disableIdempotency?: boolean;
+  generateIdempotencyKey?: boolean;
   opts?: RequestOptions;
   /**
    * When true, HTTP 408 `wait_timeout` responses are NOT retried by the low-level transport
@@ -294,7 +295,7 @@ export class HttpClient {
       headers.delete('Idempotency-Key');
     } else if (opts?.idempotencyKey) {
       headers.set('Idempotency-Key', opts.idempotencyKey);
-    } else if (method === 'POST' && !headers.has('Idempotency-Key')) {
+    } else if ((method === 'POST' || config.generateIdempotencyKey) && !headers.has('Idempotency-Key')) {
       headers.set('Idempotency-Key', generateUuid());
     }
 
@@ -363,6 +364,9 @@ export class HttpClient {
         cleanup();
         if (userSignal?.aborted) {
           throw createAbortError(userSignal);
+        }
+        if (response.status === 507 || response.status === 501) {
+          throw createAPIError(response.status, response.headers, undefined, response.statusText || undefined);
         }
         const readError = isTimeout()
           ? new APIConnectionError(`Request timed out after ${effectiveTimeoutMs}ms`, { cause: err })
