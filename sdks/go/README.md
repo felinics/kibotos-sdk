@@ -101,15 +101,16 @@ for ws, err := range client.Workspaces.Iter(ctx, &kibotos.WorkspaceListParams{
 ## Idempotency, Retries & Error Handling
 
 - Control-plane `POST` mutations and egress and resolver replacements attach a UUID v4 `Idempotency-Key` and reuse it across retry attempts. Override the key with `kibotos.WithIdempotencyKey("...")`.
-- On retry-enabled requests, retryable API errors (`retryable: true`), HTTP `429` (honoring `Retry-After`), `500`/`502`/`503`/`504`, and transient network errors are retried with exponential backoff and jitter.
+- Retry-enabled requests use exponential backoff for transient network errors and retryable HTTP responses. An explicit `retryable: false` stops retries. Without a flag, only HTTP 429, 500, 502, 503, and 504 are retried. See [Errors & Retries](./docs/errors-and-retries.mdx) for terminal errors and `Retry-After`.
 - Process execution, file transfers, file mutations, and `Proxy` send one request and never carry an `Idempotency-Key`. File content transfers and SSE use the caller’s context and any timeout configured on a custom HTTP client. Set a deadline on the caller’s context to bound the entire operation.
 - Inspect errors with `errors.As(err, &apiErr)` or helpers `kibotos.IsNotFound(err)`, `kibotos.IsRetryable(err)`, `kibotos.IsRateLimited(err)`, `kibotos.IsWaitTimeout(err)`, `kibotos.IsUnexpectedStatus(err)`, and `kibotos.IsUnauthenticated(err)`.
 
 ## Services Covered
 
 - `client.Zones`: `List`, `Iter`
-- `client.Templates`: `List`, `Iter`, `Get`, `ListRevisions`, `GetRevision`
-- `client.Workspaces`: `Create`, `List`, `Iter`, `Get`, `Update`, `Delete`, `Start`, `Stop`, `SetTimeout`, `SetNetwork`, `AttachVolume`, `DetachVolume`, `SetVolumes`, `SetPacks`, `GetMetrics`, `Wait`, `Exec`, `ExecStream`, `ListFiles`, `StatFile`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, `DeleteFile`, `Proxy`, `DialWS`, `DialTunnel`, `DialDesktopVNC`
+- `client.Registry`: `CreateCredential`
+- `client.Templates`: `List`, `Iter`, `Get`, `ListRevisions`, `GetRevision`, `Create`, `Delete`, `CreateRevision`, `DeleteRevision`, `SetTag`, `DeleteTag`
+- `client.Workspaces`: `Create`, `List`, `Iter`, `Get`, `Update`, `Delete`, `Start`, `Stop`, `SetTimeout`, `SetNetwork`, `AttachVolume`, `DetachVolume`, `SetVolumes`, `SetPacks`, `SetPackSelectors`, `GetMetrics`, `Wait`, `Exec`, `ExecStream`, `ListFiles`, `StatFile`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, `DeleteFile`, `Proxy`, `DialWS`, `DialTunnel`, `DialDesktopVNC`
 - `client.Volumes`: `Create`, `List`, `Iter`, `Get`, `Update`, `Resize`, `Delete`, `Wait`
 - `client.Exposures`: `Create`, `List`, `Iter`, `Get`, `Revoke`
 - `client.Packs` provides `List`, `Get`, and `GetRevision`.

@@ -144,7 +144,8 @@ When using `NewClientFromEnv(opts...)`, explicit options passed to `opts` take p
 | `client.Workspaces` | [Exec, Files & Tunnels](./exec-files-and-tunnels) | `Exec`, `ExecStream`, `ListFiles`, `StatFile`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, `DeleteFile`, `GetMetrics`, `Proxy`, `DialWS`, `DialTunnel`, `DialDesktopVNC` |
 | `client.Volumes` | [Volumes](./volumes) | `Create`, `List`, `Iter`, `Get`, `Update`, `Resize`, `Delete`, `Wait` |
 | `client.Exposures` | [Exposures](./exposures) | `Create`, `List`, `Iter`, `Get`, `Revoke` |
-| `client.Templates` | [Templates & Zones](./templates-and-zones) | `List`, `Iter`, `Get`, `ListRevisions`, `GetRevision` |
+| `client.Registry` | [Templates & Zones](./templates-and-zones) | `CreateCredential` |
+| `client.Templates` | [Templates & Zones](./templates-and-zones) | `List`, `Iter`, `Get`, `ListRevisions`, `GetRevision`, `Create`, `Delete`, `CreateRevision`, `DeleteRevision`, `SetTag`, `DeleteTag` |
 | `client.Zones` | [Templates & Zones](./templates-and-zones) | `List`, `Iter` |
 | `client.Packs` | [Packs & Networking](./packs-and-networking) | `List`, `Get`, `GetRevision` |
 | `client.Egresses` | [Packs & Networking](./packs-and-networking) | `Create`, `List`, `Get`, `Replace`, `Update`, `Delete` |

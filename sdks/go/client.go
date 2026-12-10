@@ -45,6 +45,7 @@ type Client struct {
 	maxBackoff time.Duration
 
 	Zones      *ZonesService
+	Registry   *RegistryService
 	Templates  *TemplatesService
 	Workspaces *WorkspacesService
 	Volumes    *VolumesService
@@ -169,6 +170,7 @@ func NewClient(apiKey string, opts ...ClientOption) (*Client, error) {
 		maxBackoff: cfg.maxBackoff,
 	}
 	c.Zones = &ZonesService{client: c}
+	c.Registry = &RegistryService{client: c}
 	c.Templates = &TemplatesService{client: c}
 	c.Workspaces = &WorkspacesService{client: c}
 	c.Volumes = &VolumesService{client: c}
@@ -237,6 +239,10 @@ type requestOptions struct {
 	generateKey      bool
 }
 
+func withGeneratedKey(opts []RequestOption) []RequestOption {
+	return append([]RequestOption{func(o *requestOptions) { o.generateKey = true }}, opts...)
+}
+
 // WithIdempotencyKey sets the Idempotency-Key header on a request.
 func WithIdempotencyKey(key string) RequestOption {
 	return func(o *requestOptions) {
@@ -287,8 +293,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 		}
 	}
 
-	// Auto-generate a UUID v4 Idempotency-Key on POST mutations when omitted,
-	// and reuse the exact same key across retry attempts.
+	// Generate the key once so every retry identifies the same mutation.
 	idempotencyKey := reqOpts.idempotencyKey
 	if idempotencyKey == "" && reqOpts.headers != nil {
 		idempotencyKey = reqOpts.headers.Get("Idempotency-Key")
@@ -367,6 +372,9 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 			cancel()
 		}
 		if readErr != nil {
+			if resp.StatusCode == http.StatusInsufficientStorage || resp.StatusCode == http.StatusNotImplemented {
+				return parseAPIError(resp.StatusCode, resp.Header, nil)
+			}
 			lastErr = readErr
 			if attempt < c.maxRetries && ctx.Err() == nil && isRetryableNetworkErr(readErr) {
 				if sleepErr := sleepWithContext(ctx, c.backoffDelay(attempt)); sleepErr != nil {
@@ -393,10 +401,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 			return apiErr
 		}
 
-		shouldRetry := apiErr.Retryable || isRetryableStatus(resp.StatusCode) ||
-			(!reqOpts.skipTimeoutRetry && resp.StatusCode == http.StatusRequestTimeout)
-
-		if attempt < c.maxRetries && shouldRetry {
+		if attempt < c.maxRetries && apiErr.Retryable {
 			delay := c.backoffDelay(attempt)
 			if resp.StatusCode == http.StatusTooManyRequests {
 				if ra, ok := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()); ok {
