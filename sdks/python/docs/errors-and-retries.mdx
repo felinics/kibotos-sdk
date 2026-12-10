@@ -16,6 +16,8 @@ KibotosError
     ├── AuthenticationError     (HTTP 401)
     ├── PermissionDeniedError   (HTTP 403)
     ├── NotFoundError           (HTTP 404)
+    ├── StorageFullError        (HTTP 507 or storage_full)
+    ├── CapabilityUnavailableError (HTTP 501 or capability_unavailable)
     ├── ConflictError           (HTTP 409)
     │   └── UnexpectedStatusError (code == "unexpected_status")
     ├── RateLimitError          (HTTP 429; exposes retry_after in seconds)
@@ -93,8 +95,10 @@ By default, both `Kibotos` and `AsyncKibotos` retry up to `max_retries=3` times 
 Retries trigger automatically on:
 
 - `httpx.TransportError` (network disconnects, DNS/connect timeouts)
-- HTTP `429`, `500`, `502`, `503`, `504`
+- HTTP `429`, `500`, `502`, `503`, `504` when the envelope omits `retryable`
 - Any API response with `error.retryable == True` (except `wait_timeout`, which is managed by the `wait()` chunk loop)
+
+An explicit `retryable: false` stops retries. Storage exhaustion (507), an unavailable capability (501), and 409 conflicts with codes `template_unavailable`, `pack_unavailable`, or `resource_exhausted` always reach the caller immediately.
 
 When the server returns a `Retry-After` header (seconds or HTTP-date), the transport sleeps for that exact duration instead of the exponential backoff delay.
 

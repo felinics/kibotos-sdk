@@ -324,9 +324,11 @@ class TestSyncResources(unittest.TestCase):
                 ),
             )
         )
-        with Kibotos("kb_test", transport=always_timeout) as client:
-            with self.assertRaises(WaitTimeoutError) as ctx:
-                client.workspaces.wait("wks_01", status="available", timeout=70)
+        with (
+            Kibotos("kb_test", transport=always_timeout) as client,
+            self.assertRaises(WaitTimeoutError) as ctx,
+        ):
+            client.workspaces.wait("wks_01", status="available", timeout=70)
         self.assertEqual(ctx.exception.code, "wait_timeout")
         self.assertIn("workspace", ctx.exception.details)
 
@@ -346,9 +348,11 @@ class TestSyncResources(unittest.TestCase):
                 ),
             )
 
-        with Kibotos("kb_test", transport=httpx.MockTransport(handler_unexpected)) as client:
-            with self.assertRaises(UnexpectedStatusError):
-                client.workspaces.wait("wks_01", status="available", timeout=120)
+        with (
+            Kibotos("kb_test", transport=httpx.MockTransport(handler_unexpected)) as client,
+            self.assertRaises(UnexpectedStatusError),
+        ):
+            client.workspaces.wait("wks_01", status="available", timeout=120)
         self.assertEqual(unexpected_calls, 1)
 
     def test_volumes_endpoints_and_wait(self) -> None:

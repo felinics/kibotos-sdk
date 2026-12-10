@@ -5,21 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import BaseModel
-
 from .._transport import _UnsetType, query_params, serialize_labels
-
-
-def config_body(**fields: Any) -> dict[str, Any]:
-    body: dict[str, Any] = {}
-    for key, value in fields.items():
-        if isinstance(value, BaseModel):
-            body[key] = value.model_dump(mode="json", exclude_unset=True)
-        elif isinstance(value, Mapping):
-            body[key] = dict(value)
-        elif value is not None:
-            body[key] = value
-    return body
 
 
 def metadata_body(

@@ -5,9 +5,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from .._transport import UNSET, AsyncTransport, SyncTransport, _UnsetType, encode_path_segment
-from ..models import Resolver, ResolverPage, ResolverAddress, ResolverHTTPS, ResolverProtocol
-from ._network import config_body, list_params, metadata_body
+from .._transport import (
+    UNSET,
+    AsyncTransport,
+    SyncTransport,
+    _UnsetType,
+    config_body,
+    encode_path_segment,
+)
+from ..models import Resolver, ResolverAddress, ResolverHTTPS, ResolverPage, ResolverProtocol
+from ._network import list_params, metadata_body
 
 
 class ResolversResource:

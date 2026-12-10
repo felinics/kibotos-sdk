@@ -75,3 +75,20 @@ rev = client.templates.get_revision("python-3.12", "rev_20260101")
 if rev.failure:
     print("Revision failure:", rev.failure.code, rev.failure.message)
 ```
+
+## Managed OCI registry and organization templates
+
+Call `client.registry.create_credential(zone="global-1", lifetime_seconds=600)` with a key that has `templates:write`. Both arguments in the request body are optional. The credential lasts 60–3600 seconds and defaults to 3600. Use its `registry`, `username`, and one-time `password` to push an OCI image under `repository_prefix` before `expires_at`. On `AsyncKibotos`, await the same methods.
+
+Register the pushed image by repository and immutable digest (`sha256:` followed by 64 lowercase hex digits). All template writes accept an explicit idempotency key through `idempotency_key=key`.
+
+| Operation on `client.templates` | Inputs and result |
+| --- | --- |
+| `create(*, display_name, description, repository, digest, ...)` | Supply `display_name`, `description`, `repository`, and `digest`. Optional fields are `zone`, `tags`, `user`, and `shell`. Returns the template fields and the initial `revision` together in `CreateTemplateResponse`. |
+| `create_revision(template_id, *, repository, digest, ...)` | Register another image by `repository` and `digest` in the template's zone. Optional `display_name`, `description`, `user`, `shell`, and `tags` apply to this registration. Returns `TemplateRevision`. |
+| `set_tag(template_id, tag, *, revision, expected_revision=None, expect_absent=None, ...)` | Bind the tag to `revision`. Supply `expect_absent=true` for a new binding or `expected_revision` for a move. Returns the bound tag and revision. |
+| `delete_tag(template_id, tag, *, expected_revision, ...)` | Remove the tag only if it still points to the expected revision. A stale binding returns HTTP 409. |
+| `delete_revision(template_id, revision_id, ...)` | Delete a revision after removing referencing tags and workspaces. |
+| `delete(template_id, ...)` | Delete the template after deleting all revisions. |
+
+Template creation binds `latest`. The template's `tags` map resolves names to revision IDs, and `zone` is nullable. Revision registration moves the supplied tags. Inspect `selection_state` for selectability and `delivery_state` for readiness. Both have nullable reason fields. A revision can have `status="disabled"`, and `source` and `published_at` can be null.

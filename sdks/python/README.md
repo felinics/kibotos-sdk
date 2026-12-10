@@ -65,7 +65,8 @@ Workspace creation accepts `volumes`, Pack IDs in `packs`, and a `network` polic
 | Namespace | Methods |
 | --- | --- |
 | `client.zones` | `list`, `iterate` |
-| `client.templates` | `list`, `iterate`, `get`, `list_revisions`, `get_revision` |
+| `client.registry` | `create_credential` |
+| `client.templates` | `list`, `iterate`, `get`, `list_revisions`, `get_revision`, `create`, `delete`, `create_revision`, `delete_revision`, `set_tag`, `delete_tag` |
 | `client.workspaces` | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `set_timeout`, `set_network`, `set_volumes`, `set_packs`, `get_metrics`, `attach_volume`, `detach_volume`, `wait` |
 | `client.workspaces` (data plane) | `exec`, `exec_stream`, `list_files`, `stat_file`, `read_file`, `write_file`, `make_dir`, `move_file`, `delete_file`, `ws_url`, `tunnel_ws_url`, `desktop_vnc_url`, `proxy_url`, `proxy_ws_url`, `ws_headers` |
 | `client.volumes` | `create`, `list`, `iterate`, `get`, `update`, `resize`, `delete`, `wait` |
@@ -129,7 +130,7 @@ Binary frames have a six-byte header with version `0x01`, a big-endian 32-bit st
 | `api_key` | `KIBOTOS_API_KEY` | *(required)* | Organization API key (`kb_...`) |
 | `base_url` | `KIBOTOS_API_URL` | `https://api.kibo.to/v1` | API base URL (automatically normalized to `/v1`) |
 | `timeout` | — | `30.0` | Default HTTP request timeout in seconds |
-| `max_retries` | — | `3` | Automatic retries for retryable errors (`429`, `5xx`, `retryable: true`, network errors) |
+| `max_retries` | — | `3` | Automatic retries for retryable API and network errors |
 | `http_client` | — | `None` | Custom `httpx.Client` / `httpx.AsyncClient` |
 | `transport` | — | `None` | Custom `httpx.BaseTransport` / `httpx.AsyncBaseTransport` |
 
@@ -146,6 +147,8 @@ Binary frames have a six-byte header with version `0x01`, a big-endian 32-bit st
 All exceptions inherit from `KibotosError`:
 
 - `APIError` (`status`, `code`, `request_id`, `retryable`, `details`)
+  - `StorageFullError` (507 or `storage_full`)
+  - `CapabilityUnavailableError` (501 or `capability_unavailable`)
   - `AuthenticationError` (401)
   - `PermissionDeniedError` (403)
   - `NotFoundError` (404)
