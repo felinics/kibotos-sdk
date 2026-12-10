@@ -579,7 +579,7 @@ func (a *App) resolveEgress(ctx context.Context, client *kibotos.Client, ref, pr
 	return resolveNetworkResource(a, ref, "egress", "egresses", "egr_", promptTitle, func() (*kibotos.MultiZonePage[kibotos.Egress], error) {
 		return collectAllEgresses(ctx, client, nil)
 	}, func(e kibotos.Egress) (string, string, string) {
-		return e.ID, e.Name, fmt.Sprintf("%s · %s", e.Socks5.Address, e.Zone)
+		return e.ID, e.Name, fmt.Sprintf("%s · %s", egressEndpoint(e), e.Zone)
 	})
 }
 

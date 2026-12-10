@@ -1,6 +1,6 @@
 ---
 name: use-kibo
-description: Drive the official `kibo` CLI for Kibotos — fast, lightweight cloud microVM workspaces built for AI agents. Use whenever creating, inspecting, starting, stopping, networking, timing out, or deleting Kibotos workspaces, enabling remote desktop, managing persistent Kibotos volumes, exposing workspace ports over temporary HTTPS URLs, checking Kibotos zones, templates or Packs, running workspace commands, transferring files, forwarding ports, managing egresses or resolvers, or diagnosing `kibo` authentication and profiles.
+description: Drive the official `kibo` CLI for Kibotos — fast, lightweight cloud microVM workspaces built for AI agents. Use whenever creating, inspecting, starting, stopping, networking, timing out, or deleting Kibotos workspaces, enabling remote desktop, managing persistent Kibotos volumes, exposing workspace ports over temporary HTTPS URLs, issuing OCI push credentials, registering and tagging organization templates, selecting Pack tags or revisions, checking Kibotos zones, running workspace commands, transferring files, forwarding ports, managing egresses or resolvers, or diagnosing `kibo` authentication and profiles.
 ---
 
 # `use-kibo` — Operating Kibotos via the `kibo` CLI
@@ -57,14 +57,20 @@ Follow these rules on every `kibo` invocation:
 
 ## 3. High-Frequency Kibotos Recipes
 
-### Discover Zones and Templates
+### Discover zones and manage custom templates
 
 ```bash
 kibo zone list --json
 kibo template list --json
 kibo template get python-3.12 --json
 kibo template revisions python-3.12 --json
+credential=$(kibo registry credential --zone global-1 --lifetime-seconds 600 --no-input --json)
+TEMPLATE_ID=$(kibo template register --display-name Tools --description 'Build environment' \
+  --zone global-1 --repository "$REPOSITORY" --digest "$DIGEST" --tag stable --no-input -q)
+kibo template revision register "$TEMPLATE_ID" --repository "$REPOSITORY" --digest "$NEXT_DIGEST" --no-input --json
 ```
+
+Keep the registry response out of transcripts and logs. Use the username and password from the same response for the OCI push. Registration takes the pushed manifest digest. Promote an existing template tag with `kibo template tag set` and `--expected-revision`, or create a tag with `--expect-absent`. Inspect selection and delivery states before using the revision. [OCI workflow](references/workflows.md#workflow-9-publish-and-promote-an-organization-template)
 
 ### Spin Up a Kibotos Workspace (Waits Until Available by Default)
 
@@ -92,7 +98,7 @@ kibo desktop wks_... --no-input -q
 
 ```bash
 kibo exposure create wks_... --port 8080 --ttl 1h --json
-# Returns an active https://<token>.kibo.run URL
+# Returns the active HTTPS exposure URL
 ```
 
 ### Provision and Attach a Persistent Volume
@@ -128,18 +134,25 @@ Pass `--stream --timeout <seconds>` for commands that may run past the default 3
 
 ```bash
 kibo pack get node-22 --no-input --json
-kibo ws packs set wks_... node-22 kibotos-desktop-env --no-input --json
+kibo ws create --template "$TEMPLATE_ID" --template-tag stable --pack node-22:lts --no-input --json
+kibo ws packs set wks_... node-22:lts kibotos-desktop-env@r2 --no-input --json
 kibo ws pack add wks_... python-3.12 --no-input --json
 kibo ws pack remove wks_... node-22 --no-input --json
 kibo ws resize wks_... --memory-mib 4096 --restart --no-input --json
 kibo ws metrics wks_... --no-input --json
 kibo ws volumes set wks_... vol_...:/data --no-input --json
 kibo egress create --address proxy.example.com:1080 --name proxy --no-input --json
+kibo egress create --protocol wireguard --endpoint vpn.example.com:51820 --peer-public-key "$PEER_PUBLIC_KEY" \
+  --private-key-env WG_PRIVATE_KEY --tunnel-address 10.0.0.2 --no-input --json
+kibo egress create --protocol shadowsocks --address proxy.example.com:443 \
+  --method 2022-blake3-aes-256-gcm --password-env SS_PASSWORD --no-input --json
 kibo resolver create --protocol https --url https://dns.example/dns-query --no-input --json
 kibo ws network allow wks_... 203.0.113.0/24 --no-input --json
 kibo ws network use-egress wks_... egr_... 10.0.0.0/8 --no-input --json
 kibo ws network use-resolver wks_... rsv_... --via-egress --no-input --json
 ```
+
+Use `kibo ws list --guest-condition unresponsive --no-input --json` to find affected guests. Inspect `guest_observation`, `last_stop`, and `storage_observations` with `kibo ws get`. For `storage_full`, identify the writable layer or volume ID before freeing space or growing its disk.
 
 The Pack list applies on the next start. Volume and Pack set commands replace the existing list. A workspace argument by itself clears the list in automation. The root disk can only grow. Incremental network subcommands preserve other policy fields. In `deny_all` mode, switch to `public_internet` before adding rules.
 

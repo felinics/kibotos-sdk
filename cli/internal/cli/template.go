@@ -15,14 +15,18 @@ func (a *App) newTemplateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "template",
 		Aliases: []string{"tpl", "templates"},
-		Short:   "Inspect Kibotos workspace templates and revisions",
+		Short:   "Manage Kibotos workspace templates and revisions",
 	}
 
+	revision := a.newTemplateRevisionCmd()
+	revision.AddCommand(a.newTemplateRegisterCmd(true), a.newTemplateDeleteCmd("revision"))
+	tag := &cobra.Command{Use: "tag", Short: "Manage organization template tags"}
+	tag.AddCommand(a.newTemplateTagSetCmd(), a.newTemplateDeleteCmd("tag"))
 	cmd.AddCommand(
 		a.newTemplateListCmd(),
 		a.newTemplateGetCmd(),
 		a.newTemplateRevisionsCmd(),
-		a.newTemplateRevisionCmd(),
+		revision, tag, a.newTemplateRegisterCmd(false), a.newTemplateDeleteCmd("template"),
 	)
 	return cmd
 }
@@ -102,10 +106,10 @@ func (a *App) newTemplateListCmd() *cobra.Command {
 					string(t.Owner),
 					output.EmptyDash(t.DisplayName),
 					output.EmptyDash(t.DefaultRevision),
-					output.EmptyDash(strings.Join(t.Zones, ",")),
+					output.EmptyDash(strings.Join(t.Zones, ",")), output.FormatLabels(t.Tags),
 				})
 			}
-			return p.Table([]string{"ID", "OWNER", "NAME", "DEFAULT REVISION", "ZONES"}, rows)
+			return p.Table([]string{"ID", "OWNER", "NAME", "DEFAULT REVISION", "ZONES", "TAGS"}, rows)
 		},
 	}
 
@@ -123,23 +127,11 @@ func (a *App) newTemplateGetCmd() *cobra.Command {
 		Short: "Get details of a workspace template",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, _, err := a.requireClient()
+			client, tplID, err := a.templateReadTarget(cmd, args)
 			if err != nil {
 				return err
 			}
 			ctx := cmd.Context()
-			tplID := ""
-			if len(args) > 0 {
-				tplID = strings.TrimSpace(args[0])
-			} else if a.isInteractive() {
-				picked, err := a.resolveTemplate(ctx, client, "")
-				if err != nil {
-					return err
-				}
-				tplID = picked.ID
-			} else {
-				return usageErrorWithHint("Pass a template ID. Run `kibo template list --json` to see available templates.", "template ID is required")
-			}
 
 			tpl, err := client.Templates.Get(ctx, tplID)
 			if err != nil {
@@ -156,7 +148,7 @@ func (a *App) newTemplateGetCmd() *cobra.Command {
 			if tpl.LatestRevision != nil {
 				latest = fmt.Sprintf("%s (%s)", tpl.LatestRevision.ID, tpl.LatestRevision.Status)
 			}
-			return p.Details([]output.KV{
+			items := []output.KV{
 				{Key: "ID", Value: tpl.ID},
 				{Key: "Owner", Value: string(tpl.Owner)},
 				{Key: "Display Name", Value: output.EmptyDash(tpl.DisplayName)},
@@ -166,7 +158,12 @@ func (a *App) newTemplateGetCmd() *cobra.Command {
 				{Key: "Zones", Value: output.EmptyDash(strings.Join(tpl.Zones, ", "))},
 				{Key: "Created At", Value: output.FormatTimePtr(tpl.CreatedAt)},
 				{Key: "Updated At", Value: output.FormatTimePtr(tpl.UpdatedAt)},
-			})
+				{Key: "Tags", Value: output.FormatLabels(tpl.Tags)},
+			}
+			if tpl.Zone != nil {
+				items = append(items, output.KV{Key: "Zone", Value: *tpl.Zone})
+			}
+			return p.Details(items)
 		},
 	}
 }
@@ -186,24 +183,11 @@ func (a *App) newTemplateRevisionsCmd() *cobra.Command {
 				return err
 			}
 
-			client, _, err := a.requireClient()
+			client, tplID, err := a.templateReadTarget(cmd, args)
 			if err != nil {
 				return err
 			}
 			ctx := cmd.Context()
-			tplID := ""
-			if len(args) > 0 {
-				tplID = strings.TrimSpace(args[0])
-			} else if a.isInteractive() {
-				picked, err := a.resolveTemplate(ctx, client, "")
-				if err != nil {
-					return err
-				}
-				tplID = picked.ID
-			} else {
-				return usageErrorWithHint("Pass a template ID. Run `kibo template list --json` to see available templates.", "template ID is required")
-			}
-
 			p := a.printer()
 
 			var page *kibotos.Page[kibotos.TemplateRevision]
@@ -247,10 +231,10 @@ func (a *App) newTemplateRevisionsCmd() *cobra.Command {
 					p.FormatStatus(rev.Status),
 					sizeStr,
 					output.EmptyDash(strings.Join(rev.Zones, ",")),
-					output.FormatTimePtr(rev.ReadyAt),
+					output.FormatTimePtr(rev.ReadyAt), rev.SelectionState, optionalText(rev.SelectionReason), rev.DeliveryState, optionalText(rev.DeliveryReason),
 				})
 			}
-			return p.Table([]string{"REVISION", "STATUS", "SIZE (MiB)", "ZONES", "READY AT"}, rows)
+			return p.Table([]string{"REVISION", "STATUS", "SIZE (MiB)", "ZONES", "READY AT", "SELECTION STATE", "SELECTION REASON", "DELIVERY STATE", "DELIVERY REASON"}, rows)
 		},
 	}
 
@@ -289,6 +273,8 @@ func (a *App) newTemplateRevisionCmd() *cobra.Command {
 				{Key: "Template ID", Value: rev.TemplateID},
 				{Key: "Status", Value: p.FormatStatus(rev.Status)},
 				{Key: "Size", Value: sizeStr},
+				{Key: "Selection State", Value: rev.SelectionState}, {Key: "Selection Reason", Value: optionalText(rev.SelectionReason)},
+				{Key: "Delivery State", Value: rev.DeliveryState}, {Key: "Delivery Reason", Value: optionalText(rev.DeliveryReason)},
 				{Key: "Zones", Value: output.EmptyDash(strings.Join(rev.Zones, ", "))},
 				{Key: "Created At", Value: output.FormatTimePtr(rev.CreatedAt)},
 				{Key: "Ready At", Value: output.FormatTimePtr(rev.ReadyAt)},
@@ -352,4 +338,27 @@ func collectAllTemplateRevisions(ctx context.Context, client *kibotos.Client, te
 		p.PageToken = next
 	}
 	return &kibotos.Page[kibotos.TemplateRevision]{Data: all}, nil
+}
+
+func optionalText(value *string) string {
+	if value == nil {
+		return "-"
+	}
+	return output.EmptyDash(*value)
+}
+
+func (a *App) templateReadTarget(cmd *cobra.Command, args []string) (*kibotos.Client, string, error) {
+	id := strings.TrimSpace(firstArg(args))
+	if id == "" && !a.isInteractive() {
+		return nil, "", usageErrorWithHint("Pass a template ID from `kibo template list`.", "template ID is required")
+	}
+	client, _, err := a.requireClient()
+	if err != nil || id != "" {
+		return client, id, err
+	}
+	tpl, err := a.resolveTemplate(cmd.Context(), client, "")
+	if err != nil {
+		return nil, "", err
+	}
+	return client, tpl.ID, nil
 }

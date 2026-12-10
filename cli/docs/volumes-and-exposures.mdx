@@ -29,7 +29,7 @@ kibo vol create \
 kibo vol list --zone global-1 --attached false --label team=ml
 
 # Single page with explicit pagination
-kibo vol list --limit 25 --page-token <token> --json
+kibo vol list --limit 25 --page-token "$PAGE_TOKEN" --json
 
 # Get full volume details
 kibo vol get vol_01j9...

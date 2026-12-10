@@ -1,0 +1,259 @@
+package cli
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
+)
+
+const (
+	manifestDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	templateJSON   = `{"id":"base","owner":"organization","display_name":"Base","zone":"z1","tags":{"stable":"r1","beta":"r2"}}`
+	revisionJSON   = `{"id":"r2","template_id":"base","selection_state":"selectable","selection_reason":"selected","delivery_state":"pending","delivery_reason":"replicating"}`
+	registryJSON   = `{"zone":"z1","registry":"oci.example","repository_prefix":"org/","username":"writer","password":"temporary","expires_at":"2026-01-01T12:00:00Z"}`
+	wgPublicJSON   = `{"id":"egr_wg","protocol":"wireguard","icmp_enabled":true,"udp_enabled":true,"wireguard":{"public_key":"derived","peer_public_key":"peer","endpoint":"wg.example:51820","addresses":["10.0.0.2","fd00::2"],"mtu":1400,"private_key":"secret-fixture","preshared_key":"secret-fixture"}}`
+	ssPublicJSON   = `{"id":"egr_ss","protocol":"shadowsocks","udp_enabled":true,"shadowsocks":{"address":"ss.example:443","method":"2022-blake3-aes-128-gcm","password":"secret-fixture"}}`
+)
+
+func TestRegistryCredentialOutputs(t *testing.T) {
+	const uri = "/v1/registry/credentials"
+	h := wave3Harness(t, expectedRequest{"POST", uri, `{"zone":"z1","lifetime_seconds":60}`, registryJSON},
+		expectedRequest{"POST", uri, `{"lifetime_seconds":3600}`, registryJSON}, expectedRequest{"POST", uri, `{}`, registryJSON})
+	stdout, stderr := guidedResult(t, h, "", ExitOK, "registry", "credential", "-z", "z1", "--lifetime-seconds", "60", "--json", "--no-input")
+	var fields map[string]string
+	if err := json.Unmarshal([]byte(stdout), &fields); err != nil || len(fields) != 6 || fields["password"] != "temporary" || stderr != "" {
+		t.Fatalf("stdout=%q stderr=%q", stdout, stderr)
+	}
+	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "credentials", "--lifetime-seconds", "3600", "-q")
+	if stdout != "temporary\n" || stderr != "" {
+		t.Fatalf("quiet stdout=%q stderr=%q", stdout, stderr)
+	}
+	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "cred")
+	requireText(t, stdout, "Zone:", "Registry:", "Repository Prefix:", "Username:", "Password:", "Expires At:", "temporary")
+	requireText(t, stderr, "docker login oci.example", "--password-stdin")
+	rejectText(t, stderr, "temporary")
+}
+
+func TestTemplateWritesAndRevisionReadRouting(t *testing.T) {
+	const uri = "/v1/templates/base"
+	const reg = `{"display_name":"Base","description":"Tools","repository":"org/base","digest":"` + manifestDigest + `","user":"worker","shell":"/bin/sh","tags":["beta","stable"]`
+	const revs = uri + "/revisions"
+	const tag = uri + "/tags/stable"
+	h := wave3Harness(t,
+		expectedRequest{"POST", "/v1/templates", reg + `,"zone":"z1"}`, `{"id":"base","revision":{"id":"r1"}}`},
+		expectedRequest{"POST", revs, reg + "}", revisionJSON},
+		expectedRequest{"GET", revs + "/r2", "", revisionJSON},
+		expectedRequest{"PUT", tag, `{"revision":"r2","expect_absent":true}`, `{"tag":"stable","revision":"r2"}`},
+		expectedRequest{"PUT", tag, `{"revision":"r3","expected_revision":"r2"}`, `{"tag":"stable","revision":"r3"}`})
+	transport := h.httpClient.Transport
+	h.httpClient.Transport = cliRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != "GET" && r.Header.Get("Idempotency-Key") != "request-1" {
+			t.Errorf("missing explicit idempotency key for %s", r.URL.Path)
+		}
+		return transport.RoundTrip(r)
+	})
+	fields := []string{"--display-name", "Base", "--description", "Tools", "--repository", "org/base", "--digest", manifestDigest, "--user", "worker", "--shell", "/bin/sh", "--tag", "beta", "--tag", "stable", "--idempotency-key", "request-1"}
+	args := append([]string{"template", "create", "--zone", "z1", "--json"}, fields...)
+	requireText(t, expectSuccess(t, h, args...), `"id": "base"`, `"revision": {`)
+	args = append([]string{"tpl", "revision", "add", "base", "-q"}, fields...)
+	if got := expectSuccess(t, h, args...); got != "r2\n" {
+		t.Fatal(got)
+	}
+	requireText(t, expectSuccess(t, h, "template", "revision", "base", "r2"), "Selection State:", "selected", "Delivery State:", "replicating")
+	requireText(t, expectSuccess(t, h, "template", "tag", "set", "base", "stable", "r2", "--expect-absent", "--idempotency-key", "request-1", "--json"), `"revision": "r2"`)
+	if got := expectSuccess(t, h, "template", "tag", "set", "base", "stable", "r3", "--expected-revision", "r2", "--idempotency-key", "request-1", "-q"); got != "r3\n" {
+		t.Fatal(got)
+	}
+}
+
+func TestTemplateDeleteConfirmations(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		path, id string
+	}{
+		{"template", []string{"template", "delete", "base"}, "/v1/templates/base", "base"},
+		{"revision", []string{"template", "revision", "delete", "base", "r1"}, "/v1/templates/base/revisions/r1", "r1"},
+		{"tag", []string{"template", "tag", "delete", "base", "stable", "--expected-revision", "r1"}, "/v1/templates/base/tags/stable?expected_revision=r1", "stable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, stderr := guidedResult(t, wave3Harness(t), "\n", ExitError, tc.args...)
+			requireText(t, stderr, "[y/N]", "cancelled")
+			for _, mode := range []string{"accept", "--yes", "--json", "-q"} {
+				h := wave3Harness(t, expectedRequest{"DELETE", tc.path, "", ""})
+				args := append([]string{}, tc.args...)
+				input := "y\n"
+				if mode != "accept" {
+					args = append(args, mode)
+					input = ""
+				}
+				out, stderr := guidedResult(t, h, input, ExitOK, args...)
+				if mode == "accept" {
+					requireText(t, stderr, "[y/N]")
+				} else {
+					rejectText(t, stderr, "[y/N]")
+				}
+				if mode == "--json" {
+					requireText(t, out, `"deleted": true`)
+				} else if out != tc.id+"\n" {
+					t.Fatal(out)
+				}
+			}
+		})
+	}
+}
+
+func TestTemplateGuidedRegistrationAndTag(t *testing.T) {
+	const list = "/v1/templates?owner=organization"
+	h := wave3Harness(t,
+		expectedRequest{"POST", "/v1/templates", `{"display_name":"Base","description":"Tools","repository":"org/base","digest":"` + manifestDigest + `"}`, `{"id":"base","revision":{"id":"r1"}}`},
+		expectedRequest{"GET", list, "", `{"data":[` + templateJSON + `]}`},
+		expectedRequest{"POST", "/v1/templates/base/revisions", `{"description":"","digest":"` + manifestDigest + `","repository":"org/base"}`, revisionJSON},
+		expectedRequest{"GET", list, "", `{"data":[` + templateJSON + `]}`},
+		expectedRequest{"GET", "/v1/templates/base/revisions", "", `{"data":[` + revisionJSON + `]}`},
+		expectedRequest{"PUT", "/v1/templates/base/tags/test", `{"expect_absent":true,"revision":"r2"}`, `{"tag":"test","revision":"r2"}`})
+	_, stderr := guidedResult(t, h, "Base\nTools\norg/base\n"+manifestDigest+"\n", ExitOK, "template", "register")
+	requireText(t, stderr, "Display name:", "Description:", "Repository:", "Image digest:")
+	_, stderr = guidedResult(t, h, "\n", ExitOK, "template", "revision", "create", "--description=", "--repository", "org/base", "--digest", manifestDigest)
+	requireText(t, stderr, "Select an organization template:")
+	_, stderr = guidedResult(t, h, "\ntest\n\n", ExitOK, "template", "tag", "set", "--expect-absent")
+	requireText(t, stderr, "Select an organization template:", "Tag:", "Select a revision:")
+}
+
+func TestTemplateAndPackCatalogDetails(t *testing.T) {
+	const pack = `{"id":"tools","architecture":"amd64","architectures":["amd64","arm64"],"tags":{"stable":"r1","beta":"r2"}}`
+	const rev = `{"id":"r2","pack_id":"tools","architectures":["arm64","amd64"],"selection_state":"selectable","delivery_state":"pending","delivery_reason":"replicating"}`
+	h := wave3Harness(t,
+		expectedRequest{"GET", "/v1/templates", "", `{"data":[` + templateJSON + `]}`}, expectedRequest{"GET", "/v1/templates/base", "", templateJSON},
+		expectedRequest{"GET", "/v1/templates/base/revisions", "", `{"data":[` + revisionJSON + `]}`},
+		expectedRequest{"GET", "/v1/packs", "", `{"data":[` + pack + `]}`}, expectedRequest{"GET", "/v1/packs/tools", "", pack},
+		expectedRequest{"GET", "/v1/packs/tools/revisions/r2", "", rev}, expectedRequest{"GET", "/v1/packs/tools/revisions/r2", "", rev})
+	requireText(t, expectSuccess(t, h, "tpl", "list"), "organization", "beta=r2, stable=r1")
+	requireText(t, expectSuccess(t, h, "tpl", "get", "base"), "Zone:", "z1", "beta=r2, stable=r1")
+	requireText(t, expectSuccess(t, h, "tpl", "revisions", "base"), "SELECTION STATE", "selected", "DELIVERY REASON", "replicating")
+	for _, args := range [][]string{{"pack", "list"}, {"pack", "get", "tools"}} {
+		requireText(t, expectSuccess(t, h, args...), "amd64, arm64", "beta=r2, stable=r1")
+	}
+	for _, args := range [][]string{{"pack", "revision", "tools", "r2"}, {"pack", "get", "tools", "--revision", "r2"}} {
+		requireText(t, expectSuccess(t, h, args...), "arm64, amd64", "selectable", "pending", "replicating")
+	}
+}
+
+func TestWorkspacePackSelectorRequestsAndObservations(t *testing.T) {
+	const ws = `{"id":"wks_test","status":"stopped","packs":[{"id":"tools","revision":"r2","tag":"beta"},{"id":"node","revision":"r1","tag":null}],"last_stop":{"cause":"shutdown","durability":"retained","message":"maintenance"},"storage_observations":[{"target":"writable_layer"},{"target":"volume","volume_id":"vol_2"}],"guest_observation":{"condition":"responding","memory_condition":"normal","memory_kill_count":2,"default_account":{"name":"runner","available":true},"process_limits":{"managed_task_limit_hits":3},"tmpfs":[{"path":"/tmp","used_bytes":9,"size_bytes":20}]}}`
+	const packs = `["base",{"id":"tools","tag":"beta"},{"id":"node","revision":"r1"}]`
+	get := expectedRequest{"GET", wave3Workspace, "", ws}
+	h := wave3Harness(t,
+		expectedRequest{"POST", "/v1/workspaces", `{"template":{"id":"base","tag":"stable"},"packs":` + packs + `}`, ws},
+		expectedRequest{"POST", "/v1/workspaces", `{"template":{"id":"base","revision":"r2"}}`, ws},
+		expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":` + packs + `}`, ws},
+		get, expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"tools","tag":"beta"},{"id":"node","revision":"r1"},{"id":"extra","tag":"stable"}]}`, ws},
+		get, expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"tools","tag":"beta"}]}`, ws},
+		expectedRequest{"GET", "/v1/workspaces?guest_condition=unresponsive", "", `{"data":[],"next_page_token":"n"}`},
+		expectedRequest{"GET", "/v1/workspaces?guest_condition=unresponsive&page_token=n", "", `{"data":[]}`}, get)
+	expectSuccess(t, h, "ws", "create", "-t", "base", "--template-tag", "stable", "--pack", "base", "--pack", "tools:beta", "--pack", "node@r1", "--no-wait", "--json")
+	expectSuccess(t, h, "ws", "create", "-t", "base", "--template-revision", "r2", "--no-wait", "-q")
+	expectSuccess(t, h, "ws", "packs", "set", "wks_test", "base", "tools:beta", "node@r1", "--json")
+	expectSuccess(t, h, "ws", "pack", "add", "wks_test", "extra:stable", "--json")
+	expectSuccess(t, h, "ws", "pack", "remove", "wks_test", "node", "--json")
+	expectSuccess(t, h, "ws", "list", "--guest-condition", "unresponsive", "--json")
+	requireText(t, expectSuccess(t, h, "ws", "get", "wks_test"), "tools:beta (r2), node@r1", "Last Stop:", "shutdown", "retained", "maintenance", "writable_layer, volume vol_2", "Guest Observation:", "responding", "memory_condition=normal", "memory_kill_count=2", "runner", "managed_task_limit_hits=3", "/tmp (9/20 bytes)")
+}
+
+func TestEgressProtocols(t *testing.T) {
+	const wg = `"protocol":"wireguard","wireguard":{"endpoint":"wg.example:51820","private_key":"secret-fixture","peer_public_key":"peer","preshared_key":"secret-fixture","addresses":["10.0.0.2","fd00::2"],"mtu":1400},"udp_enabled":true,"icmp_enabled":true`
+	const ss = `"protocol":"shadowsocks","shadowsocks":{"address":"ss.example:443","method":"2022-blake3-aes-128-gcm","password":"secret-fixture"},"udp_enabled":true`
+	h := wave3Harness(t, expectedRequest{"POST", "/v1/egresses", "{" + wg + "}", wgPublicJSON}, expectedRequest{"PUT", "/v1/egresses/egr_wg", "{" + wg + `,"drain_seconds":0}`, wgPublicJSON},
+		expectedRequest{"POST", "/v1/egresses", "{" + ss + "}", ssPublicJSON}, expectedRequest{"PUT", "/v1/egresses/egr_ss", "{" + ss + `,"drain_seconds":60}`, ssPublicJSON},
+		expectedRequest{"GET", "/v1/egresses", "", `{"data":[` + wgPublicJSON + "," + ssPublicJSON + `]}`},
+		expectedRequest{"GET", "/v1/egresses/egr_wg", "", wgPublicJSON}, expectedRequest{"GET", "/v1/egresses/egr_ss", "", ssPublicJSON})
+	h.env["TEST_SECRET"] = "secret-fixture"
+	common := []string{"--protocol", "wireguard", "--peer-public-key", "peer", "--tunnel-address", "10.0.0.2", "--tunnel-address", "fd00::2", "--mtu", "1400", "--icmp-enabled", "--udp-enabled"}
+	args := append([]string{"egress", "create", "--private-key-env", "TEST_SECRET", "--preshared-key-env", "TEST_SECRET"}, common...)
+	out, stderr := guidedResult(t, h, "wg.example:51820\n\n", ExitOK, args...)
+	requireText(t, stderr, "WireGuard endpoint (host:port):", "Name (optional):")
+	rejectText(t, out+stderr, "secret-fixture")
+	args = append([]string{"egress", "update", "egr_wg", "--private-key", "secret-fixture", "--preshared-key", "secret-fixture", "--endpoint", "wg.example:51820", "--drain-seconds", "0", "--json"}, common...)
+	out = expectSuccess(t, h, args...)
+	requireText(t, out, `"public_key": "derived"`)
+	rejectText(t, out, "secret-fixture", "private_key", "preshared_key")
+	common = []string{"--protocol", "shadowsocks", "--method", "2022-blake3-aes-128-gcm", "--udp-enabled"}
+	args = append([]string{"egress", "create", "--password-env", "TEST_SECRET"}, common...)
+	out, stderr = guidedResult(t, h, "ss.example:443\n\n", ExitOK, args...)
+	requireText(t, stderr, "Shadowsocks address (host:port):")
+	rejectText(t, out+stderr, "secret-fixture")
+	args = append([]string{"egress", "update", "egr_ss", "--password", "secret-fixture", "--address", "ss.example:443", "--drain-seconds", "60", "-q"}, common...)
+	if out = expectSuccess(t, h, args...); out != "egr_ss\n" {
+		t.Fatal(out)
+	}
+	out = expectSuccess(t, h, "egress", "list")
+	requireText(t, out, "PROTOCOL", "wireguard", "wg.example:51820", "shadowsocks", "ss.example:443", "derived", "fd00::2")
+	rejectText(t, out, "secret-fixture")
+	out = expectSuccess(t, h, "egress", "get", "egr_wg")
+	requireText(t, out, "Public Key:", "Peer Public Key:", "Addresses:", "MTU:", "1400", "UDP Enabled:", "ICMP Enabled:")
+	rejectText(t, out, "secret-fixture")
+	out = expectSuccess(t, h, "egress", "get", "egr_ss")
+	requireText(t, out, "Method:", "2022-blake3-aes-128-gcm", "UDP Enabled:")
+	rejectText(t, out, "secret-fixture")
+}
+
+func TestWireGuardMTU(t *testing.T) {
+	const body = `{"protocol":"wireguard","wireguard":{"endpoint":"wg.example:51820","private_key":"test","peer_public_key":"peer","addresses":["10.0.0.2"]},"udp_enabled":false}`
+	h := wave3Harness(t, expectedRequest{"POST", "/v1/egresses", body, wgPublicJSON})
+	args := []string{"egress", "create", "--no-input", "--json", "--protocol", "wireguard", "--endpoint", "wg.example:51820", "--private-key", "test", "--peer-public-key", "peer", "--tunnel-address", "10.0.0.2", "--mtu"}
+	_, stderr := guidedResult(t, h, "", ExitUsage, append(args, "1279")...)
+	requireText(t, stderr, "--mtu")
+	expectSuccess(t, h, append(args, "0")...)
+}
+
+func TestParityUsageBeforeAuth(t *testing.T) {
+	for _, command := range []string{
+		"registry credential --zone=", "registry credential --lifetime-seconds 0", "registry credential --lifetime-seconds 59", "registry credential --lifetime-seconds 3601",
+		"template get", "template revisions", "template register", "template register --display-name Base", "template register --display-name Base --description Test",
+		"template register --display-name Base --description Test --repository org/base", "template register --display-name Base --description Test --repository org/base --digest sha256:no",
+		"template revision register base", "template revision register base --repository org/base", "template revision register --repository org/base --digest " + manifestDigest,
+		"template delete", "template revision delete base", "template tag set base stable r1", "template tag set base stable r1 --expected-revision r2 --expect-absent",
+		"template tag set base stable r1 --expect-absent=false", "template tag set base stable --expect-absent", "template tag delete base stable", "template tag delete --expected-revision r1",
+		"template register --idempotency-key=", "pack revision base", "ws create -t base --template-tag=", "ws create -t base --template-tag x --template-revision r1", "ws create -t base@r1 --template-tag x", "ws create -t base --revision r1 --template-tag x",
+		"ws create -t base --pack :beta", "ws create -t base --pack node@", "ws create -t base --pack node:beta --pack node@r1", "ws packs set wks_test a b c d e", "ws packs set wks_test node:beta@r1", "ws pack add wks_test node:", "ws list --guest-condition unknown",
+		"egress create --protocol other", "egress create --icmp-enabled=false", "egress create --protocol shadowsocks --icmp-enabled", "egress create --protocol shadowsocks --method unknown",
+		"egress create --protocol shadowsocks --password x", "egress create --protocol shadowsocks --method 2022-blake3-aes-128-gcm", "egress create --protocol shadowsocks --method 2022-blake3-aes-128-gcm --password-env MISSING",
+		"egress update egr_test --protocol wireguard --drain-seconds 1", "egress create --protocol wireguard --private-key x --private-key-env KEY", "egress create --protocol wireguard --preshared-key x --preshared-key-env KEY",
+		"egress create --protocol wireguard --mtu 1279", "egress create --protocol wireguard --mtu 1421", "egress create --protocol wireguard --private-key-env MISSING", "egress create --protocol wireguard --private-key x",
+		"egress create --protocol wireguard --private-key x --peer-public-key y", "egress create --protocol wireguard --private-key x --peer-public-key y --tunnel-address 10.0.0.2/32",
+		"egress create --protocol wireguard --private-key x --peer-public-key y --tunnel-address 10.0.0.2 --tunnel-address 10.0.0.3",
+		"egress create --protocol wireguard --private-key x --peer-public-key y --tunnel-address 10.0.0.2 --endpoint invalid",
+	} {
+		t.Run(command, func(t *testing.T) {
+			h := wave3Harness(t)
+			for _, key := range []string{"", "kb_wave3_cli"} {
+				h.env["KIBOTOS_API_KEY"] = key
+				stdout, stderr := guidedResult(t, h, "", ExitUsage, append([]string{"--no-input", "--json"}, strings.Fields(command)...)...)
+				var envelope jsonErrorEnvelope
+				if stdout != "" || json.Unmarshal([]byte(stderr), &envelope) != nil || envelope.Error.Hint == "" || envelope.Error.Code != "invalid_usage" {
+					t.Fatalf("stdout=%q stderr=%q", stdout, stderr)
+				}
+			}
+		})
+	}
+}
+
+func TestParityErrorHints(t *testing.T) {
+	for _, tc := range []struct {
+		status     int
+		code, hint string
+	}{
+		{507, "storage_full", "Free disk space inside the workspace or resize its root disk or attached volume."},
+		{501, "capability_unavailable", "This capability is not enabled in the target zone; check zone support or choose another zone."},
+		{409, "template_unavailable", "The template or revision is unavailable in this zone; check available templates with `kibo template list`."},
+		{409, "pack_unavailable", "A selected Pack is unavailable in this zone; check available Packs with `kibo pack list`."},
+	} {
+		code, e := classifyError(&kibotos.APIError{Status: tc.status, Code: tc.code, RequestID: "req_example"})
+		if code != ExitError || e.Hint != tc.hint || e.RequestID != "req_example" || e.Status != tc.status {
+			t.Errorf("%s: %+v", tc.code, e)
+		}
+	}
+}

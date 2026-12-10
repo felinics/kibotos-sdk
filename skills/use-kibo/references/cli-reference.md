@@ -116,6 +116,11 @@ Show CLI version, Go SDK version, Go runtime, and platform. Root options `kibo -
   - Table output columns: `ID`, `NAME`, `REGION`, `COUNTRY` (`-` when null/empty), `STATUS`, `DEFAULT`.
   - Auto-paginates all pages when neither `--limit` nor `--page-token` is passed.
 
+## Managed registry
+
+- `kibo registry credential [-z|--zone ID] [--lifetime-seconds N]` issues a push credential. Aliases are `credentials` and `cred`. Lifetime is 60–3600 seconds and defaults to 3600.
+- Capture JSON privately for `registry`, `repository_prefix`, `username`, `password`, `expires_at`, and `zone`. Quiet output is only the password. Use the same credential's username with `docker login --password-stdin`.
+
 ## Template Commands
 
 ### `kibo template` (aliases: `tpl`, `templates`)
@@ -126,19 +131,27 @@ Show CLI version, Go SDK version, Go runtime, and platform. Root options `kibo -
 - `kibo template revisions <id> [--limit <n>] [--page-token <tok>]`
 - `kibo template revision <id> <revision_id>`
 
+The catalog shows tags sorted as `tag=revision` and the owner. Organization template details include the zone. Revision details and lists include selection and delivery state/reason pairs.
+
+- `kibo template register --display-name NAME --description TEXT --repository PATH --digest DIGEST` (alias `create`) creates an organization template and its first revision. Optional flags are `--zone`, `--user`, `--shell`, and repeatable `--tag`. JSON contains the template and nested `revision`. Quiet output is the template ID.
+- `kibo template revision register TEMPLATE --repository PATH --digest DIGEST` (aliases `add`, `create`) registers another revision. Optional flags are `--display-name`, `--description`, `--user`, `--shell`, and repeatable `--tag`. Quiet output is the revision ID. Both registration commands require a pushed manifest digest matching `sha256:[0-9a-f]{64}`.
+- `kibo template tag set TEMPLATE TAG REVISION` requires exactly one of `--expected-revision CURRENT` or `--expect-absent`. Quiet output is the target revision.
+- `kibo template tag delete TEMPLATE TAG --expected-revision CURRENT`, `kibo template revision delete TEMPLATE REVISION`, and `kibo template delete TEMPLATE` confirm in a terminal unless `--yes` is set. JSON reports `id` and `deleted`.
+- Template writes support `--idempotency-key KEY`. Reuse the key only for a retry of the same request.
+
 ## Workspace Commands
 
 ### `kibo workspace` (aliases: `ws`, `workspaces`)
 
 All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or a unique workspace name (or open an inline arrow-key selector in interactive TTY mode). Async mutations (`create`, `start`, `stop`, `delete`, `network`) **wait until completion by default**; pass `--no-wait` (or `--wait=false`) to return immediately.
 
-- `kibo workspace list [-s|--status <s>] [-z|--zone <z>] [-l|--label k=v] [--limit <n>] [--page-token <tok>]`
+- `kibo workspace list [--guest-condition responding|unresponsive] [-s|--status <s>] [-z|--zone <z>] [-l|--label k=v] [--limit <n>] [--page-token <tok>]`
   - `--label` is repeatable.
   - Status values: `creating`, `available`, `stopping`, `stopped`, `starting`, `deleting`, `failed`, `unknown`.
-- `kibo workspace get [id-or-name]`
+- `kibo workspace get [id-or-name]` shows Pack tags and resolved revisions, plus `last_stop`, `storage_observations` and `guest_observation` when reported.
 - `kibo workspace create [-t|--template <id>] [flags]`
   - `-t, --template <id>` *(prompted in TTY; required non-interactively)*: Template ID (supports `template@revision`)
-  - `--revision <rev>`: Pin specific template revision
+  - `--template-revision <rev>` (alias `--revision`) pins a revision. Alternatively, use `--template-tag <tag>` to select the revision bound to a tag.
   - `-n, --name <name>`: Human-readable workspace name
   - `-z, --zone <zone>`: Target zone ID (defaults to org default zone)
   - `--vcpus <n>`: vCPU count override
@@ -146,7 +159,7 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
   - `--disk <size>`: Root disk size (`20Gi`, `20480`; bare integer is MiB)
   - `--network <mode>`: `public_internet` or `deny_all`
   - `--volume <vol_id:/path>` binds an existing volume at creation. Repeat it for each mount or pass one legacy volume ID or name with `--mount-path`.
-  - `--pack <pack_id>` binds a Pack at creation. Pass up to four unique IDs.
+  - `--pack <pack_id>` accepts a bare ID (follow latest), `id:tag` (follow a named tag), or `id@revision` (pin). Pass up to four unique IDs.
   - `--desktop` attaches a Pack that provides `desktop.v1`, counts it toward the four-Pack limit, and shows the Desktop URL in human output.
   - `--open` launches the desktop when the workspace is available and requires `--desktop`.
   - `--console-url <url>` overrides the HTTP or HTTPS base for desktop links. JSON and quiet mode produce the workspace object and workspace ID, respectively.
@@ -176,8 +189,8 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 - `kibo workspace volume detach [workspace] [volume]` removes one binding when a volume is given. With no volume in a terminal, a single binding is confirmed and multiple bindings open a picker, including **All volumes**. With no volume in automation, detach clears all bindings.
 - `kibo workspace volumes set [workspace] [vol_id:/path...]` replaces all volume bindings. Omitting bindings detaches every volume, with confirmation in a terminal. If the workspace is omitted, the picker shows running and stopped workspaces.
 - `kibo workspace resize [id-or-name] [--vcpus <n>] [--memory-mib <n>] [--disk-mib <n>]` changes at least one resource. Supply at least one flag in automation. Guided resize uses current values as defaults and sends changed fields. The root disk can only grow.
-- `kibo workspace packs set [workspace] [pack_id...]` replaces the ordered list for the next start. In a terminal, omit the workspace to choose one and enter up to four Pack IDs separated by commas or spaces. Leave the field blank or pass only a workspace to clear the list. Clearing on a stopped workspace asks for confirmation in a terminal unless `--yes` is set.
-- `kibo ws pack add [workspace] [pack_id]` appends one binding if missing. `kibo ws pack remove [workspace] [pack_id]` removes one existing binding. In a terminal, the Pack picker uses the workspace zone for add and the bound list for remove.
+- `kibo workspace packs set [workspace] [pack_id...]` replaces the ordered list for the next start using the same selectors as `ws create --pack`. In a terminal, omit the workspace to choose one and enter up to four Pack IDs separated by commas or spaces. Leave the field blank or pass only a workspace to clear the list. Clearing on a stopped workspace asks for confirmation in a terminal unless `--yes` is set.
+- `kibo ws pack add [workspace] [pack_id]` appends a bare, tagged or pinned selector if missing. Other bindings retain their tags or pins. `kibo ws pack remove [workspace] [pack_id]` removes one existing binding. In a terminal, the Pack picker uses the workspace zone for add and the bound list for remove.
 - Resize and volume commands ask once before stopping, applying the change, and starting a running workspace in a terminal. Pack mutations ask once before saving and restarting a running workspace. Declining cancels before mutation. In automation, pass `--restart` to opt in. `--wait-timeout` applies to each transition. Pack commands also accept `--no-wait` to skip the final wait for `available`.
 - `kibo workspace metrics [id-or-name] [--start <RFC3339>] [--end <RFC3339>]` reads host and guest time series. If both bounds are given, start must precede end. Only the workspace is prompted.
 - `kibo workspace wait [id-or-name] -s|--status <s1,s2> [--timeout <dur>]`
@@ -208,12 +221,15 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 
 ## Packs, Egresses, and Resolvers
 
-- `kibo pack list [--zone <id>] [--limit <n>] [--page-token <token>]` queries the catalog. `kibo pack get [pack_id] [--revision <id>]` picks a Pack in a terminal when the ID is omitted. Always supply a Pack ID in automation.
+- `kibo pack list [--zone <id>] [--limit <n>] [--page-token <token>]` queries the catalog. `kibo pack get [pack_id] [--revision <id>]` picks a Pack in a terminal when the ID is omitted. The equivalent revision command is `kibo pack revision PACK REVISION`. Inspect tags and architectures in the catalog and selection/delivery state and reasons on revisions. Always supply a Pack ID in automation.
 - `kibo egress list` and `kibo resolver list` accept `--zone`, repeatable `--label KEY=VALUE`, `--limit`, and `--page-token`. Lists auto-paginate unless a limit or cursor is supplied.
 - Both resources support `get [id-or-name]`, `update [id-or-name]`, and `delete [id-or-name]`. Terminal commands pick a resource when omitted. Automation requires a canonical ID or a unique name. Names match exactly first, then case-insensitively. Ambiguity yields exit 2 and candidate IDs in automation. A terminal delete confirms the action. Deletion fails while a workspace policy references the resource.
 - `kibo egress create --address <host:port>` creates a SOCKS5 proxy configuration. Omit the address in a terminal to enter it and optionally give the egress a name. Other flags include `--name`, `--zone`, repeatable `--label`, `--username`, `--password` or `--password-env <variable>`, `--tls`, `--server-name`, `--ca-cert <PEM-file>`, and `--udp-enabled`.
+- Create and replace accept `--protocol socks5|wireguard|shadowsocks` (default `socks5`). `--udp-enabled` forwards UDP to policy destinations.
+- For WireGuard, supply `--endpoint host:port`, `--peer-public-key`, `--private-key` or `--private-key-env`, and repeatable `--tunnel-address` (1–2 IPs, one per family). Optional flags are `--preshared-key` or `--preshared-key-env`, `--mtu` (1280–1420), and `--icmp-enabled`. A replacement accepts omitted or zero drain. The response exposes the derived and peer public keys.
+- For Shadowsocks, supply `--address host:port`, `--password` or `--password-env`, and `--method` with one of `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm`, or `2022-blake3-chacha20-poly1305`. Each secret accepts a literal or an environment variable name. Use the environment form in automation.
 - `kibo resolver create --protocol <udp|tcp|tls> --address <upstream>` configures an address-based DNS upstream. For DNS-over-HTTPS, use `--protocol https --url <endpoint>`. In a terminal, `--url` implies HTTPS. When a terminal prompts for a missing protocol or upstream, it also offers an optional name if `--name` was omitted. Creation flags also include `--zone` and repeatable `--label`.
-- Egress and resolver updates accept `--name`, `--clear-name`, `--label`, and `--unset-label`. A flagless update in a terminal prompts for a new name. Use a separate update invocation with the full endpoint configuration to replace it. Replacing an authenticated egress requires resupplying credentials. Egress replacements also accept `--drain-seconds <0..3600>`.
+- Egress and resolver updates accept `--name`, `--clear-name`, `--label`, and `--unset-label`. A flagless update in a terminal prompts for a new name. Use a separate update invocation with the full endpoint configuration to replace it. Replacing an authenticated egress requires resupplying credentials. SOCKS5 and Shadowsocks replacements also accept `--drain-seconds <0..3600>`.
 
 ## Volume Commands
 
@@ -259,3 +275,5 @@ All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a u
 | `429` | `rate_limited` | Yes | Back off and retry |
 | `500` | `internal_error` | Yes | Transient server error |
 | `503` | `capacity_unavailable`, `zone_unavailable`, `authentication_unavailable`, `outcome_unknown` | Yes | Transient zone/capacity issue; retry or try another zone |
+
+For `storage_full`, use the workspace's storage observations to locate the affected filesystem. Free space or grow the corresponding root disk or volume. For `capability_unavailable`, check zone support. For `template_unavailable` or `pack_unavailable`, inspect the catalog and revision in the target zone.

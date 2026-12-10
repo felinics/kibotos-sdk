@@ -155,19 +155,18 @@ func (a *App) newDesktopCmd() *cobra.Command {
 
 			packID := workspaceDesktopPackID(ws)
 			alreadyEnabled := packID != ""
-			var nextPacks []string
+			var nextPacks []kibotos.WorkspacePackSelectorInput
 			if !alreadyEnabled {
 				packID, err = resolveDesktopPackID(ctx, client, ws.Zone)
 				if err != nil {
 					return err
 				}
-				nextPacks = make([]string, 0, len(ws.Packs)+1)
-				for _, pack := range ws.Packs {
-					nextPacks = append(nextPacks, pack.ID)
-				}
-				nextPacks = append(nextPacks, packID)
-				if err := validatePacks(nextPacks); err != nil {
-					return err
+				nextPacks = boundPackSelectors(ws)
+				if packIndex(nextPacks, packID) < 0 {
+					if len(nextPacks) >= 4 {
+						return packLimitError()
+					}
+					nextPacks = append(nextPacks, kibotos.WorkspacePackSelectorInput{ID: packID})
 				}
 			}
 
@@ -183,7 +182,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 				return err
 			}
 			if !alreadyEnabled {
-				ws, err = client.Workspaces.SetPacks(ctx, wsID, nextPacks)
+				ws, err = client.Workspaces.SetPackSelectors(ctx, wsID, nextPacks)
 				if err != nil {
 					return err
 				}

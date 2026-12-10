@@ -3,10 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
-	"net"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 
@@ -91,111 +88,25 @@ func (a *App) promptNetworkRename(kind, current, config string) (kibotos.Network
 	return kibotos.NetworkResourceUpdate{Name: kibotos.Some(name)}, nil
 }
 
-type egressFlags struct {
-	address, username, password, passwordEnv, serverName, caPath string
-	tls, udp                                                     bool
-	drain                                                        int
-}
-
-func (f *egressFlags) add(cmd *cobra.Command, create bool) {
-	flags := cmd.Flags()
-	flags.StringVar(&f.address, "address", "", "SOCKS5 host:port")
-	flags.StringVar(&f.username, "username", "", "SOCKS5 username")
-	flags.StringVar(&f.password, "password", "", "SOCKS5 password (prefer --password-env)")
-	flags.StringVar(&f.passwordEnv, "password-env", "", "Read the SOCKS5 password from this environment variable")
-	flags.BoolVar(&f.tls, "tls", false, "Connect to the SOCKS5 endpoint over TLS")
-	flags.StringVar(&f.serverName, "server-name", "", "TLS server name for SNI and certificate verification")
-	flags.StringVar(&f.caPath, "ca-cert", "", "Path to a PEM file with TLS trust roots")
-	flags.BoolVar(&f.udp, "udp-enabled", false, "Allow UDP DNS through this egress")
-	if !create {
-		flags.IntVar(&f.drain, "drain-seconds", 0, "Seconds to drain established connections (0–3600)")
-	}
-}
-
-func validateHostPort(address string) error {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil || host == "" || validatePort(port) != nil {
-		return usageError("--address requires a SOCKS5 host:port")
-	}
-	return nil
-}
-
-func (f egressFlags) config(cmd *cobra.Command, env func(string) string) (kibotos.EgressSocks5Input, error) {
-	config := kibotos.EgressSocks5Input{Address: f.address}
-	if f.address != "" || cmd.Flags().Changed("address") {
-		if err := validateHostPort(f.address); err != nil {
-			return config, err
-		}
-	}
-	flags := cmd.Flags()
-	if flags.Changed("username") {
-		config.Username = &f.username
-	}
-	if flags.Changed("password") && flags.Changed("password-env") {
-		return config, usageError("--password and --password-env cannot be combined")
-	}
-	if flags.Changed("password-env") {
-		secret := env(f.passwordEnv)
-		if secret == "" {
-			return config, usageError("--password-env must name a nonempty environment variable")
-		}
-		config.Password = &secret
-	} else if flags.Changed("password") {
-		config.Password = &f.password
-	}
-	if f.tls || flags.Changed("server-name") || flags.Changed("ca-cert") {
-		config.TLS = &kibotos.EgressTLSInput{}
-		if flags.Changed("server-name") {
-			config.TLS.ServerName = &f.serverName
-		}
-		if flags.Changed("ca-cert") {
-			file, err := os.Open(f.caPath)
-			if err != nil {
-				return config, err
-			}
-			defer file.Close()
-			const maxCA = 64 << 10
-			pem, err := io.ReadAll(io.LimitReader(file, maxCA+1))
-			if err != nil {
-				return config, err
-			}
-			if len(pem) == 0 || len(pem) > maxCA {
-				return config, usageError("--ca-cert requires a PEM file of at most 64 KiB")
-			}
-			config.TLS.CACert = kibotos.Ptr(string(pem))
-		}
-	}
-	return config, nil
-}
-
 func (a *App) newEgressCmd() *cobra.Command {
-	root := &cobra.Command{Use: "egress", Aliases: []string{"egresses"}, Short: "Manage SOCKS5 egresses for workspaces"}
+	root := &cobra.Command{Use: "egress", Aliases: []string{"egresses"}, Short: "Manage network egresses for workspaces"}
 	var createMeta, updateMeta networkMetadataFlags
 	var createFlags, updateFlags egressFlags
-	create := &cobra.Command{Use: "create", Short: "Create a SOCKS5 egress", Args: cobra.NoArgs,
+	create := &cobra.Command{Use: "create", Short: "Create a SOCKS5, WireGuard or Shadowsocks egress", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			labels, err := createMeta.create(cmd)
 			if err != nil {
 				return err
 			}
-			config, err := createFlags.config(cmd, a.envLookup)
+			config, prompted, err := a.egressConfig(cmd, createFlags, true)
 			if err != nil {
 				return err
 			}
 			name := createMeta.name
-			if config.Address == "" {
-				if !a.isInteractive() {
-					return missingFlagError("--address", "Pass --address <host:port> for the SOCKS5 upstream.")
-				}
-				config.Address, err = a.prompter().Input("SOCKS5 address (host:port)", "", validateHostPort)
+			if prompted && !cmd.Flags().Changed("name") {
+				name, err = a.prompter().Input("Name (optional)", "", validateOptionalResourceName)
 				if err != nil {
 					return err
-				}
-				if !cmd.Flags().Changed("name") {
-					name, err = a.prompter().Input("Name (optional)", "", validateOptionalResourceName)
-					if err != nil {
-						return err
-					}
 				}
 			}
 			client, _, err := a.requireClient()
@@ -204,38 +115,29 @@ func (a *App) newEgressCmd() *cobra.Command {
 			}
 			item, err := client.Egresses.Create(cmd.Context(), kibotos.CreateEgressRequest{
 				Name: name, Zone: createMeta.zone, Labels: labels,
-				Protocol: kibotos.EgressProtocolSocks5, Socks5: config, UDPEnabled: createFlags.udp,
+				Protocol: config.Protocol, Socks5: config.Socks5, WireGuard: config.WireGuard, Shadowsocks: config.Shadowsocks, ICMPEnabled: config.ICMPEnabled, UDPEnabled: config.UDPEnabled,
 			})
 			if err != nil {
 				return err
 			}
 			return a.renderEgress(item)
 		}}
+	create.Example = "  kibo egress create\n  kibo egress create --address proxy.example.com:1080 --no-input --json"
 	createMeta.add(create, true)
 	createFlags.add(create, true)
-	update := &cobra.Command{Use: "update [id-or-name]", Short: "Update metadata or replace SOCKS5 configuration", Args: cobra.MaximumNArgs(1),
+	update := &cobra.Command{Use: "update [id-or-name]", Short: "Update metadata or replace egress configuration", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, ref := cmd.Context(), firstArg(args)
-			replace, rename, err := a.networkUpdateMode(cmd, "address", "username", "password", "password-env", "tls", "server-name", "ca-cert", "udp-enabled", "drain-seconds")
+			replace, rename, err := a.networkUpdateMode(cmd, "protocol", "endpoint", "peer-public-key", "private-key", "private-key-env", "preshared-key", "preshared-key-env", "tunnel-address", "mtu", "icmp-enabled", "method", "address", "username", "password", "password-env", "tls", "server-name", "ca-cert", "udp-enabled", "drain-seconds")
 			if err != nil {
 				return err
 			}
 			var body kibotos.NetworkResourceUpdate
 			var replacement kibotos.ReplaceEgressRequest
 			if replace {
-				config, err := updateFlags.config(cmd, a.envLookup)
+				replacement, _, err = a.egressConfig(cmd, updateFlags, false)
 				if err != nil {
 					return err
-				}
-				if config.Address == "" {
-					return missingFlagError("--address", "Pass --address <host:port> when replacing SOCKS5 configuration.")
-				}
-				drain, err := optionalIntFlag(cmd, "drain-seconds", updateFlags.drain, 0, 3600)
-				if err != nil {
-					return err
-				}
-				replacement = kibotos.ReplaceEgressRequest{
-					Protocol: kibotos.EgressProtocolSocks5, Socks5: config, UDPEnabled: updateFlags.udp, DrainSeconds: drain,
 				}
 			} else {
 				body, err = updateMeta.update(cmd)
@@ -254,7 +156,7 @@ func (a *App) newEgressCmd() *cobra.Command {
 						return err
 					}
 				}
-				body, err = a.promptNetworkRename("egress", item.Name, "SOCKS5")
+				body, err = a.promptNetworkRename("egress", item.Name, "egress")
 				if err != nil {
 					return err
 				}
@@ -269,15 +171,25 @@ func (a *App) newEgressCmd() *cobra.Command {
 			}
 			return a.renderEgress(item)
 		}}
+	update.Example = "  kibo egress update\n  kibo egress update egr_123 --protocol shadowsocks --address proxy.example.com:443 --method 2022-blake3-aes-256-gcm --password-env SS_KEY --no-input --json"
 	updateMeta.add(update, false)
 	updateFlags.add(update, false)
 
 	root.AddCommand(
-		newCatalogListCmd(a, "egresses", true, []string{"ID", "NAME", "ZONE", "ADDRESS", "UDP", "REVISION"},
+		newCatalogListCmd(a, "egresses", true, []string{"ID", "NAME", "ZONE", "ADDRESS", "UDP", "REVISION", "PROTOCOL", "METHOD", "PUBLIC KEY", "PEER PUBLIC KEY", "ADDRESSES", "MTU", "ICMP"},
 			func(ctx context.Context, c *kibotos.Client, p kibotos.NetworkResourceListParams) (*kibotos.MultiZonePage[kibotos.Egress], error) {
 				return c.Egresses.List(ctx, &p)
 			}, func(e kibotos.Egress) []string {
-				return []string{e.ID, output.EmptyDash(e.Name), e.Zone, e.Socks5.Address, strconv.FormatBool(e.UDPEnabled), fmt.Sprint(e.Revision)}
+				row := []string{e.ID, output.EmptyDash(e.Name), e.Zone, egressEndpoint(e), strconv.FormatBool(e.UDPEnabled), fmt.Sprint(e.Revision), string(e.Protocol)}
+				method := "-"
+				if e.Shadowsocks != nil {
+					method = e.Shadowsocks.Method
+				}
+				row = append(row, method)
+				if w := e.WireGuard; w != nil {
+					return append(row, w.PublicKey, w.PeerPublicKey, strings.Join(w.Addresses, ", "), strconv.Itoa(w.MTU), strconv.FormatBool(e.ICMPEnabled))
+				}
+				return append(row, "-", "-", "-", "-", "-")
 			}),
 		networkGetCmd(a, "egress", a.resolveEgress, func(ctx context.Context, c *kibotos.Client, id string) (*kibotos.Egress, error) {
 			return c.Egresses.Get(ctx, id)
@@ -289,13 +201,32 @@ func (a *App) newEgressCmd() *cobra.Command {
 	return root
 }
 
+func egressEndpoint(e kibotos.Egress) string {
+	if e.WireGuard != nil {
+		return e.WireGuard.Endpoint
+	}
+	if e.Shadowsocks != nil {
+		return e.Shadowsocks.Address
+	}
+	return e.Socks5.Address
+}
+
 func (a *App) renderEgress(e *kibotos.Egress) error {
-	return a.renderCatalogResource(e.ID, e, []output.KV{
+	items := []output.KV{
 		{Key: "ID", Value: e.ID}, {Key: "Name", Value: output.EmptyDash(e.Name)}, {Key: "Zone", Value: e.Zone},
-		{Key: "Protocol", Value: string(e.Protocol)}, {Key: "Address", Value: e.Socks5.Address},
-		{Key: "TLS", Value: strconv.FormatBool(e.Socks5.TLS != nil)}, {Key: "UDP Enabled", Value: strconv.FormatBool(e.UDPEnabled)},
-		{Key: "Revision", Value: fmt.Sprint(e.Revision)}, {Key: "Labels", Value: output.FormatLabels(e.Labels)},
-	})
+		{Key: "Protocol", Value: string(e.Protocol)},
+	}
+	switch {
+	case e.WireGuard != nil:
+		w := e.WireGuard
+		items = append(items, output.KV{Key: "Endpoint", Value: w.Endpoint}, output.KV{Key: "Public Key", Value: w.PublicKey}, output.KV{Key: "Peer Public Key", Value: w.PeerPublicKey}, output.KV{Key: "Addresses", Value: strings.Join(w.Addresses, ", ")}, output.KV{Key: "MTU", Value: strconv.Itoa(w.MTU)}, output.KV{Key: "ICMP Enabled", Value: strconv.FormatBool(e.ICMPEnabled)})
+	case e.Shadowsocks != nil:
+		items = append(items, output.KV{Key: "Address", Value: e.Shadowsocks.Address}, output.KV{Key: "Method", Value: e.Shadowsocks.Method})
+	default:
+		items = append(items, output.KV{Key: "Address", Value: e.Socks5.Address}, output.KV{Key: "TLS", Value: strconv.FormatBool(e.Socks5.TLS != nil)})
+	}
+	items = append(items, output.KV{Key: "UDP Enabled", Value: strconv.FormatBool(e.UDPEnabled)}, output.KV{Key: "Revision", Value: fmt.Sprint(e.Revision)}, output.KV{Key: "Labels", Value: output.FormatLabels(e.Labels)})
+	return a.renderCatalogResource(e.ID, e, items)
 }
 
 type resolverFlags struct {

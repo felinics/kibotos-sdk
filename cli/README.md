@@ -126,6 +126,22 @@ kibo desktop wks_123 --no-input -q
 
 `ws create` prints the workspace ID in quiet mode and includes the Desktop URL in human output. `desktop` prints only the URL with `-q` and includes it in the `url` field with `--json`. [Desktop flags and activation](docs/workspaces.mdx#remote-desktop)
 
+## Registry and organization templates
+
+Run `kibo registry credential` to issue a short-lived push credential. Its JSON contains the registry, repository prefix, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image by repository path and manifest digest. [Registry login and template lifecycle](docs/templates-and-zones.mdx)
+
+```bash
+credential=$(kibo registry credential --zone global-1 --lifetime-seconds 600 --no-input --json)
+TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools --description 'Build tools' \
+  --repository "$REPOSITORY" --digest "$DIGEST" --tag stable --no-input -q)
+REVISION=$(kibo template revision register "$TEMPLATE_ID" --repository "$REPOSITORY" \
+  --digest "$NEXT_DIGEST" --no-input -q)
+kibo template revision "$TEMPLATE_ID" "$REVISION" --no-input --json
+kibo template tag set "$TEMPLATE_ID" candidate "$REVISION" --expect-absent --no-input --json
+```
+
+Move an existing tag with `--expected-revision`. When retiring resources, use `kibo template tag delete` with the expected revision, `kibo template revision delete` for an unused revision, and `kibo template delete` for an empty template. Deletions prompt in a terminal and accept `--yes`. All template writes accept `--idempotency-key`.
+
 ## Guided commands
 
 Use these short forms in a terminal. Supply any known target or value to skip its prompt.
@@ -138,8 +154,9 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | `kibo open` | Pick an available workspace, enter a port (default `8080`), and open its temporary HTTPS URL |
 | `kibo tunnel` | Pick an available workspace and enter a guest TCP port. Enter accepts `8080` |
 | `kibo desktop` | Pick a workspace and confirm a start or a restart if needed to activate the Desktop Pack |
+| `kibo template register` / `revision register` | Enter the missing image registration inputs. Revision registration can pick an organization template |
 | `kibo pack get` | Pick a Pack by ID |
-| `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address and optional name. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
+| `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address and optional name, or select WireGuard or Shadowsocks with protocol flags. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo resolver create` / `get` / `update` / `delete` | Create with a protocol, upstream, and optional name. For other actions, pick the resolver. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo ws resize` | Pick a running, stopped, or failed workspace. Enter resource changes or keep current values |
 | `kibo ws volumes set` / `kibo ws volume attach` / `kibo ws volume detach` | Pick an eligible workspace. Clearing bindings asks for confirmation. Attach offers same-zone available volumes and asks for a mount path when required |
@@ -176,6 +193,9 @@ kibo tunnel wks_123 --unix-path /run/app.sock --listen 127.0.0.1:18081 --no-inpu
 ```bash
 kibo pack list --zone global-1 --no-input --json
 kibo pack get node-22 --revision r42 --no-input --json
+kibo workspace create --template "$TEMPLATE_ID" --template-tag stable \
+  --pack node-22:lts --pack python-3.12@r2 --no-input --json
+kibo workspace list --guest-condition unresponsive --no-input --json
 kibo ws resize wks_123 --vcpus 4 --memory-mib 8192 --disk-mib 40960 --restart --no-input --json
 kibo ws restart wks_123 --timeout 1h --wait-timeout 3m --no-input --json
 kibo ws metrics wks_123 --start 2026-11-16T10:00:00Z --end 2026-11-16T11:00:00Z --no-input --json
@@ -187,11 +207,18 @@ kibo ws pack add wks_123 python-3.12 --restart --no-input --json
 kibo ws pack remove wks_123 node-22 --no-input --json
 ```
 
+A bare Pack ID follows latest, `id:tag` follows a named tag, and `id@revision` pins a revision. Supply up to four distinct IDs to create or set. For templates, choose one of `--template-tag` and `--template-revision` (also `--revision`). Use `workspace get` to inspect resolved Packs, the last stop, storage observations, and guest health. The guest-condition filter also accepts `responding`.
+
 Resources can be resized while a workspace is stopped or failed. The root disk can only grow. Pack changes take effect on the next start. In scripts, passing only the workspace to `volumes set` or `packs set` clears the corresponding list. [Workspace configuration](docs/workspaces.mdx)
 
 ```bash
 kibo egress create --name proxy --address proxy.example.com:1080 --username agent \
   --password-env PROXY_PASSWORD --tls --udp-enabled --no-input --json
+kibo egress create --protocol wireguard --endpoint vpn.example.com:51820 \
+  --peer-public-key "$PEER_PUBLIC_KEY" --private-key-env WG_PRIVATE_KEY \
+  --tunnel-address 10.0.0.2 --udp-enabled --no-input --json
+kibo egress create --protocol shadowsocks --address proxy.example.com:443 \
+  --method 2022-blake3-aes-256-gcm --password-env SS_PASSWORD --no-input --json
 kibo egress list --no-input --json
 kibo egress get egr_123 --no-input --json
 kibo egress update egr_123 --name proxy-east --no-input --json
