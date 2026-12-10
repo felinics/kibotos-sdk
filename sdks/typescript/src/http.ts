@@ -14,7 +14,6 @@ export const SDK_VERSION = '0.2.0';
 
 const INITIAL_RETRY_DELAY_MS = 500;
 const MAX_RETRY_DELAY_MS = 8_000;
-const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
@@ -29,6 +28,7 @@ export interface InternalRequestConfig {
   successStatuses?: readonly number[];
   nonReplayable?: boolean;
   disableIdempotency?: boolean;
+  generateIdempotencyKey?: boolean;
   opts?: RequestOptions;
   /**
    * When true, HTTP 408 `wait_timeout` responses are NOT retried by the low-level transport
@@ -295,7 +295,7 @@ export class HttpClient {
       headers.delete('Idempotency-Key');
     } else if (opts?.idempotencyKey) {
       headers.set('Idempotency-Key', opts.idempotencyKey);
-    } else if (method === 'POST' && !headers.has('Idempotency-Key')) {
+    } else if ((method === 'POST' || config.generateIdempotencyKey) && !headers.has('Idempotency-Key')) {
       headers.set('Idempotency-Key', generateUuid());
     }
 
@@ -365,6 +365,9 @@ export class HttpClient {
         if (userSignal?.aborted) {
           throw createAbortError(userSignal);
         }
+        if (response.status === 507 || response.status === 501) {
+          throw createAPIError(response.status, response.headers, undefined, response.statusText || undefined);
+        }
         const readError = isTimeout()
           ? new APIConnectionError(`Request timed out after ${effectiveTimeoutMs}ms`, { cause: err })
           : new APIConnectionError('Failed to read response body from the Kibotos API', { cause: err });
@@ -409,6 +412,6 @@ export class HttpClient {
     if (disableWaitTimeoutRetry && error.status === 408 && error.code === 'wait_timeout') {
       return false;
     }
-    return error.retryable || RETRYABLE_HTTP_STATUSES.has(error.status);
+    return error.retryable;
   }
 }

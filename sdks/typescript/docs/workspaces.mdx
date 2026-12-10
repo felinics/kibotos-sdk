@@ -39,18 +39,18 @@ console.log(created.id, created.status); // e.g. wks_... creating
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `template` | `WorkspaceTemplateInput` (`{ id: string; revision?: string }`) | Yes | Template ID and optional pinned revision. |
+| `template` | `WorkspaceTemplateInput` | Yes | Template ID and optionally either a named tag or a pinned revision. |
 | `name` | `string` | No | Human-readable workspace name. |
 | `zone` | `string` | No | Target zone ID (defaults to the organization's default zone). |
 | `resources` | `WorkspaceResourcesInput` (`{ vcpus?: number; memory_mib?: number; disk_mib?: number }`) | No | Compute resource overrides. |
 | `network` | `WorkspaceNetworkInput` | No | Outbound policy: `mode` plus optional `allow`, `deny`, `egresses`, and `resolvers`. See [Packs & Networking](./packs-and-networking#outbound-network-policy). |
 | `volumes` | `WorkspaceVolumeAttachmentInput[]` (`{ id: string; mount_path?: string; delete_with_workspace?: boolean }`) | No | Volumes to attach at creation. Each must be in the workspace's zone. |
 | `volume` | `WorkspaceVolumeAttachmentInput` | No | Legacy single-volume form of `volumes`. |
-| `packs` | `string[]` | No | Up to four unique Pack IDs. |
+| `packs` | `Array<string \| WorkspacePackSelectorInput>` | No | Up to four unique Pack selections. |
 | `timeout` | `WorkspaceTimeoutInput` (`{ seconds: number; action?: 'stop' \| 'delete' }`) | No | Auto-timeout policy. |
 | `labels` | `Record<string, string>` | No | Key-value metadata labels. |
 
-The returned `Workspace` reports attachments in `volumes` (and the legacy `volume` field), bound Packs in `packs` (`{ id, revision, provided_capabilities }`), and the active policy in `network`.
+The returned `Workspace` reports attachments in `volumes` (and the legacy `volume` field), bound Packs in `packs` (`{ id, tag, revision, provided_capabilities }`), and the active policy in `network`.
 
 ## Wait for a Target Status
 
@@ -75,6 +75,8 @@ if (workspace.status === 'failed') {
 
 ## List and Iterate Workspaces
 
+Pass `guest_condition` to filter by `responding` or `unresponsive`. The filter applies to single-page and paginated requests.
+
 ### Single Page (`list`)
 
 `client.workspaces.list(params?: ListWorkspacesParams, opts?: RequestOptions): Promise<MultiZonePage<Workspace>>`
@@ -82,6 +84,7 @@ if (workspace.status === 'failed') {
 ```ts
 const page = await client.workspaces.list({
   status: 'available',
+  guest_condition: 'responding',
   zone: 'global-1',
   labels: { team: 'ml' },
   limit: 20,
@@ -111,6 +114,16 @@ for await (const ws of client.workspaces.iterate({
   console.log(ws.id, ws.name, ws.zone);
 }
 ```
+
+### Stop and guest observations
+
+| Workspace field | What it reports |
+| --- | --- |
+| `last_stop` | Nullable stop record with a cause, nullable durability (`confirmed` or `unconfirmed`), and an optional message. |
+| `storage_observations` | Timestamped observations of the writable layer or a volume. Each includes `target`, nullable `volume_id`, and `observed_at`. |
+| `guest_observation` | Nullable snapshot with `observed_at`, responsiveness, `unresponsive_since`, and a nullable error. Memory fields include `memory_condition`, `memory_saturated_since`, `memory_kill_count`, and nullable `latest_memory_kill`. |
+
+The latest memory kill includes the command, PID, memory and process counts, and the two durations `window_ms` and `saturated_for_ms` in milliseconds. A guest snapshot also reports nullable `process_limits`, per-mount `tmpfs` usage in bytes, and nullable `default_account` availability.
 
 ## Get, Update, and Delete
 
@@ -234,11 +247,21 @@ await client.workspaces.detachVolume(ws.id);
 
 `client.workspaces.setPacks(id: string, body: SetWorkspacePacksRequest, opts?: RequestOptions): Promise<Workspace>`
 
-Replaces the Pack list with up to four unique Pack IDs (`PUT /v1/workspaces/{id}/packs`). The change takes effect on the next start. An empty array clears the list.
+Replaces the Pack list with up to four unique Pack selections (`PUT /v1/workspaces/{id}/packs`). The change takes effect on the next start. An empty array clears the list.
 
 ```ts
 const withPacks = await client.workspaces.setPacks(ws.id, { packs: ['node-22'] });
 console.log(withPacks.packs);
 ```
+
+Use the same ordered array on `create` and `setPacks`. A string follows the latest revision.
+
+```ts
+await client.workspaces.setPacks(workspaceId, {
+  packs: ['desktop', { id: 'compiler', tag: 'stable' }, { id: 'node', revision: 'r2' }],
+});
+```
+
+The response includes the resolved revision and a nullable tag for each Pack. A template or Pack selector can specify one of tag and revision.
 
 Browse available Packs with `client.packs`. See [Packs & Networking](./packs-and-networking#packs).

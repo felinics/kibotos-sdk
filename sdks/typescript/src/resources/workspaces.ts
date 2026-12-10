@@ -77,6 +77,7 @@ export class WorkspacesResource {
       path: '/workspaces',
       query: buildQueryParams({
         status: params?.status,
+        guest_condition: params?.guest_condition,
         zone: params?.zone,
         labels: params?.labels,
         limit: params?.limit,
@@ -101,6 +102,10 @@ export class WorkspacesResource {
         ),
       params?.page_token,
     );
+  }
+
+  iter(params?: ListWorkspacesParams, opts?: RequestOptions): AsyncIterable<Workspace> {
+    return this.iterate(params, opts);
   }
 
   /**

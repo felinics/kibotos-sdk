@@ -1,6 +1,11 @@
 import type { HttpClient } from '../http';
 import { buildQueryParams, paginate } from '../pagination';
 import type {
+  CreateTemplateRequest,
+  CreateTemplateResponse,
+  CreateTemplateRevisionRequest,
+  SetTemplateTagRequest,
+  TemplateTag,
   ListTemplateRevisionsParams,
   ListTemplatesParams,
   MultiZonePage,
@@ -90,5 +95,32 @@ export class TemplatesResource {
       path: `/templates/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}`,
       opts,
     });
+  }
+
+  create(body: CreateTemplateRequest, opts?: RequestOptions): Promise<CreateTemplateResponse> {
+    return this.http.request({ method: 'POST', path: '/templates', body, opts });
+  }
+
+  delete(id: string, opts?: RequestOptions): Promise<void> {
+    return this.http.request({ method: 'DELETE', generateIdempotencyKey: true, path: `/templates/${encodeURIComponent(id)}`, opts });
+  }
+
+  createRevision(id: string, body: CreateTemplateRevisionRequest, opts?: RequestOptions): Promise<TemplateRevision> {
+    return this.http.request({ method: 'POST', path: `/templates/${encodeURIComponent(id)}/revisions`, body, opts });
+  }
+
+  deleteRevision(id: string, revisionId: string, opts?: RequestOptions): Promise<void> {
+    const path = `/templates/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}`;
+    return this.http.request({ method: 'DELETE', generateIdempotencyKey: true, path, opts });
+  }
+
+  setTag(id: string, tag: string, body: SetTemplateTagRequest, opts?: RequestOptions): Promise<TemplateTag> {
+    const path = `/templates/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`;
+    return this.http.request({ method: 'PUT', generateIdempotencyKey: true, path, body, opts });
+  }
+
+  deleteTag(id: string, tag: string, expectedRevision: string, opts?: RequestOptions): Promise<void> {
+    const path = `/templates/${encodeURIComponent(id)}/tags/${encodeURIComponent(tag)}`;
+    return this.http.request({ method: 'DELETE', generateIdempotencyKey: true, path, query: buildQueryParams({ expected_revision: expectedRevision }), opts });
   }
 }

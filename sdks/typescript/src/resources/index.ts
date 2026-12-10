@@ -6,3 +6,4 @@ export { ZonesResource } from './zones';
 export { EgressesResource } from './egresses';
 export { PacksResource } from './packs';
 export { ResolversResource } from './resolvers';
+export { RegistryResource } from './registry';

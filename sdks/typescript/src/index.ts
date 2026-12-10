@@ -2,7 +2,9 @@ export { Kibotos } from './client';
 export {
   APIConnectionError,
   AuthenticationError,
+  CapabilityUnavailableError,
   ConflictError,
+  StorageFullError,
   KibotosAPIError,
   KibotosError,
   NotFoundError,

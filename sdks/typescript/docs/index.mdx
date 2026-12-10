@@ -99,7 +99,7 @@ const client = new Kibotos({
 | --- | --- | --- | --- | --- |
 | `apiKey` | `string` | `KIBOTOS_API_KEY` | `undefined` | Organization API key (`kb_...`). Sent as `Authorization: Bearer <apiKey>`. |
 | `baseUrl` | `string` | `KIBOTOS_API_URL` | `'https://api.kibo.to/v1'` | API base URL. Trailing slashes are trimmed and `/v1` is appended when missing. |
-| `maxRetries` | `number` | — | `3` | Maximum retry attempts for retryable API errors, HTTP `429`/`5xx`, and network errors. Set `0` to disable retries. |
+| `maxRetries` | `number` | — | `3` | Maximum retry attempts for retryable API errors and network errors. Set `0` to disable retries. |
 | `timeoutMs` | `number` | — | `30000` | Default per-request HTTP timeout in milliseconds. |
 | `fetch` | `typeof globalThis.fetch` | — | `globalThis.fetch` | Custom `fetch` implementation for testing or custom runtimes. |
 | `defaultHeaders` | `Record<string, string>` | — | `{}` | Additional headers merged into every request and WebSocket handshake. |
@@ -119,7 +119,8 @@ The read-only `client.baseUrl` getter returns the normalized base URL (always en
 | `client.packs` | [Packs & Networking](./packs-and-networking) | `list`, `get`, `getRevision` |
 | `client.egresses` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
 | `client.resolvers` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
-| `client.templates` | [Templates & Zones](./templates-and-zones) | `list`, `iterate`, `get`, `listRevisions`, `getRevision` |
+| `client.registry` | [Templates & Zones](./templates-and-zones) | `createCredential` |
+| `client.templates` | [Templates & Zones](./templates-and-zones) | `list`, `iterate`, `get`, `listRevisions`, `getRevision`, `create`, `delete`, `createRevision`, `deleteRevision`, `setTag`, `deleteTag` |
 | `client.zones` | [Templates & Zones](./templates-and-zones) | `list`, `iterate` |
 
 `client.packs`, `client.egresses`, and `client.resolvers` have no `iterate` helper. Pass `next_page_token` from the previous page as `page_token`.

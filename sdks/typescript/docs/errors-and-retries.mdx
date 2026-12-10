@@ -17,6 +17,8 @@ KibotosError
     ├── PermissionDeniedError   (HTTP 403)
     ├── NotFoundError           (HTTP 404)
     ├── WaitTimeoutError        (HTTP 408 wait_timeout)
+    ├── StorageFullError        (HTTP 507 or storage_full)
+    ├── CapabilityUnavailableError (HTTP 501 or capability_unavailable)
     ├── ConflictError           (HTTP 409)
     │   └── UnexpectedStatusError (HTTP 409 with code 'unexpected_status')
     └── RateLimitError          (HTTP 429, exposes retryAfterMs)
@@ -103,8 +105,10 @@ By default, `new Kibotos()` retries up to `maxRetries: 3` times with exponential
 Requests are automatically retried when:
 
 - A transient network or timeout error occurs (`APIConnectionError`)
-- The API returns HTTP `429`, `500`, `502`, `503`, or `504`
+- The API returns HTTP `429`, `500`, `502`, `503`, or `504` when the envelope omits `retryable`
 - The API returns `error.retryable === true` (except `408 wait_timeout` inside `wait()`, which is handled directly by the chunked wait loop)
+
+An explicit `retryable: false` stops retries. Storage exhaustion (507), an unavailable capability (501), and 409 conflicts with codes `template_unavailable`, `pack_unavailable`, or `resource_exhausted` always reach the caller immediately.
 
 When the server includes a `Retry-After` header (delta-seconds or HTTP-date), the SDK honors that exact delay instead of exponential backoff.
 
