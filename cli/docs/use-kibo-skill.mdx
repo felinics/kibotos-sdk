@@ -18,10 +18,12 @@ skills/use-kibo/
 When loaded, `use-kibo` instructs agents to:
 
 1. **Preflight with `kibo whoami --json`** before creating or mutating resources, guiding the user through `kibo login` (or `KIBOTOS_API_KEY`) on exit code `3` instead of guessing credentials.
-2. **Provide all required inputs with `--no-input --json`**. Results go to stdout, including one JSON event per line for streaming exec. Errors and progress go to stderr. Use a local destination with `files get --json`. Use `-q` for bare IDs.
+2. **Provide all required inputs with `--no-input --json`**. Results go to stdout, including one JSON event per line for streaming exec. Errors and progress go to stderr. Use a local destination with `files get --json`. Use `-q` for bare IDs on resource commands. For `registry credential`, quiet output is the temporary push password.
 3. **Wait for asynchronous lifecycle commands by default**. Use `--no-wait` when you plan to wait separately.
 4. **Act on exit codes and `error.retryable`** (`0` success, `1` API/runtime error, `2` usage error, `3` unauthenticated).
 5. **Protect secrets and confirm intent for destructive actions** such as deleting resources or files, force-stopping, revoking live exposures, or clearing bindings. Automation skips terminal confirmations.
+
+The workflow reference covers OCI template registration, guarded tag promotion, tagged and pinned Packs, WireGuard and Shadowsocks egresses, and recovery from `storage_full`.
 
 ## Prerequisite: Install & Authenticate `kibo`
 

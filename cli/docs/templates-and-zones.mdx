@@ -1,0 +1,72 @@
+---
+title: Templates, registry, and zones
+description: Push an OCI image to a Kibotos zone, register an organization template, and manage revisions and tags.
+---
+
+## Find a template in a zone
+
+```bash
+kibo zone list --no-input --json
+kibo template list --zone global-1 --owner organization --no-input --json
+kibo template get "$TEMPLATE_ID" --no-input --json
+kibo template revisions "$TEMPLATE_ID" --no-input --json
+kibo template revision "$TEMPLATE_ID" "$REVISION" --no-input --json
+```
+
+In a terminal, `kibo template get` and `kibo template revisions` offer a template picker. The catalog shows each template's owner and tags. Organization templates also carry their registry zone. Inspect `selection_state` to see whether a revision can be selected and `delivery_state` to check delivery readiness. The corresponding reason fields give more detail when available.
+
+## Push an OCI image
+
+Use a key with `templates:write`. Run `kibo registry credential` to see the registry, repository prefix, username, password and expiry. The aliases are `credentials` and `cred`. Pass `-z` or `--zone` to select the registry zone and `--lifetime-seconds` for a lifetime of 60–3600 seconds. The server default is 3600 seconds.
+
+In automation, capture one JSON response and use its matching username and password. Quiet mode prints just the password. Both forms contain a secret. This example uses Bash, Docker, and jq, and assumes the local image is named `tools:build`.
+
+```bash
+credential=$(kibo registry credential -z global-1 --lifetime-seconds 900 --no-input --json)
+registry=$(jq -r .registry <<<"$credential")
+prefix=$(jq -r .repository_prefix <<<"$credential")
+username=$(jq -r .username <<<"$credential")
+jq -r .password <<<"$credential" | docker login "$registry" --username "$username" --password-stdin
+unset credential
+repository="${prefix%/}/tools"
+docker tag tools:build "$registry/$repository:build"
+docker push "$registry/$repository:build"
+```
+
+## Register the image and promote a revision
+
+Set `DIGEST` to the manifest digest printed by the push, including `sha256:` and all 64 lowercase hex digits. Use the repository path under the returned prefix. In a terminal, `kibo template register` asks for the missing display name, description, repository and digest. The alias is `create`.
+
+```bash
+TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools \
+  --description 'Team build environment' --repository "$repository" --digest "$DIGEST" \
+  --user runner --shell /bin/sh --tag stable --no-input -q)
+kibo template get "$TEMPLATE_ID" --no-input --json
+```
+
+After pushing another image, set `NEXT_DIGEST` to its digest. Register it as a revision of the same template. Optional metadata includes `--display-name`, `--description`, `--user`, and `--shell`. Repeat `--tag` to assign multiple names during registration. The aliases for `revision register` are `revision add` and `revision create`. Every template write accepts `--idempotency-key` to retry the same request.
+
+```bash
+REVISION=$(kibo template revision register "$TEMPLATE_ID" \
+  --repository "$repository" --digest "$NEXT_DIGEST" --tag candidate --no-input -q)
+kibo template revision "$TEMPLATE_ID" "$REVISION" --no-input --json
+```
+
+Read the current binding before moving a tag. Supply exactly one precondition. Use `--expected-revision` for an existing binding or `--expect-absent` to create one. A conflict means the binding needs to be read again before deciding whether to proceed.
+
+```bash
+current=$(kibo template get "$TEMPLATE_ID" --no-input --json | jq -er '.tags.stable')
+kibo template tag set "$TEMPLATE_ID" stable "$REVISION" --expected-revision "$current" --no-input --json
+kibo template tag set "$TEMPLATE_ID" canary "$REVISION" --expect-absent --no-input --json
+kibo ws create --template "$TEMPLATE_ID" --template-tag stable --no-input --json
+```
+
+## Remove a tag, revision, or template
+
+Each deletion asks for confirmation in a terminal. Use `--yes` to accept it. Automation skips the prompt. The following are independent examples. Remove referencing tags and workspaces before deleting a revision, and remove all revisions before deleting the template.
+
+```bash
+kibo template tag delete "$TEMPLATE_ID" canary --expected-revision "$REVISION" --yes --no-input --json
+kibo template revision delete "$TEMPLATE_ID" "$UNUSED_REVISION" --yes --no-input --json
+kibo template delete "$EMPTY_TEMPLATE_ID" --yes --no-input --json
+```

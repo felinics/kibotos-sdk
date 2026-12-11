@@ -13,11 +13,11 @@ import (
 func (a *App) newPackCmd() *cobra.Command {
 	root := &cobra.Command{Use: "pack", Aliases: []string{"packs"}, Short: "Browse available workspace Packs"}
 	root.AddCommand(
-		newCatalogListCmd(a, "Packs", false, []string{"ID", "NAME", "VERSION", "ARCHITECTURE", "ZONES"},
+		newCatalogListCmd(a, "Packs", false, []string{"ID", "NAME", "VERSION", "ARCHITECTURE", "ZONES", "ARCHITECTURES", "TAGS"},
 			func(ctx context.Context, c *kibotos.Client, options kibotos.NetworkResourceListParams) (*kibotos.MultiZonePage[kibotos.Pack], error) {
 				return c.Packs.List(ctx, &kibotos.PackListParams{Zone: options.Zone, Limit: options.Limit, PageToken: options.PageToken})
 			}, func(p kibotos.Pack) []string {
-				return []string{p.ID, p.DisplayName, p.Version, p.Architecture, strings.Join(p.Zones, ", ")}
+				return []string{p.ID, p.DisplayName, p.Version, p.Architecture, strings.Join(p.Zones, ", "), strings.Join(p.Architectures, ", "), output.FormatLabels(p.Tags)}
 			}),
 	)
 	var revision string
@@ -26,6 +26,9 @@ func (a *App) newPackCmd() *cobra.Command {
 		Short: "Show a Pack or a specific revision",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateNonEmptyFlag(cmd, "revision", revision); err != nil {
+				return err
+			}
 			ref := firstArg(args)
 			if ref == "" && !a.isInteractive() {
 				return missingPackRef()
@@ -40,16 +43,7 @@ func (a *App) newPackCmd() *cobra.Command {
 				return err
 			}
 			if revision != "" {
-				r, err := client.Packs.GetRevision(ctx, id, revision)
-				if err != nil {
-					return err
-				}
-				return a.renderCatalogResource(r.ID, r, []output.KV{
-					{Key: "Pack", Value: r.PackID}, {Key: "Revision", Value: r.ID}, {Key: "Version", Value: r.Version},
-					{Key: "Architecture", Value: r.Architecture}, {Key: "Capabilities", Value: strings.Join(r.ProvidedCapabilities, ", ")},
-					{Key: "Requirements", Value: strings.Join(r.GuestRequirements, ", ")},
-					{Key: "Zones", Value: strings.Join(r.Zones, ", ")}, {Key: "Published", Value: output.FormatTime(r.PublishedAt)},
-				})
+				return a.getPackRevision(cmd, client, id, revision)
 			}
 			p, err := client.Packs.Get(ctx, id)
 			if err != nil {
@@ -58,14 +52,25 @@ func (a *App) newPackCmd() *cobra.Command {
 			return a.renderCatalogResource(p.ID, p, []output.KV{
 				{Key: "ID", Value: p.ID}, {Key: "Name", Value: p.DisplayName}, {Key: "Description", Value: p.Description},
 				{Key: "Default Revision", Value: p.DefaultRevision}, {Key: "Version", Value: p.Version},
-				{Key: "Architecture", Value: p.Architecture}, {Key: "Capabilities", Value: strings.Join(p.ProvidedCapabilities, ", ")},
+				{Key: "Tags", Value: output.FormatLabels(p.Tags)}, {Key: "Architectures", Value: strings.Join(p.Architectures, ", ")}, {Key: "Architecture", Value: p.Architecture}, {Key: "Capabilities", Value: strings.Join(p.ProvidedCapabilities, ", ")},
 				{Key: "Requirements", Value: strings.Join(p.GuestRequirements, ", ")},
 				{Key: "Zones", Value: strings.Join(p.Zones, ", ")}, {Key: "Published", Value: output.FormatTime(p.PublishedAt)},
 			})
 		},
 	}
 	get.Flags().StringVar(&revision, "revision", "", "Specific revision ID")
-	root.AddCommand(get)
+	rev := &cobra.Command{Use: "revision <pack_id> <revision_id>", Args: cobra.ExactArgs(2), Short: "Show a Pack revision",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(args[0]) == "" || strings.TrimSpace(args[1]) == "" {
+				return usageError("pass a Pack ID and revision ID")
+			}
+			client, _, err := a.requireClient()
+			if err != nil {
+				return err
+			}
+			return a.getPackRevision(cmd, client, args[0], args[1])
+		}}
+	root.AddCommand(get, rev)
 	return root
 }
 
@@ -155,4 +160,19 @@ func (a *App) renderCatalogResource(id string, resource any, items []output.KV) 
 		return p.ID(id)
 	}
 	return p.Details(items)
+}
+
+func (a *App) getPackRevision(cmd *cobra.Command, client *kibotos.Client, id, revision string) error {
+	r, err := client.Packs.GetRevision(cmd.Context(), id, revision)
+	if err != nil {
+		return err
+	}
+	return a.renderCatalogResource(r.ID, r, []output.KV{
+		{Key: "Pack", Value: r.PackID}, {Key: "Revision", Value: r.ID}, {Key: "Version", Value: r.Version},
+		{Key: "Selection State", Value: r.SelectionState}, {Key: "Selection Reason", Value: optionalText(r.SelectionReason)},
+		{Key: "Delivery State", Value: r.DeliveryState}, {Key: "Delivery Reason", Value: optionalText(r.DeliveryReason)},
+		{Key: "Architectures", Value: strings.Join(r.Architectures, ", ")}, {Key: "Architecture", Value: r.Architecture}, {Key: "Capabilities", Value: strings.Join(r.ProvidedCapabilities, ", ")},
+		{Key: "Requirements", Value: strings.Join(r.GuestRequirements, ", ")},
+		{Key: "Zones", Value: strings.Join(r.Zones, ", ")}, {Key: "Published", Value: output.FormatTime(r.PublishedAt)},
+	})
 }

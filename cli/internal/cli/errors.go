@@ -150,9 +150,18 @@ func classifyError(err error) (int, jsonErrorDetail) {
 	if errors.As(err, &apiErr) {
 		exitCode := ExitError
 		hint := ""
-		if kibotos.IsUnauthenticated(apiErr) {
+		switch {
+		case kibotos.IsUnauthenticated(apiErr):
 			exitCode = ExitUnauthenticated
 			hint = "Run `kibo login` or set KIBOTOS_API_KEY to authenticate."
+		case kibotos.IsStorageFull(apiErr):
+			hint = "Free disk space inside the workspace or resize its root disk or attached volume."
+		case kibotos.IsCapabilityUnavailable(apiErr):
+			hint = "This capability is not enabled in the target zone; check zone support or choose another zone."
+		case kibotos.IsTemplateUnavailable(apiErr):
+			hint = "The template or revision is unavailable in this zone; check available templates with `kibo template list`."
+		case kibotos.IsPackUnavailable(apiErr):
+			hint = "A selected Pack is unavailable in this zone; check available Packs with `kibo pack list`."
 		}
 		code := apiErr.Code
 		if code == "" {

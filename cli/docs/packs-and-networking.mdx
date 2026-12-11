@@ -1,26 +1,27 @@
 ---
 title: Packs and Networking
-description: Browse Kibotos Packs and configure SOCKS5 egresses, DNS resolvers, and workspace outbound policies.
+description: Browse Kibotos Packs and configure SOCKS5, WireGuard, and Shadowsocks egresses, DNS resolvers, and workspace outbound policies.
 ---
 
 ## Packs
 
-Run `kibo pack list` to browse Packs. Run `kibo pack get` to pick a Pack by ID, with its version and available zones shown. Pass `--revision` to inspect a specific revision.
+Run `kibo pack list` to browse Packs. Run `kibo pack get` to pick a Pack by ID, with its version and available zones shown. Pack details include tags and supported architectures. Pass `--revision` or use `kibo pack revision` to inspect selection and delivery states and reasons.
 
 ```bash
 kibo pack list --zone global-1 --no-input --json
 kibo pack get node-22 --no-input --json
 kibo pack get node-22 --revision r42 --no-input --json
-kibo ws packs set wks_123 node-22 kibotos-desktop-env --no-input --json
-kibo ws pack add wks_123 python-3.12 --restart --no-input --json
+kibo pack revision node-22 r42 --no-input --json
+kibo ws packs set wks_123 node-22:lts kibotos-desktop-env --no-input --json
+kibo ws pack add wks_123 python-3.12@r2 --restart --no-input --json
 kibo ws pack remove wks_123 node-22 --no-input --json
 ```
 
-A workspace can bind up to four unique Pack IDs. Use `ws pack add` and `ws pack remove` to change one binding or `ws packs set` to replace the ordered list. Both `pack` and `packs` work under `ws`. Use `--restart` in automation when the new list should take effect immediately on a running workspace. [Workspace configuration](workspaces#apply-configuration-changes-on-a-running-workspace)
+A workspace can bind up to four unique Pack IDs. A bare ID follows latest, `id:tag` follows a named tag, and `id@revision` pins a revision. Use `ws pack add` and `ws pack remove` to change one binding or `ws packs set` to replace the ordered list. Both `pack` and `packs` work under `ws`. Use `--restart` in automation when the new list should take effect immediately on a running workspace. [Workspace configuration](workspaces#apply-configuration-changes-on-a-running-workspace)
 
 ## SOCKS5 egresses
 
-Run `kibo egress create` to enter a SOCKS5 address and optionally name it. Use `egress get`, `egress update`, or `egress delete` without a reference to choose an egress. An update without flags prompts for a new name. Deletion asks for confirmation in a terminal.
+SOCKS5 is the default for create and configuration replacement. Run `kibo egress create` to enter a SOCKS5 address and optionally name it. Use `egress get`, `egress update`, or `egress delete` without a reference to choose an egress. An update without flags prompts for a new name. Deletion asks for confirmation in a terminal.
 
 ```bash
 kibo egress create --address proxy.example.com:1080 --name proxy --username app \
@@ -33,7 +34,27 @@ kibo egress update egr_123 --address proxy-east.example.com:1080 --username app 
 kibo egress delete egr_123 --no-input --json
 ```
 
-Endpoint flags replace the complete SOCKS5 configuration. Supply credentials and TLS settings again when applicable. Use `--address` for the host and port, `--password-env` to read the password from an environment variable (preferred over `--password`), `--tls` to connect over TLS, `--server-name` for a TLS server-name override, and `--ca-cert` for a PEM trust file of at most 64 KiB. `--udp-enabled` lets a UDP resolver send DNS through the egress. `--drain-seconds` (`0`–`3600`) applies to updates only. `--zone` and repeatable `--label` are optional creation flags. Update metadata (`--name`, `--clear-name`, `--label`, `--unset-label`) and the endpoint in separate invocations.
+Endpoint flags replace the complete SOCKS5 configuration. Supply credentials and TLS settings again when applicable. Use `--address` for the host and port, `--password-env` to read the password from an environment variable (preferred over `--password`), `--tls` to connect over TLS, `--server-name` for a TLS server-name override, and `--ca-cert` for a PEM trust file of at most 64 KiB. `--udp-enabled` forwards UDP to policy destinations. `--drain-seconds` (`0`–`3600`) applies to updates only. `--zone` and repeatable `--label` are optional creation flags. Update metadata (`--name`, `--clear-name`, `--label`, `--unset-label`) and the endpoint in separate invocations.
+
+## WireGuard and Shadowsocks 2022
+
+Specify `--protocol` on both create and update. List and get show the protocol and its endpoint. Egress responses expose public configuration. Supply private credentials again on each full replacement.
+
+```bash
+kibo egress create --protocol wireguard --endpoint vpn.example.com:51820 \
+  --peer-public-key "$PEER_PUBLIC_KEY" --private-key-env WG_PRIVATE_KEY \
+  --preshared-key-env WG_PRESHARED_KEY --tunnel-address 10.0.0.2 \
+  --tunnel-address fd00::2 --mtu 1400 --icmp-enabled --udp-enabled --no-input --json
+
+kibo egress update "$SS_EGRESS_ID" --protocol shadowsocks --address proxy.example.com:443 \
+  --method 2022-blake3-aes-256-gcm --password-env SS_PASSWORD \
+  --udp-enabled --drain-seconds 60 --no-input --json
+```
+
+| Protocol | Endpoint and credentials | Options on replacement |
+| --- | --- | --- |
+| WireGuard | Pass `--endpoint host:port`, `--peer-public-key`, and either `--private-key` or `--private-key-env`. An optional preshared key uses `--preshared-key` or `--preshared-key-env`. Supply one or two `--tunnel-address` IPs, at most one per address family, without prefix lengths. | Use `--mtu 0` for the platform default of 1420, or pass an MTU of 1280–1420. `--icmp-enabled` is WireGuard-only. Omit `--drain-seconds` or pass zero. Get and list expose the derived public key, peer public key, tunnel addresses, MTU, and UDP/ICMP settings. |
+| Shadowsocks | Pass `--address host:port`, `--method`, and either `--password` or `--password-env`. Methods are `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm`, and `2022-blake3-chacha20-poly1305`. | Use `--udp-enabled` for UDP forwarding and `--drain-seconds` (0–3600) to drain existing connections. Get and list show the address, method, and UDP setting. |
 
 ## DNS resolvers
 

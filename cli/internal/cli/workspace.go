@@ -46,11 +46,12 @@ func (a *App) newWorkspaceCmd() *cobra.Command {
 
 func (a *App) newWorkspaceListCmd() *cobra.Command {
 	var (
-		status    string
-		zone      string
-		labels    []string
-		limit     int
-		pageToken string
+		guestCondition string
+		status         string
+		zone           string
+		labels         []string
+		limit          int
+		pageToken      string
 	)
 
 	cmd := &cobra.Command{
@@ -58,6 +59,9 @@ func (a *App) newWorkspaceListCmd() *cobra.Command {
 		Short: "List workspaces",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("guest-condition") && guestCondition != "responding" && guestCondition != "unresponsive" {
+				return usageErrorWithHint("Pass --guest-condition responding or unresponsive.", "invalid guest condition %q", guestCondition)
+			}
 			parsedLabels, err := parseLabels(labels)
 			if err != nil {
 				return err
@@ -81,7 +85,7 @@ func (a *App) newWorkspaceListCmd() *cobra.Command {
 			p := a.printer()
 
 			params := &kibotos.WorkspaceListParams{
-				Status:    parsedStatus,
+				Status: parsedStatus, GuestCondition: guestCondition,
 				Zone:      strings.TrimSpace(zone),
 				Labels:    parsedLabels,
 				Limit:     limit,
@@ -152,6 +156,7 @@ func (a *App) newWorkspaceListCmd() *cobra.Command {
 	}
 
 	f := cmd.Flags()
+	f.StringVar(&guestCondition, "guest-condition", "", "Filter by guest condition (responding or unresponsive)")
 	f.StringVarP(&status, "status", "s", "", "Filter by workspace status")
 	f.StringVarP(&zone, "zone", "z", "", "Filter by zone ID")
 	f.StringArrayVarP(&labels, "label", "l", nil, "Filter by label (key=value, repeatable)")
@@ -182,28 +187,28 @@ func (a *App) newWorkspaceGetCmd() *cobra.Command {
 
 func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	var (
-		templateID    string
-		revision      string
-		name          string
-		zone          string
-		vcpus         int
-		memoryRaw     string
-		diskRaw       string
-		networkMode   string
-		volumeRefs    []string
-		packIDs       []string
-		enableDesktop bool
-		openDesktop   bool
-		consoleURL    string
-		mountPath     string
-		deleteVolume  bool
-		timeoutRaw    string
-		timeoutAction string
-		noTimeout     bool
-		labels        []string
-		wait          bool
-		noWait        bool
-		waitTimeout   string
+		templateID, templateTag, templateRevision string
+		revision                                  string
+		name                                      string
+		zone                                      string
+		vcpus                                     int
+		memoryRaw                                 string
+		diskRaw                                   string
+		networkMode                               string
+		volumeRefs                                []string
+		packIDs                                   []string
+		enableDesktop                             bool
+		openDesktop                               bool
+		consoleURL                                string
+		mountPath                                 string
+		deleteVolume                              bool
+		timeoutRaw                                string
+		timeoutAction                             string
+		noTimeout                                 bool
+		labels                                    []string
+		wait                                      bool
+		noWait                                    bool
+		waitTimeout                               string
 	)
 
 	cmd := &cobra.Command{
@@ -229,11 +234,26 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 			if err := validateNonEmptyFlag(cmd, "zone", zone); err != nil {
 				return err
 			}
+			if err := validateNonEmptyFlag(cmd, "template-tag", templateTag); err != nil {
+				return err
+			}
+			if err := validateNonEmptyFlag(cmd, "template-revision", templateRevision); err != nil {
+				return err
+			}
+			if templateRevision != "" {
+				if revision != "" && revision != templateRevision {
+					return usageError("pass the same revision to --revision and --template-revision")
+				}
+				revision = templateRevision
+			}
 			tplID, tplRev, err := parseTemplateSpec(templateID, revision)
 			if err != nil {
 				return err
 			}
 
+			if templateTag != "" && tplRev != "" {
+				return usageErrorWithHint("Select a template tag or a pinned revision.", "--template-tag conflicts with a template revision")
+			}
 			shouldWait, waitDur, err := resolveWait(cmd, wait, noWait, waitTimeout)
 			if err != nil {
 				return err
@@ -277,7 +297,8 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := validatePacks(packIDs); err != nil {
+			packs, err := parsePackSelectors(packIDs)
+			if err != nil {
 				return err
 			}
 			if legacyVolume == "" && (cmd.Flags().Changed("mount-path") || cmd.Flags().Changed("delete-volume")) {
@@ -353,22 +374,22 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if !slices.Contains(packIDs, packID) {
-					packIDs = append(packIDs, packID)
-				}
-				if err := validatePacks(packIDs); err != nil {
-					return err
+				if packIndex(packs, packID) < 0 {
+					if len(packs) >= 4 {
+						return packLimitError()
+					}
+					packs = append(packs, kibotos.WorkspacePackSelectorInput{ID: packID})
 				}
 			}
 
 			params := kibotos.CreateWorkspaceParams{
-				Volumes: volumeInputs,
-				Packs:   packIDs,
-				Name:    strings.TrimSpace(name),
-				Zone:    strings.TrimSpace(zone),
+				Volumes:       volumeInputs,
+				PackSelectors: packs,
+				Name:          strings.TrimSpace(name),
+				Zone:          strings.TrimSpace(zone),
 				Template: kibotos.WorkspaceTemplateSpec{
 					ID:       tplID,
-					Revision: tplRev,
+					Revision: tplRev, Tag: templateTag,
 				},
 			}
 
@@ -460,6 +481,8 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 
 	f := cmd.Flags()
 	f.StringVarP(&templateID, "template", "t", "", "Template ID (supports template@revision; prompted interactively if omitted)")
+	f.StringVar(&templateTag, "template-tag", "", "Select the revision assigned to this tag")
+	f.StringVar(&templateRevision, "template-revision", "", "Specific template revision ID (alias of --revision)")
 	f.StringVar(&revision, "revision", "", "Specific template revision ID")
 	f.StringVarP(&name, "name", "n", "", "Human-readable workspace name")
 	f.StringVarP(&zone, "zone", "z", "", "Target zone ID (defaults to organization default zone)")
@@ -468,7 +491,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	f.StringVar(&diskRaw, "disk", "", "Root disk size (e.g. 20Gi, 20480; bare integer is MiB)")
 	f.StringVar(&networkMode, "network", "", "Outbound network mode: public_internet or deny_all")
 	f.StringArrayVar(&volumeRefs, "volume", nil, "Volume ID and mount as vol_id:/path (repeatable), or one volume ID or name")
-	f.StringArrayVar(&packIDs, "pack", nil, "Pack ID (repeatable, at most four)")
+	f.StringArrayVar(&packIDs, "pack", nil, "Pack selector ID, ID:tag or ID@revision (repeatable, at most four)")
 	f.BoolVar(&enableDesktop, "desktop", false, "Enable remote desktop (attaches the desktop.v1 Pack) and show the browser desktop URL")
 	f.BoolVar(&openDesktop, "open", false, "Open the browser desktop URL after creation (requires --desktop)")
 	f.StringVar(&consoleURL, "console-url", "", "Override Kibotos console URL used for desktop links")
@@ -1229,7 +1252,11 @@ func (a *App) renderWorkspace(ws *kibotos.Workspace) error {
 	}
 	packs := []string{}
 	for _, pack := range ws.Packs {
-		packs = append(packs, pack.ID+"@"+pack.Revision)
+		if pack.Tag != nil {
+			packs = append(packs, fmt.Sprintf("%s:%s (%s)", pack.ID, *pack.Tag, pack.Revision))
+		} else {
+			packs = append(packs, pack.ID+"@"+pack.Revision)
+		}
 	}
 	timeoutStr := "-"
 	if ws.Timeout != nil {
@@ -1250,6 +1277,32 @@ func (a *App) renderWorkspace(ws *kibotos.Workspace) error {
 		{Key: "Labels", Value: output.FormatLabels(ws.Labels)},
 		{Key: "Created At", Value: output.FormatTime(ws.CreatedAt)},
 		{Key: "Updated At", Value: output.FormatTime(ws.UpdatedAt)},
+	}
+	if stop := ws.LastStop; stop != nil {
+		items = append(items, output.KV{Key: "Last Stop", Value: fmt.Sprintf("cause=%s, durability=%s, message=%s", stop.Cause, optionalText(stop.Durability), optionalText(stop.Message))})
+	}
+	if len(ws.StorageObservations) > 0 {
+		targets := make([]string, 0, len(ws.StorageObservations))
+		for _, obs := range ws.StorageObservations {
+			target := obs.Target
+			if obs.VolumeID != nil {
+				target = "volume " + *obs.VolumeID
+			}
+			targets = append(targets, target)
+		}
+		items = append(items, output.KV{Key: "Storage Observations", Value: strings.Join(targets, ", ")})
+	}
+	if g := ws.GuestObservation; g != nil {
+		items = append(items, output.KV{Key: "Guest Observation", Value: fmt.Sprintf("condition=%s, memory_condition=%s, memory_kill_count=%d", g.Condition, optionalText(g.MemoryCondition), g.MemoryKillCount)})
+		if acct := g.DefaultAccount; acct != nil {
+			items = append(items, output.KV{Key: "Default Account", Value: fmt.Sprintf("%s (available=%t)", acct.Name, acct.Available)})
+		}
+		if lim := g.ProcessLimits; lim != nil {
+			items = append(items, output.KV{Key: "Process Limits", Value: fmt.Sprintf("guest_oom_kills=%d, managed_oom_kills=%d, managed_task_limit_hits=%d, session_task_limit_hits=%d", lim.GuestOOMKills, lim.ManagedOOMKills, lim.ManagedTaskLimitHits, lim.SessionTaskLimitHits)})
+		}
+		for _, fs := range g.Tmpfs {
+			items = append(items, output.KV{Key: "Tmpfs", Value: fmt.Sprintf("%s (%d/%d bytes)", fs.Path, fs.UsedBytes, fs.SizeBytes)})
+		}
 	}
 	if ws.Failure != nil {
 		items = append(items, output.KV{

@@ -152,6 +152,87 @@ kibo desktop "$WS_ID" --start --restart --no-input --json
 
 Use the `url` field when the workspace is available and `restart_required` is false. If the command attached the Pack while the workspace was running and you deferred the restart, stop and start the workspace when ready. For direct browser launch from a terminal, use `kibo desktop "$WS_ID" --open`.
 
+## Workflow 9. Publish and promote an organization template
+
+Use a Kibotos key with `templates:write`. With shell tracing disabled, capture one credential in Bash and authenticate Docker. Use the returned repository prefix for the image path. This example assumes a local `tools:build` image and jq.
+
+```bash
+credential=$(kibo registry credential --zone global-1 --lifetime-seconds 900 --no-input --json)
+registry=$(jq -er .registry <<<"$credential")
+prefix=$(jq -er .repository_prefix <<<"$credential")
+username=$(jq -er .username <<<"$credential")
+jq -er .password <<<"$credential" | docker login "$registry" --username "$username" --password-stdin
+unset credential
+REPOSITORY="${prefix%/}/tools"
+docker tag tools:build "$registry/$REPOSITORY:build"
+docker push "$registry/$REPOSITORY:build"
+```
+
+Set `DIGEST` to the pushed manifest's SHA-256 digest, including its `sha256:` prefix. Register the template once and capture its ID. On subsequent builds, push the new image, then register its digest as a revision in the same zone.
+
+```bash
+TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools --description 'Build environment' \
+  --repository "$REPOSITORY" --digest "$DIGEST" --tag stable --no-input -q)
+current=$(kibo template get "$TEMPLATE_ID" --no-input --json | jq -er .tags.stable)
+next=$(kibo template revision register "$TEMPLATE_ID" --repository "$REPOSITORY" \
+  --digest "$NEXT_DIGEST" --tag candidate --no-input -q)
+kibo template revision "$TEMPLATE_ID" "$next" --no-input --json |
+  jq '{selection_state, selection_reason, delivery_state, delivery_reason}'
+```
+
+After checking the new revision is selectable and ready for delivery, promote it with the observed precondition. A conflict requires checking the current binding. For a new tag, supply `--expect-absent`. A workspace can select the template by tag and independently follow or pin its Packs.
+
+```bash
+kibo template tag set "$TEMPLATE_ID" stable "$next" --expected-revision "$current" --no-input --json
+kibo ws create --template "$TEMPLATE_ID" --template-tag stable \
+  --pack node-22:lts --pack python-3.12@r2 --no-input --json
+kibo template tag delete "$TEMPLATE_ID" candidate --expected-revision "$next" --yes --no-input --json
+```
+
+## Workflow 10. Route traffic through WireGuard or Shadowsocks
+
+Create the egress in the workspace zone. For WireGuard, supply the peer's public key and the environment variable containing the client private key. Inspect the derived public key when configuring the remote peer. Bind the egress to the intended destination range.
+
+```bash
+WG_ID=$(kibo egress create --zone "$ZONE" --protocol wireguard --endpoint vpn.example.com:51820 \
+  --peer-public-key "$PEER_PUBLIC_KEY" --private-key-env WG_PRIVATE_KEY --tunnel-address 10.0.0.2 \
+  --udp-enabled --icmp-enabled --no-input -q)
+kibo egress get "$WG_ID" --no-input --json | jq -r .wireguard.public_key
+kibo ws network use-egress "$WS_ID" "$WG_ID" 10.0.0.0/8 --no-input --json
+```
+
+For a Shadowsocks upstream, choose its configured 2022 method and use the matching password environment variable. To rotate credentials, replace the full configuration and provide the new secret. WireGuard replacement accepts only omitted or zero drain.
+
+```bash
+SS_ID=$(kibo egress create --zone "$ZONE" --protocol shadowsocks --address ss.example.com:443 \
+  --method 2022-blake3-aes-256-gcm --password-env SS_PASSWORD --udp-enabled --no-input -q)
+kibo ws network use-egress "$WS_ID" "$SS_ID" 10.0.0.0/8 --no-input --json
+kibo egress update "$SS_ID" --protocol shadowsocks --address ss.example.com:443 \
+  --method 2022-blake3-aes-256-gcm --password-env SS_NEW_PASSWORD --udp-enabled \
+  --drain-seconds 60 --no-input --json
+```
+
+## Workflow 11. Inspect an unresponsive guest or a full filesystem
+
+```bash
+kibo ws list --zone "$ZONE" --guest-condition unresponsive --no-input --json
+kibo ws get "$WS_ID" --no-input --json |
+  jq '{last_stop, guest_observation, storage_observations, resources, volumes}'
+```
+
+Check the last stop cause, durability, and message. If the guest reported an observation, inspect its memory condition, kill count, default account availability, process limits, and tmpfs usage. Compare observation timestamps with the failing operation.
+
+On `storage_full`, use `storage_observations[].target` and `volume_id` to identify the affected filesystem. Free space inside the workspace or increase the relevant disk. For `writable_layer`, choose a new total root size in MiB above the existing size. For a volume, match the reported ID to the binding and inspect its size and status before growing it. The following commands apply to separate recovery cases. Allow a restart only when the user has authorized the interruption.
+
+```bash
+# Grow the root disk on an offline workspace.
+kibo ws resize "$WS_ID" --disk-mib "$NEW_ROOT_MIB" --no-input --json
+
+# Grow the affected volume when it is available.
+kibo volume get "$VOL_ID" --no-input --json
+kibo volume resize "$VOL_ID" --size "$NEW_VOLUME_SIZE" --no-input --json
+```
+
 ## Troubleshooting & Recovery
 
 | Symptom / Error | Cause | Fix |

@@ -22,13 +22,13 @@ func (a *App) newWorkspacePacksSetCmd() *cobra.Command {
 	var restart, wait, noWait bool
 	var waitTimeout string
 	cmd := &cobra.Command{
-		Use:     "set [workspace] [pack_id...]",
-		Short:   "Replace the Pack list (omit IDs to clear it)",
+		Use:     "set [workspace] [pack_selector...]",
+		Short:   "Replace Packs using ID, ID:tag or ID@revision (omit to clear)",
 		Example: "  kibo ws packs set\n  kibo ws packs set wks_123 node-22 --restart --no-input --json",
 		Args:    cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			packs := args[min(len(args), 1):]
-			if err := validatePacks(packs); err != nil {
+			packs, err := parsePackSelectors(args[min(len(args), 1):])
+			if err != nil {
 				return err
 			}
 			shouldWait, timeout, err := resolveRestartWait(cmd, wait, noWait, waitTimeout)
@@ -60,9 +60,12 @@ func (a *App) newWorkspacePacksSetCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				packs = splitPackCSV(input)
+				packs, err = parsePackSelectors(splitPackCSV(input))
+				if err != nil {
+					return err
+				}
 			}
-			if isAvailableWorkspace(*ws) && (restart || a.isInteractive()) && slices.Equal(packs, workspacePackIDs(ws)) {
+			if isAvailableWorkspace(*ws) && (restart || a.isInteractive()) && slices.Equal(packs, boundPackSelectors(ws)) {
 				return a.renderWorkspace(ws)
 			}
 			if len(packs) == 0 && (!isAvailableWorkspace(*ws) || restart) {
@@ -107,6 +110,17 @@ func (a *App) newWorkspacePackChangeCmd(add bool) *cobra.Command {
 					return missingPackRef()
 				}
 			}
+			var selection kibotos.WorkspacePackSelectorInput
+			if packID != "" {
+				parsed, err := parsePackSelectors([]string{packID})
+				if err != nil {
+					return err
+				}
+				selection = parsed[0]
+				if !add && selection.ID != packID {
+					return usageError("pass a bare Pack ID to remove it")
+				}
+			}
 			if !a.isInteractive() {
 				if strings.TrimSpace(firstArg(args)) == "" {
 					return missingWorkspaceRef()
@@ -128,7 +142,7 @@ func (a *App) newWorkspacePackChangeCmd(add bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			packs := workspacePackIDs(ws)
+			packs := boundPackSelectors(ws)
 			if packID == "" {
 				if add {
 					packID, _, err = a.resolvePack(ctx, client, "", ws.Zone, "Select a Pack to add:")
@@ -139,15 +153,21 @@ func (a *App) newWorkspacePackChangeCmd(add bool) *cobra.Command {
 					return err
 				}
 			}
-			index := slices.Index(packs, packID)
+			if selection.ID == "" {
+				selection.ID = packID
+			}
+			index := packIndex(packs, selection.ID)
 			if add {
 				if index >= 0 {
+					if selection.ID != packID && selection != packs[index] {
+						return usageErrorWithHint("Use ws packs set to replace the ordered list.", "Pack %s already has another selector", selection.ID)
+					}
 					return a.renderWorkspace(ws)
 				}
-				packs = append(packs, packID)
-				if err := validatePacks(packs); err != nil {
-					return err
+				if len(packs) >= 4 {
+					return packLimitError()
 				}
+				packs = append(packs, selection)
 			} else {
 				if index < 0 {
 					return a.renderWorkspace(ws)
@@ -161,24 +181,67 @@ func (a *App) newWorkspacePackChangeCmd(add bool) *cobra.Command {
 	return cmd
 }
 
-func (a *App) pickBoundPack(packs []string) (string, error) {
+func (a *App) pickBoundPack(packs []kibotos.WorkspacePackSelectorInput) (string, error) {
 	if len(packs) == 0 {
 		return "", &CLIError{ExitCode: ExitError, Code: "no_matching_pack", Message: "workspace has no bound Packs"}
 	}
 	options := make([]prompt.Option, 0, len(packs))
-	for _, id := range packs {
-		options = append(options, prompt.Option{Value: id, Label: id})
+	for _, pack := range packs {
+		options = append(options, prompt.Option{Value: pack.ID, Label: pack.ID})
 	}
 	choice, err := a.prompter().Select("Select a bound Pack to remove:", "Pack", options, 0)
 	return choice.Value, err
 }
 
-func workspacePackIDs(ws *kibotos.Workspace) []string {
-	packs := make([]string, 0, len(ws.Packs))
+func boundPackSelectors(ws *kibotos.Workspace) []kibotos.WorkspacePackSelectorInput {
+	packs := make([]kibotos.WorkspacePackSelectorInput, 0, len(ws.Packs))
 	for _, pack := range ws.Packs {
-		packs = append(packs, pack.ID)
+		selector := kibotos.WorkspacePackSelectorInput{ID: pack.ID}
+		if pack.Tag != nil {
+			selector.Tag = *pack.Tag
+		} else {
+			selector.Revision = pack.Revision
+		}
+		packs = append(packs, selector)
 	}
 	return packs
+}
+
+func packLimitError() error {
+	return usageErrorWithHint("Select up to four unique Pack IDs.", "a workspace can bind at most four Packs")
+}
+
+func packIndex(packs []kibotos.WorkspacePackSelectorInput, id string) int {
+	return slices.IndexFunc(packs, func(s kibotos.WorkspacePackSelectorInput) bool { return s.ID == id })
+}
+
+func parsePackSelectors(values []string) ([]kibotos.WorkspacePackSelectorInput, error) {
+	if len(values) > 4 {
+		return nil, packLimitError()
+	}
+	var packs []kibotos.WorkspacePackSelectorInput
+	for _, value := range values {
+		id := value
+		selector := kibotos.WorkspacePackSelectorInput{}
+		if i := strings.IndexAny(value, ":@"); i >= 0 {
+			id = value[:i]
+			suffix := value[i+1:]
+			if suffix == "" || strings.ContainsAny(suffix, ":@") {
+				return nil, usageErrorWithHint("Use ID, ID:tag, or ID@revision.", "invalid Pack selector %q", value)
+			}
+			if value[i] == ':' {
+				selector.Tag = suffix
+			} else {
+				selector.Revision = suffix
+			}
+		}
+		if id == "" || strings.ContainsAny(value, " \t\r\n") || packIndex(packs, id) >= 0 {
+			return nil, usageErrorWithHint("Pass each Pack ID once, optionally followed by :tag or @revision.", "Pack IDs must be nonempty and unique")
+		}
+		selector.ID = id
+		packs = append(packs, selector)
+	}
+	return packs, nil
 }
 
 func addPackRestartFlags(cmd *cobra.Command, restart, wait, noWait *bool, waitTimeout *string) {
@@ -186,7 +249,7 @@ func addPackRestartFlags(cmd *cobra.Command, restart, wait, noWait *bool, waitTi
 	addWaitFlags(cmd, wait, noWait, waitTimeout, "the restarted workspace reaches available")
 }
 
-func (a *App) setWorkspacePacks(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, packs []string, restart, shouldWait bool, timeout time.Duration) error {
+func (a *App) setWorkspacePacks(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, packs []kibotos.WorkspacePackSelectorInput, restart, shouldWait bool, timeout time.Duration) error {
 	running := isAvailableWorkspace(*ws)
 	if running && !restart && a.isInteractive() {
 		question := "Restart workspace now for Pack changes to take effect?"
@@ -198,7 +261,7 @@ func (a *App) setWorkspacePacks(ctx context.Context, client *kibotos.Client, ws 
 		}
 		restart = true
 	}
-	updated, err := client.Workspaces.SetPacks(ctx, ws.ID, packs)
+	updated, err := client.Workspaces.SetPackSelectors(ctx, ws.ID, packs)
 	if err != nil {
 		return err
 	}

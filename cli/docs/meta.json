@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "authentication",
+    "templates-and-zones",
     "workspaces",
     "volumes-and-exposures",
     "exec-files-and-tunnels",
