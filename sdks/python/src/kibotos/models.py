@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -80,6 +81,15 @@ class ZonePage(KibotosModel):
     next_page_token: str | None = None
 
 
+class RegistryCredential(KibotosModel):
+    expires_at: datetime
+    password: str = Field(repr=False)
+    registry: str
+    repository_prefix: str
+    username: str
+    zone: str
+
+
 class TemplateLatestRevision(KibotosModel):
     """Summary of the latest revision of a template."""
 
@@ -91,6 +101,8 @@ class Template(KibotosModel):
     """A workspace template."""
 
     id: str
+    tags: dict[str, str] = Field(default_factory=dict)
+    zone: str | None = None
     owner: TemplateOwner
     display_name: str
     description: str | None = None
@@ -114,7 +126,12 @@ class TemplateRevision(KibotosModel):
 
     id: str
     template_id: str
-    status: str
+    status: Literal["building", "deleting", "disabled", "failed", "pending", "publishing", "ready"] | str
+    selection_state: Literal["selectable", "not_selectable"] | None = None
+    selection_reason: str | None = None
+    delivery_state: Literal["ready", "not_ready", "unknown"] | None = None
+    delivery_reason: str | None = None
+    published_at: datetime | None = None
     failure: ResourceFailure | None = None
     source: dict[str, Any] | None = None
     process: dict[str, Any] | None = None
@@ -122,6 +139,15 @@ class TemplateRevision(KibotosModel):
     zones: list[str] = Field(default_factory=list)
     created_at: datetime | None = None
     ready_at: datetime | None = None
+
+
+class TemplateTag(KibotosModel):
+    revision: str
+    tag: str
+
+
+class CreateTemplateResponse(Template):
+    revision: TemplateRevision
 
 
 class TemplateRevisionPage(KibotosModel):
@@ -136,6 +162,14 @@ class WorkspaceTemplateRef(KibotosModel):
 
     id: str
     revision: str | None = None
+
+
+class WorkspaceTemplateInput(WorkspaceTemplateRef):
+    tag: str | None = None
+
+
+class WorkspacePackSelectorInput(WorkspaceTemplateInput):
+    """A Pack ID with an optional tag or pinned revision."""
 
 
 class WorkspaceResources(KibotosModel):
@@ -190,6 +224,7 @@ class WorkspaceVolume(KibotosModel):
 
 
 class WorkspacePack(KibotosModel):
+    tag: str | None = None
     id: str
     revision: str
     provided_capabilities: list[str]
@@ -209,12 +244,72 @@ class WorkspaceTimeoutSpec(KibotosModel):
     action: TimeoutAction | None = None
 
 
+class GuestDefaultAccount(KibotosModel):
+    available: bool
+    name: str
+    unavailable_reason: Literal["not_found", "lookup_failed", "privileged", "no_home"] | None = None
+
+
+class GuestMemoryKill(KibotosModel):
+    anon_bytes: int
+    command: str
+    full_stall_permille: int
+    killed_at: datetime
+    pid: int
+    process_count: int
+    rss_bytes: int
+    saturated_for_ms: int
+    window_ms: int
+
+
+class GuestProcessLimits(KibotosModel):
+    guest_oom_kills: int
+    managed_oom_kills: int
+    managed_task_limit_hits: int
+    session_task_limit_hits: int
+
+
+class GuestTmpfsUsage(KibotosModel):
+    path: str
+    size_bytes: int
+    used_bytes: int
+
+
+class GuestObservation(KibotosModel):
+    condition: Literal["responding", "unresponsive"]
+    default_account: GuestDefaultAccount | None = None
+    error: str | None = None
+    latest_memory_kill: GuestMemoryKill | None = None
+    memory_condition: Literal["normal", "saturated"] | None = None
+    memory_kill_count: int
+    memory_saturated_since: datetime | None = None
+    observed_at: datetime
+    process_limits: GuestProcessLimits | None = None
+    tmpfs: list[GuestTmpfsUsage]
+    unresponsive_since: datetime | None = None
+
+
+class StorageObservation(KibotosModel):
+    observed_at: datetime
+    target: Literal["writable_layer", "volume"]
+    volume_id: str | None = None
+
+
+class WorkspaceStop(KibotosModel):
+    cause: Literal["requested", "expired", "host_memory_exhausted", "guest_shutdown", "guest_reset", "machine_exited", "host_isolated", "execution_lost"]
+    durability: Literal["confirmed", "unconfirmed"] | None = None
+    message: str | None = None
+
+
 class Workspace(KibotosModel):
     """A Kibotos microVM workspace."""
 
     id: str
     name: str | None = None
     zone: str
+    last_stop: WorkspaceStop | None = None
+    guest_observation: GuestObservation | None = None
+    storage_observations: list[StorageObservation] = Field(default_factory=list)
     template: WorkspaceTemplateRef
     status: WorkspaceStatus
     failure: ResourceFailure | None = None
@@ -317,6 +412,7 @@ class WorkspaceMetrics(KibotosModel):
 
 class _PackRelease(KibotosModel):
     id: str
+    architectures: list[str] = Field(default_factory=list)
     architecture: str
     guest_requirements: list[str]
     provided_capabilities: list[str]
@@ -326,12 +422,17 @@ class _PackRelease(KibotosModel):
 
 
 class Pack(_PackRelease):
+    tags: dict[str, str] = Field(default_factory=dict)
     default_revision: str
     description: str
     display_name: str
 
 
 class PackRevision(_PackRelease):
+    selection_state: str | None = None
+    selection_reason: str | None = None
+    delivery_state: str | None = None
+    delivery_reason: str | None = None
     pack_id: str
 
 
@@ -356,6 +457,32 @@ class EgressSocks5Input(EgressSocks5):
     password: str | None = Field(default=None, repr=False)
 
 
+class EgressWireGuard(KibotosModel):
+    addresses: list[str]
+    endpoint: str
+    mtu: int
+    peer_public_key: str
+    public_key: str
+
+
+class EgressWireGuardInput(KibotosModel):
+    addresses: list[str]
+    endpoint: str
+    mtu: int | None = None
+    peer_public_key: str
+    preshared_key: str | None = Field(default=None, repr=False)
+    private_key: str = Field(repr=False)
+
+
+class EgressShadowsocks(KibotosModel):
+    address: str
+    method: Literal["2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"]
+
+
+class EgressShadowsocksInput(EgressShadowsocks):
+    password: str = Field(repr=False)
+
+
 class _ZonedNetworkResource(KibotosModel):
     id: str
     name: str | None = None
@@ -366,9 +493,39 @@ class _ZonedNetworkResource(KibotosModel):
     updated_at: datetime
 
 
+EgressProtocol = Literal["socks5", "wireguard", "shadowsocks"]
+
+
+class _EgressConfig(TypedDict, total=False):
+    protocol: EgressProtocol
+    socks5: EgressSocks5Input | Mapping[str, Any]
+    wireguard: EgressWireGuardInput | Mapping[str, Any]
+    shadowsocks: EgressShadowsocksInput | Mapping[str, Any]
+    # Forward UDP to policy destinations. SOCKS5 uses an unencrypted UDP relay.
+    udp_enabled: bool
+    icmp_enabled: bool
+
+
+class CreateEgressRequest(_EgressConfig, total=False):
+    """Keyword arguments for egress creation."""
+
+    name: str
+    zone: str
+    labels: Mapping[str, str]
+
+
+class ReplaceEgressRequest(_EgressConfig, total=False):
+    """Keyword arguments for egress replacement. WireGuard accepts zero or omitted drain_seconds."""
+
+    drain_seconds: int
+
+
 class Egress(_ZonedNetworkResource):
-    protocol: Literal["socks5"]
-    socks5: EgressSocks5
+    protocol: EgressProtocol
+    socks5: EgressSocks5 | None = None
+    wireguard: EgressWireGuard | None = None
+    shadowsocks: EgressShadowsocks | None = None
+    icmp_enabled: bool = False
     udp_enabled: bool
 
 

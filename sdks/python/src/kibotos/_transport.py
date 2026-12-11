@@ -28,7 +28,6 @@ DEFAULT_TIMEOUT: Final[float] = 30.0
 DEFAULT_MAX_RETRIES: Final[int] = 3
 DEFAULT_INITIAL_BACKOFF: Final[float] = 0.5
 DEFAULT_MAX_BACKOFF: Final[float] = 8.0
-AUTO_RETRY_STATUS_CODES: Final[frozenset[int]] = frozenset({429, 500, 502, 503, 504})
 
 
 class _UnsetType:
@@ -78,10 +77,22 @@ def to_payload(value: BaseModel | Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in value.items() if v is not None}
 
 
+def config_body(**fields: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {}
+    for key, value in fields.items():
+        if isinstance(value, BaseModel):
+            body[key] = value.model_dump(mode="json", exclude_unset=True)
+        elif isinstance(value, Mapping):
+            body[key] = dict(value)
+        elif value is not None:
+            body[key] = value
+    return body
+
+
 def _should_retry_error(error: APIError) -> bool:
     if error.code == "wait_timeout":
         return False
-    return error.retryable or error.status in AUTO_RETRY_STATUS_CODES
+    return error.retryable
 
 
 def _compute_backoff(
@@ -93,7 +104,7 @@ def _compute_backoff(
 ) -> float:
     if retry_after is not None:
         return max(0.0, retry_after)
-    exp = min(max_backoff, initial_backoff * (2**attempt))
+    exp = min(max_backoff, initial_backoff * (2.0**attempt))
     return exp * random.uniform(0.5, 1.0)
 
 
@@ -103,7 +114,7 @@ def _build_headers(
     method: str,
     has_body: bool,
     idempotency_key: str | None = None,
-    use_idempotency: bool = True,
+    use_idempotency: bool | None = None,
 ) -> dict[str, str]:
     headers: dict[str, str] = {
         "Authorization": f"Bearer {api_key}",
@@ -112,9 +123,9 @@ def _build_headers(
     }
     if has_body:
         headers["Content-Type"] = "application/json"
-    if use_idempotency and method.upper() == "POST":
+    if use_idempotency is True or (use_idempotency is None and method.upper() == "POST"):
         headers["Idempotency-Key"] = idempotency_key or str(uuid.uuid4())
-    elif use_idempotency and idempotency_key:
+    elif use_idempotency is not False and idempotency_key:
         headers["Idempotency-Key"] = idempotency_key
     return headers
 
@@ -175,7 +186,7 @@ class SyncTransport:
         idempotency_key: str | None = None,
         timeout: float | httpx.Timeout | None = None,
         replayable: bool = True,
-        use_idempotency: bool = True,
+        use_idempotency: bool | None = None,
     ) -> Any:
         url = f"{self.base_url}{path}"
         headers = _build_headers(
@@ -190,6 +201,7 @@ class SyncTransport:
         max_retries = self.max_retries if replayable else 0
 
         for attempt in range(max_retries + 1):
+            response: httpx.Response | None = None
             try:
                 kwargs: dict[str, Any] = {
                     "headers": headers,
@@ -200,8 +212,15 @@ class SyncTransport:
                     kwargs["timeout"] = timeout
                 if content is not None:
                     kwargs["content"] = content
-                response = self._client.request(method, url, **kwargs)
+                request = self._client.build_request(method, url, **kwargs)
+                response = self._client.send(request, stream=True)
+                try:
+                    response.read()
+                finally:
+                    response.close()
             except httpx.TransportError as exc:
+                if response is not None and response.status_code in (501, 507):
+                    raise error_from_response(response) from exc
                 if attempt >= max_retries:
                     raise APIConnectionError(
                         f"Request to {method} {url} failed: {exc}",
@@ -257,7 +276,7 @@ class SyncTransport:
         request_headers.update(headers)
         try:
             with self._client.stream(
-                method, url, params=params, json=json_body, headers=request_headers,
+                method, url, params=tuple(params) if params is not None else None, json=json_body, headers=request_headers,
                 timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
             ) as response:
                 if not response.is_success and response.status_code not in success_statuses:
@@ -311,7 +330,7 @@ class AsyncTransport:
         idempotency_key: str | None = None,
         timeout: float | httpx.Timeout | None = None,
         replayable: bool = True,
-        use_idempotency: bool = True,
+        use_idempotency: bool | None = None,
     ) -> Any:
         url = f"{self.base_url}{path}"
         headers = _build_headers(
@@ -326,6 +345,7 @@ class AsyncTransport:
         max_retries = self.max_retries if replayable else 0
 
         for attempt in range(max_retries + 1):
+            response: httpx.Response | None = None
             try:
                 kwargs: dict[str, Any] = {
                     "headers": headers,
@@ -336,8 +356,15 @@ class AsyncTransport:
                     kwargs["timeout"] = timeout
                 if content is not None:
                     kwargs["content"] = content
-                response = await self._client.request(method, url, **kwargs)
+                request = self._client.build_request(method, url, **kwargs)
+                response = await self._client.send(request, stream=True)
+                try:
+                    await response.aread()
+                finally:
+                    await response.aclose()
             except httpx.TransportError as exc:
+                if response is not None and response.status_code in (501, 507):
+                    raise error_from_response(response) from exc
                 if attempt >= max_retries:
                     raise APIConnectionError(
                         f"Request to {method} {url} failed: {exc}",
@@ -393,7 +420,7 @@ class AsyncTransport:
         request_headers.update(headers)
         try:
             async with self._client.stream(
-                method, url, params=params, json=json_body, headers=request_headers,
+                method, url, params=tuple(params) if params is not None else None, json=json_body, headers=request_headers,
                 timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
             ) as response:
                 if not response.is_success and response.status_code not in success_statuses:

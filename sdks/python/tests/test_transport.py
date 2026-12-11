@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import uuid
 import unittest
+import uuid
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from unittest.mock import patch
@@ -50,13 +50,12 @@ class TestTransportAndErrors(unittest.TestCase):
                 )
             return httpx.Response(202, json=make_workspace(status="creating"))
 
-        with patch("kibotos._transport.time.sleep") as mock_sleep:
-            with Kibotos(
-                "kb_test",
-                max_retries=3,
-                transport=httpx.MockTransport(handler),
-            ) as client:
-                wks = client.workspaces.create(template="python-3.12")
+        with patch("kibotos._transport.time.sleep") as mock_sleep, Kibotos(
+            "kb_test",
+            max_retries=3,
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            wks = client.workspaces.create(template="python-3.12")
 
         self.assertEqual(wks.status, "creating")
         self.assertEqual(attempts, 3)
@@ -100,13 +99,12 @@ class TestTransportAndErrors(unittest.TestCase):
                 )
             return httpx.Response(200, json=make_workspace())
 
-        with patch("kibotos._transport.time.sleep") as mock_sleep:
-            with Kibotos(
-                "kb_test",
-                max_retries=2,
-                transport=httpx.MockTransport(handler),
-            ) as client:
-                wks = client.workspaces.get("wks_01")
+        with patch("kibotos._transport.time.sleep") as mock_sleep, Kibotos(
+            "kb_test",
+            max_retries=2,
+            transport=httpx.MockTransport(handler),
+        ) as client:
+            wks = client.workspaces.get("wks_01")
 
         self.assertEqual(wks.id, "wks_01")
         mock_sleep.assert_called_once_with(1.25)
@@ -138,9 +136,11 @@ class TestTransportAndErrors(unittest.TestCase):
                 )
             return httpx.Response(202, json=make_workspace(status="stopping"))
 
-        with patch("kibotos._transport.time.sleep"):
-            with Kibotos("kb_test", max_retries=2, transport=httpx.MockTransport(handler)) as client:
-                wks = client.workspaces.stop("wks_01")
+        with (
+            patch("kibotos._transport.time.sleep"),
+            Kibotos("kb_test", max_retries=2, transport=httpx.MockTransport(handler)) as client,
+        ):
+            wks = client.workspaces.stop("wks_01")
 
         self.assertEqual(attempts, 2)
         self.assertEqual(wks.status, "stopping")
@@ -163,9 +163,11 @@ class TestTransportAndErrors(unittest.TestCase):
                 ),
             )
 
-        with Kibotos("kb_test", max_retries=3, transport=httpx.MockTransport(handler)) as client:
-            with self.assertRaises(ConflictError) as ctx:
-                client.workspaces.stop("wks_01")
+        with (
+            Kibotos("kb_test", max_retries=3, transport=httpx.MockTransport(handler)) as client,
+            self.assertRaises(ConflictError) as ctx,
+        ):
+            client.workspaces.stop("wks_01")
 
         self.assertEqual(attempts, 1)
         err = ctx.exception
@@ -196,9 +198,11 @@ class TestTransportAndErrors(unittest.TestCase):
                         json=make_error(status=s, code=c, retryable=r, request_id="req_map"),
                     )
                 )
-                with Kibotos("kb_test", max_retries=0, transport=transport) as client:
-                    with self.assertRaises(expected_cls) as ctx:
-                        client.workspaces.get("wks_01")
+                with (
+                    Kibotos("kb_test", max_retries=0, transport=transport) as client,
+                    self.assertRaises(expected_cls) as ctx,
+                ):
+                    client.workspaces.get("wks_01")
                 err = ctx.exception
                 self.assertIsInstance(err, KibotosError)
                 self.assertIsInstance(err, APIError)
@@ -216,10 +220,12 @@ class TestTransportAndErrors(unittest.TestCase):
             attempts += 1
             raise httpx.ConnectError("connection refused", request=request)
 
-        with patch("kibotos._transport.time.sleep") as mock_sleep:
-            with Kibotos("kb_test", max_retries=2, transport=httpx.MockTransport(handler)) as client:
-                with self.assertRaises(APIConnectionError) as ctx:
-                    client.zones.list()
+        with (
+            patch("kibotos._transport.time.sleep") as mock_sleep,
+            Kibotos("kb_test", max_retries=2, transport=httpx.MockTransport(handler)) as client,
+            self.assertRaises(APIConnectionError) as ctx,
+        ):
+            client.zones.list()
 
         self.assertEqual(attempts, 3)
         self.assertEqual(mock_sleep.call_count, 2)
