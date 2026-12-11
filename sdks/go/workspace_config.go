@@ -39,6 +39,17 @@ func (s *WorkspacesService) SetPacks(ctx context.Context, workspaceID string, pa
 	return s.replaceWorkspaceConfig(ctx, workspaceID, "/packs", body, opts)
 }
 
+// SetPackSelectors replaces the ordered list, including tagged or pinned selections.
+func (s *WorkspacesService) SetPackSelectors(ctx context.Context, workspaceID string, packs []WorkspacePackSelectorInput, opts ...RequestOption) (*Workspace, error) {
+	if packs == nil {
+		packs = []WorkspacePackSelectorInput{}
+	}
+	body := struct {
+		Packs []WorkspacePackSelectorInput `json:"packs"`
+	}{packs}
+	return s.replaceWorkspaceConfig(ctx, workspaceID, "/packs", body, opts)
+}
+
 func (s *WorkspacesService) replaceWorkspaceConfig(ctx context.Context, id, suffix string, body any, opts []RequestOption) (*Workspace, error) {
 	path, err := workspaceEndpoint(id, suffix)
 	if err != nil {

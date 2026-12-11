@@ -24,12 +24,15 @@ All helpers work cleanly with wrapped errors via `errors.As`:
 
 | Helper | Matches |
 | --- | --- |
-| `kibotos.IsNotFound(err)` | HTTP `404` or codes `not_found`, `workspace_not_found`, `volume_not_found`, `exposure_not_found`, `template_not_found`, `template_revision_not_found`. |
+| `kibotos.IsNotFound(err)` | HTTP `404` or codes `not_found`, `workspace_not_found`, `volume_not_found`, `exposure_not_found`, `template_not_found`, `template_revision_not_found`, `pack_not_found`, `egress_not_found`, `resolver_not_found`. |
 | `kibotos.IsUnauthenticated(err)` | HTTP `401` or code `unauthenticated`. |
 | `kibotos.IsRateLimited(err)` | HTTP `429` or code `rate_limited`. |
 | `kibotos.IsWaitTimeout(err)` | HTTP `408` or code `wait_timeout`. |
 | `kibotos.IsUnexpectedStatus(err)` | Code `unexpected_status` (HTTP `409` during `Wait`). |
-| `kibotos.IsRetryable(err)` | `apiErr.Retryable == true` or HTTP `429`, `500`, `502`, `503`, `504`. |
+| `kibotos.IsRetryable(err)` | Effective retry decision for the API error. |
+| `kibotos.IsStorageFull(err)` | HTTP 507 or code `storage_full`. |
+| `kibotos.IsCapabilityUnavailable(err)` | HTTP 501 or code `capability_unavailable`. |
+| `kibotos.IsTemplateUnavailable(err)` / `kibotos.IsPackUnavailable(err)` | Template or Pack selection conflicts. |
 
 ### Common Error Codes
 
@@ -87,8 +90,10 @@ By default, `Client` retries up to `DefaultMaxRetries` (`3`) times using exponen
 Retries trigger automatically for:
 
 - Retryable network/transport errors (`net.Error`, `*net.OpError`, `io.EOF`, `io.ErrUnexpectedEOF`, attempt `context.DeadlineExceeded` while the caller's `ctx` is still active)
-- HTTP `429`, `500`, `502`, `503`, `504` (and `408` outside `Wait` calls)
+- HTTP `429`, `500`, `502`, `503`, `504` when the envelope omits `retryable`
 - Any API response with `apiErr.Retryable == true`
+
+An explicit `retryable: false` stops retries. Storage exhaustion (507), an unavailable capability (501), and 409 conflicts with codes `template_unavailable`, `pack_unavailable`, or `resource_exhausted` always reach the caller immediately.
 
 On HTTP `429`, if the server returns a `Retry-After` header (seconds or HTTP-date), the client waits for that exact duration. Backoff sleeps always respect `ctx.Done()`.
 

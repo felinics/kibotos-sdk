@@ -48,7 +48,7 @@ ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceParams{
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `Template` | `WorkspaceTemplateSpec` | Required `ID` and optional pinned `Revision`. |
+| `Template` | `WorkspaceTemplateSpec` | Required `ID` and optionally either `Tag` or `Revision`. |
 | `Name` | `string` | Human-readable workspace name. |
 | `Zone` | `string` | Target zone ID (defaults to the organization's default zone). |
 | `Resources` | `*WorkspaceResourcesSpec` | `VCPUs`, `MemoryMiB`, `DiskMiB` overrides. |
@@ -56,11 +56,12 @@ ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceParams{
 | `Volumes` | `[]WorkspaceVolumeInput` | Volumes to attach at creation. Each must be in the workspace's zone. |
 | `Volume` | `*WorkspaceVolumeSpec` | Legacy single-volume form of `Volumes`. |
 | `Packs` | `[]string` | Up to four unique Pack IDs. |
+| `PackSelectors` | `[]WorkspacePackSelectorInput` | Ordered Pack IDs, named tags, or revision pins. |
 | `Timeout` | `*TimeoutSpec` | Auto-timeout: `Seconds` and optional `Action`. |
 | `NoTimeout` | `bool` | Disable automatic expiration (sends `timeout.seconds = 0`). Cannot be combined with `Timeout`. |
 | `Labels` | `map[string]string` | Key-value metadata labels. |
 
-`CreateWorkspaceRequest` is an alias of `CreateWorkspaceParams`. The returned `Workspace` reports attachments in `Volumes` (and the legacy `Volume` field), bound Packs in `Packs` (`WorkspacePack` with `ID`, `Revision`, `ProvidedCapabilities`), and the active policy in `Network`.
+`CreateWorkspaceRequest` is an alias of `CreateWorkspaceParams`. The returned `Workspace` reports attachments in `Volumes` (and the legacy `Volume` field), bound Packs in `Packs` (`WorkspacePack` with `ID`, `Tag`, `Revision`, `ProvidedCapabilities`), and the active policy in `Network`.
 
 ## Wait for a Target Status
 
@@ -88,6 +89,8 @@ Available `WorkspaceStatus` constants: `WorkspaceStatusCreating`, `WorkspaceStat
 
 ## List and Iterate Workspaces (`iter.Seq2`)
 
+Pass `WorkspaceListParams.GuestCondition` to filter by `responding` or `unresponsive`. The filter applies to single-page and paginated requests.
+
 ### Single Page (`List`)
 
 Returns `*kibotos.MultiZonePage[kibotos.Workspace]`:
@@ -95,6 +98,7 @@ Returns `*kibotos.MultiZonePage[kibotos.Workspace]`:
 ```go
 page, err := client.Workspaces.List(ctx, &kibotos.WorkspaceListParams{
 	Status: kibotos.WorkspaceStatusAvailable,
+	GuestCondition: "responding",
 	Zone:   "global-1",
 	Labels: map[string]string{"team": "ml"},
 	Limit:  20,
@@ -121,6 +125,16 @@ for ws, err := range client.Workspaces.Iter(ctx, &kibotos.WorkspaceListParams{
 	fmt.Println(ws.ID, ws.Name, ws.Zone)
 }
 ```
+
+### Stop and guest observations
+
+| Workspace field | What it reports |
+| --- | --- |
+| `last_stop` | Nullable stop record with a cause, nullable durability (`confirmed` or `unconfirmed`), and an optional message. |
+| `storage_observations` | Timestamped observations of the writable layer or a volume. Each includes `target`, nullable `volume_id`, and `observed_at`. |
+| `guest_observation` | Nullable snapshot with `observed_at`, responsiveness, `unresponsive_since`, and a nullable error. Memory fields include `memory_condition`, `memory_saturated_since`, `memory_kill_count`, and nullable `latest_memory_kill`. |
+
+The latest memory kill includes the command, PID, memory and process counts, and the two durations `window_ms` and `saturated_for_ms` in milliseconds. A guest snapshot also reports nullable `process_limits`, per-mount `tmpfs` usage in bytes, and nullable `default_account` availability.
 
 ## Get, Update (`Nullable[T]`), and Delete
 
@@ -259,7 +273,7 @@ ws, err = client.Workspaces.DetachVolume(ctx, ws.ID)
 
 `client.Workspaces.SetPacks(ctx context.Context, workspaceID string, packs []string, opts ...RequestOption) (*Workspace, error)`
 
-Replaces the Pack list with up to four unique Pack IDs (`PUT /v1/workspaces/{id}/packs`). The change takes effect on the next start. An empty or nil slice clears the list.
+Replaces the Pack list with up to four unique Pack selections (`PUT /v1/workspaces/{id}/packs`). The change takes effect on the next start. An empty or nil slice clears the list.
 
 ```go
 ws, err = client.Workspaces.SetPacks(ctx, ws.ID, []string{"node-22"})
@@ -267,5 +281,16 @@ for _, pack := range ws.Packs {
 	fmt.Println(pack.ID, pack.Revision, pack.ProvidedCapabilities)
 }
 ```
+
+Use `PackSelectors` on create or `SetPackSelectors` on replacement when a list includes tagged or pinned Packs. An entry with only `ID` serializes as string shorthand. Supply one of `Packs` and `PackSelectors` on create.
+
+```go
+selectors := []kibotos.WorkspacePackSelectorInput{
+    {ID: "desktop"}, {ID: "compiler", Tag: "stable"}, {ID: "node", Revision: "r2"},
+}
+ws, err := client.Workspaces.SetPackSelectors(ctx, workspaceID, selectors)
+```
+
+The response includes the resolved revision and a nullable tag for each Pack. A template or Pack selector can specify one of tag and revision.
 
 Browse available Packs with `client.Packs`. See [Packs & Networking](./packs-and-networking#packs).

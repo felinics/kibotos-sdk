@@ -46,7 +46,10 @@ func (e *APIError) Error() string {
 }
 
 type errorEnvelope struct {
-	Error *APIError `json:"error"`
+	Error *struct {
+		APIError
+		Retryable *bool `json:"retryable"`
+	} `json:"error"`
 }
 
 func parseAPIError(status int, header http.Header, body []byte) *APIError {
@@ -54,7 +57,8 @@ func parseAPIError(status int, header http.Header, body []byte) *APIError {
 
 	var env errorEnvelope
 	if len(body) > 0 && json.Unmarshal(body, &env) == nil && env.Error != nil {
-		apiErr := env.Error
+		apiErr := &env.Error.APIError
+		apiErr.Retryable = retryableResponse(status, apiErr.Code, env.Error.Retryable)
 		if apiErr.Status == 0 {
 			apiErr.Status = status
 		}
@@ -77,13 +81,38 @@ func parseAPIError(status int, header http.Header, body []byte) *APIError {
 		msg = msg[:512] + "..."
 	}
 
+	code := "http_error"
+	switch status {
+	case http.StatusInsufficientStorage:
+		code = "storage_full"
+	case http.StatusNotImplemented:
+		code = "capability_unavailable"
+	}
 	return &APIError{
-		Code:      "http_error",
+		Code:      code,
 		Message:   msg,
 		Status:    status,
 		RequestID: reqID,
 		Retryable: isRetryableStatus(status),
 	}
+}
+
+func retryableResponse(status int, code string, flag *bool) bool {
+	switch {
+	case status == http.StatusNotImplemented || status == http.StatusInsufficientStorage:
+		return false
+	case code == "storage_full" || code == "capability_unavailable":
+		return false
+	case status == http.StatusConflict:
+		switch code {
+		case "template_unavailable", "pack_unavailable", "resource_exhausted":
+			return false
+		}
+	}
+	if flag != nil {
+		return *flag
+	}
+	return isRetryableStatus(status)
 }
 
 func isRetryableStatus(status int) bool {
@@ -114,7 +143,10 @@ func IsNotFound(err error) bool {
 		"volume_not_found",
 		"exposure_not_found",
 		"template_not_found",
-		"template_revision_not_found":
+		"template_revision_not_found",
+		"pack_not_found",
+		"egress_not_found",
+		"resolver_not_found":
 		return true
 	default:
 		return false
@@ -128,7 +160,7 @@ func IsRetryable(err error) bool {
 	if !errors.As(err, &apiErr) {
 		return false
 	}
-	return apiErr.Retryable || isRetryableStatus(apiErr.Status)
+	return apiErr.Retryable
 }
 
 // IsRateLimited reports whether err is a 429 rate-limit error.
@@ -165,4 +197,28 @@ func IsUnexpectedStatus(err error) bool {
 		return false
 	}
 	return apiErr.Code == "unexpected_status"
+}
+
+// IsStorageFull reports whether err identifies storage_full.
+func IsStorageFull(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && (apiErr.Status == http.StatusInsufficientStorage || apiErr.Code == "storage_full")
+}
+
+// IsCapabilityUnavailable reports whether err identifies capability_unavailable.
+func IsCapabilityUnavailable(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && (apiErr.Status == http.StatusNotImplemented || apiErr.Code == "capability_unavailable")
+}
+
+// IsTemplateUnavailable reports whether err identifies template_unavailable.
+func IsTemplateUnavailable(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Code == "template_unavailable"
+}
+
+// IsPackUnavailable reports whether err identifies pack_unavailable.
+func IsPackUnavailable(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Code == "pack_unavailable"
 }
