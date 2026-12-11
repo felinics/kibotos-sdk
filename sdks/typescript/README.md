@@ -72,7 +72,8 @@ In edge runtimes without `process.env` (such as Cloudflare Workers), pass `apiKe
 | Namespace | Methods |
 | --- | --- |
 | `client.zones` | `list`, `iterate` |
-| `client.templates` | `list`, `iterate`, `get`, `listRevisions`, `getRevision` |
+| `client.registry` | `createCredential` |
+| `client.templates` | `list`, `iterate`, `get`, `listRevisions`, `getRevision`, `create`, `delete`, `createRevision`, `deleteRevision`, `setTag`, `deleteTag` |
 | `client.workspaces` | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `setTimeout`, `setNetwork`, `setVolumes`, `setPacks`, `getMetrics`, `attachVolume`, `detachVolume`, `wait` |
 | `client.workspaces` (data plane) | `exec`, `execStream`, `listFiles`, `statFile`, `readFile`, `writeFile`, `makeDir`, `moveFile`, `deleteFile`, `connectWS`, `connectTunnel`, `connectDesktop`, `connectProxy`, `wsUrl`, `tunnelWSUrl`, `desktopVNCUrl`, `proxyUrl`, `proxyWSUrl`, `wsHeaders` |
 | `client.volumes` | `create`, `list`, `iterate`, `get`, `update`, `resize`, `delete`, `wait` |
@@ -149,7 +150,7 @@ for await (const ws of client.workspaces.iterate({
 ## Retries, Idempotency & Cancellation
 
 - **Automatic idempotency**: Control-plane `POST` mutations automatically generate a UUID v4 `Idempotency-Key` header if omitted and reuse the same key across retries. You may also pass `idempotencyKey` in `RequestOptions`. `exec`, `makeDir`, and `moveFile` never send one.
-- **Retries**: Exponential backoff with jitter for `retryable: true` API errors, HTTP `429` (honoring `Retry-After` seconds or HTTP-date), `500`/`502`/`503`/`504`, and transient network failures.
+- Retry-enabled requests use exponential backoff for transient network errors and retryable HTTP responses. An explicit `retryable: false` stops retries. Without a flag, only HTTP 429, 500, 502, 503, and 504 are retried. See [Errors & Retries](./docs/errors-and-retries.mdx) for terminal errors and `Retry-After`.
 - **One-shot data-plane requests**: `exec`, `execStream`, `writeFile`, `makeDir`, `moveFile`, and `deleteFile` make a single attempt.
 - **Cancellation**: Pass an `AbortSignal` via `{ signal }` to HTTP methods to cancel in-flight requests, retry delays, and `wait()` loops.
 

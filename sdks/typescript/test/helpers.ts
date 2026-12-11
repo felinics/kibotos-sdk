@@ -108,6 +108,8 @@ export const sampleZone: Zone = {
 };
 
 export const sampleTemplate: Template = {
+  zone: null,
+  tags: { latest: 'r42' },
   id: 'python-3.12',
   owner: 'platform',
   display_name: 'Python 3.12',
@@ -120,6 +122,11 @@ export const sampleTemplate: Template = {
 };
 
 export const sampleTemplateRevision: TemplateRevision = {
+  selection_state: 'selectable',
+  selection_reason: null,
+  delivery_state: 'ready',
+  delivery_reason: null,
+  published_at: null,
   id: 'r42',
   template_id: 'python-3.12',
   status: 'ready',
@@ -133,6 +140,9 @@ export const sampleTemplateRevision: TemplateRevision = {
 };
 
 export const sampleWorkspace: Workspace = {
+  last_stop: null,
+  guest_observation: null,
+  storage_observations: [],
   id: 'wks_123',
   name: 'agent-runner',
   zone: 'global-1',

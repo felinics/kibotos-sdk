@@ -15,7 +15,7 @@ export interface KibotosClientOptions {
   baseUrl?: string;
 
   /**
-   * Maximum number of retry attempts for retryable API errors, HTTP 429/5xx, and network errors.
+   * Maximum number of retry attempts for retryable API errors and network errors.
    * Defaults to `3`. Set to `0` to disable retries.
    */
   maxRetries?: number;
@@ -143,17 +143,34 @@ export type ListZonesParams = PaginationParams;
 
 export type TemplateOwner = 'platform' | 'organization';
 
+export interface RegistryCredential {
+  expires_at: string;
+  password: string;
+  registry: string;
+  repository_prefix: string;
+  username: string;
+  zone: string;
+}
+
+export interface CreateRegistryCredentialRequest {
+  /** Valid for 60–3600 seconds, default 3600. */
+  lifetime_seconds?: number;
+  zone?: string;
+}
+
 export interface TemplateLatestRevision {
   id: string;
   status: string;
 }
 
 export interface Template {
+  zone: string | null;
+  tags: Record<string, string>;
   id: string;
   owner: TemplateOwner;
   display_name: string;
-  description: string;
-  default_revision: string;
+  description: string | null;
+  default_revision: string | null;
   latest_revision: TemplateLatestRevision | null;
   zones: string[];
   created_at: string | null;
@@ -163,7 +180,12 @@ export interface Template {
 export interface TemplateRevision {
   id: string;
   template_id: string;
-  status: string;
+  status: 'building' | 'deleting' | 'disabled' | 'failed' | 'pending' | 'publishing' | 'ready';
+  selection_state: 'selectable' | 'not_selectable';
+  selection_reason: string | null;
+  delivery_state: 'ready' | 'not_ready' | 'unknown';
+  delivery_reason: string | null;
+  published_at: string | null;
   failure: Failure | null;
   source: Record<string, unknown> | null;
   process: Record<string, unknown> | null;
@@ -171,6 +193,42 @@ export interface TemplateRevision {
   zones: string[];
   created_at: string | null;
   ready_at: string | null;
+}
+
+export interface CreateTemplateRequest {
+  description: string;
+  digest: string;
+  display_name: string;
+  repository: string;
+  shell?: string;
+  tags?: string[];
+  user?: string;
+  zone?: string;
+}
+
+export interface CreateTemplateRevisionRequest {
+  description?: string;
+  digest: string;
+  display_name?: string;
+  repository: string;
+  shell?: string;
+  tags?: string[];
+  user?: string;
+}
+
+export interface SetTemplateTagRequest {
+  expect_absent?: boolean;
+  expected_revision?: string;
+  revision: string;
+}
+
+export interface TemplateTag {
+  revision: string;
+  tag: string;
+}
+
+export interface CreateTemplateResponse extends Template {
+  revision: TemplateRevision;
 }
 
 export interface ListTemplatesParams extends PaginationParams {
@@ -206,10 +264,12 @@ export interface WorkspaceTemplateRef {
   revision: string;
 }
 
-export interface WorkspaceTemplateInput {
-  id: string;
-  revision?: string;
-}
+export type WorkspaceTemplateInput = { id: string } & (
+  | { tag?: string; revision?: never }
+  | { revision?: string; tag?: never }
+);
+
+export type WorkspacePackSelectorInput = WorkspaceTemplateInput;
 
 export interface WorkspaceResources {
   vcpus: number;
@@ -273,12 +333,73 @@ export interface WorkspaceTimeoutInput {
 }
 
 export interface WorkspacePack {
+  tag: string | null;
   id: string;
   revision: string;
   provided_capabilities: string[];
 }
 
+export interface GuestDefaultAccount {
+  available: boolean;
+  name: string;
+  unavailable_reason: 'not_found' | 'lookup_failed' | 'privileged' | 'no_home' | null;
+}
+
+export interface GuestMemoryKill {
+  anon_bytes: number;
+  command: string;
+  full_stall_permille: number;
+  killed_at: string;
+  pid: number;
+  process_count: number;
+  rss_bytes: number;
+  saturated_for_ms: number;
+  window_ms: number;
+}
+
+export interface GuestProcessLimits {
+  guest_oom_kills: number;
+  managed_oom_kills: number;
+  managed_task_limit_hits: number;
+  session_task_limit_hits: number;
+}
+
+export interface GuestTmpfsUsage {
+  path: string;
+  size_bytes: number;
+  used_bytes: number;
+}
+
+export interface GuestObservation {
+  condition: 'responding' | 'unresponsive';
+  default_account: GuestDefaultAccount | null;
+  error: string | null;
+  latest_memory_kill: GuestMemoryKill | null;
+  memory_condition: 'normal' | 'saturated' | null;
+  memory_kill_count: number;
+  memory_saturated_since: string | null;
+  observed_at: string;
+  process_limits: GuestProcessLimits | null;
+  tmpfs: GuestTmpfsUsage[];
+  unresponsive_since: string | null;
+}
+
+export interface StorageObservation {
+  observed_at: string;
+  target: 'writable_layer' | 'volume';
+  volume_id: string | null;
+}
+
+export interface WorkspaceStop {
+  cause: 'requested' | 'expired' | 'host_memory_exhausted' | 'guest_shutdown' | 'guest_reset' | 'machine_exited' | 'host_isolated' | 'execution_lost';
+  durability: 'confirmed' | 'unconfirmed' | null;
+  message: string | null;
+}
+
 export interface Workspace {
+  guest_observation: GuestObservation | null;
+  storage_observations: StorageObservation[];
+  last_stop: WorkspaceStop | null;
   id: string;
   name: string | null;
   zone: string;
@@ -304,7 +425,7 @@ export interface CreateWorkspaceRequest {
   network?: WorkspaceNetworkInput;
   volume?: WorkspaceVolumeAttachmentInput;
   volumes?: WorkspaceVolumeAttachmentInput[];
-  packs?: string[];
+  packs?: Array<string | WorkspacePackSelectorInput>;
   timeout?: WorkspaceTimeoutInput;
   /** Disable automatic expiration (serializes as `timeout: { seconds: 0 }`). Cannot be combined with `timeout`. */
   noTimeout?: boolean;
@@ -312,6 +433,7 @@ export interface CreateWorkspaceRequest {
 }
 
 export interface ListWorkspacesParams extends PaginationParams {
+  guest_condition?: GuestObservation['condition'];
   status?: WorkspaceStatus | WorkspaceStatus[];
   zone?: string;
   /** Label filters serialized as `label.<key>=<value>` query parameters. */
@@ -349,7 +471,7 @@ export interface SetWorkspaceVolumesRequest {
 }
 
 export interface SetWorkspacePacksRequest {
-  packs: string[];
+  packs: Array<string | WorkspacePackSelectorInput>;
 }
 
 export interface WorkspaceMetricsParams {
@@ -506,6 +628,7 @@ export interface WaitVolumeParams {
 interface PackRelease {
   id: string;
   architecture: string;
+  architectures: string[];
   guest_requirements: string[];
   provided_capabilities: string[];
   published_at: string;
@@ -514,12 +637,17 @@ interface PackRelease {
 }
 
 export interface Pack extends PackRelease {
+  tags: Record<string, string>;
   default_revision: string;
   description: string;
   display_name: string;
 }
 
 export interface PackRevision extends PackRelease {
+  selection_state: string;
+  selection_reason: string | null;
+  delivery_state: string;
+  delivery_reason: string | null;
   pack_id: string;
 }
 
@@ -549,6 +677,32 @@ export interface EgressSocks5Input extends EgressSocks5 {
   password?: string | null;
 }
 
+export interface EgressWireGuard {
+  addresses: string[];
+  endpoint: string;
+  mtu: number;
+  peer_public_key: string;
+  public_key: string;
+}
+
+export interface EgressWireGuardInput {
+  addresses: string[];
+  endpoint: string;
+  mtu?: number;
+  peer_public_key: string;
+  preshared_key?: string | null;
+  private_key: string;
+}
+
+export interface EgressShadowsocks {
+  address: string;
+  method: '2022-blake3-aes-128-gcm' | '2022-blake3-aes-256-gcm' | '2022-blake3-chacha20-poly1305';
+}
+
+export interface EgressShadowsocksInput extends EgressShadowsocks {
+  password: string;
+}
+
 interface ZonedNetworkResource {
   id: string;
   name: string | null;
@@ -565,24 +719,29 @@ interface CreateNetworkResourceRequest {
   labels?: Record<string, string>;
 }
 
-export interface Egress extends ZonedNetworkResource {
-  protocol: 'socks5';
-  socks5: EgressSocks5;
+type EgressConfig<Socks5, WireGuard, Shadowsocks> =
+  | { protocol: 'socks5'; socks5: Socks5 }
+  | { protocol: 'wireguard'; wireguard: WireGuard }
+  | { protocol: 'shadowsocks'; shadowsocks: Shadowsocks };
+
+export type Egress = ZonedNetworkResource & EgressConfig<EgressSocks5, EgressWireGuard, EgressShadowsocks> & {
+  /** Forward UDP to policy destinations. SOCKS5 uses an unencrypted UDP relay. */
   udp_enabled: boolean;
-}
+  icmp_enabled: boolean;
+};
 
-export interface CreateEgressRequest extends CreateNetworkResourceRequest {
-  protocol: 'socks5';
-  socks5: EgressSocks5Input;
+type EgressInput = EgressConfig<EgressSocks5Input, EgressWireGuardInput, EgressShadowsocksInput> & {
+  /** Forward UDP to policy destinations, including DNS. */
   udp_enabled?: boolean;
-}
+  icmp_enabled?: boolean;
+};
 
-export interface ReplaceEgressRequest {
-  protocol: 'socks5';
-  socks5: EgressSocks5Input;
-  udp_enabled?: boolean;
+export type CreateEgressRequest = CreateNetworkResourceRequest & EgressInput;
+
+export type ReplaceEgressRequest = EgressInput & {
+  /** Defaults to 600 for SOCKS5 and Shadowsocks. Omit or use zero for WireGuard. */
   drain_seconds?: number;
-}
+};
 
 export interface UpdateEgressRequest {
   name?: string | null;

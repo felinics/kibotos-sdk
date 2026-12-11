@@ -4,6 +4,7 @@ import {
   PacksResource,
   ResolversResource,
   ExposuresResource,
+  RegistryResource,
   TemplatesResource,
   VolumesResource,
   WorkspacesResource,
@@ -25,6 +26,7 @@ import type { KibotosClientOptions } from './types';
  */
 export class Kibotos {
   readonly zones: ZonesResource;
+  readonly registry: RegistryResource;
   readonly templates: TemplatesResource;
   readonly workspaces: WorkspacesResource;
   readonly volumes: VolumesResource;
@@ -41,6 +43,7 @@ export class Kibotos {
   constructor(options: KibotosClientOptions = {}) {
     this.http = new HttpClient(options);
     this.zones = new ZonesResource(this.http);
+    this.registry = new RegistryResource(this.http);
     this.templates = new TemplatesResource(this.http);
     this.workspaces = new WorkspacesResource(this.http);
     this.volumes = new VolumesResource(this.http);

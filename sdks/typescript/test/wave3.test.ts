@@ -60,9 +60,10 @@ describe('Wave 3 control plane', () => {
   });
 
   it('lists packs and fetches encoded pack and revision IDs', async () => {
-    const pack = { id: 'pack/a', default_revision: 'r?1' };
+    const pack = { id: 'pack/a', default_revision: 'r?1', architectures: ['x86_64', 'aarch64'], tags: { stable: 'r?1' } };
     const page = { data: [pack], unavailable_zones: ['global-2'], next_page_token: 'next' };
-    const revision = { id: 'r?1', pack_id: pack.id };
+    const revision = { id: 'r?1', pack_id: pack.id, architectures: pack.architectures,
+      selection_state: 'selectable', selection_reason: null, delivery_state: 'ready', delivery_reason: null };
     const { fetch, requests } = createMockFetch((_req, index) => jsonResponse([page, pack, revision][index]));
     const packs = new Kibotos({ apiKey: 'kb_test', fetch }).packs;
     expect(await packs.list({ zone: 'global-1', limit: 3, page_token: 'x +' })).toEqual(page);
