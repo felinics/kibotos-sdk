@@ -184,13 +184,13 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
   - `--memory <size>`: Memory allocation (`4Gi`, `4096`; bare integer is MiB)
   - `--disk <size>`: Root disk size (`20Gi`, `20480`; bare integer is MiB)
   - `--network <mode>`: `public_internet` or `deny_all`
-  - `--volume <vol_id:/path>` binds an existing volume at creation. Repeat it for each mount or pass one legacy volume ID or name with `--mount-path`.
+  - `--volume <vol_id:/path>` binds an existing volume at creation. Repeat it for each mount or pass one volume ID or name with `--mount`.
   - `--pack <pack_id>` accepts a bare ID (follow latest), `id:tag` (follow a named tag), or `id@revision` (pin). Pass up to four unique IDs.
   - `--desktop` attaches a Pack that provides `desktop.v1`, counts it toward the four-Pack limit, and shows the Desktop URL in human output.
   - `--open` launches the desktop when the workspace is available and requires `--desktop`.
   - `--console-url <url>` overrides the HTTP or HTTPS base for desktop links. JSON and quiet mode produce the workspace object and workspace ID, respectively.
-  - `--mount-path <path>`: Mount path for `--volume` (e.g. `/data`)
-  - `--delete-volume`: Delete the attached volume when the workspace is deleted (requires `--volume`)
+  - `--mount <path>`: Mount path for `--volume` (e.g. `/data`)
+  - `--delete-with-workspace`: Delete the attached volume when the workspace is deleted (requires `--volume`)
   - `--timeout <dur>`: Auto-timeout duration (`1h`, `30m`, `3600`; bare integer is seconds)
   - `--timeout-action <action>`: `stop` or `delete` (requires `--timeout`)
   - `-l, --label k=v`: Workspace label (repeatable)
@@ -211,9 +211,9 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 - `kibo ws network allow|deny [workspace] <ip-or-cidr...> [--remove]` updates the matching address list and deduplicates entries.
 - `kibo ws network use-egress [workspace] [egress] [dest-cidr...] [--clear]` sets or clears the egress rule. Automation requires destination CIDRs when setting it. A terminal can prompt for the destinations with `0.0.0.0/0` as the default.
 - `kibo ws network use-resolver [workspace] [resolver] [--via-egress|--clear]` sets or clears the DNS resolver. `--via-egress` selects the existing workspace egress for DNS. All incremental network commands retain unrelated policy fields and support standard wait flags. Switch to `public_internet` before adding rules in `deny_all` mode.
-- `kibo workspace volume attach [workspace] [volume] --mount /data [--delete-with-workspace]` adds one binding. IDs and names are accepted. In a terminal, omit `--mount` to be prompted for it. The legacy `attach [workspace] --volume <id-or-name> [--mount-path <path>]` form can use the default mount for the first volume. The guided volume picker shows only same-zone, available, unbound volumes.
-- `kibo workspace volume detach [workspace] [volume]` removes one binding when a volume is given. With no volume in a terminal, a single binding is confirmed and multiple bindings open a picker, including **All volumes**. With no volume in automation, detach clears all bindings.
-- `kibo workspace volumes set [workspace] [vol_id:/path...]` replaces all volume bindings. Omitting bindings detaches every volume, with confirmation in a terminal. If the workspace is omitted, the picker shows running and stopped workspaces.
+- `kibo workspace volume attach [workspace] [volume] --mount /data [--delete-with-workspace]` adds one binding. IDs and names are accepted. In a terminal, omit `--mount` to be prompted for it. The first volume on a workspace uses the API default mount when `--mount` is omitted; later volumes require `--mount` in automation. The guided volume picker shows only same-zone, available, unbound volumes.
+- `kibo workspace volume detach [workspace] [volume]` removes one binding when a volume is given. With no volume in a terminal, a single binding is confirmed and multiple bindings open a picker, including **All volumes**. With no volume in automation, pass `--all` to clear all bindings.
+- `kibo workspace volume set [workspace] [vol_id:/path...] [--clear]` replaces all volume bindings (`ws volumes` is an alias of `ws volume`). In automation, pass bindings or `--clear` to detach every volume; a terminal prompts for the bindings and confirms clearing. If the workspace is omitted, the picker shows running and stopped workspaces.
 - `kibo workspace resize [id-or-name] [--vcpus <n>] [--memory-mib <n>] [--disk-mib <n>]` changes at least one resource. Supply at least one flag in automation. Guided resize uses current values as defaults and sends changed fields. The root disk can only grow.
 - `kibo workspace packs set [workspace] [pack_id...]` replaces the ordered list for the next start using the same selectors as `ws create --pack`. In a terminal, omit the workspace to choose one and enter up to four Pack IDs separated by commas or spaces. Leave the field blank or pass only a workspace to clear the list. Clearing on a stopped workspace asks for confirmation in a terminal unless `--yes` is set.
 - `kibo ws pack add [workspace] [pack_id]` appends a bare, tagged or pinned selector if missing. Other bindings retain their tags or pins. `kibo ws pack remove [workspace] [pack_id]` removes one existing binding. In a terminal, the Pack picker uses the workspace zone for add and the bound list for remove.

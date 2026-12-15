@@ -280,32 +280,38 @@ func validateVolumeStatus(raw string) (kibotos.VolumeStatus, error) {
 	return "", usageError("invalid volume status %q: must be one of %s", s, strings.Join(validVolumeStatuses, ", "))
 }
 
-func validateMountPath(raw string) (string, error) {
+// validateMountPath checks an absolute mount path. field names the flag or
+// argument in error messages, for example "--mount".
+func validateMountPath(raw, field string) error {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return "", usageError("--mount-path cannot be empty")
+		return usageError("%s cannot be empty", field)
 	}
 	if len(s) > maxMountPathLen {
-		return "", usageError("--mount-path exceeds maximum length (%d characters)", maxMountPathLen)
+		return usageError("%s exceeds maximum length (%d characters)", field, maxMountPathLen)
 	}
 	if !strings.HasPrefix(s, "/") {
-		return "", usageError("invalid --mount-path %q: must be an absolute path starting with '/' (e.g. /data)", raw)
+		return usageError("invalid %s %q: must be an absolute path starting with '/' (e.g. /data)", field, raw)
 	}
 	for _, r := range s {
 		if unicode.IsControl(r) || unicode.IsSpace(r) {
-			return "", usageError("invalid --mount-path %q: must not contain whitespace or control characters", raw)
+			return usageError("invalid %s %q: must not contain whitespace or control characters", field, raw)
 		}
 	}
 	for _, seg := range strings.Split(s, "/") {
 		if seg == ".." {
-			return "", usageError("invalid --mount-path %q: path must not contain '..'", raw)
+			return usageError("invalid %s %q: path must not contain '..'", field, raw)
 		}
 	}
-	cleaned := path.Clean(s)
-	if cleaned == "/" {
-		return "", usageError("invalid --mount-path %q: cannot mount directly at '/' (use a subpath like /data)", raw)
+	if path.Clean(s) == "/" {
+		return usageError("invalid %s %q: cannot mount directly at '/' (use a subpath like /data)", field, raw)
 	}
-	return cleaned, nil
+	return nil
+}
+
+// cleanMountPath normalizes a path that validateMountPath accepted.
+func cleanMountPath(raw string) string {
+	return path.Clean(strings.TrimSpace(raw))
 }
 
 func validateResourceName(raw string, allowEmpty bool) (string, error) {
@@ -442,11 +448,6 @@ func addWaitFlags(cmd *cobra.Command, wait *bool, noWait *bool, waitTimeout *str
 	f.BoolVar(wait, "wait", true, fmt.Sprintf("Wait until %s (default true; pass --no-wait to return immediately)", targetDesc))
 	f.BoolVar(noWait, "no-wait", false, "Return immediately without waiting for completion")
 	f.StringVar(waitTimeout, "wait-timeout", fmt.Sprintf("%ds", defaultWaitTimeoutSeconds), "Maximum duration to wait (e.g. 5m, 300)")
-}
-
-func validateMountPathInput(raw string) error {
-	_, err := validateMountPath(raw)
-	return err
 }
 
 func validateOptionalResourceName(raw string) error {

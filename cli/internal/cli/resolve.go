@@ -72,6 +72,10 @@ func (a *App) resolveWorkspace(
 		// Fall through to let API return workspace_not_found if ref was a custom ID.
 		return ref, nil, nil
 	case 1:
+		// A single name match must pass the picker's state filter too.
+		if filter != nil && !filter(matches[0]) {
+			return "", nil, &CLIError{ExitCode: ExitError, Code: "no_matching_workspace", Message: orDefault(emptyFilterMsg, "no workspaces found")}
+		}
 		return matches[0].ID, &matches[0], nil
 	default:
 		if a.isInteractive() {
@@ -250,6 +254,10 @@ func (a *App) resolveVolume(
 	case 0:
 		return ref, nil, nil
 	case 1:
+		// A single name match must pass the picker's state filter too.
+		if filter != nil && !filter(matches[0]) {
+			return "", nil, &CLIError{ExitCode: ExitError, Code: "no_matching_volume", Message: orDefault(emptyFilterMsg, "no volumes found")}
+		}
 		return matches[0].ID, &matches[0], nil
 	default:
 		if a.isInteractive() {
@@ -424,6 +432,13 @@ func (a *App) resolveProfileName(cfg *config.Config, ref, promptTitle string) (s
 		return "", err
 	}
 	return choice.Value, nil
+}
+
+func orDefault(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
 }
 
 func firstArg(args []string) string {

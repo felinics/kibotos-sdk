@@ -48,7 +48,7 @@ WS_ID=$(kibo workspace create \
   --zone global-1 \
   --name alpha-worker \
   --volume "$VOL_ID" \
-  --mount-path /data \
+  --mount /data \
   -q)
 
 # 3. Later, stop the workspace (volume returns to available) and grow the volume to 100 GiB
@@ -117,7 +117,7 @@ Use `--restart` for a single change that needs to take effect immediately. For s
 ```bash
 kibo ws stop "$WS_ID" --no-input --json
 kibo ws resize "$WS_ID" --memory-mib 4096 --no-input --json
-kibo ws volumes set "$WS_ID" "$VOL_ID:/data" --no-input --json
+kibo ws volume set "$WS_ID" "$VOL_ID:/data" --no-input --json
 kibo pack list --zone global-1 --no-input --json
 kibo ws pack add "$WS_ID" node-22 --no-input --json
 kibo ws start "$WS_ID" --no-input --json

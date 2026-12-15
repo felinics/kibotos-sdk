@@ -543,12 +543,17 @@ func TestWave3GuidedWorkspaceConfig(t *testing.T) {
 		requireText(t, stderr, "Clear all Packs on dev (wks_test)? [y/N]:", "operation cancelled")
 	})
 	t.Run("set volumes detach all", func(t *testing.T) {
+		const withVolumes = `{"id":"wks_test","name":"dev","status":"stopped","zone":"global-1","volumes":[{"id":"vol_old","mount_path":"/data"}]}`
+		const busyWithVolumes = `{"id":"wks_busy","name":"busy","status":"available","zone":"global-1","volumes":[{"id":"vol_busy","mount_path":"/data"}]}`
+		const idle = `{"id":"wks_idle","name":"idle","status":"stopped","zone":"global-1"}`
 		h := wave3Harness(t,
-			expectedRequest{"GET", workspaceListPath, "", list},
+			expectedRequest{"GET", workspaceListPath, "", `{"data":[` + busyWithVolumes + `,` + idle + `,` + withVolumes + `]}`},
+			expectedRequest{"GET", "/v1/volumes", "", `{"data":[]}`},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, stopped},
 		)
-		_, stderr := guidedResult(t, h, "2\ny\n", ExitOK, "ws", "volumes", "set")
-		requireText(t, stderr, "Select a running or stopped workspace:", "busy (wks_busy)", "Detach all volumes from dev (wks_test)? [y/N]:")
+		_, stderr := guidedResult(t, h, "2\nnone\ny\n", ExitOK, "ws", "volumes", "set")
+		requireText(t, stderr, "Select a workspace to set volume bindings on:", "busy (wks_busy)", "Volume bindings (vol_id:/path, space-separated; none to detach all) [vol_old:/data]:", "Detach all volumes from dev (wks_test)? [y/N]:")
+		rejectText(t, stderr, "wks_idle")
 	})
 }
 
@@ -567,10 +572,11 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 	t.Run("positional IDs prompt for mount", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", stopped},
+			expectedRequest{"GET", "/v1/volumes/vol_second", "", `{"id":"vol_second","name":"cache","zone":"global-1","status":"available"}`},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
 		)
 		_, stderr := guidedResult(t, h, "/cache\n", ExitOK, "ws", "volume", "attach", "wks_test", "vol_second")
-		requireText(t, stderr, "Mount path (e.g. /data) [/data]:")
+		requireText(t, stderr, "Mount path [/cache]:")
 	})
 	t.Run("legacy attach prompts for mount when already bound", func(t *testing.T) {
 		h := wave3Harness(t,
@@ -578,8 +584,8 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 			expectedRequest{"GET", "/v1/volumes", "", volumeList},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
 		)
-		_, stderr := guidedResult(t, h, "\n/cache\n", ExitOK, "ws", "volume", "attach", "wks_test")
-		requireText(t, stderr, "Select a volume to attach:", "cache (vol_second)", "Mount path (e.g. /data) [/data]:")
+		_, stderr := guidedResult(t, h, "\n\n", ExitOK, "ws", "volume", "attach", "wks_test")
+		requireText(t, stderr, "Select a volume to attach:", "cache (vol_second)", "Mount path [/cache]:")
 		rejectText(t, stderr, "vol_zone", "vol_bound", "vol_pending", "Delete with workspace")
 	})
 	t.Run("explicit attach and detach accept names", func(t *testing.T) {
@@ -643,8 +649,8 @@ func TestWave3NonInteractiveMissingInputs(t *testing.T) {
 		{"exp", "list"}, {"exp", "get"}, {"exp", "get", "workspace-name"}, {"exp", "create", "--port", "8080"},
 		{"exp", "revoke"}, {"exp", "revoke", "workspace-name"},
 		{"ws", "resize", "--vcpus", "4"}, {"ws", "resize", "wks_test"}, {"ws", "metrics"},
-		{"ws", "volumes", "set"}, {"ws", "packs", "set"}, {"ws", "volume", "attach"}, {"ws", "volume", "attach", "wks_test", "vol_first"},
-		{"ws", "volume", "attach", "--volume", "vol_first"}, {"ws", "volume", "detach"},
+		{"ws", "volumes", "set"}, {"ws", "packs", "set"}, {"ws", "volume", "attach"}, {"ws", "volume", "attach", "wks_test"},
+		{"ws", "volume", "detach"}, {"ws", "volume", "detach", "wks_test"}, {"ws", "volume", "set", "wks_test"}, {"ws", "volume", "set", "vol_1:/data"},
 		{"ws", "network", "--mode", "deny_all"},
 	}
 	for _, tc := range cases {

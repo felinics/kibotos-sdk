@@ -22,24 +22,26 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 		args          []string
 		mutation      expectedRequest
 		readByDefault bool
+		checks        []expectedRequest // read-only validation between the workspace read and the first stop
 	}{
 		{"resize", "resize", []string{"ws", "resize", "wks_test", "--vcpus", "4"},
-			expectedRequest{"PATCH", wave3Workspace, `{"resources":{"vcpus":4}}`, shortcutStopped}, false},
+			expectedRequest{"PATCH", wave3Workspace, `{"resources":{"vcpus":4}}`, shortcutStopped}, false, nil},
 		{"attach", "update volumes", []string{"ws", "volume", "attach", "wks_test", "vol_new", "--mount", "/data"},
-			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped}, true},
+			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped}, true,
+			[]expectedRequest{{"GET", "/v1/volumes/vol_new", "", `{"id":"vol_new","zone":"global-1","status":"available"}`}}},
 	} {
 		t.Run(operation.name, func(t *testing.T) {
 			const stopWait = wave3Workspace + "/wait?status=stopped&timeout=4"
 			const startWait = wave3Workspace + "/wait?status=available&timeout=4"
 			current := expectedRequest{"GET", wave3Workspace, "", availableWorkspace}
-			sequence := []expectedRequest{
-				current,
-				{"POST", wave3Workspace + "/stop", "", shortcutStopping},
-				{"GET", stopWait, "", shortcutStopped},
+			before := append([]expectedRequest{current}, operation.checks...)
+			sequence := append(slices.Clone(before),
+				expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopping},
+				expectedRequest{"GET", stopWait, "", shortcutStopped},
 				operation.mutation,
-				{"POST", wave3Workspace + "/start", "", shortcutStarting},
-				{"GET", startWait, "", availableWorkspace},
-			}
+				expectedRequest{"POST", wave3Workspace + "/start", "", shortcutStarting},
+				expectedRequest{"GET", startWait, "", availableWorkspace},
+			)
 			args := append(slices.Clone(operation.args), "--wait-timeout", "4s")
 			question := "Workspace dev (wks_test) is running. Stop it, " + operation.action + ", and start it again? [Y/n]:"
 			t.Run("interactive accept", func(t *testing.T) {
@@ -51,7 +53,7 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 				}
 			})
 			t.Run("interactive decline", func(t *testing.T) {
-				stdout, stderr := guidedResult(t, wave3Harness(t, current), "n\n", ExitError, args...)
+				stdout, stderr := guidedResult(t, wave3Harness(t, before...), "n\n", ExitError, args...)
 				requireText(t, stderr, question, "operation cancelled")
 				rejectText(t, stderr, "Stopping workspace")
 				if stdout != "" {
@@ -73,6 +75,8 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 						switch {
 						case operation.readByDefault && r.Method == "GET" && r.URL.Path == wave3Workspace:
 							_, _ = w.WriteString(availableWorkspace)
+						case len(operation.checks) > 0 && r.Method == "GET" && r.URL.Path == operation.checks[0].uri:
+							_, _ = w.WriteString(operation.checks[0].response)
 						case r.Method == operation.mutation.method && r.URL.Path == operation.mutation.uri:
 							writeAPIError(w, http.StatusConflict, "invalid_state", "workspace must be stopped", false)
 						default:
@@ -97,6 +101,9 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 					if operation.readByDefault {
 						want = append([]string{"GET " + wave3Workspace}, want...)
 					}
+					if len(operation.checks) > 0 {
+						want = append([]string{"GET " + wave3Workspace, "GET " + operation.checks[0].uri}, want[1:]...)
+					}
 					if stdout != "" || !slices.Equal(requests, want) {
 						t.Fatalf("requests = %v, want %v, stdout = %q", requests, want, stdout)
 					}
@@ -114,21 +121,23 @@ func TestShortcutVolumeRemoval(t *testing.T) {
 		current  string
 		marker   string // [y/N] when the change clears all volumes
 		mutation expectedRequest
+		checks   []expectedRequest
 	}{
-		{[]string{"volume", "detach", "wks_test", "vol_old"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}},
-		{[]string{"volume", "detach", "wks_test", "vol_old"}, two, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_keep","mount_path":"/keep"}]}`, shortcutStopped}},
-		{[]string{"volumes", "set", "wks_test", "vol_new:/data"}, one, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped}},
-		{[]string{"volume", "detach", "wks_test"}, one, "y/N", expectedRequest{"DELETE", wave3Workspace + "/volume", "", shortcutStopped}},
-		{[]string{"volumes", "set", "wks_test"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}},
+		{[]string{"volume", "detach", "wks_test", "vol_old"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}, nil},
+		{[]string{"volume", "detach", "wks_test", "vol_old"}, two, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_keep","mount_path":"/keep"}]}`, shortcutStopped}, nil},
+		{[]string{"volumes", "set", "wks_test", "vol_new:/data"}, one, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped},
+			[]expectedRequest{{"GET", "/v1/volumes/vol_new", "", `{"id":"vol_new","zone":"global-1","status":"available"}`}}},
+		{[]string{"volume", "detach", "wks_test"}, one, "y/N", expectedRequest{"DELETE", wave3Workspace + "/volume", "", shortcutStopped}, nil},
+		{[]string{"volumes", "set", "wks_test", "--clear"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}, nil},
 	} {
 		t.Run(strings.Join(tc.args, " ")+" "+tc.marker, func(t *testing.T) {
 			get := expectedRequest{"GET", wave3Workspace, "", tc.current}
-			h := wave3Harness(t,
-				get,
+			before := append([]expectedRequest{get}, tc.checks...)
+			h := wave3Harness(t, append(slices.Clone(before),
 				expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopped},
 				tc.mutation,
 				expectedRequest{"POST", wave3Workspace + "/start", "", availableWorkspace},
-			)
+			)...)
 			_, stderr := guidedResult(t, h, "y\n", ExitOK, append([]string{"ws"}, tc.args...)...)
 			requireText(t, stderr, "is running. Stop it,", "and start it again? ["+tc.marker+"]:")
 			if strings.Count(stderr, "[") != 1 {
@@ -136,7 +145,7 @@ func TestShortcutVolumeRemoval(t *testing.T) {
 			}
 			if tc.marker == "y/N" {
 				// Enter takes the default, which is No: nothing may be stopped.
-				h := wave3Harness(t, get)
+				h := wave3Harness(t, before...)
 				_, stderr := guidedResult(t, h, "\n", ExitError, append([]string{"ws"}, tc.args...)...)
 				requireText(t, stderr, "["+tc.marker+"]:", "operation cancelled")
 			}

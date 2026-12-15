@@ -159,7 +159,7 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address and optional name, or select WireGuard or Shadowsocks with protocol flags. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo resolver create` / `get` / `update` / `delete` | Create with a protocol, upstream, and optional name. For other actions, pick the resolver. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo ws resize` | Pick a running, stopped, or failed workspace. Enter resource changes or keep current values |
-| `kibo ws volumes set` / `kibo ws volume attach` / `kibo ws volume detach` | Pick an eligible workspace. Clearing bindings asks for confirmation. Attach offers same-zone available volumes and asks for a mount path when required |
+| `kibo ws volume set` / `kibo ws volume attach` / `kibo ws volume detach` | Pick an eligible workspace. Clearing bindings asks for confirmation. Attach offers same-zone available volumes and asks for a mount path when required |
 | `kibo ws pack add` / `remove` / `set` | Pick a workspace and a Pack or enter the ordered list for `set` |
 | `kibo ws restart` | Pick a running workspace to stop and start again |
 
@@ -201,7 +201,7 @@ kibo ws restart wks_123 --timeout 1h --wait-timeout 3m --no-input --json
 kibo ws metrics wks_123 --start 2026-11-16T10:00:00Z --end 2026-11-16T11:00:00Z --no-input --json
 kibo ws volume attach wks_123 vol_1 --mount /data --no-input --json
 kibo ws volume detach wks_123 vol_1 --no-input --json
-kibo ws volumes set wks_123 vol_1:/data vol_2:/cache --no-input --json
+kibo ws volume set wks_123 vol_1:/data vol_2:/cache --no-input --json
 kibo ws packs set wks_123 node-22 kibotos-desktop-env --no-input --json
 kibo ws pack add wks_123 python-3.12 --restart --no-input --json
 kibo ws pack remove wks_123 node-22 --no-input --json

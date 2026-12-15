@@ -113,7 +113,7 @@ Volumes must be in the same zone as the workspace and attached while the workspa
 # Option A: Create volume, then create workspace with it mounted
 kibo volume create --size 50Gi --name workspace-data --zone global-1 --json
 kibo workspace create --template python-3.12 --zone global-1 \
-  --volume vol_... --mount-path /data --json
+  --volume vol_... --mount /data --json
 
 # Option B: Attach to an existing workspace
 kibo workspace stop wks_... --json
@@ -144,7 +144,7 @@ kibo ws pack add wks_... python-3.12 --no-input --json
 kibo ws pack remove wks_... node-22 --no-input --json
 kibo ws resize wks_... --memory-mib 4096 --restart --no-input --json
 kibo ws metrics wks_... --no-input --json
-kibo ws volumes set wks_... vol_...:/data --no-input --json
+kibo ws volume set wks_... vol_...:/data --no-input --json
 kibo egress create --address proxy.example.com:1080 --name proxy --no-input --json
 kibo egress create --protocol wireguard --endpoint vpn.example.com:51820 --peer-public-key "$PEER_PUBLIC_KEY" \
   --private-key-env WG_PRIVATE_KEY --tunnel-address 10.0.0.2 --no-input --json

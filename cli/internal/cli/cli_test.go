@@ -395,6 +395,9 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 			netPolls.Store(1)
 			writeJSON(w, http.StatusAccepted, makeWS(kibotos.WorkspaceStatusAvailable, kibotos.NetworkModeDenyAll, false))
 
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/volumes/vol_2":
+			writeJSON(w, http.StatusOK, kibotos.Volume{ID: "vol_2", Zone: "global-1", Status: kibotos.VolumeStatusAvailable})
+
 		case r.Method == http.MethodPut && r.URL.Path == "/v1/workspaces/wks_123/volumes":
 			writeJSON(w, http.StatusOK, makeWS(kibotos.WorkspaceStatusStopped, kibotos.NetworkModePublicInternet, true))
 
@@ -429,8 +432,8 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 		"--disk", "20480",
 		"--network", "public_internet",
 		"--volume", "vol_1",
-		"--mount-path", "/data",
-		"--delete-volume",
+		"--mount", "/data",
+		"--delete-with-workspace",
 		"--timeout", "1800",
 		"--timeout-action", "stop",
 		"--label", "env=test",
@@ -500,11 +503,11 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 	netPolls.Store(0)
 
 	// Volume attach / detach.
-	code, _, stderr = h.run("ws", "volume", "attach", "wks_123", "--volume", "vol_2", "--mount-path", "/cache", "--delete-with-workspace")
+	code, _, stderr = h.run("ws", "volume", "attach", "wks_123", "vol_2", "--mount", "/cache", "--delete-with-workspace")
 	if code != ExitOK {
 		t.Fatalf("ws volume attach exit=%d stderr=%s", code, stderr)
 	}
-	code, _, stderr = h.run("ws", "volume", "detach", "wks_123")
+	code, _, stderr = h.run("ws", "volume", "detach", "wks_123", "--all")
 	if code != ExitOK {
 		t.Fatalf("ws volume detach exit=%d stderr=%s", code, stderr)
 	}

@@ -125,6 +125,7 @@ func TestTransitionFailureRecovery(t *testing.T) {
 			step{method: "PUT", uri: trWS + "/volumes", apiError: "invalid_state"},
 			step{method: "GET", uri: trWS, response: shortcutStopped},
 		)
+		steps = append(steps[:1], append([]step{{method: "GET", uri: "/v1/volumes/vol_x", response: `{"id":"vol_x","zone":"global-1","status":"available"}`}}, steps[1:]...)...)
 		h := transitionHarness(t, steps...)
 		code, _, stderr := h.run("ws", "volumes", "set", "wks_test", "vol_x:/data", "--restart", "--wait-timeout", "4s")
 		if code != ExitError {
@@ -216,13 +217,13 @@ func TestTransitionYesRule(t *testing.T) {
 		)
 		steps[0].response = `{"id":"wks_test","name":"dev","status":"available","volumes":[{"id":"vol_old","mount_path":"/data"}]}`
 		h := transitionHarness(t, steps...)
-		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "volumes", "set", "wks_test", "--restart", "--yes", "--wait-timeout", "4s")
+		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "volumes", "set", "wks_test", "--clear", "--restart", "--yes", "--wait-timeout", "4s")
 		rejectText(t, stderr, "[Y/n]", "[y/N]")
 	})
 	t.Run("a clear without --restart asks once with default no", func(t *testing.T) {
 		h := transitionHarness(t, step{method: "GET", uri: trWS,
 			response: `{"id":"wks_test","name":"dev","status":"available","volumes":[{"id":"vol_old","mount_path":"/data"}]}`})
-		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "volumes", "set", "wks_test", "--yes")
+		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "volumes", "set", "wks_test", "--clear", "--yes")
 		requireText(t, stderr, "[y/N]", "operation cancelled")
 		if strings.Count(stderr, "?") != 1 {
 			t.Errorf("expected exactly one question: %q", stderr)

@@ -34,13 +34,13 @@ kibo workspace create \
 | `--memory <size>` | No | template default | Memory allocation (`4Gi`, `4096`; bare integer is MiB). |
 | `--disk <size>` | No | template default | Root disk size (`20Gi`, `20480`; bare integer is MiB). |
 | `--network <mode>` | No | API default | Outbound network mode: `public_internet` or `deny_all`. Add allow, deny, egress, and resolver rules after creation with [`kibo ws network`](packs-and-networking#referencing-networking-resources). |
-| `--volume <vol_id:/path>` | No | — | Repeat for multiple bindings. A single legacy volume ID or name can be paired with `--mount-path`. |
+| `--volume <vol_id:/path>` | No | — | Repeat for multiple bindings. A single volume ID or name can be paired with `--mount`. |
 | `--pack <pack_id>` | No | — | Use `id` to follow latest, `id:tag` to follow a named tag, or `id@revision` to pin. Repeat for up to four unique IDs. |
 | `--desktop` | No | `false` | Attach a Pack that provides `desktop.v1` and show the Desktop URL in human output. The Pack counts toward the four-Pack limit. |
 | `--open` | No | `false` | Open the Desktop URL when the new workspace is available. Requires `--desktop`. |
 | `--console-url <url>` | No | resolved console URL | Override the HTTP or HTTPS base URL for the Desktop link. |
-| `--mount-path <path>` | No | — | Mount path inside the workspace (e.g. `/data`; requires `--volume`). |
-| `--delete-volume` | No | `false` | Delete the attached volume when this workspace is deleted (requires `--volume`). |
+| `--mount <path>` | No | — | Mount path inside the workspace (e.g. `/data`; requires `--volume`). |
+| `--delete-with-workspace` | No | `false` | Delete the attached volume when this workspace is deleted (requires `--volume`). |
 | `--timeout <dur>` | No | — | Auto-timeout duration (`1h`, `30m`, `3600`; bare integer is seconds). |
 | `--timeout-action <action>` | No | — | Action on timeout expiration: `stop` or `delete` (requires `--timeout`). |
 | `-l`, `--label <key=value>` | No | — | Workspace label (repeatable). |
@@ -194,12 +194,12 @@ Run `kibo ws volume detach` to choose a workspace with attached volumes. With mu
 ```bash
 kibo ws volume attach wks_123 vol_123 --mount /data --restart --no-input --json
 kibo ws volume detach wks_123 vol_123 --no-input --json
-kibo ws volumes set wks_123 vol_123:/data vol_456:/cache --no-input --json
+kibo ws volume set wks_123 vol_123:/data vol_456:/cache --no-input --json
 ```
 
-`attach` flags: `--mount` (absolute path, used with the positional volume), `--delete-with-workspace` to delete the volume along with the workspace, `--restart` to authorize the stop-and-start on a running workspace, and `--wait-timeout` for each transition (default `5m`). The legacy flag form `--volume` plus `--mount-path` still works. `detach` and `volumes set` accept `--restart` and `--wait-timeout` too.
+`attach` flags: `--mount` (absolute path, used with the positional volume), `--delete-with-workspace` to delete the volume along with the workspace, `--restart` to authorize the stop-and-start on a running workspace, and `--wait-timeout` for each transition (default `5m`). `detach` and `set` accept `--restart` and `--wait-timeout` too.
 
-The script form `kibo ws volume detach wks_123 --no-input --json` detaches all volumes. `ws volumes set` replaces the full list. With no arguments in a terminal, it picks a running or stopped workspace and confirms detaching all volumes. In automation, a workspace with zero bindings in the command sends an empty list immediately.
+The script form `kibo ws volume detach wks_123 --all --no-input --json` detaches all volumes, and `kibo ws volume set wks_123 --clear --no-input --json` replaces the list with an empty one. `ws volume set` replaces the full list (`ws volumes` is an alias). With no bindings in a terminal, it picks a workspace that has volumes and asks for the new list, confirming before detaching all.
 
 ## Resize and read metrics
 

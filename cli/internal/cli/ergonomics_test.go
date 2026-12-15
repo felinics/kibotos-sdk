@@ -597,12 +597,12 @@ func TestClientSideInputValidation(t *testing.T) {
 		},
 		{
 			name:    "invalid mount path relative",
-			args:    []string{"ws", "create", "-t", "debian", "--volume", "vol_1", "--mount-path", "data"},
+			args:    []string{"ws", "create", "-t", "debian", "--volume", "vol_1", "--mount", "data"},
 			wantSub: "must be an absolute path",
 		},
 		{
 			name:    "invalid mount path root",
-			args:    []string{"ws", "create", "-t", "debian", "--volume", "vol_1", "--mount-path", "/"},
+			args:    []string{"ws", "create", "-t", "debian", "--volume", "vol_1", "--mount", "/"},
 			wantSub: "cannot mount directly at '/'",
 		},
 		{

@@ -79,9 +79,10 @@ stdin and stderr checks in effect. Ask for explicit machine output in scripts.
 4. Prefer an exact name match, then case-insensitive matches. Interactive
    ambiguity uses a picker. Non-interactive ambiguity returns `ambiguous_name`
    and candidate IDs with exit 2. A reference with zero matches goes to the API.
-5. Fetch resource state when the operation needs it. The legacy volume attach
-   form can use the API default mount for a first volume, so an omitted
-   `--mount-path` can only be rejected after reading the current bindings.
+5. Fetch resource state when the operation needs it. `ws volume attach` can
+   use the API default mount for a first volume, so an omitted `--mount` can
+   only be rejected after reading the current bindings. Run every remote
+   eligibility check (`checkVolumeEligibility`) before the first stop.
 
 ### Output and status
 
