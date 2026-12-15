@@ -284,10 +284,11 @@ All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a u
 
 - `kibo exposure list [workspace] [--include-revoked] [--limit <n>] [--page-token <tok>]`
   - Status values: `active`, `revoked`, `expired`.
-- `kibo exposure get [workspace] [exposure_id]`
+- `kibo exposure get [workspace] [exposure_id|port]`
+  - A lone `exp_...` is the exposure (workspace picked in a terminal; pass the workspace first non-interactively). A port matches active, unexpired exposures only; several matches are `ambiguous_name` (exit 2) when non-interactive.
 - `kibo exposure create [workspace] [port] [--ttl <dur>]`
   - The port is the second positional argument (1-65535); a single integer argument is the port. `--ttl` accepts durations (`1h`, `30m`) or seconds (API default: `3600`).
-- `kibo exposure revoke [workspace] [exposure_id] [-y]`
+- `kibo exposure revoke [workspace] [exposure_id|port] [-y]`
 
 ## Common API Error Codes
 

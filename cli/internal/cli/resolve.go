@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 
@@ -287,22 +288,27 @@ func (a *App) resolveVolume(
 	}
 }
 
-// resolveExposure resolves an optional exposure ID on a workspace.
+// resolveExposure resolves the exposure named by t on a workspace: an explicit
+// ID is used as-is, a port is matched against active (unexpired) exposures,
+// and with neither a picker lists the workspace's exposures. activeOnly
+// restricts the picker to active, unexpired exposures; otherwise expired ones
+// are listed and marked. t.WorkspaceRef may carry the workspace name.
 func (a *App) resolveExposure(
 	ctx context.Context,
 	client *kibotos.Client,
 	wsID string,
-	ref string,
+	t exposureTarget,
 	includeRevoked bool,
+	activeOnly bool,
 	promptTitle string,
 ) (string, *kibotos.Exposure, error) {
-	ref = strings.TrimSpace(ref)
-	if ref != "" {
+	if ref := strings.TrimSpace(t.ExposureRef); ref != "" {
 		return ref, nil, nil
 	}
-	if !a.isInteractive() {
+	if t.Port == 0 && !a.isInteractive() {
 		return "", nil, missingExposureRef()
 	}
+	now := time.Now()
 	var items []kibotos.Exposure
 	for exp, err := range client.Exposures.Iter(ctx, wsID, &kibotos.ExposureListParams{IncludeRevoked: includeRevoked}) {
 		if err != nil {
@@ -310,32 +316,99 @@ func (a *App) resolveExposure(
 		}
 		items = append(items, exp)
 	}
-	if len(items) == 0 {
+
+	if t.Port != 0 {
+		var matches []kibotos.Exposure
+		for _, exp := range items {
+			if exp.Port == t.Port && activeExposure(exp, now) {
+				matches = append(matches, exp)
+			}
+		}
+		switch len(matches) {
+		case 0:
+			return "", nil, &CLIError{
+				ExitCode: ExitError,
+				Code:     "no_matching_exposure",
+				Message:  fmt.Sprintf("no active exposure for port %d on workspace %s", t.Port, wsID),
+				Hint:     fmt.Sprintf("Run `kibo open %s %d` to create one.", wsID, t.Port),
+			}
+		case 1:
+			return matches[0].ID, &matches[0], nil
+		}
+		if !a.isInteractive() {
+			ids := make([]string, 0, len(matches))
+			for _, exp := range matches {
+				ids = append(ids, exp.ID)
+			}
+			return "", nil, &CLIError{
+				ExitCode: ExitUsage,
+				Code:     "ambiguous_name",
+				Message:  fmt.Sprintf("multiple active exposures match port %d: %s", t.Port, strings.Join(ids, ", ")),
+				Hint:     "Pass the explicit exposure ID (exp_...) instead.",
+				Details:  map[string]any{"candidates": ids},
+			}
+		}
+		return a.selectExposure(fmt.Sprintf("Multiple exposures for port %d:", t.Port), matches, now)
+	}
+
+	candidates := items[:0:0]
+	for _, exp := range items {
+		if activeOnly && !activeExposure(exp, now) {
+			continue
+		}
+		candidates = append(candidates, exp)
+	}
+	if len(candidates) == 0 {
+		msg := "no exposures found for workspace %s"
+		if activeOnly {
+			msg = "no active exposures found for workspace %s"
+		}
 		return "", nil, &CLIError{
 			ExitCode: ExitError,
 			Code:     "no_matching_exposure",
-			Message:  fmt.Sprintf("no exposures found for workspace %s", wsID),
+			Message:  fmt.Sprintf(msg, a.workspaceLabel(ctx, client, wsID, t.WorkspaceRef)),
+			Hint:     fmt.Sprintf("Create one with `kibo open %s <port>`.", wsID),
 		}
-	}
-	opts := make([]prompt.Option, 0, len(items))
-	byID := make(map[string]kibotos.Exposure, len(items))
-	for _, exp := range items {
-		byID[exp.ID] = exp
-		opts = append(opts, prompt.Option{
-			Value:       exp.ID,
-			Label:       fmt.Sprintf("%s (port %d)", exp.ID, exp.Port),
-			Description: fmt.Sprintf("%s · %s", exp.Status, exp.URL),
-		})
 	}
 	if promptTitle == "" {
 		promptTitle = "Select an exposure:"
 	}
-	choice, err := a.prompter().Select(promptTitle, "Exposure", opts, 0)
+	return a.selectExposure(promptTitle, candidates, now)
+}
+
+func (a *App) selectExposure(title string, items []kibotos.Exposure, now time.Time) (string, *kibotos.Exposure, error) {
+	opts := make([]prompt.Option, 0, len(items))
+	byID := make(map[string]kibotos.Exposure, len(items))
+	for _, exp := range items {
+		byID[exp.ID] = exp
+		status := string(exp.Status)
+		if exp.Status == kibotos.ExposureStatusActive && !activeExposure(exp, now) {
+			status = "expired"
+		}
+		opts = append(opts, prompt.Option{
+			Value:       exp.ID,
+			Label:       fmt.Sprintf("%s (port %d)", exp.ID, exp.Port),
+			Description: fmt.Sprintf("%s · %s", status, exp.URL),
+		})
+	}
+	choice, err := a.prompter().Select(title, "Exposure", opts, 0)
 	if err != nil {
 		return "", nil, err
 	}
 	exp := byID[choice.Value]
 	return exp.ID, &exp, nil
+}
+
+// workspaceLabel renders "name (id)". name is used when known; otherwise the
+// workspace is fetched once, falling back to the bare ID on failure.
+func (a *App) workspaceLabel(ctx context.Context, client *kibotos.Client, wsID, name string) string {
+	if name == "" || name == wsID || strings.HasPrefix(name, "wks_") {
+		name = ""
+		if ws, err := client.Workspaces.Get(ctx, wsID); err == nil && ws != nil {
+			name = ws.Name
+		}
+	}
+	return resourceLabel(wsID, name)
 }
 
 // resolveTemplate interactively picks a template when omitted in TTY mode.

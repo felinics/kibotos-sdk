@@ -113,39 +113,103 @@ func (a *App) newExposureListCmd() *cobra.Command {
 	return cmd
 }
 
-func (a *App) resolveCommandExposure(ctx context.Context, args []string, includeRevoked bool, title string) (*kibotos.Client, string, string, *kibotos.Exposure, error) {
-	wsRef, expRef := firstArg(args), ""
-	if len(args) > 1 {
-		expRef = args[1]
+// exposureTarget is the parsed `[workspace] [exposure_id|port]` positional
+// arguments. An empty WorkspaceRef means the workspace is missing.
+type exposureTarget struct {
+	WorkspaceRef string
+	ExposureRef  string
+	Port         int
+}
+
+// parseExposureArgs splits the `[workspace] [exposure_id|port]` arguments. A
+// lone exp_ argument is an exposure and a lone integer is a port; otherwise
+// the first argument is the workspace. An integer second argument is a port,
+// any other is passed to the API as an exposure ID. Ports are validated here
+// so usage errors surface before any auth or HTTP.
+func parseExposureArgs(args []string) (exposureTarget, error) {
+	var t exposureTarget
+	rest := args
+	if len(args) == 1 {
+		raw := strings.TrimSpace(args[0])
+		if !isPureInteger(raw) && !strings.HasPrefix(raw, "exp_") {
+			t.WorkspaceRef = raw
+			return t, nil
+		}
+	} else if len(args) > 1 {
+		t.WorkspaceRef = strings.TrimSpace(args[0])
+		rest = args[1:]
 	}
-	if !a.isInteractive() {
-		if strings.TrimSpace(wsRef) == "" {
-			return nil, "", "", nil, missingWorkspaceRef()
+	if len(rest) == 0 {
+		return t, nil
+	}
+	raw := strings.TrimSpace(rest[0])
+	if isPureInteger(raw) {
+		port, err := parsePortArg(raw)
+		if err != nil {
+			return exposureTarget{}, err
 		}
-		if strings.TrimSpace(expRef) == "" {
-			return nil, "", "", nil, missingExposureRef()
+		t.Port = port
+		return t, nil
+	}
+	t.ExposureRef = raw
+	return t, nil
+}
+
+// requireExposureTarget enforces the non-interactive contract: the workspace
+// is reported first, then the exposure. It does nothing in a terminal.
+func (a *App) requireExposureTarget(command string, t exposureTarget) error {
+	if a.isInteractive() {
+		return nil
+	}
+	if t.WorkspaceRef == "" {
+		switch {
+		case t.ExposureRef != "":
+			return usageErrorWithHint(
+				fmt.Sprintf("Pass the workspace before the exposure, for example `kibo %s wks_123 exp_123`.", command),
+				"workspace ID or name is required",
+			)
+		case t.Port != 0:
+			return missingWorkspaceForPortError(command)
 		}
+		return missingWorkspaceRef()
+	}
+	if t.ExposureRef == "" && t.Port == 0 {
+		return missingExposureRef()
+	}
+	return nil
+}
+
+func (a *App) resolveCommandExposure(ctx context.Context, command string, args []string, includeRevoked, activeOnly bool, title string) (*kibotos.Client, string, string, *kibotos.Exposure, error) {
+	t, err := parseExposureArgs(args)
+	if err != nil {
+		return nil, "", "", nil, err
+	}
+	if err := a.requireExposureTarget(command, t); err != nil {
+		return nil, "", "", nil, err
 	}
 	client, _, err := a.requireClient()
 	if err != nil {
 		return nil, "", "", nil, err
 	}
-	wsID, _, err := a.resolveWorkspace(ctx, client, wsRef, nil, "", "Select a workspace:")
+	wsID, ws, err := a.resolveWorkspace(ctx, client, t.WorkspaceRef, nil, "", "Select a workspace with the exposure:")
 	if err != nil {
 		return nil, "", "", nil, err
 	}
-	expID, exp, err := a.resolveExposure(ctx, client, wsID, expRef, includeRevoked, title)
+	if ws != nil {
+		t.WorkspaceRef = ws.Name
+	}
+	expID, exp, err := a.resolveExposure(ctx, client, wsID, t, includeRevoked, activeOnly, title)
 	return client, wsID, expID, exp, err
 }
 
 func (a *App) newExposureGetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "get [workspace] [exposure_id]",
+		Use:   "get [workspace] [exposure_id|port]",
 		Short: "Get details of an HTTPS port exposure",
 		Args:  cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			client, wsID, expID, _, err := a.resolveCommandExposure(ctx, args, true, "Select an exposure to inspect:")
+			client, wsID, expID, _, err := a.resolveCommandExposure(ctx, "exp get", args, false, false, "Select an exposure to inspect:")
 			if err != nil {
 				return err
 			}
@@ -218,12 +282,12 @@ func (a *App) newExposureCreateCmd() *cobra.Command {
 
 func (a *App) newExposureRevokeCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "revoke [workspace] [exposure_id]",
+		Use:   "revoke [workspace] [exposure_id|port]",
 		Short: "Revoke an active HTTPS port exposure",
 		Args:  cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			client, wsID, expID, picked, err := a.resolveCommandExposure(ctx, args, false, "Select an active exposure to revoke:")
+			client, wsID, expID, picked, err := a.resolveCommandExposure(ctx, "exp revoke", args, false, true, "Select an active exposure to revoke:")
 			if err != nil {
 				return err
 			}

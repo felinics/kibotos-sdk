@@ -101,9 +101,15 @@ kibo exp list wks_01j9... --include-revoked --limit 20
 # Inspect a specific exposure
 kibo exp get wks_01j9... exp_01j9...
 
+# Or find the active exposure for a port
+kibo exp get wks_01j9... 8080
+
 # Revoke an active exposure immediately
 kibo exp revoke wks_01j9... exp_01j9...
+kibo exp revoke wks_01j9... 8080
 ```
+
+`get` and `revoke` take `[workspace] [exposure_id|port]`. A lone `exp_...` argument is the exposure and the workspace is picked in a terminal; non-interactive runs must pass the workspace first. A port matches only active, unexpired exposures; if several match, a terminal asks which one and non-interactive runs fail with `ambiguous_name` (exit 2). Without an ID or port, a terminal lists the exposures (`revoke` lists only active ones).
 
 ## Compute Zones (`kibo zone`)
 
