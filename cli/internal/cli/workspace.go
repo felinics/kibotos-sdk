@@ -440,7 +440,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				}
 			}
 			if ws.Status == kibotos.WorkspaceStatusAvailable {
-				p.Hintf("Expose a port with: kibo exp create %s -p 8080", ws.ID)
+				p.Hintf("Expose a port with: kibo exp create %s 8080", ws.ID)
 			}
 			return nil
 		},

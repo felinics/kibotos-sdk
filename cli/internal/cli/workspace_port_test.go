@@ -76,7 +76,7 @@ func TestTunnelListenDefaults(t *testing.T) {
 			if addr == inUseAddr {
 				return nil, inUse
 			}
-			return &guidedTunnelListener{}, nil
+			return newGuidedTunnelListener(), nil
 		}
 	}
 	t.Run("default follows the remote port", func(t *testing.T) {
@@ -143,6 +143,7 @@ func TestTunnelListenDefaults(t *testing.T) {
 	})
 	t.Run("stopped workspace is rejected before tunneling", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","status":"stopped"}`})
+		h.listenTCP = func(context.Context, string, string) (net.Listener, error) { return newGuidedTunnelListener(), nil }
 		code, _, stderr := h.run("tunnel", "wks_test", "8080", "--no-input")
 		if code != ExitError {
 			t.Fatalf("code = %d, stderr = %q", code, stderr)
@@ -160,8 +161,13 @@ func TestPickWorkspaceEmptyHints(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := wave3Harness(t, expectedRequest{"GET", workspaceListPath, "", tc.list})
+			h.listenTCP = func(context.Context, string, string) (net.Listener, error) { return newGuidedTunnelListener(), nil }
 			_, stderr := guidedResult(t, h, "", ExitError, "tunnel", "8080")
 			requireText(t, stderr, "no available workspaces found", tc.hint)
 		})
 	}
+}
+
+func newGuidedTunnelListener() *guidedTunnelListener {
+	return &guidedTunnelListener{conn: make(chan net.Conn), closed: make(chan struct{})}
 }

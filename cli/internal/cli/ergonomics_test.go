@@ -26,6 +26,7 @@ func (h *testHarness) runInteractive(stdin string, args ...string) (int, string,
 		EnvLookup:            func(k string) string { return h.env[k] },
 		HTTPClient:           h.httpClient,
 		PollIntervalOverride: 5 * time.Millisecond,
+		ListenTCP:            h.listenTCP,
 		InteractiveOverride:  &yes,
 		ColorOverride:        &noColor,
 		OpenBrowser: func(u string) error {

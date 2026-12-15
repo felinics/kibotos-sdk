@@ -36,13 +36,15 @@ type BuildInfo struct {
 
 // Options configures a CLI application instance (primarily for testing and embedding).
 type Options struct {
-	Stdin                io.Reader
-	Stdout               io.Writer
-	Stderr               io.Writer
-	Store                *config.Store
-	EnvLookup            func(string) string
-	HTTPClient           *http.Client
-	OpenBrowser          func(string) error
+	Stdin       io.Reader
+	Stdout      io.Writer
+	Stderr      io.Writer
+	Store       *config.Store
+	EnvLookup   func(string) string
+	HTTPClient  *http.Client
+	OpenBrowser func(string) error
+	// ListenTCP replaces the tunnel listener factory (tests).
+	ListenTCP            func(context.Context, string, string) (net.Listener, error)
 	PollIntervalOverride time.Duration
 	InteractiveOverride  *bool
 	ColorOverride        *bool
@@ -58,6 +60,7 @@ type App struct {
 	envLookup            func(string) string
 	httpClient           *http.Client
 	openBrowser          func(string) error
+	listenTCP            func(context.Context, string, string) (net.Listener, error)
 	pollIntervalOverride time.Duration
 	interactiveOverride  *bool
 	colorOverride        *bool
@@ -152,7 +155,7 @@ func newRootCommand(app *App) *cobra.Command {
 		app.newCopyCmd(),
 		app.newOpenCmd(),
 		app.newFilesCmd(),
-		app.newTunnelCmd((&net.ListenConfig{}).Listen),
+		app.newTunnelCmd(app.listenTCP),
 		app.newPackCmd(),
 		app.newEgressCmd(),
 		app.newResolverCmd(),
@@ -398,6 +401,10 @@ func newApp(opts Options) *App {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
+	listenTCP := opts.ListenTCP
+	if listenTCP == nil {
+		listenTCP = (&net.ListenConfig{}).Listen
+	}
 	openBrowser := opts.OpenBrowser
 	if openBrowser == nil {
 		openBrowser = auth.OpenBrowser
@@ -414,6 +421,7 @@ func newApp(opts Options) *App {
 		envLookup:            envLookup,
 		httpClient:           opts.HTTPClient,
 		openBrowser:          openBrowser,
+		listenTCP:            listenTCP,
 		pollIntervalOverride: opts.PollIntervalOverride,
 		interactiveOverride:  opts.InteractiveOverride,
 		colorOverride:        opts.ColorOverride,

@@ -73,7 +73,7 @@ kibo whoami
 kibo workspace create --template python-3.12 --name my-sandbox --wait
 
 # Expose a port over a temporary HTTPS URL
-kibo exposure create <workspace_id> --port 8080
+kibo exposure create <workspace_id> 8080
 ```
 
 See the full [Kibotos Client (`kibo`) Documentation](https://docs.kibo.to/en/docs/sdk/cli) for profiles, volumes, network policies, `--json` scripting mode, and exit codes.

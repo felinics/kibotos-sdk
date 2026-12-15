@@ -738,8 +738,15 @@ func TestShortcutOpen(t *testing.T) {
 		)
 		stdout, stderr := guidedResult(t, h, "\n3\n9090\n", ExitOK, "open")
 		requireText(t, stderr, "Select a port to open:", "Port (1-65535) [8080]:")
-		if strings.Index(stderr, "8080") > strings.Index(stderr, "9000") {
-			t.Errorf("options are not sorted by port: %q", stderr)
+		var labels []string
+		_, portMenu, _ := strings.Cut(stderr, "Select a port to open:")
+		for _, line := range strings.Split(portMenu, "\n") {
+			if f := strings.Fields(line); len(f) >= 2 && strings.HasSuffix(f[0], ")") {
+				labels = append(labels, f[0]+" "+f[1])
+			}
+		}
+		if got := strings.Join(labels, ","); got != "1) 8080,2) 9000,3) Other" {
+			t.Errorf("option lines = %q in %q", got, stderr)
 		}
 		if stdout != "https://new.example.test\n" || !slices.Equal(h.openedURLs, []string{"https://new.example.test"}) {
 			t.Fatalf("stdout = %q, opened = %v", stdout, h.openedURLs)

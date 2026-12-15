@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/felinics/kibotos-sdk/cli/internal/testhttp"
+	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,7 @@ type testHarness struct {
 	httpClient     *http.Client
 	openedURLs     []string
 	openBrowserErr error
+	listenTCP      func(context.Context, string, string) (net.Listener, error)
 }
 
 func newTestHarness(t *testing.T, hc *http.Client) *testHarness {
@@ -46,6 +48,7 @@ func (h *testHarness) run(args ...string) (int, string, string) {
 		EnvLookup:            func(k string) string { return h.env[k] },
 		HTTPClient:           h.httpClient,
 		PollIntervalOverride: 5 * time.Millisecond,
+		ListenTCP:            h.listenTCP,
 		OpenBrowser: func(u string) error {
 			h.openedURLs = append(h.openedURLs, u)
 			return h.openBrowserErr
