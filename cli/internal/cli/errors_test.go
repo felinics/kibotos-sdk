@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -138,8 +140,17 @@ func TestUnexpectedStatusHumanSummary(t *testing.T) {
 	}
 }
 
+// hangingWaitClient returns a client whose per-request header timeout stands in
+// for the SDK's wait limit (chunk + 15s grace), so a hung wait ends in ~1s.
+func hangingWaitClient(srv *testhttp.Server) *http.Client {
+	hc := srv.Client()
+	hc.Transport.(*http.Transport).ResponseHeaderTimeout = 1200 * time.Millisecond
+	return hc
+}
+
 func TestWaitTimeoutHint(t *testing.T) {
 	t.Parallel()
+	var waits atomic.Int32
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces/wks_3/start":
@@ -147,20 +158,22 @@ func TestWaitTimeoutHint(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_3":
 			writeJSON(w, http.StatusOK, kibotos.Workspace{ID: "wks_3", Zone: "global-1", Status: kibotos.WorkspaceStatusStopped})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_3/wait":
-			time.Sleep(1100 * time.Millisecond)
-			writeAPIErrorDetails(w, http.StatusRequestTimeout, "wait_timeout", "still starting", true, map[string]any{
-				"workspace": map[string]any{"id": "wks_3", "zone": "global-1", "status": "starting"},
-			})
+			waits.Add(1)
+			<-r.Context().Done() // the server never answers
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer srv.Close()
-	h := newTestHarness(t, srv.Client())
+	h := newTestHarness(t, hangingWaitClient(srv))
 	h.env["KIBOTOS_API_KEY"] = "kb_test_wait_timeout_1234"
 	h.env["KIBOTOS_API_URL"] = srv.URL
 
+	start := time.Now()
 	code, stdout, stderr := h.run("workspace", "start", "wks_3", "--wait-timeout", "1", "--json")
+	if elapsed := time.Since(start); waits.Load() != 1 || elapsed > 3*time.Second {
+		t.Fatalf("wait requests=%d elapsed=%v, want 1 request and no transport retries", waits.Load(), elapsed)
+	}
 	if code != ExitError || stdout != "" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -180,10 +193,11 @@ func TestWaitTimeoutHint(t *testing.T) {
 		t.Fatalf("envelope = %+v\n%s", env.Error, stderr)
 	}
 
+	waits.Store(0)
 	_, _, stderr = h.run("workspace", "start", "wks_3", "--wait-timeout", "1")
 	l := errLines(stderr)
-	if l["Error:"] != "Timed out after 1s waiting for workspace wks_3 to reach available (last status: starting)." {
-		t.Fatalf("stderr = %q", stderr)
+	if waits.Load() != 1 || l["Error:"] != "Timed out after 1s waiting for workspace wks_3 to reach available." {
+		t.Fatalf("wait requests=%d stderr = %q", waits.Load(), stderr)
 	}
 	wantHint := "Kibotos is still working on it. Keep waiting with `kibo workspace wait wks_3 --status available --wait-timeout 10m`, or re-run with a longer `--wait-timeout`."
 	if l["Hint:"] != wantHint {
@@ -422,11 +436,20 @@ func TestDetailsScalarOnly(t *testing.T) {
 
 func TestWaitCommandTimeoutHints(t *testing.T) {
 	t.Parallel()
+	var mu sync.Mutex
+	waits := map[string]int{}
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/wait"):
-			time.Sleep(1100 * time.Millisecond)
 			id := strings.Split(r.URL.Path, "/")[3]
+			mu.Lock()
+			waits[id]++
+			first := waits[id] == 1
+			mu.Unlock()
+			if !first {
+				<-r.Context().Done() // later polls hang
+				return
+			}
 			kind := "workspace"
 			if strings.HasPrefix(id, "vol_") {
 				kind = "volume"
@@ -443,30 +466,41 @@ func TestWaitCommandTimeoutHints(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	h := newTestHarness(t, srv.Client())
+	h := newTestHarness(t, hangingWaitClient(srv))
 	h.env["KIBOTOS_API_KEY"] = "kb_test_wait_cmd_timeout_1"
 	h.env["KIBOTOS_API_URL"] = srv.URL
 
 	cases := []struct {
-		args []string
-		msg  string
-		hint string
+		args  []string
+		id    string
+		waits int
+		msg   string
+		hint  string
 	}{
-		{[]string{"workspace", "wait", "wks_9", "--wait-timeout", "1"},
+		{[]string{"workspace", "wait", "wks_9", "--wait-timeout", "1"}, "wks_9", 2,
 			"Timed out after 1s waiting for workspace wks_9 to reach available (last status: creating).",
 			"Kibotos is still working on it. Keep waiting with `kibo workspace wait wks_9 --status available --wait-timeout 10m`, or re-run with a longer `--wait-timeout`."},
-		{[]string{"volume", "wait", "vol_9", "--wait-timeout", "1"},
+		{[]string{"volume", "wait", "vol_9", "--wait-timeout", "1"}, "vol_9", 2,
 			"Timed out after 1s waiting for volume vol_9 to reach available (last status: creating).",
 			"Kibotos is still working on it. Keep waiting with `kibo volume wait vol_9 --status available --wait-timeout 10m`, or re-run with a longer `--wait-timeout`."},
-		{[]string{"workspace", "delete", "wks_del", "--yes", "--wait-timeout", "1"},
+		{[]string{"workspace", "delete", "wks_del", "--yes", "--wait-timeout", "1"}, "wks_del", 0,
 			"Timed out after 1s waiting for workspace wks_del to reach deleted (last status: deleting).",
 			"Kibotos is still working on it. Check progress with `kibo workspace get wks_del`."},
 	}
 	for _, tc := range cases {
+		start := time.Now()
 		code, stdout, stderr := h.run(tc.args...)
+		elapsed := time.Since(start)
 		l := errLines(stderr)
 		if code != ExitError || stdout != "" || l["Error:"] != tc.msg || l["Hint:"] != tc.hint {
 			t.Fatalf("%v: code=%d stdout=%q stderr=%q", tc.args, code, stdout, stderr)
+		}
+		mu.Lock()
+		n := waits[tc.id]
+		mu.Unlock()
+		// An immediate 408, then one hung poll; no transport retries.
+		if n != tc.waits || elapsed > 3*time.Second {
+			t.Fatalf("%v: wait requests=%d elapsed=%v, want %d", tc.args, n, elapsed, tc.waits)
 		}
 	}
 }

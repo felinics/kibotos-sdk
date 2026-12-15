@@ -13,14 +13,15 @@ import (
 	"time"
 )
 
-const (
-	defaultWaitTimeout = 30 * time.Second
-	maxWaitChunk       = 60 * time.Second
-)
+const defaultWaitTimeout = 30 * time.Second
 
-// waitRequestGrace is the slack added to each wait request's client-side limit
-// so the server's own 408 normally arrives before the client gives up.
-var waitRequestGrace = 15 * time.Second
+var (
+	// maxWaitChunk caps the server-side timeout of a single wait request.
+	maxWaitChunk = 60 * time.Second
+	// waitRequestGrace is the slack added to each wait request's client-side
+	// limit so the server's own 408 normally arrives before the client gives up.
+	waitRequestGrace = 15 * time.Second
+)
 
 // ResourceKind identifies the kind of resource a wait or error refers to.
 type ResourceKind string
@@ -122,7 +123,7 @@ func (c *Client) wait(ctx context.Context, kind ResourceKind, id string, statuse
 	budget := timeout
 	if budget <= 0 {
 		if dl, ok := ctx.Deadline(); ok {
-			budget = time.Until(dl)
+			budget = max(time.Until(dl), 0)
 		} else {
 			budget = defaultWaitTimeout
 		}
@@ -163,15 +164,16 @@ func (c *Client) wait(ctx context.Context, kind ResourceKind, id string, statuse
 		}
 		q.Set("timeout", strconv.Itoa(int(chunk/time.Second)))
 
-		limit := chunk
-		if remaining < limit {
-			limit = remaining
-		}
+		limit := min(chunk, remaining) + waitRequestGrace
 		reqOpts := make([]RequestOption, 0, len(opts)+1)
 		reqOpts = append(reqOpts, opts...)
-		reqOpts = append(reqOpts, withWaitRequestConfig(limit+waitRequestGrace))
+		reqOpts = append(reqOpts, withWaitRequestConfig(limit))
 
-		err := c.do(ctx, http.MethodGet, path, q, nil, out, reqOpts...)
+		// Bound every transport attempt and retry backoff of this chunk, so a
+		// hung server or retried 5xx cannot outlast the budget plus one grace.
+		chunkCtx, cancel := context.WithTimeout(ctx, limit)
+		err := c.do(chunkCtx, http.MethodGet, path, q, nil, out, reqOpts...)
+		cancel()
 		if err == nil {
 			return nil
 		}
@@ -190,7 +192,7 @@ func (c *Client) wait(ctx context.Context, kind ResourceKind, id string, statuse
 			continue
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			// Per-request limit elapsed without a server response; retry
+			// The chunk's limit elapsed without a server response; poll again
 			// while budget remains, otherwise the loop head reports timeout.
 			continue
 		}

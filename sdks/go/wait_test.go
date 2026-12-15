@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,10 +27,9 @@ func newWaitClient(t *testing.T, h http.HandlerFunc) *kibotos.Client {
 func TestWaitTimeoutTypedError(t *testing.T) {
 	restore := kibotos.SetWaitRequestGraceForTest(200 * time.Millisecond)
 	t.Cleanup(restore)
-	calls := 0
+	var calls atomic.Int32
 	c := newWaitClient(t, func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if calls == 1 {
+		if calls.Add(1) == 1 {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusRequestTimeout)
 			_, _ = w.Write([]byte(`{"error":{"code":"wait_timeout","message":"still starting","status":408,"retryable":true,"details":{"workspace":{"id":"wks_1","status":"starting","zone":"global-1"}}}}`))
@@ -36,13 +37,19 @@ func TestWaitTimeoutTypedError(t *testing.T) {
 		}
 		<-r.Context().Done()
 	})
+	start := time.Now()
 	_, err := c.Workspaces.Wait(context.Background(), "wks_1", kibotos.WaitWorkspaceParams{
 		Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable},
 		Timeout:  1500 * time.Millisecond,
 	})
+	elapsed := time.Since(start)
 	var wte *kibotos.WaitTimeoutError
 	if !errors.As(err, &wte) {
 		t.Fatalf("expected WaitTimeoutError, got %T %v", err, err)
+	}
+	// One immediate 408, then one hung poll bounded by budget + grace; no transport retries.
+	if n := calls.Load(); n != 2 || elapsed > 2200*time.Millisecond {
+		t.Fatalf("requests=%d elapsed=%v, want 2 requests within budget+grace", n, elapsed)
 	}
 	if wte.Kind != kibotos.ResourceKindWorkspace || wte.LastStatus != "starting" || len(wte.Statuses) != 1 || wte.Statuses[0] != "available" {
 		t.Fatalf("unexpected fields: %+v", wte)
@@ -65,20 +72,146 @@ func TestWaitTimeoutTypedError(t *testing.T) {
 func TestWaitTimeoutServerHang(t *testing.T) {
 	restore := kibotos.SetWaitRequestGraceForTest(200 * time.Millisecond)
 	t.Cleanup(restore)
-	c := newWaitClient(t, func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	var calls atomic.Int32
+	c := newWaitClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		<-r.Context().Done()
+	})
+	start := time.Now()
 	_, err := c.Workspaces.Wait(context.Background(), "wks_1", kibotos.WaitWorkspaceParams{
 		Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable},
 		Timeout:  20 * time.Millisecond,
 	})
+	elapsed := time.Since(start)
 	var wte *kibotos.WaitTimeoutError
 	if !errors.As(err, &wte) {
 		t.Fatalf("expected WaitTimeoutError, got %T %v", err, err)
+	}
+	if n := calls.Load(); n != 1 || elapsed > time.Second {
+		t.Fatalf("requests=%d elapsed=%v, want exactly 1 request and < 1s", n, elapsed)
 	}
 	if wte.LastStatus != "" {
 		t.Fatalf("last status %q", wte.LastStatus)
 	}
 	want := "kibotos: wait_timeout: timed out after 20ms waiting for workspace wks_1 to reach available"
 	if err.Error() != want {
+		t.Fatalf("got %q want %q", err.Error(), want)
+	}
+}
+
+func TestWaitRepollsAfterClientTimeoutWithoutTransportRetries(t *testing.T) {
+	t.Cleanup(kibotos.SetWaitRequestGraceForTest(100 * time.Millisecond))
+	t.Cleanup(kibotos.SetMaxWaitChunkForTest(time.Second))
+	var mu sync.Mutex
+	var timeouts []string
+	c := newWaitClient(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		timeouts = append(timeouts, r.URL.Query().Get("timeout"))
+		mu.Unlock()
+		<-r.Context().Done()
+	})
+	start := time.Now()
+	_, err := c.Workspaces.Wait(context.Background(), "wks_1", kibotos.WaitWorkspaceParams{
+		Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable},
+		Timeout:  2500 * time.Millisecond,
+	})
+	elapsed := time.Since(start)
+	var wte *kibotos.WaitTimeoutError
+	if !errors.As(err, &wte) || wte.Timeout != 2500*time.Millisecond || wte.LastStatus != "" {
+		t.Fatalf("expected WaitTimeoutError, got %T %v", err, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	// Polls end at ~1.1s, ~2.2s and ~2.6s (1s chunks + 100ms grace, last chunk
+	// capped by the remaining 0.3s): one request per poll, no transport retries.
+	if len(timeouts) != 3 || elapsed > 3100*time.Millisecond {
+		t.Fatalf("requests=%v elapsed=%v, want 3 polls within budget+grace", timeouts, elapsed)
+	}
+	for _, q := range timeouts {
+		if q != "1" {
+			t.Fatalf("timeout params %v, want 1s chunks", timeouts)
+		}
+	}
+}
+
+func TestWaitGatewayTimeoutStaysWithinBudget(t *testing.T) {
+	t.Cleanup(kibotos.SetWaitRequestGraceForTest(100 * time.Millisecond))
+	var calls atomic.Int32
+	c := newWaitClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusGatewayTimeout)
+		_, _ = w.Write([]byte(`{"error":{"code":"gateway_timeout","message":"upstream timed out","status":504,"retryable":true}}`))
+	})
+	start := time.Now()
+	_, err := c.Workspaces.Wait(context.Background(), "wks_1", kibotos.WaitWorkspaceParams{
+		Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable},
+		Timeout:  time.Second,
+	})
+	elapsed := time.Since(start)
+	var wte *kibotos.WaitTimeoutError
+	if !errors.As(err, &wte) {
+		t.Fatalf("expected WaitTimeoutError, got %T %v (requests=%d elapsed=%v)", err, err, calls.Load(), elapsed)
+	}
+	// Transport retries of the 504 are bounded by the chunk's budget + grace.
+	if elapsed > 1500*time.Millisecond {
+		t.Fatalf("elapsed=%v (requests=%d), want <= budget+grace", elapsed, calls.Load())
+	}
+}
+
+func TestWaitRequestTimeoutIsNotRetried(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		handle func(w http.ResponseWriter, r *http.Request)
+	}{
+		{"headers", func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }},
+		{"body", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"id":`))
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			c := newWaitClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				tc.handle(w, r)
+			})
+			// The caller's ctx stays live; only the per-attempt limit expires.
+			err := c.WaitRequestForTest(context.Background(), "/workspaces/wks_1/wait", 100*time.Millisecond)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("expected deadline error, got %T %v", err, err)
+			}
+			if n := calls.Load(); n != 1 {
+				t.Fatalf("requests=%d, want 1 (no transport retry)", n)
+			}
+		})
+	}
+}
+
+func TestWaitParentDeadlineBudget(t *testing.T) {
+	c := newWaitClient(t, func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	params := kibotos.WaitWorkspaceParams{Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable}}
+
+	// A live parent deadline still ends in a typed timeout.
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := c.Workspaces.Wait(ctx, "wks_1", params)
+	var wte *kibotos.WaitTimeoutError
+	if !errors.As(err, &wte) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected WaitTimeoutError, got %T %v", err, err)
+	}
+
+	// An already expired deadline reports a zero, never negative, budget.
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	_, err = c.Workspaces.Wait(expired, "wks_1", params)
+	if !errors.As(err, &wte) || wte.Timeout != 0 {
+		t.Fatalf("expected zero-budget WaitTimeoutError, got %T %v", err, err)
+	}
+	if want := "kibotos: wait_timeout: timed out after 0s waiting for workspace wks_1 to reach available"; err.Error() != want {
 		t.Fatalf("got %q want %q", err.Error(), want)
 	}
 }

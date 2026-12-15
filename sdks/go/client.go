@@ -267,6 +267,16 @@ func withWaitRequestConfig(perAttempt time.Duration) RequestOption {
 	}
 }
 
+// retryNetworkErr reports whether a transport or body-read error is retried
+// while ctx is live. Wait requests never retry an attempt that hit its time
+// limit: the wait loop owns re-polling within its budget.
+func (o requestOptions) retryNetworkErr(ctx context.Context, err error) bool {
+	if ctx.Err() != nil || !isRetryableNetworkErr(err) {
+		return false
+	}
+	return !o.skipTimeoutRetry || !errors.Is(err, context.DeadlineExceeded)
+}
+
 func collectRequestOptions(opts []RequestOption) requestOptions {
 	var reqOpts requestOptions
 	for _, opt := range opts {
@@ -357,7 +367,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 				cancel()
 			}
 			lastErr = err
-			if attempt < c.maxRetries && ctx.Err() == nil && isRetryableNetworkErr(err) {
+			if attempt < c.maxRetries && reqOpts.retryNetworkErr(ctx, err) {
 				if sleepErr := sleepWithContext(ctx, c.backoffDelay(attempt)); sleepErr != nil {
 					return sleepErr
 				}
@@ -376,7 +386,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 				return parseAPIError(resp.StatusCode, resp.Header, nil)
 			}
 			lastErr = readErr
-			if attempt < c.maxRetries && ctx.Err() == nil && isRetryableNetworkErr(readErr) {
+			if attempt < c.maxRetries && reqOpts.retryNetworkErr(ctx, readErr) {
 				if sleepErr := sleepWithContext(ctx, c.backoffDelay(attempt)); sleepErr != nil {
 					return sleepErr
 				}
