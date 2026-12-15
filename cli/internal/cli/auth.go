@@ -190,7 +190,16 @@ func (a *App) newLoginCmd() *cobra.Command {
 			selectedOrgName := tok.OrganizationName
 
 			if authType == "user_session" && len(tok.Organizations) > 0 {
-				preferredID := tok.OrganizationID
+				// A suspended server default is never saved: use the first eligible organization.
+				for _, o := range tok.Organizations {
+					if o.ID == selectedOrgID && strings.EqualFold(strings.TrimSpace(o.Status), "suspended") {
+						if eligible := eligibleOrganizations(tok.Organizations); len(eligible) > 0 {
+							selectedOrgID, selectedOrgName = eligible[0].ID, eligible[0].DisplayName
+						}
+						break
+					}
+				}
+				preferredID := selectedOrgID
 				if old := cfg.Profiles[profileName]; old != nil && old.OrganizationID != "" {
 					for _, o := range eligibleOrganizations(tok.Organizations) {
 						if o.ID == old.OrganizationID {
@@ -203,6 +212,8 @@ func (a *App) newLoginCmd() *cobra.Command {
 				if ref := strings.TrimSpace(a.flagOrg); ref != "" {
 					if org, ok := selectLoginOrganization(tok.Organizations, ref, preferredID); ok {
 						selectedOrgID, selectedOrgName = org.ID, org.DisplayName
+					} else if m, cands := matchOrganizations(eligibleOrganizations(tok.Organizations), ref); m == nil && len(cands) > 1 {
+						p.Warnf("Organization name %q matches several organizations; using %s. Pass the organization ID, or switch with `kibo org use`.", ref, fallback)
 					} else {
 						p.Warnf("Organization %q is not available to this account; using %s. Switch with `kibo org use`.", ref, fallback)
 					}

@@ -782,3 +782,81 @@ func TestResolvedSources(t *testing.T) {
 		t.Fatalf("flag: %+v", res)
 	}
 }
+
+func TestLoginSuspendedServerDefaultNotSaved(t *testing.T) {
+	t.Parallel()
+	// The fake server reports org_alpha as its default; it is suspended here.
+	f := newAuthFake(t,
+		authOrg("org_alpha", "Alpha Org", "suspended"),
+		authOrg("org_beta", "Beta Org", "active"),
+		authOrg("org_gamma", "Gamma Org", "active"),
+	)
+	h := f.harness(t)
+	code, _, stderr := h.run("login", "--console-url", f.console.URL, "-q")
+	if code != ExitOK {
+		t.Fatalf("exit=%d stderr=%s", code, stderr)
+	}
+	if got := loadConfig(t, h).Profiles["default"].OrganizationID; got != "org_beta" {
+		t.Fatalf("saved org = %q, want first eligible org_beta", got)
+	}
+
+	// No eligible organization: today's behavior (keep the server default).
+	f.mu.Lock()
+	f.orgs = []map[string]any{authOrg("org_alpha", "Alpha Org", "suspended")}
+	f.mu.Unlock()
+	code, _, stderr = h.run("login", "--console-url", f.console.URL, "--profile", "none", "-q")
+	if code != ExitOK || loadConfig(t, h).Profiles["none"].OrganizationID != "org_alpha" {
+		t.Fatalf("no eligible: code=%d stderr=%s", code, stderr)
+	}
+}
+
+func TestLoginOrgFlagAmbiguousNameWarns(t *testing.T) {
+	t.Parallel()
+	f := newAuthFake(t,
+		authOrg("org_alpha", "Alpha Org", "active"),
+		authOrg("org_d1", "Dup", "active"),
+		authOrg("org_d2", "Dup", "active"),
+	)
+	h := f.harness(t)
+	code, _, stderr := h.run("login", "--console-url", f.console.URL, "--org", "Dup", "-q")
+	want := "Organization name \"Dup\" matches several organizations; using Alpha Org (org_alpha). Pass the organization ID, or switch with `kibo org use`."
+	if code != ExitOK || !strings.Contains(stderr, want) || strings.Contains(stderr, "not available") {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+}
+
+func TestProfileUseNoWarningWhenEnvEqual(t *testing.T) {
+	t.Parallel()
+	h := newTestHarness(t, http.DefaultClient)
+	seedConfig(t, h, "default", map[string]*config.Profile{"default": {APIKey: "kb_a_key_123456789"}})
+	h.env["KIBO_PROFILE"] = "default"
+	code, _, stderr := h.run("profile", "use", "default")
+	if code != ExitOK || strings.Contains(stderr, "overrides") {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+}
+
+func TestDesktopOrgFlagWithSavedAPIKeyOrg(t *testing.T) {
+	t.Parallel()
+	f := newAuthFake(t)
+	h := f.harness(t)
+	seedConfig(t, h, "ci", map[string]*config.Profile{"ci": {
+		APIKey: "kb_ci_key_123456789", APIURL: f.api.URL + "/v1", OrganizationID: "org_known",
+	}})
+
+	// A different organization is rejected before any request.
+	before := f.apiHits.Load()
+	code, _, stderr := h.run("desktop", "wks_1", "--no-input", "--json", "--org", "org_other")
+	if code != ExitUsage || !strings.Contains(stderr, "--org applies only to signed-in user sessions") {
+		t.Fatalf("conflict: code=%d stderr=%s", code, stderr)
+	}
+	if f.apiHits.Load() != before {
+		t.Fatalf("conflicting --org sent requests")
+	}
+
+	// The saved organization is accepted (the command proceeds to the API).
+	_, _, stderr = h.run("desktop", "wks_1", "--no-input", "--json", "--org", "org_known")
+	if strings.Contains(stderr, "--org applies only") || f.apiHits.Load() == before {
+		t.Fatalf("matching --org should pass the check: hits=%d stderr=%s", f.apiHits.Load()-before, stderr)
+	}
+}

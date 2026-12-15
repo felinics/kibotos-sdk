@@ -112,6 +112,8 @@ func (a *App) newDesktopCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "desktop [workspace]",
 		Short: "Enable a workspace's remote desktop and open it in your browser",
+		Long: "Enable a workspace's remote desktop and open it in your browser.\n" +
+			"With an API key, --org only names the Console organization in the desktop link when the key's organization is unknown.",
 		Example: `  kibo desktop
   kibo desktop wks_123 --start --restart --no-input --json`,
 		Args: cobra.MaximumNArgs(1),

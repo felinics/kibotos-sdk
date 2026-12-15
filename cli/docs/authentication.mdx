@@ -28,7 +28,7 @@ kibo org use "Acme Corp"
 kibo ws list --org org_01j9...
 ```
 
-`kibo org use` matches an ID first, then an exact name, then a case-insensitive name. An ambiguous name opens a picker in a terminal and exits `2` with `ambiguous_name` and the candidate IDs otherwise. With one available organization it switches directly, or prints `Already using organization ...` when it is already current. An expired or revoked session exits `3`. `--org` applies only to user sessions: with an API key, an explicit `--org` exits `2` before any request, and `KIBO_ORG` from the environment only prints a warning. Desktop links (`kibo desktop`, `kibo ws create --desktop`) still accept `--org` with an API key to name the Console organization.
+`kibo org use` matches an ID first, then an exact name, then a case-insensitive name. An ambiguous name opens a picker in a terminal and exits `2` with `ambiguous_name` and the candidate IDs otherwise. With one available organization it switches directly, or prints `Already using organization ...` when it is already current. An expired or revoked session exits `3`. `--org` applies only to user sessions: with an API key, an explicit `--org` exits `2` before any request, and `KIBO_ORG` from the environment only prints a warning. For desktop links (`kibo desktop`, `kibo ws create --desktop`), `--org` with an API key only names the Console organization in the link when the key's organization is unknown; a saved organization that differs from `--org` is rejected.
 
 ### Remote & SSH Sessions (`--no-browser`)
 

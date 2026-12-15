@@ -467,7 +467,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	f.StringVar(&networkMode, "network", "", "Outbound network mode: public_internet or deny_all")
 	f.StringArrayVar(&volumeRefs, "volume", nil, "Volume ID and mount as vol_id:/path (repeatable), or one volume ID or name")
 	f.StringArrayVar(&packIDs, "pack", nil, "Pack selector ID, ID:tag or ID@revision (repeatable, at most four)")
-	f.BoolVar(&enableDesktop, "desktop", false, "Enable remote desktop (attaches the desktop.v1 Pack) and show the browser desktop URL")
+	f.BoolVar(&enableDesktop, "desktop", false, "Enable remote desktop (attaches the desktop.v1 Pack) and show the browser desktop URL (with an API key, --org only names the Console organization in the link when the key's organization is unknown)")
 	f.BoolVar(&noOpen, "no-open", false, "Do not open the desktop URL in your browser (with --desktop)")
 	f.StringVar(&consoleURL, "console-url", "", "Override Kibotos console URL used for desktop links")
 	f.StringVar(&mountPath, "mount", "", "Mount path for the attached volume (e.g. /data)")
