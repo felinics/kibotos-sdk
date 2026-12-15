@@ -272,6 +272,7 @@ All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a u
 - `kibo volume resize [id-or-name] -s|--size <size> [--no-wait] [--wait-timeout <dur>]`
   - Grows an `available` volume to a larger size. Waits for `available` by default.
 - `kibo volume delete [id-or-name] [--no-wait] [--wait-timeout <dur>] [-y]`
+  - The picker lists only unattached volumes that are not deleting. An attached volume fails before the confirm with `volume_attached` and a `kibo ws volume detach` hint. In a terminal, resize, update and delete fetch a `vol_` ID once so prompts show the name and current size.
 - `kibo volume wait [id-or-name] [-s|--status <s1,s2>] [--wait-timeout <dur>]` (default `--status`: `available`; default `--wait-timeout`: `5m`)
 
 ## Exposure Commands
