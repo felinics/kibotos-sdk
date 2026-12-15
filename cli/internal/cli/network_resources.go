@@ -145,7 +145,7 @@ func (a *App) newEgressCmd() *cobra.Command {
 					return err
 				}
 			}
-			client, id, item, err := resolveNetworkTarget(a, ctx, ref, "egress", a.resolveEgress)
+			client, id, item, err := resolveNetworkTarget(a, ctx, ref, "egress", a.resolveEgressAnyZone)
 			if err != nil {
 				return err
 			}
@@ -191,11 +191,11 @@ func (a *App) newEgressCmd() *cobra.Command {
 				}
 				return append(row, "-", "-", "-", "-", "-")
 			}),
-		networkGetCmd(a, "egress", a.resolveEgress, func(ctx context.Context, c *kibotos.Client, id string) (*kibotos.Egress, error) {
+		networkGetCmd(a, "egress", a.resolveEgressAnyZone, func(ctx context.Context, c *kibotos.Client, id string) (*kibotos.Egress, error) {
 			return c.Egresses.Get(ctx, id)
 		}, a.renderEgress),
 		create, update,
-		networkDeleteCmd(a, "egress", a.resolveEgress, func(e *kibotos.Egress) string { return e.Name },
+		networkDeleteCmd(a, "egress", a.resolveEgressAnyZone, func(e *kibotos.Egress) string { return e.Name },
 			func(ctx context.Context, c *kibotos.Client, id string) error { return c.Egresses.Delete(ctx, id) }),
 	)
 	return root
@@ -408,7 +408,7 @@ func (a *App) newResolverCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			client, id, item, err := resolveNetworkTarget(a, ctx, ref, "resolver", a.resolveResolver)
+			client, id, item, err := resolveNetworkTarget(a, ctx, ref, "resolver", a.resolveResolverAnyZone)
 			if err != nil {
 				return err
 			}
@@ -444,11 +444,11 @@ func (a *App) newResolverCmd() *cobra.Command {
 			}, func(r kibotos.Resolver) []string {
 				return []string{r.ID, output.EmptyDash(r.Name), r.Zone, string(r.Protocol), resolverUpstream(r), fmt.Sprint(r.Revision)}
 			}),
-		networkGetCmd(a, "resolver", a.resolveResolver, func(ctx context.Context, c *kibotos.Client, id string) (*kibotos.Resolver, error) {
+		networkGetCmd(a, "resolver", a.resolveResolverAnyZone, func(ctx context.Context, c *kibotos.Client, id string) (*kibotos.Resolver, error) {
 			return c.Resolvers.Get(ctx, id)
 		}, a.renderResolver),
 		create, update,
-		networkDeleteCmd(a, "resolver", a.resolveResolver, func(r *kibotos.Resolver) string { return r.Name },
+		networkDeleteCmd(a, "resolver", a.resolveResolverAnyZone, func(r *kibotos.Resolver) string { return r.Name },
 			func(ctx context.Context, c *kibotos.Client, id string) error { return c.Resolvers.Delete(ctx, id) }),
 	)
 	return root
@@ -472,6 +472,16 @@ func resolverUpstream(r kibotos.Resolver) string {
 		}
 	}
 	return "-"
+}
+
+// resolveEgressAnyZone and resolveResolverAnyZone serve the resource commands,
+// which are not scoped to a workspace zone.
+func (a *App) resolveEgressAnyZone(ctx context.Context, client *kibotos.Client, ref, promptTitle string) (string, *kibotos.Egress, error) {
+	return a.resolveEgress(ctx, client, ref, "", promptTitle)
+}
+
+func (a *App) resolveResolverAnyZone(ctx context.Context, client *kibotos.Client, ref, promptTitle string) (string, *kibotos.Resolver, error) {
+	return a.resolveResolver(ctx, client, ref, "", promptTitle)
 }
 
 type networkResourceResolver[T any] func(context.Context, *kibotos.Client, string, string) (string, *T, error)

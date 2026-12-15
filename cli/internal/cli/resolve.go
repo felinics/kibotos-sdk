@@ -602,24 +602,29 @@ func (a *App) resolvePack(ctx context.Context, client *kibotos.Client, ref, zone
 	})
 }
 
-func (a *App) resolveEgress(ctx context.Context, client *kibotos.Client, ref, promptTitle string) (string, *kibotos.Egress, error) {
-	return resolveNetworkResource(a, ref, "egress", "egresses", "egr_", promptTitle, func() (*kibotos.MultiZonePage[kibotos.Egress], error) {
-		return collectAllEgresses(ctx, client, nil)
+// resolveEgress resolves an egress ID or name, or picks one. A non-empty zone
+// limits the picker to that zone; explicit references are looked up in every
+// zone so the caller can report a mismatch.
+func (a *App) resolveEgress(ctx context.Context, client *kibotos.Client, ref, zone, promptTitle string) (string, *kibotos.Egress, error) {
+	return resolveNetworkResource(a, ref, zone, "egress", "egresses", "egr_", promptTitle, func(zone string) (*kibotos.MultiZonePage[kibotos.Egress], error) {
+		return collectAllEgresses(ctx, client, &kibotos.NetworkResourceListParams{Zone: zone})
 	}, func(e kibotos.Egress) (string, string, string) {
 		return e.ID, e.Name, fmt.Sprintf("%s · %s", egressEndpoint(e), e.Zone)
-	})
+	}, func(e kibotos.Egress) string { return e.Zone })
 }
 
-func (a *App) resolveResolver(ctx context.Context, client *kibotos.Client, ref, promptTitle string) (string, *kibotos.Resolver, error) {
-	return resolveNetworkResource(a, ref, "resolver", "resolvers", "rsv_", promptTitle, func() (*kibotos.MultiZonePage[kibotos.Resolver], error) {
-		return collectAllResolvers(ctx, client, nil)
+// resolveResolver is resolveEgress for DNS resolvers.
+func (a *App) resolveResolver(ctx context.Context, client *kibotos.Client, ref, zone, promptTitle string) (string, *kibotos.Resolver, error) {
+	return resolveNetworkResource(a, ref, zone, "resolver", "resolvers", "rsv_", promptTitle, func(zone string) (*kibotos.MultiZonePage[kibotos.Resolver], error) {
+		return collectAllResolvers(ctx, client, &kibotos.NetworkResourceListParams{Zone: zone})
 	}, func(r kibotos.Resolver) (string, string, string) {
 		return r.ID, r.Name, fmt.Sprintf("%s · %s · %s", r.Protocol, resolverUpstream(r), r.Zone)
-	})
+	}, func(r kibotos.Resolver) string { return r.Zone })
 }
 
-func resolveNetworkResource[T any](a *App, ref, kind, plural, prefix, title string,
-	list func() (*kibotos.MultiZonePage[T], error), describe func(T) (id, name, description string),
+func resolveNetworkResource[T any](a *App, ref, zone, kind, plural, prefix, title string,
+	list func(zone string) (*kibotos.MultiZonePage[T], error), describe func(T) (id, name, description string),
+	zoneOf func(T) string,
 ) (string, *T, error) {
 	ref = strings.TrimSpace(ref)
 	if strings.HasPrefix(ref, prefix) {
@@ -628,14 +633,23 @@ func resolveNetworkResource[T any](a *App, ref, kind, plural, prefix, title stri
 	if ref == "" && !a.isInteractive() {
 		return "", nil, missingNetworkRef(kind)
 	}
-	page, err := list()
+	listZone := zone
+	if ref != "" {
+		listZone = ""
+	}
+	page, err := list(listZone)
 	if err != nil {
 		return "", nil, err
 	}
 	items := page.Data
 	if ref == "" {
 		if len(items) == 0 {
-			return "", nil, &CLIError{ExitCode: ExitError, Code: "no_matching_" + kind, Message: "no " + plural + " found"}
+			err := &CLIError{ExitCode: ExitError, Code: "no_matching_" + kind, Message: "no " + plural + " found"}
+			if zone != "" {
+				err.Message += " in zone " + zone
+				err.Hint = fmt.Sprintf("Create one with `kibo %s create --zone %s`.", kind, zone)
+			}
+			return "", nil, err
 		}
 	} else {
 		var exact, folded []T
@@ -653,6 +667,11 @@ func resolveNetworkResource[T any](a *App, ref, kind, plural, prefix, title stri
 		items = exact
 		if len(items) == 0 {
 			items = folded
+		}
+		if zone != "" && len(items) > 1 {
+			if inZone := slices.DeleteFunc(slices.Clone(items), func(item T) bool { return zoneOf(item) != zone }); len(inZone) > 0 {
+				items = inZone
+			}
 		}
 		switch len(items) {
 		case 0:

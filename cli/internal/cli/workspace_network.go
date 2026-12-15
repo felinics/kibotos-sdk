@@ -2,10 +2,14 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/felinics/kibotos-sdk/cli/internal/prompt"
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
@@ -27,30 +31,30 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 		Short: "Update a workspace's outbound network policy",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			ref := firstArg(args)
+			if isNetworkAddressArg(ref) {
+				return addressNotWorkspaceError(ref)
+			}
 			var (
 				parsedMode kibotos.NetworkMode
 				err        error
 			)
-			if cmd.Flags().Changed("mode") {
+			hasRules := len(allow)+len(deny)+len(egresses)+len(resolvers) != 0
+			modeSet := cmd.Flags().Changed("mode")
+			if modeSet {
 				parsedMode, err = parseNetworkMode(mode)
 				if err != nil {
 					return err
 				}
-			} else if !a.isInteractive() {
+				if parsedMode == kibotos.NetworkModeDenyAll && hasRules {
+					return usageError("deny_all requires empty allow, deny, egress and resolver lists")
+				}
+			} else if !hasRules && !a.isInteractive() {
 				return missingFlagError("--mode", "Pass --mode public_internet or --mode deny_all.")
 			}
 
 			params, err := parseWorkspaceNetwork(allow, deny, egresses, resolvers)
 			if err != nil {
-				return err
-			}
-			validateMode := func(mode kibotos.NetworkMode) error {
-				if mode == kibotos.NetworkModeDenyAll && len(allow)+len(deny)+len(egresses)+len(resolvers) != 0 {
-					return usageError("deny_all requires empty allow, deny, egress and resolver lists")
-				}
-				return nil
-			}
-			if err := validateMode(parsedMode); err != nil {
 				return err
 			}
 			params.DrainSeconds, err = optionalIntFlag(cmd, "drain-seconds", drain, 0, 3600)
@@ -66,26 +70,70 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 			}
 
 			ctx := cmd.Context()
-			client, wsID, _, err := a.resolveCommandWorkspace(ctx, firstArg(args), nil, "", "Select a workspace to update network policy:")
+			client, wsID, ws, err := a.resolveCommandWorkspace(ctx, ref, nil, "", "Select a workspace to update network policy:")
 			if err != nil {
 				return err
 			}
+			current := func() (*kibotos.Workspace, error) {
+				if ws == nil {
+					ws, err = client.Workspaces.Get(ctx, wsID)
+				}
+				return ws, err
+			}
 
-			if parsedMode == "" {
-				choice, err := a.prompter().Select("Outbound network mode:", "Mode", []prompt.Option{
-					{Value: string(kibotos.NetworkModePublicInternet), Label: "public_internet", Description: "Allow outbound internet access"},
-					{Value: string(kibotos.NetworkModeDenyAll), Label: "deny_all", Description: "Block all outbound internet traffic"},
-				}, 0)
+			switch {
+			case modeSet:
+				// An explicit mode with explicit rules is a full replacement.
+				params.Mode = parsedMode
+				if parsedMode == kibotos.NetworkModeDenyAll && a.isInteractive() && !a.flagYes {
+					cur, err := current()
+					if err != nil {
+						return err
+					}
+					if err := a.confirmDropNetworkRules(cur); err != nil {
+						return err
+					}
+				}
+			case hasRules:
+				// Rules without a mode mean public_internet; keep what is already there.
+				cur, err := current()
 				if err != nil {
 					return err
 				}
-				parsedMode = kibotos.NetworkMode(choice.Value)
-				if err := validateMode(parsedMode); err != nil {
+				flagged := params
+				params.Mode = kibotos.NetworkModePublicInternet
+				params.Allow = editNetworkAddresses(cur.Network.Allow, flagged.Allow, false)
+				params.Deny = editNetworkAddresses(cur.Network.Deny, flagged.Deny, false)
+				params.Egresses, params.Resolvers = cur.Network.Egresses, cur.Network.Resolvers
+				if len(flagged.Egresses) > 0 {
+					params.Egresses = flagged.Egresses
+				}
+				if len(flagged.Resolvers) > 0 {
+					params.Resolvers = flagged.Resolvers
+				}
+			default:
+				cur, err := current()
+				if err != nil {
 					return err
 				}
+				chosen, err := a.promptNetworkMode(cur)
+				if err != nil {
+					return err
+				}
+				if chosen == cur.Network.Mode {
+					_, _ = fmt.Fprintf(a.stderr, "Network mode is already %s; nothing to change.\n", chosen)
+					return nil
+				}
+				params.Mode = chosen
+				if chosen == kibotos.NetworkModeDenyAll {
+					if err := a.confirmDropNetworkRules(cur); err != nil {
+						return err
+					}
+				} else {
+					params.Allow, params.Deny = cur.Network.Allow, cur.Network.Deny
+					params.Egresses, params.Resolvers = cur.Network.Egresses, cur.Network.Resolvers
+				}
 			}
-
-			params.Mode = parsedMode
 			return a.setWorkspaceNetwork(ctx, client, wsID, params, shouldWait, waitDur)
 		},
 	}
@@ -136,6 +184,7 @@ type workspaceNetworkEdit struct {
 	ref    string
 	adding bool
 	apply  func(context.Context, *kibotos.Client, *kibotos.Workspace, *kibotos.WorkspaceNetworkInput) error
+	after  func() // runs on stderr once the policy is saved
 }
 
 func (a *App) configureNetworkEdit(cmd *cobra.Command, parse func([]string) (workspaceNetworkEdit, error)) {
@@ -157,8 +206,17 @@ func (a *App) configureNetworkEdit(cmd *cobra.Command, parse func([]string) (wor
 			}
 		}
 		ctx := cmd.Context()
-		client, id, _, err := a.resolveCommandWorkspace(ctx, edit.ref, nil, "", "Select a workspace to update network policy:")
+		var filter func(kibotos.Workspace) bool
+		const noPublic = "no workspaces in public_internet mode found"
+		if edit.adding {
+			filter = func(w kibotos.Workspace) bool { return w.Network.Mode != kibotos.NetworkModeDenyAll }
+		}
+		client, id, _, err := a.resolveCommandWorkspace(ctx, edit.ref, filter, noPublic, "Select a workspace to update network policy:")
 		if err != nil {
+			var cliErr *CLIError
+			if edit.adding && errors.As(err, &cliErr) && cliErr.Code == "no_matching_workspace" && cliErr.Message == noPublic {
+				cliErr.Hint = "Switch one with `kibo ws network <workspace> --mode public_internet`."
+			}
 			return err
 		}
 		ws, err := client.Workspaces.Get(ctx, id)
@@ -181,8 +239,127 @@ func (a *App) configureNetworkEdit(cmd *cobra.Command, parse func([]string) (wor
 		if err := edit.apply(ctx, client, ws, &params); err != nil {
 			return err
 		}
-		return a.setWorkspaceNetwork(ctx, client, id, params, shouldWait, timeout)
+		if err := a.setWorkspaceNetwork(ctx, client, id, params, shouldWait, timeout); err != nil {
+			return err
+		}
+		if edit.after != nil {
+			edit.after()
+		}
+		return nil
 	}
+}
+
+func addressNotWorkspaceError(arg string) error {
+	return usageErrorWithHint(
+		"Pass a workspace ID or name. To edit an address list, use `kibo ws network allow|deny [workspace] <ip-or-cidr...>`.",
+		"%s is an address, not a workspace", arg)
+}
+
+// isNetworkAddressArg reports whether arg is an IP address or a CIDR, so it
+// is never read as a workspace reference.
+func isNetworkAddressArg(arg string) bool {
+	if net.ParseIP(arg) != nil {
+		return true
+	}
+	_, _, err := net.ParseCIDR(arg)
+	return err == nil
+}
+
+// promptNetworkMode asks for the outbound mode, defaulting to the current one.
+func (a *App) promptNetworkMode(ws *kibotos.Workspace) (kibotos.NetworkMode, error) {
+	options := []prompt.Option{
+		{Value: string(kibotos.NetworkModePublicInternet), Label: "public_internet", Description: "Allow outbound internet access"},
+		{Value: string(kibotos.NetworkModeDenyAll), Label: "deny_all", Description: "Block all outbound internet traffic"},
+	}
+	def := 0
+	for i := range options {
+		if options[i].Value == string(ws.Network.Mode) {
+			def = i
+			options[i].Description += " · current"
+		}
+	}
+	title := fmt.Sprintf("Outbound network mode for %s:", resourceLabel(ws.ID, ws.Name))
+	choice, err := a.prompter().Select(title, "Mode", options, def)
+	if err != nil {
+		return "", err
+	}
+	return kibotos.NetworkMode(choice.Value), nil
+}
+
+// droppedNetworkRules describes the rules deny_all would discard, or "" when
+// there are none.
+func droppedNetworkRules(n kibotos.WorkspaceNetwork) string {
+	var parts []string
+	count := func(n int, noun, plural string) {
+		switch {
+		case n == 1:
+			parts = append(parts, "1 "+noun)
+		case n > 1:
+			parts = append(parts, fmt.Sprintf("%d %s", n, plural))
+		}
+	}
+	count(len(n.Allow), "allow entry", "allow entries")
+	count(len(n.Deny), "deny entry", "deny entries")
+	if len(n.Egresses) > 0 {
+		parts = append(parts, "the egress rule")
+	}
+	if len(n.Resolvers) > 0 {
+		parts = append(parts, "the resolver rule")
+	}
+	switch len(parts) {
+	case 0, 1:
+		return strings.Join(parts, "")
+	case 2:
+		return parts[0] + " and " + parts[1]
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + ", and " + parts[len(parts)-1]
+}
+
+func (a *App) confirmDropNetworkRules(ws *kibotos.Workspace) error {
+	dropped := droppedNetworkRules(ws.Network)
+	if dropped == "" {
+		return nil
+	}
+	ok, err := a.confirmDestructive(fmt.Sprintf("Switch %s to deny_all and remove %s?", resourceLabel(ws.ID, ws.Name), dropped))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return prompt.ErrCancelled
+	}
+	return nil
+}
+
+// promptNetworkAddresses asks for addresses to add to the allow or deny list.
+func (a *App) promptNetworkAddresses(list string) ([]string, error) {
+	raw, err := a.prompter().Input(fmt.Sprintf("IP addresses or CIDRs to %s (space- or comma-separated)", list), "", func(raw string) error {
+		values := splitNetworkAddresses(raw)
+		if len(values) == 0 {
+			return fmt.Errorf("enter at least one IP address or CIDR")
+		}
+		return validateNetworkAddresses(values, list)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return splitNetworkAddresses(raw), nil
+}
+
+func splitNetworkAddresses(raw string) []string {
+	return strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+}
+
+// pickNetworkAddress chooses one existing entry to remove.
+func (a *App) pickNetworkAddress(list string, current []string) (string, error) {
+	options := make([]prompt.Option, len(current))
+	for i, address := range current {
+		options[i] = prompt.Option{Value: address, Label: address}
+	}
+	choice, err := a.prompter().Select(fmt.Sprintf("Select an address to remove from the %s list:", list), "Address", options, 0)
+	if err != nil {
+		return "", err
+	}
+	return choice.Value, nil
 }
 
 func (a *App) setWorkspaceNetwork(ctx context.Context, client *kibotos.Client, id string, params kibotos.WorkspaceNetworkInput, shouldWait bool, timeout time.Duration) error {
@@ -217,25 +394,43 @@ func (a *App) newWorkspaceNetworkAddressesCmd(allow bool) *cobra.Command {
 	cmd.Flags().BoolVar(&remove, "remove", false, "Remove the given addresses")
 	a.configureNetworkEdit(cmd, func(args []string) (workspaceNetworkEdit, error) {
 		var edit workspaceNetworkEdit
-		if len(args) > 0 && (!a.isInteractive() || validateNetworkAddresses(args[:1], name) != nil) {
+		if len(args) > 0 && !isNetworkAddressArg(args[0]) {
 			edit.ref, args = args[0], args[1:]
 		}
 		if strings.TrimSpace(edit.ref) == "" && !a.isInteractive() {
 			return edit, missingWorkspaceRef()
 		}
-		if len(args) == 0 {
-			return edit, usageErrorWithHint("Pass one or more IP addresses or CIDRs, for example 203.0.113.0/24.", "network %s requires at least one IP address or CIDR", name)
+		if len(args) == 0 && !a.isInteractive() {
+			return edit, usageErrorWithHint("Pass one or more IP addresses or CIDRs, for example 192.0.2.10 or 10.0.0.0/8.", "network %s requires at least one IP address or CIDR", name)
 		}
 		if err := validateNetworkAddresses(args, name); err != nil {
 			return edit, err
 		}
 		edit.adding = !remove
-		edit.apply = func(_ context.Context, _ *kibotos.Client, _ *kibotos.Workspace, params *kibotos.WorkspaceNetworkInput) error {
+		edit.apply = func(_ context.Context, _ *kibotos.Client, ws *kibotos.Workspace, params *kibotos.WorkspaceNetworkInput) error {
 			target := &params.Deny
 			if allow {
 				target = &params.Allow
 			}
-			*target = editNetworkAddresses(*target, args, remove)
+			addresses := args
+			if len(addresses) == 0 {
+				var err error
+				if remove {
+					if len(*target) == 0 {
+						return &CLIError{ExitCode: ExitError, Code: "no_matching_address",
+							Message: fmt.Sprintf("workspace %s has no %s entries", resourceLabel(ws.ID, ws.Name), name)}
+					}
+					var address string
+					address, err = a.pickNetworkAddress(name, *target)
+					addresses = []string{address}
+				} else {
+					addresses, err = a.promptNetworkAddresses(name)
+				}
+				if err != nil {
+					return err
+				}
+			}
+			*target = editNetworkAddresses(*target, addresses, remove)
 			return nil
 		}
 		return edit, nil
@@ -290,6 +485,9 @@ func (a *App) newWorkspaceNetworkEgressCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&clear, "clear", false, "Clear the egress rule")
 	a.configureNetworkEdit(cmd, func(args []string) (workspaceNetworkEdit, error) {
 		edit := workspaceNetworkEdit{ref: firstArg(args), adding: !clear}
+		if isNetworkAddressArg(edit.ref) {
+			return edit, addressNotWorkspaceError(edit.ref)
+		}
 		resourceArgs := args[min(len(args), 1):]
 		if clear && len(resourceArgs) > 0 {
 			return edit, usageError("--clear cannot be combined with an egress or destination CIDRs")
@@ -308,14 +506,41 @@ func (a *App) newWorkspaceNetworkEgressCmd() *cobra.Command {
 		if err := validateEgressDestinations(destinations); err != nil {
 			return edit, err
 		}
-		edit.apply = func(ctx context.Context, client *kibotos.Client, _ *kibotos.Workspace, params *kibotos.WorkspaceNetworkInput) error {
+		var note string
+		edit.after = func() {
+			if note != "" {
+				_, _ = fmt.Fprintln(a.stderr, note)
+			}
+		}
+		edit.apply = func(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, params *kibotos.WorkspaceNetworkInput) error {
 			if clear {
+				for _, rule := range params.Resolvers {
+					if rule.Path.Type == "egress" && slices.ContainsFunc(params.Egresses, func(e kibotos.NetworkEgressRule) bool { return e.EgressID == rule.Path.EgressID }) {
+						return &CLIError{
+							ExitCode: ExitError,
+							Code:     "invalid_state",
+							Message:  fmt.Sprintf("resolver %s routes DNS through egress %s", rule.ResolverID, rule.Path.EgressID),
+							Hint: fmt.Sprintf("Clear it first with `kibo ws network use-resolver %[1]s --clear`, or route it directly with `kibo ws network use-resolver %[1]s %[2]s`.",
+								ws.ID, rule.ResolverID),
+						}
+					}
+				}
 				params.Egresses = nil
 				return nil
 			}
-			id, _, err := a.resolveEgress(ctx, client, ref, "Select an egress:")
+			id, item, err := a.resolveEgress(ctx, client, ref, ws.Zone, "Select an egress:")
 			if err != nil {
 				return err
+			}
+			if ws.Zone != "" {
+				if item == nil {
+					if item, err = client.Egresses.Get(ctx, id); err != nil {
+						return err
+					}
+				}
+				if err := networkZoneMismatch("egress", item.ID, item.Name, item.Zone, ws); err != nil {
+					return err
+				}
 			}
 			if len(destinations) == 0 {
 				raw, err := a.prompter().Input("Destination CIDRs (comma-separated, e.g. 0.0.0.0/0)", "0.0.0.0/0", func(raw string) error {
@@ -326,12 +551,39 @@ func (a *App) newWorkspaceNetworkEgressCmd() *cobra.Command {
 				}
 				destinations = splitDestinationCIDRs(raw)
 			}
+			var previous string
+			if len(params.Egresses) > 0 {
+				previous = params.Egresses[0].EgressID
+			}
 			params.Egresses = []kibotos.NetworkEgressRule{{EgressID: id, Destinations: destinations}}
+			if previous != "" && previous != id {
+				// A resolver that reached DNS through the old egress follows the new one.
+				params.Resolvers = slices.Clone(params.Resolvers)
+				for i, rule := range params.Resolvers {
+					if rule.Path.Type == "egress" && rule.Path.EgressID == previous {
+						params.Resolvers[i].Path.EgressID = id
+						note = fmt.Sprintf("Resolver %s now routes DNS through egress %s.", rule.ResolverID, id)
+					}
+				}
+			}
 			return nil
 		}
 		return edit, nil
 	})
 	return cmd
+}
+
+// networkZoneMismatch rejects an egress or resolver outside the workspace's zone.
+func networkZoneMismatch(kind, id, name, zone string, ws *kibotos.Workspace) error {
+	if ws.Zone == "" || zone == "" || zone == ws.Zone {
+		return nil
+	}
+	return &CLIError{
+		ExitCode: ExitUsage,
+		Code:     "zone_mismatch",
+		Message: fmt.Sprintf("%s %s is in zone %s, but workspace %s is in %s",
+			kind, resourceLabel(id, name), zone, resourceLabel(ws.ID, ws.Name), ws.Zone),
+	}
 }
 
 func splitDestinationCIDRs(raw string) []string {
@@ -366,6 +618,9 @@ func (a *App) newWorkspaceNetworkResolverCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&viaEgress, "via-egress", false, "Route DNS through the workspace's configured egress")
 	a.configureNetworkEdit(cmd, func(args []string) (workspaceNetworkEdit, error) {
 		edit := workspaceNetworkEdit{ref: firstArg(args), adding: !clear}
+		if isNetworkAddressArg(edit.ref) {
+			return edit, addressNotWorkspaceError(edit.ref)
+		}
 		if clear && (viaEgress || len(args) > 1) {
 			return edit, usageError("--clear cannot be combined with a resolver or --via-egress")
 		}
@@ -391,9 +646,19 @@ func (a *App) newWorkspaceNetworkResolverCmd() *cobra.Command {
 				}
 				route = kibotos.NetworkResolverPath{Type: "egress", EgressID: params.Egresses[0].EgressID}
 			}
-			id, _, err := a.resolveResolver(ctx, client, ref, "Select a resolver:")
+			id, item, err := a.resolveResolver(ctx, client, ref, ws.Zone, "Select a resolver:")
 			if err != nil {
 				return err
+			}
+			if ws.Zone != "" {
+				if item == nil {
+					if item, err = client.Resolvers.Get(ctx, id); err != nil {
+						return err
+					}
+				}
+				if err := networkZoneMismatch("resolver", item.ID, item.Name, item.Zone, ws); err != nil {
+					return err
+				}
 			}
 			params.Resolvers = []kibotos.NetworkResolverRule{{ResolverID: id, Path: route}}
 			return nil

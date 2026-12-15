@@ -36,8 +36,8 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
   Give the question a clear label, add a safe default where useful, and allow
   cancellation without applying a mutation.
 - Filter resource picker options by the operation's eligible states, zones, or
-  bindings. For example, exec uses available workspaces and attach uses
-  same-zone, available, unbound volumes. Give an empty picker a clear message.
+  bindings. For example, exec uses available workspaces, attach uses
+  same-zone, available, unbound volumes, and network egress and resolver pickers use the workspace zone. Give an empty picker a clear message.
 - Use `confirmDestructive` for destructive actions such as delete, revoke,
   file removal, force-stop, or clearing all bindings. Default to no.
   `--yes` skips confirmation. Non-interactive commands skip it automatically.

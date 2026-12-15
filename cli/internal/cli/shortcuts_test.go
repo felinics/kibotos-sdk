@@ -510,6 +510,145 @@ func TestShortcutNetworkEdits(t *testing.T) {
 		_, stderr := guidedResult(t, h, "2\n", ExitOK, "ws", "network", "allow", "192.0.2.1")
 		requireText(t, stderr, "Select a workspace to update network policy:")
 	})
+	t.Run("guided allow asks for addresses", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", current},
+			expectedRequest{"PUT", endpoint, mode + `,"allow":["203.0.113.0/24","192.0.2.1","10.0.0.0/8"]` + deny + egress + resolver + "}", shortcutStopped},
+		)
+		_, stderr := guidedResult(t, h, "192.0.2.1 10.0.0.0/8\n", ExitOK, "ws", "network", "allow", "wks_test")
+		requireText(t, stderr, "IP addresses or CIDRs to allow (space- or comma-separated):")
+	})
+	t.Run("guided deny accepts commas and reasks on invalid input", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", current},
+			expectedRequest{"PUT", endpoint, mode + allow + `,"deny":["198.51.100.2","192.0.2.1","192.0.2.2"]` + egress + resolver + "}", shortcutStopped},
+		)
+		_, stderr := guidedResult(t, h, "bogus\n192.0.2.1,192.0.2.2\n", ExitOK, "ws", "network", "deny", "wks_test")
+		requireText(t, stderr, "IP addresses or CIDRs to deny (space- or comma-separated):", "bogus")
+	})
+	t.Run("guided remove selects from existing entries", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","network":{"mode":"public_internet","allow":["203.0.113.0/24","192.0.2.9"]}}`},
+			expectedRequest{"PUT", endpoint, `{"mode":"public_internet","allow":["203.0.113.0/24"]}`, shortcutStopped},
+		)
+		_, stderr := guidedResult(t, h, "2\n", ExitOK, "ws", "network", "allow", "wks_test", "--remove")
+		requireText(t, stderr, "Select an address to remove from the allow list:", "192.0.2.9")
+	})
+	t.Run("guided remove with an empty list", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","network":{"mode":"public_internet"}}`})
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "network", "allow", "wks_test", "--remove")
+		requireText(t, stderr, "workspace dev (wks_test) has no allow entries")
+	})
+	t.Run("deny_all is checked before asking for addresses", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","network":{"mode":"deny_all"}}`})
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "network", "allow", "wks_test")
+		requireText(t, stderr, "cannot add network rules in deny_all mode")
+		rejectText(t, stderr, "IP addresses or CIDRs")
+	})
+	t.Run("workspace picker hides deny_all workspaces", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", `{"data":[{"id":"wks_closed","name":"closed","status":"available","network":{"mode":"deny_all"}},{"id":"wks_test","name":"dev","status":"available","network":{"mode":"public_internet"}}]}`},
+			expectedRequest{"GET", wave3Workspace, "", current},
+			expectedRequest{"PUT", endpoint, mode + `,"allow":["203.0.113.0/24","192.0.2.1"]` + deny + egress + resolver + "}", shortcutStopped},
+		)
+		_, stderr := guidedResult(t, h, "1\n", ExitOK, "ws", "network", "allow", "192.0.2.1")
+		requireText(t, stderr, "dev (wks_test)")
+		rejectText(t, stderr, "closed")
+	})
+	t.Run("no workspace in public_internet mode", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", workspaceListPath, "", `{"data":[{"id":"wks_closed","name":"closed","status":"available","network":{"mode":"deny_all"}}]}`})
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "network", "deny", "192.0.2.1")
+		requireText(t, stderr, "no workspaces in public_internet mode found",
+			"Switch one with `kibo ws network <workspace> --mode public_internet`.")
+	})
+	t.Run("egress picker is limited to the workspace zone", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","zone":"global-1","network":{"mode":"public_internet"}}`},
+			expectedRequest{"GET", "/v1/egresses?zone=global-1", "", `{"data":[{"id":"egr_new","name":"office","zone":"global-1"}]}`},
+			expectedRequest{"PUT", endpoint, `{"mode":"public_internet","egresses":[{"egress_id":"egr_new","destinations":["0.0.0.0/0"]}]}`, shortcutStopped},
+		)
+		guidedResult(t, h, "\n\n", ExitOK, "ws", "network", "use-egress", "wks_test")
+	})
+	t.Run("empty egress picker names the zone", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","zone":"global-1","network":{"mode":"public_internet"}}`},
+			expectedRequest{"GET", "/v1/egresses?zone=global-1", "", `{"data":[]}`},
+		)
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "network", "use-egress", "wks_test")
+		requireText(t, stderr, "no egresses found in zone global-1", "Create one with `kibo egress create --zone global-1`.")
+	})
+	t.Run("empty resolver picker names the zone", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","zone":"global-1","network":{"mode":"public_internet"}}`},
+			expectedRequest{"GET", "/v1/resolvers?zone=global-1", "", `{"data":[]}`},
+		)
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "network", "use-resolver", "wks_test")
+		requireText(t, stderr, "no resolvers found in zone global-1", "Create one with `kibo resolver create --zone global-1`.")
+	})
+	t.Run("egress from another zone is rejected by name and by ID", func(t *testing.T) {
+		const dev = `{"id":"wks_test","name":"dev","zone":"global-1","network":{"mode":"public_internet"}}`
+		const message = "egress office (egr_1) is in zone global-2, but workspace dev (wks_test) is in global-1"
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", dev},
+			expectedRequest{"GET", "/v1/egresses", "", `{"data":[{"id":"egr_1","name":"office","zone":"global-2"}]}`},
+		)
+		code, stdout, stderr := h.run("ws", "network", "use-egress", "wks_test", "office", "0.0.0.0/0", "--no-input")
+		if code != ExitUsage || stdout != "" {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		requireText(t, stderr, message)
+		h = wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", dev},
+			expectedRequest{"GET", "/v1/egresses/egr_1", "", `{"id":"egr_1","name":"office","zone":"global-2"}`},
+		)
+		code, _, stderr = h.run("ws", "network", "use-egress", "wks_test", "egr_1", "0.0.0.0/0", "--no-input")
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, stderr, message)
+	})
+	t.Run("resolver from another zone is rejected", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","zone":"global-1","network":{"mode":"public_internet"}}`},
+			expectedRequest{"GET", "/v1/resolvers/rsv_9", "", `{"id":"rsv_9","name":"dns","zone":"global-2"}`},
+		)
+		code, _, stderr := h.run("ws", "network", "use-resolver", "wks_test", "rsv_9", "--no-input")
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, stderr, "resolver dns (rsv_9) is in zone global-2, but workspace dev (wks_test) is in global-1")
+	})
+	t.Run("clearing the egress is blocked while a resolver uses it", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","network":{"mode":"public_internet",` +
+			`"egresses":[{"egress_id":"egr_1","destinations":["10.0.0.0/8"]}],` +
+			`"resolvers":[{"resolver_id":"rsv_1","path":{"type":"egress","egress_id":"egr_1"}}]}}`})
+		code, stdout, stderr := h.run("ws", "network", "use-egress", "wks_test", "--clear", "--json")
+		if code != ExitError || stdout != "" {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		requireText(t, stderr, `"code": "invalid_state"`, "resolver rsv_1 routes DNS through egress egr_1",
+			"Clear it first with `kibo ws network use-resolver wks_test --clear`, or route it directly with `kibo ws network use-resolver wks_test rsv_1`.")
+	})
+	t.Run("switching egress moves a resolver that used the old one", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","network":{"mode":"public_internet",` +
+				`"egresses":[{"egress_id":"egr_1","destinations":["10.0.0.0/8"]}],` +
+				`"resolvers":[{"resolver_id":"rsv_1","path":{"type":"egress","egress_id":"egr_1"}}]}}`},
+			expectedRequest{"PUT", endpoint, `{"mode":"public_internet","egresses":[{"egress_id":"egr_new","destinations":["10.0.0.0/8"]}],` +
+				`"resolvers":[{"resolver_id":"rsv_1","path":{"type":"egress","egress_id":"egr_new"}}]}`, shortcutStopped},
+		)
+		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "network", "use-egress", "wks_test", "egr_new", "10.0.0.0/8")
+		requireText(t, stderr, "Resolver rsv_1 now routes DNS through egress egr_new.")
+	})
+	t.Run("missing address in automation fails before auth", func(t *testing.T) {
+		h := wave3Harness(t)
+		h.env["KIBOTOS_API_KEY"] = ""
+		code, stdout, stderr := h.run("ws", "network", "allow", "wks_test", "--no-input")
+		if code != ExitUsage || stdout != "" {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		requireText(t, stderr, "Pass one or more IP addresses or CIDRs, for example 192.0.2.10 or 10.0.0.0/8.")
+	})
 	t.Run("legacy full policy supports a workspace named allow", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", workspaceListPath, "", `{"data":[{"id":"wks_test","name":"allow","status":"available"}]}`},
@@ -582,6 +721,7 @@ func TestShortcutValidationBeforeAuth(t *testing.T) {
 		{[]string{"ws", "create", "-t", "debian", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined"},
 		{[]string{"ws", "timeout", "wks_test", "--no-timeout", "--seconds", "1h"}, "--no-timeout cannot be combined"},
 		{[]string{"ws", "restart", "wks_test", "--no-wait", "--wait-timeout", "bogus"}, "--wait-timeout"},
+		{[]string{"ws", "network", "allow", "192.0.2.1"}, "Pass a workspace ID or name"},
 		{[]string{"ws", "pack", "add"}, "Pass a workspace ID or name"},
 		{[]string{"ws", "pack", "add", "wks_test"}, "Pass a Pack ID"},
 		{[]string{"ws", "packs", "remove", "wks_test"}, "Pass a Pack ID"},
