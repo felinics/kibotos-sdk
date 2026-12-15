@@ -152,6 +152,8 @@ func TestSuggestMountPath(t *testing.T) {
 		{"traversal falls back", nil, "../x", "/data"},
 		{"slash falls back", nil, "a/b", "/data"},
 		{"leading dot falls back", nil, ".hidden", "/data"},
+		{"non-ASCII letters fall back", nil, "数据", "/data"},
+		{"accented letters fall back", nil, "café", "/data"},
 		{"empty falls back", nil, "", "/data"},
 		{"data taken", bound("/data"), "", "/data-2"},
 		{"data and data-2 taken", bound("/data", "/data-2"), "my data", "/data-3"},

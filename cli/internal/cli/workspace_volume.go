@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/felinics/kibotos-sdk/cli/internal/output"
 	"github.com/felinics/kibotos-sdk/cli/internal/prompt"
@@ -443,7 +442,8 @@ func usableMountSegment(name string) bool {
 		return false
 	}
 	for _, r := range name {
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_' && r != '.' {
+		ascii := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !ascii && r != '-' && r != '_' && r != '.' {
 			return false
 		}
 	}
