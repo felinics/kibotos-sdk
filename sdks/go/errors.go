@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -155,8 +156,12 @@ func IsNotFound(err error) bool {
 }
 
 // IsRetryable reports whether err is marked retryable by the Kibotos API or
-// corresponds to a retryable HTTP status.
+// corresponds to a retryable HTTP status. A [WaitTimeoutError] is always retryable.
 func IsRetryable(err error) bool {
+	var wte *WaitTimeoutError
+	if errors.As(err, &wte) {
+		return true
+	}
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) {
 		return false
@@ -229,7 +234,12 @@ func IsPackUnavailable(err error) bool {
 }
 
 // HasCode reports whether err is an [APIError] whose code matches any of codes.
+// A [WaitTimeoutError] has the code "wait_timeout".
 func HasCode(err error, codes ...string) bool {
+	var wte *WaitTimeoutError
+	if errors.As(err, &wte) && slices.Contains(codes, wte.Code()) {
+		return true
+	}
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) {
 		return false

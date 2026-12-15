@@ -89,23 +89,43 @@ func ResourceFromError(err error) (*ResourceSnapshot, bool) {
 	return snapshotFromDetails(apiErr.Details)
 }
 
+// snapshotFromDetails is best-effort: id, status, zone and failure come from
+// the raw map, and the full Workspace or Volume is set only when it decodes.
 func snapshotFromDetails(details map[string]any) (*ResourceSnapshot, bool) {
 	if len(details) == 0 {
 		return nil, false
 	}
 	if raw, ok := details["workspace"].(map[string]any); ok {
+		snap := baseSnapshot(ResourceKindWorkspace, raw)
 		var ws Workspace
 		if remarshal(raw, &ws) {
-			return &ResourceSnapshot{Kind: ResourceKindWorkspace, ID: ws.ID, Status: string(ws.Status), Zone: ws.Zone, Failure: ws.Failure, Workspace: &ws}, true
+			snap.Workspace = &ws
 		}
+		return snap, true
 	}
 	if raw, ok := details["volume"].(map[string]any); ok {
+		snap := baseSnapshot(ResourceKindVolume, raw)
 		var vol Volume
 		if remarshal(raw, &vol) {
-			return &ResourceSnapshot{Kind: ResourceKindVolume, ID: vol.ID, Status: string(vol.Status), Zone: vol.Zone, Failure: vol.Failure, Volume: &vol}, true
+			snap.Volume = &vol
 		}
+		return snap, true
 	}
 	return nil, false
+}
+
+func baseSnapshot(kind ResourceKind, raw map[string]any) *ResourceSnapshot {
+	snap := &ResourceSnapshot{Kind: kind}
+	snap.ID, _ = raw["id"].(string)
+	snap.Status, _ = raw["status"].(string)
+	snap.Zone, _ = raw["zone"].(string)
+	if f, ok := raw["failure"].(map[string]any); ok {
+		var info FailureInfo
+		if remarshal(f, &info) {
+			snap.Failure = &info
+		}
+	}
+	return snap
 }
 
 func remarshal(in map[string]any, out any) bool {

@@ -272,6 +272,24 @@ func TestResourceFromError(t *testing.T) {
 		t.Fatalf("volume snapshot %+v ok=%v", snap, ok)
 	}
 
+	// One undecodable field drops the full model, not the snapshot basics.
+	badWs := mk(map[string]any{"workspace": map[string]any{
+		"id": "wks_2", "status": "failed", "zone": "global-1", "created_at": "",
+		"failure": map[string]any{"code": "resource_exhausted", "message": "full", "retryable": true},
+	}})
+	snap, ok = kibotos.ResourceFromError(badWs)
+	if !ok || snap.Kind != kibotos.ResourceKindWorkspace || snap.ID != "wks_2" || snap.Status != "failed" || snap.Zone != "global-1" || snap.Workspace != nil {
+		t.Fatalf("best-effort workspace snapshot %+v ok=%v", snap, ok)
+	}
+	if snap.Failure == nil || *snap.Failure != (kibotos.FailureInfo{Code: "resource_exhausted", Message: "full", Retryable: true}) {
+		t.Fatalf("best-effort failure %+v", snap.Failure)
+	}
+	badVol := mk(map[string]any{"volume": map[string]any{"id": "vol_2", "status": "lost", "zone": "global-1", "size_gib": "big", "failure": "oops"}})
+	snap, ok = kibotos.ResourceFromError(badVol)
+	if !ok || snap.Kind != kibotos.ResourceKindVolume || snap.ID != "vol_2" || snap.Status != "lost" || snap.Volume != nil || snap.Failure != nil {
+		t.Fatalf("best-effort volume snapshot %+v ok=%v", snap, ok)
+	}
+
 	if _, ok := kibotos.ResourceFromError(mk(nil)); ok {
 		t.Fatal("expected false without details")
 	}
@@ -311,5 +329,18 @@ func TestCodePredicates(t *testing.T) {
 	}
 	if !kibotos.HasCode(fmt.Errorf("w: %w", &kibotos.APIError{Code: "b"}), "a", "b") || kibotos.HasCode(errors.New("x"), "a") {
 		t.Fatal("HasCode")
+	}
+}
+
+func TestWaitTimeoutPredicatesWithoutCause(t *testing.T) {
+	// A server hang or caller deadline leaves Err nil; predicates still match.
+	wte := &kibotos.WaitTimeoutError{Kind: kibotos.ResourceKindWorkspace, ID: "wks_1", Statuses: []string{"available"}, Timeout: time.Second}
+	for _, err := range []error{wte, fmt.Errorf("wrap: %w", wte)} {
+		if !kibotos.IsRetryable(err) || !kibotos.HasCode(err, "wait_timeout") || !kibotos.HasCode(err, "x", "wait_timeout") || !kibotos.IsWaitTimeout(err) {
+			t.Fatalf("predicates failed for %v", err)
+		}
+		if kibotos.HasCode(err, "unexpected_status") {
+			t.Fatalf("HasCode matched another code for %v", err)
+		}
 	}
 }
