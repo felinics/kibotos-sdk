@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -79,13 +80,13 @@ func (a *App) networkUpdateMode(cmd *cobra.Command, configFlags ...string) (repl
 
 // promptNetworkRename asks for a new name. The bool is false when the answer
 // leaves the name as it is, which is not an error.
-func (a *App) promptNetworkRename(kind, current string) (kibotos.NetworkResourceUpdate, bool, error) {
+func (a *App) promptNetworkRename(kind, id, current string) (kibotos.NetworkResourceUpdate, bool, error) {
 	name, err := a.prompter().Input("New "+kind+" name", current, validateOptionalResourceName)
 	if err != nil {
 		return kibotos.NetworkResourceUpdate{}, false, err
 	}
 	if name == "" || name == current {
-		a.printer().Statusf("No changes")
+		a.printer().Statusf("No changes to %s %s.", kind, resourceLabel(id, current))
 		return kibotos.NetworkResourceUpdate{}, false, nil
 	}
 	return kibotos.NetworkResourceUpdate{Name: kibotos.Some(name)}, true, nil
@@ -186,7 +187,7 @@ func (a *App) newEgressCmd() *cobra.Command {
 			}
 			if rename {
 				var changed bool
-				body, changed, err = a.promptNetworkRename("egress", item.Name)
+				body, changed, err = a.promptNetworkRename("egress", id, item.Name)
 				if err != nil || !changed {
 					return err
 				}
@@ -275,116 +276,191 @@ func (a *App) renderEgress(e *kibotos.Egress) error {
 }
 
 type resolverFlags struct {
-	protocol, address, endpoint string
+	protocol, upstream string
 }
 
 func (f *resolverFlags) add(cmd *cobra.Command) {
 	flags := cmd.Flags()
-	flags.StringVar(&f.protocol, "protocol", "", "DNS protocol (udp, tcp, tls or https)")
-	flags.StringVar(&f.address, "address", "", "DNS upstream address for udp, tcp, or tls")
-	flags.StringVar(&f.endpoint, "url", "", "DNS-over-HTTPS endpoint")
+	flags.StringVar(&f.upstream, "upstream", "", "DNS upstream: an IP, host, host:port, or https:// URL")
+	flags.StringVar(&f.protocol, "protocol", "", "DNS protocol (udp, tcp, tls or https); inferred from --upstream when omitted")
 }
 
-func validateHTTPSURL(endpoint string) error {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-		return usageError("https requires --url with an HTTPS endpoint")
+const resolverUpstreamInvalid = "enter an IP address, host, host:port, or https:// URL"
+
+func errResolverUpstream() error { return usageError(resolverUpstreamInvalid) }
+
+// validateDNSAddress accepts an IP or hostname with an optional port (1-65535).
+// An IPv6 address with a port must be bracketed; a bare IPv6 address has no port.
+func validateDNSAddress(raw string) error {
+	host, port := strings.TrimSpace(raw), ""
+	switch {
+	case host == "" || strings.ContainsAny(host, " \t/@?#\\") || strings.Contains(host, "://"):
+		return errResolverUpstream()
+	case strings.HasPrefix(host, "["):
+		end := strings.Index(host, "]")
+		if end < 0 {
+			return errResolverUpstream()
+		}
+		rest := host[end+1:]
+		host = host[1:end]
+		if addr, err := netip.ParseAddr(host); err != nil || !addr.Is6() {
+			return errResolverUpstream()
+		}
+		if rest != "" {
+			if !strings.HasPrefix(rest, ":") {
+				return errResolverUpstream()
+			}
+			port = rest[1:]
+			if err := validateDNSPort(port); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return nil
+	}
+	if i := strings.LastIndex(host, ":"); i >= 0 {
+		host, port = host[:i], host[i+1:]
+		if err := validateDNSPort(port); err != nil {
+			return err
+		}
+	}
+	if !validDNSHostname(host) {
+		return errResolverUpstream()
 	}
 	return nil
 }
 
+func validateDNSPort(port string) error {
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 || port != strconv.Itoa(n) {
+		return errResolverUpstream()
+	}
+	return nil
+}
+
+func validDNSHostname(host string) bool {
+	host = strings.TrimSuffix(host, ".")
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// parseResolverUpstream builds a resolver config from one upstream. An empty
+// protocol is inferred: https:// URLs use https, anything else uses udp.
+func parseResolverUpstream(raw string, protocol kibotos.ResolverProtocol) (kibotos.ReplaceResolverRequest, error) {
+	raw = strings.TrimSpace(raw)
+	req := kibotos.ReplaceResolverRequest{}
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			return req, errResolverUpstream()
+		}
+		if protocol != "" && protocol != kibotos.ResolverProtocolHTTPS {
+			return req, usageError("--protocol %s needs a host or host:port upstream, not a URL", protocol)
+		}
+		req.Protocol, req.HTTPS = kibotos.ResolverProtocolHTTPS, &kibotos.ResolverHTTPS{URL: raw}
+		return req, nil
+	}
+	if protocol == kibotos.ResolverProtocolHTTPS && raw != "" {
+		return req, usageError("--protocol https needs an https:// URL")
+	}
+	if err := validateDNSAddress(raw); err != nil {
+		return req, err
+	}
+	if protocol == "" {
+		protocol = kibotos.ResolverProtocolUDP
+	}
+	address := &kibotos.ResolverAddress{Address: raw}
+	req.Protocol = protocol
+	switch protocol {
+	case kibotos.ResolverProtocolUDP:
+		req.UDP = address
+	case kibotos.ResolverProtocolTCP:
+		req.TCP = address
+	case kibotos.ResolverProtocolTLS:
+		req.TLS = address
+	default:
+		return req, usageError("--protocol must be udp, tcp, tls or https")
+	}
+	return req, nil
+}
+
+// mergeResolverConfig applies update flags to the current resolver. A new
+// host-style upstream keeps a current tcp or tls protocol; a new protocol keeps
+// the current address. Passing both replaces the config.
+func mergeResolverConfig(current *kibotos.Resolver, upstream string, protocol kibotos.ResolverProtocol, upstreamSet, protocolSet bool) (kibotos.ReplaceResolverRequest, error) {
+	switch {
+	case upstreamSet && protocolSet:
+		return parseResolverUpstream(upstream, protocol)
+	case upstreamSet:
+		req, err := parseResolverUpstream(upstream, "")
+		if err != nil {
+			return req, err
+		}
+		if req.Protocol == kibotos.ResolverProtocolUDP && (current.Protocol == kibotos.ResolverProtocolTCP || current.Protocol == kibotos.ResolverProtocolTLS) {
+			return parseResolverUpstream(upstream, current.Protocol)
+		}
+		return req, nil
+	case protocolSet:
+		return parseResolverUpstream(resolverUpstream(*current), protocol)
+	}
+	return kibotos.ReplaceResolverRequest{}, missingFlagError("--upstream", resolverUpstreamHint)
+}
+
+const resolverUpstreamHint = "Pass --upstream <host[:port]> for udp (add --protocol tcp or tls), or --upstream <https://endpoint> for DNS-over-HTTPS."
+
+// validate checks the flags before auth. Both values given must agree; a single
+// value only needs to be well formed, since the rest comes from the resolver.
 func (f resolverFlags) validate(cmd *cobra.Command) error {
+	protocol := kibotos.ResolverProtocol(f.protocol)
 	if cmd.Flags().Changed("protocol") {
-		switch f.protocol {
+		switch protocol {
 		case "udp", "tcp", "tls", "https":
 		default:
 			return usageError("--protocol must be udp, tcp, tls or https")
 		}
 	}
-	if cmd.Flags().Changed("url") {
-		if err := validateHTTPSURL(f.endpoint); err != nil {
+	if cmd.Flags().Changed("upstream") {
+		if _, err := parseResolverUpstream(f.upstream, protocol); err != nil {
 			return err
 		}
-		if f.protocol != "" && f.protocol != "https" {
-			return usageError("--url requires --protocol https")
-		}
-	}
-	if err := validateNonEmptyFlag(cmd, "address", f.address); err != nil {
-		return err
-	}
-	if f.address != "" && (f.endpoint != "" || f.protocol == "https") {
-		return usageError("--address is only valid for udp, tcp or tls; use --url for https")
 	}
 	return nil
 }
 
 func (f resolverFlags) config() (kibotos.ReplaceResolverRequest, error) {
-	config := kibotos.ReplaceResolverRequest{Protocol: kibotos.ResolverProtocol(f.protocol)}
-	switch config.Protocol {
-	case kibotos.ResolverProtocolHTTPS:
-		if f.endpoint == "" {
-			return config, missingFlagError("--url", "Pass --url <https://endpoint> for DNS-over-HTTPS.")
-		}
-		if f.address != "" {
-			return config, usageError("https requires --url without --address")
-		}
-		config.HTTPS = &kibotos.ResolverHTTPS{URL: f.endpoint}
-	case kibotos.ResolverProtocolUDP, kibotos.ResolverProtocolTCP, kibotos.ResolverProtocolTLS:
-		if f.address == "" {
-			return config, missingFlagError("--address", "Pass --address <host[:port]> for udp, tcp, or tls.")
-		}
-		if f.endpoint != "" {
-			return config, usageError("%s requires --address without --url", f.protocol)
-		}
-		address := &kibotos.ResolverAddress{Address: f.address}
-		switch config.Protocol {
-		case kibotos.ResolverProtocolUDP:
-			config.UDP = address
-		case kibotos.ResolverProtocolTCP:
-			config.TCP = address
-		case kibotos.ResolverProtocolTLS:
-			config.TLS = address
-		}
-	default:
-		return config, missingFlagError("--protocol", "Pass --protocol udp, tcp, tls or https.")
+	if strings.TrimSpace(f.upstream) == "" {
+		return kibotos.ReplaceResolverRequest{}, missingFlagError("--upstream", resolverUpstreamHint)
 	}
-	return config, nil
+	return parseResolverUpstream(f.upstream, kibotos.ResolverProtocol(f.protocol))
 }
 
+// promptResolverConfig asks for the upstream when it is missing and reports
+// whether it asked.
 func (a *App) promptResolverConfig(f *resolverFlags) (bool, error) {
-	if f.protocol == "" && f.endpoint != "" {
-		f.protocol = "https"
+	if f.upstream != "" {
+		return false, nil
 	}
-	prompted := false
-	if f.protocol == "" {
-		options := []prompt.Option{
-			{Value: "udp", Label: "udp", Description: "Standard UDP DNS"},
-			{Value: "tcp", Label: "tcp", Description: "TCP DNS"},
-			{Value: "tls", Label: "tls", Description: "DNS-over-TLS"},
-			{Value: "https", Label: "https", Description: "DNS-over-HTTPS"},
-		}
-		if f.address != "" {
-			options = options[:3]
-		}
-		choice, err := a.prompter().Select("DNS protocol:", "Protocol", options, 0)
-		if err != nil {
-			return true, err
-		}
-		f.protocol = choice.Value
-		prompted = true
-	}
-	if f.protocol == "https" {
-		if f.endpoint == "" {
-			var err error
-			f.endpoint, err = a.prompter().Input("DNS-over-HTTPS URL (https://...)", "", validateHTTPSURL)
-			return true, err
-		}
-	} else if f.address == "" {
-		var err error
-		f.address, err = a.prompter().Input("DNS upstream address (host or host:port)", "", validateNonEmpty)
-		return true, err
-	}
-	return prompted, nil
+	protocol := kibotos.ResolverProtocol(f.protocol)
+	upstream, err := a.prompter().Input("DNS upstream (IP, host:port, or https:// URL)", "", func(raw string) error {
+		_, err := parseResolverUpstream(raw, protocol)
+		return err
+	})
+	f.upstream = upstream
+	return true, err
 }
 
 func (a *App) newResolverCmd() *cobra.Command {
@@ -436,41 +512,47 @@ func (a *App) newResolverCmd() *cobra.Command {
 	update := &cobra.Command{Use: "update [id-or-name]", Short: "Update metadata or replace the DNS upstream", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, ref := cmd.Context(), firstArg(args)
-			replace, rename, err := a.networkUpdateMode(cmd, "protocol", "address", "url")
+			replace, rename, err := a.networkUpdateMode(cmd, "protocol", "upstream")
 			if err != nil {
 				return err
 			}
 			var body kibotos.NetworkResourceUpdate
-			var replacement kibotos.ReplaceResolverRequest
 			if replace {
 				if err := updateFlags.validate(cmd); err != nil {
 					return err
 				}
-				replacement, err = updateFlags.config()
 			} else {
 				body, err = updateMeta.update(cmd)
-			}
-			if err != nil {
-				return err
+				if err != nil {
+					return err
+				}
 			}
 			client, id, item, err := resolveNetworkTarget(a, ctx, ref, "resolver", a.resolveResolverAnyZone)
 			if err != nil {
 				return err
 			}
-			if rename {
+			upstreamSet, protocolSet := cmd.Flags().Changed("upstream"), cmd.Flags().Changed("protocol")
+			if rename || (replace && !(upstreamSet && protocolSet)) {
 				if item == nil {
 					item, err = client.Resolvers.Get(ctx, id)
 					if err != nil {
 						return err
 					}
 				}
+			}
+			if rename {
 				var changed bool
-				body, changed, err = a.promptNetworkRename("resolver", item.Name)
+				body, changed, err = a.promptNetworkRename("resolver", id, item.Name)
 				if err != nil || !changed {
 					return err
 				}
 			}
 			if replace {
+				var replacement kibotos.ReplaceResolverRequest
+				replacement, err = mergeResolverConfig(item, updateFlags.upstream, kibotos.ResolverProtocol(updateFlags.protocol), upstreamSet, protocolSet)
+				if err != nil {
+					return err
+				}
 				item, err = client.Resolvers.Replace(ctx, id, replacement)
 			} else {
 				item, err = client.Resolvers.Update(ctx, id, body)
@@ -590,7 +672,11 @@ func networkDeleteCmd[T any](a *App, kind string, resolve networkResourceResolve
 			if p.IsJSON() {
 				return p.JSON(map[string]any{"id": id, "deleted": true})
 			}
-			return p.ID(id)
+			if p.IsQuiet() {
+				return p.ID(id)
+			}
+			_, _ = fmt.Fprintf(p.Out, "Deleted %s %s.\n", kind, label)
+			return nil
 		}}
 }
 

@@ -319,3 +319,135 @@ func TestGuidedRevisionDeleteAvoidsDefault(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestResolverProtocolInference(t *testing.T) {
+	const udp = `{"id":"rsv_test","zone":"global-1","protocol":"udp","udp":{"address":"10.0.0.53"}}`
+	const tls = `{"id":"rsv_tls","zone":"global-1","protocol":"tls","tls":{"address":"dns.example:853"}}`
+	const doh = `{"id":"rsv_doh","zone":"global-1","protocol":"https","https":{"url":"https://dns.example/dns-query"}}`
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		requests []expectedRequest
+	}{
+		{"https from URL", []string{"resolver", "create", "--upstream", "https://dns.example/dns-query"},
+			[]expectedRequest{{"POST", "/v1/resolvers", `{"protocol":"https","https":{"url":"https://dns.example/dns-query"}}`, doh}}},
+		{"udp from host", []string{"resolver", "create", "--upstream", "10.0.0.53"},
+			[]expectedRequest{{"POST", "/v1/resolvers", `{"protocol":"udp","udp":{"address":"10.0.0.53"}}`, udp}}},
+		{"udp from host and port", []string{"resolver", "create", "--upstream", "dns.example:5353"},
+			[]expectedRequest{{"POST", "/v1/resolvers", `{"protocol":"udp","udp":{"address":"dns.example:5353"}}`, udp}}},
+		{"tls explicit", []string{"resolver", "create", "--upstream", "dns.example:853", "--protocol", "tls"},
+			[]expectedRequest{{"POST", "/v1/resolvers", `{"protocol":"tls","tls":{"address":"dns.example:853"}}`, tls}}},
+		{"tcp explicit", []string{"resolver", "create", "--upstream", "dns.example", "--protocol", "tcp"},
+			[]expectedRequest{{"POST", "/v1/resolvers", `{"protocol":"tcp","tcp":{"address":"dns.example"}}`, udp}}},
+		{"update keeps tls", []string{"resolver", "update", "rsv_tls", "--upstream", "new.example"},
+			[]expectedRequest{{"GET", "/v1/resolvers/rsv_tls", "", tls}, {"PUT", "/v1/resolvers/rsv_tls", `{"protocol":"tls","tls":{"address":"new.example"}}`, tls}}},
+		{"update udp to https", []string{"resolver", "update", "rsv_test", "--upstream", "https://dns.example/dns-query"},
+			[]expectedRequest{{"GET", "/v1/resolvers/rsv_test", "", udp}, {"PUT", "/v1/resolvers/rsv_test", `{"protocol":"https","https":{"url":"https://dns.example/dns-query"}}`, doh}}},
+		{"update https to host", []string{"resolver", "update", "rsv_doh", "--upstream", "10.0.0.53"},
+			[]expectedRequest{{"GET", "/v1/resolvers/rsv_doh", "", doh}, {"PUT", "/v1/resolvers/rsv_doh", `{"protocol":"udp","udp":{"address":"10.0.0.53"}}`, udp}}},
+		{"update protocol keeps address", []string{"resolver", "update", "rsv_test", "--protocol", "tcp"},
+			[]expectedRequest{{"GET", "/v1/resolvers/rsv_test", "", udp}, {"PUT", "/v1/resolvers/rsv_test", `{"protocol":"tcp","tcp":{"address":"10.0.0.53"}}`, udp}}},
+		{"update both replaces", []string{"resolver", "update", "rsv_tls", "--upstream", "10.0.0.53", "--protocol", "udp"},
+			[]expectedRequest{{"PUT", "/v1/resolvers/rsv_tls", `{"protocol":"udp","udp":{"address":"10.0.0.53"}}`, udp}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := wave3Harness(t, tc.requests...)
+			expectSuccess(t, h, append([]string{"--no-input", "--json"}, tc.args...)...)
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		msg  string
+	}{
+		{"URL with tls", []string{"resolver", "create", "--upstream", "https://dns.example/q", "--protocol", "tls"}, "--protocol tls needs a host or host:port upstream, not a URL"},
+		{"URL with udp", []string{"resolver", "create", "--upstream", "https://dns.example/q", "--protocol", "udp"}, "--protocol udp needs a host or host:port upstream, not a URL"},
+		{"host with https", []string{"resolver", "create", "--upstream", "dns.example", "--protocol", "https"}, "--protocol https needs an https:// URL"},
+		{"http URL", []string{"resolver", "create", "--upstream", "http://dns.example"}, "enter an IP address, host, host:port, or https:// URL"},
+		{"other scheme", []string{"resolver", "create", "--upstream", "ftp://dns.example"}, "enter an IP address, host, host:port, or https:// URL"},
+		{"empty upstream", []string{"resolver", "create", "--upstream", ""}, "enter an IP address, host, host:port, or https:// URL"},
+		{"bad port", []string{"resolver", "create", "--upstream", "dns.example:70000"}, "enter an IP address, host, host:port, or https:// URL"},
+		{"removed address flag", []string{"resolver", "create", "--address", "dns.example"}, "unknown flag"},
+		{"removed url flag", []string{"resolver", "create", "--url", "https://dns.example"}, "unknown flag"},
+		{"update empty upstream", []string{"resolver", "update", "rsv_test", "--upstream", ""}, "enter an IP address, host, host:port, or https:// URL"},
+		{"update both conflict", []string{"resolver", "update", "rsv_test", "--upstream", "dns.example", "--protocol", "https"}, "--protocol https needs an https:// URL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := wave3Harness(t)
+			h.env["KIBOTOS_API_KEY"] = ""
+			stdout, stderr := guidedResult(t, h, "", ExitUsage, append([]string{"--no-input"}, tc.args...)...)
+			if stdout != "" {
+				t.Errorf("stdout = %q", stdout)
+			}
+			requireText(t, stderr, tc.msg)
+		})
+	}
+
+	t.Run("missing upstream", func(t *testing.T) {
+		h := wave3Harness(t)
+		h.env["KIBOTOS_API_KEY"] = ""
+		_, stderr := guidedResult(t, h, "", ExitUsage, "--no-input", "resolver", "create", "--protocol", "tls")
+		requireText(t, stderr, "--upstream is required", "Pass --upstream <host[:port]> for udp (add --protocol tcp or tls), or --upstream <https://endpoint> for DNS-over-HTTPS.")
+	})
+	t.Run("update protocol incompatible with current URL", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", "/v1/resolvers/rsv_doh", "", doh})
+		_, stderr := guidedResult(t, h, "", ExitUsage, "--no-input", "resolver", "update", "rsv_doh", "--protocol", "tls")
+		requireText(t, stderr, "--protocol tls needs a host or host:port upstream, not a URL")
+	})
+	t.Run("prompt rejects invalid then accepts", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"POST", "/v1/resolvers", `{"protocol":"udp","udp":{"address":"10.0.0.53"}}`, udp})
+		_, stderr := guidedResult(t, h, "http://x\n10.0.0.53\n\n", ExitOK, "resolver", "create")
+		requireText(t, stderr, "enter an IP address, host, host:port, or https:// URL")
+	})
+}
+
+func TestParseResolverUpstreamAndValidateDNSAddress(t *testing.T) {
+	for _, ok := range []string{"10.0.0.53", "10.0.0.53:53", "dns.example", "dns.example:853", "2001:db8::1", "[2001:db8::1]:53", "[2001:db8::1]", "localhost", "dns-1.example.com:65535"} {
+		if err := validateDNSAddress(ok); err != nil {
+			t.Errorf("validateDNSAddress(%q) = %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", " ", "dns.example:0", "dns.example:65536", "dns.example:", "2001:db8::zz", "[2001:db8::1", "[dns.example]:53", "dns example", "dns.example/path", "-bad.example", "https://dns.example"} {
+		if err := validateDNSAddress(bad); err == nil {
+			t.Errorf("validateDNSAddress(%q) accepted", bad)
+		}
+	}
+	got, err := parseResolverUpstream("https://dns.example/dns-query", "")
+	if err != nil || got.Protocol != kibotos.ResolverProtocolHTTPS || got.HTTPS == nil || got.HTTPS.URL != "https://dns.example/dns-query" {
+		t.Errorf("https: %+v %v", got, err)
+	}
+	if _, err := parseResolverUpstream("https://user@dns.example", ""); err == nil {
+		t.Error("userinfo accepted")
+	}
+}
+
+func TestNetworkRenameAndDeleteOutput(t *testing.T) {
+	const egress = `{"id":"egr_test","name":"proxy","zone":"global-1","protocol":"socks5","socks5":{"address":"proxy:1080"}}`
+	const resolver = `{"id":"rsv_test","name":"internal","zone":"global-1","protocol":"udp","udp":{"address":"10.0.0.53"}}`
+	h := wave3Harness(t, expectedRequest{"GET", "/v1/resolvers/rsv_test", "", resolver})
+	stdout, stderr := guidedResult(t, h, "\n", ExitOK, "resolver", "update", "rsv_test")
+	if stdout != "" {
+		t.Errorf("stdout = %q", stdout)
+	}
+	requireText(t, stderr, "No changes to resolver internal (rsv_test).")
+
+	h = wave3Harness(t, expectedRequest{"GET", "/v1/egresses", "", `{"data":[` + egress + `]}`}, expectedRequest{"DELETE", "/v1/egresses/egr_test", "", ""})
+	stdout, _ = guidedResult(t, h, "\ny\n", ExitOK, "egress", "delete")
+	if stdout != "Deleted egress proxy (egr_test).\n" {
+		t.Errorf("delete stdout = %q", stdout)
+	}
+	h = wave3Harness(t, expectedRequest{"GET", "/v1/resolvers", "", `{"data":[` + resolver + `]}`}, expectedRequest{"DELETE", "/v1/resolvers/rsv_test", "", ""})
+	stdout, _ = guidedResult(t, h, "\ny\n", ExitOK, "resolver", "delete")
+	if stdout != "Deleted resolver internal (rsv_test).\n" {
+		t.Errorf("delete stdout = %q", stdout)
+	}
+	h = wave3Harness(t, expectedRequest{"DELETE", "/v1/resolvers/rsv_test", "", ""})
+	if out := expectSuccess(t, h, "resolver", "delete", "rsv_test", "--yes", "-q"); out != "rsv_test\n" {
+		t.Errorf("quiet delete stdout = %q", out)
+	}
+	h = wave3Harness(t, expectedRequest{"DELETE", "/v1/resolvers/rsv_test", "", ""})
+	if out := expectSuccess(t, h, "resolver", "delete", "rsv_test", "--yes", "--json"); !strings.Contains(out, `"deleted": true`) {
+		t.Errorf("json delete stdout = %q", out)
+	}
+}

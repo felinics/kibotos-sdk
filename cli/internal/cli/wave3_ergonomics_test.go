@@ -337,21 +337,21 @@ func TestWave3GuidedNetworkResources(t *testing.T) {
 			[]string{"Select an egress:", "New egress name [proxy]:"}},
 		{"egress unchanged", "\n", []string{"egress", "update", "egr_test"}, ExitOK,
 			[]expectedRequest{{"GET", "/v1/egresses/egr_test", "", egress}},
-			[]string{"New egress name [proxy]:", "No changes"}},
+			[]string{"New egress name [proxy]:", "No changes to egress proxy (egr_test)."}},
 		{"egress delete confirmed", "\ny\n", []string{"egress", "delete"}, ExitOK,
 			[]expectedRequest{{"GET", "/v1/egresses", "", `{"data":[` + egress + `]}`}, {"DELETE", "/v1/egresses/egr_test", "", ""}},
 			[]string{"Select an egress:", "Delete egress proxy (egr_test)? [y/N]:"}},
-		{"resolver create udp", "\n10.0.0.53\ninternal\n", []string{"resolver", "create"}, ExitOK,
+		{"resolver create udp", "10.0.0.53\ninternal\n", []string{"resolver", "create"}, ExitOK,
 			[]expectedRequest{{"POST", "/v1/resolvers", `{"name":"internal","protocol":"udp","udp":{"address":"10.0.0.53"}}`, resolver}},
-			[]string{"DNS protocol:", "Standard UDP DNS", "DNS upstream address (host or host:port):", "Name (optional):"}},
-		{"resolver create https", "4\nhttps://dns.example/dns-query\n\n", []string{"resolver", "create"}, ExitOK,
+			[]string{"DNS upstream (IP, host:port, or https:// URL):", "Name (optional):"}},
+		{"resolver create https", "https://dns.example/dns-query\n\n", []string{"resolver", "create"}, ExitOK,
 			[]expectedRequest{{"POST", "/v1/resolvers", `{"protocol":"https","https":{"url":"https://dns.example/dns-query"}}`, resolver}},
-			[]string{"DNS protocol:", "DNS-over-HTTPS URL (https://...):", "Name (optional):"}},
-		{"resolver explicit flags", "", []string{"resolver", "create", "--protocol", "tls", "--address", "dns.example", "--name", "TLS DNS"}, ExitOK,
+			[]string{"DNS upstream (IP, host:port, or https:// URL):", "Name (optional):"}},
+		{"resolver explicit flags", "", []string{"resolver", "create", "--protocol", "tls", "--upstream", "dns.example", "--name", "TLS DNS"}, ExitOK,
 			[]expectedRequest{{"POST", "/v1/resolvers", `{"name":"TLS DNS","protocol":"tls","tls":{"address":"dns.example"}}`, resolver}}, nil},
-		{"resolver explicit upstream without name", "", []string{"resolver", "create", "--protocol", "udp", "--address", "10.0.0.53:53"}, ExitOK,
+		{"resolver explicit upstream without name", "", []string{"resolver", "create", "--protocol", "udp", "--upstream", "10.0.0.53:53"}, ExitOK,
 			[]expectedRequest{{"POST", "/v1/resolvers", `{"protocol":"udp","udp":{"address":"10.0.0.53:53"}}`, resolver}}, nil},
-		{"resolver URL implies HTTPS", "", []string{"resolver", "create", "--url", "https://dns.example/dns-query"}, ExitOK,
+		{"resolver URL implies HTTPS", "", []string{"resolver", "create", "--upstream", "https://dns.example/dns-query"}, ExitOK,
 			[]expectedRequest{{"POST", "/v1/resolvers", `{"protocol":"https","https":{"url":"https://dns.example/dns-query"}}`, resolver}}, nil},
 		{"resolver get", "\n", []string{"resolver", "get"}, ExitOK,
 			[]expectedRequest{{"GET", "/v1/resolvers", "", `{"data":[` + resolver + `]}`}, {"GET", "/v1/resolvers/rsv_test", "", resolver}},
@@ -370,7 +370,7 @@ func TestWave3GuidedNetworkResources(t *testing.T) {
 			h := wave3Harness(t, tc.requests...)
 			_, errOut := guidedResult(t, h, tc.input, tc.status, tc.args...)
 			requireText(t, errOut, tc.prompts...)
-			rejectText(t, errOut, "Zone:", "Label:", "Password:", "Username:", "TLS server name:", "CA certificate:", "UDP enabled:")
+			rejectText(t, errOut, "DNS protocol:", "Zone:", "Label:", "Password:", "Username:", "TLS server name:", "CA certificate:", "UDP enabled:")
 			if tc.prompts == nil && errOut != "" {
 				t.Errorf("explicit invocation prompted: %q", errOut)
 			}
@@ -718,8 +718,8 @@ func TestWave3ValidateExplicitFlagsBeforeAuthAndPrompts(t *testing.T) {
 		{"tunnel", "--unix-path", "relative.sock"}, {"tunnel", "--listen", "missing-port"},
 		{"egress", "create", "--address", "proxy:0"}, {"egress", "create", "--password", "a", "--password-env", "TEST"},
 		{"egress", "update", "--address", "proxy:1080", "--name", "x"},
-		{"resolver", "create", "--protocol", "unknown"}, {"resolver", "create", "--url", "http://dns.example"},
-		{"resolver", "create", "--protocol", "https", "--address", "dns.example"},
+		{"resolver", "create", "--protocol", "unknown"}, {"resolver", "create", "--upstream", "http://dns.example"},
+		{"resolver", "create", "--protocol", "https", "--upstream", "dns.example"},
 		{"resolver", "update", "--protocol", "tcp", "--label", "team=dev"},
 		{"ws", "resize", "--vcpus", "0"}, {"ws", "resize", "--disk", "-1"},
 		{"ws", "metrics", "--end", "invalid"}, {"ws", "metrics", "--start", "2026-11-28T00:00:00Z", "--end", "2026-11-27T00:00:00Z"},

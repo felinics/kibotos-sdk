@@ -159,7 +159,7 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | `kibo template register` / `revision register` | Enter the missing image registration inputs. Revision registration can pick an organization template |
 | `kibo pack get` | Pick a Pack by ID |
 | `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address, a WireGuard `--wireguard-config` file, or an `ss://` URI; the protocol is inferred from the flags. Updates merge with the current configuration, so only secrets must be passed again. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
-| `kibo resolver create` / `get` / `update` / `delete` | Create with a protocol, upstream, and optional name. For other actions, pick the resolver. Flagless updates prompt for a name and deletion asks for confirmation |
+| `kibo resolver create` / `get` / `update` / `delete` | Create with one upstream (an IP, host:port, or https:// URL; the protocol is inferred, or pass `--protocol tcp` or `tls`) and an optional name. For other actions, pick the resolver. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo ws resize` | Pick a running, stopped, or failed workspace. Enter resource changes (units such as `4Gi`; a bare integer is MiB) or keep current values. An unchanged result prints a notice and applies nothing |
 | `kibo ws volume set` / `kibo ws volume attach` / `kibo ws volume detach` | Pick an eligible workspace. Clearing bindings asks for confirmation (default No). Attach offers same-zone available volumes and asks for a mount path when required |
 | `kibo ws pack add` / `remove` / `set` | Pick a workspace and a Pack, or edit the ordered list for `set` (the current list is the default, `none` clears it with a default-No confirmation) |
@@ -230,10 +230,10 @@ kibo egress update egr_123 --password-env PROXY_PASSWORD --no-input --json
 kibo egress list --no-input --json
 kibo egress get egr_123 --no-input --json
 kibo egress update egr_123 --name proxy-east --no-input --json
-kibo resolver create --name dns --protocol udp --address 10.0.0.53:53 --no-input --json
+kibo resolver create --name dns --upstream 10.0.0.53:53 --no-input --json
 kibo resolver list --no-input --json
 kibo resolver get rsv_123 --no-input --json
-kibo resolver update rsv_123 --protocol https --url https://dns.example/dns-query --no-input --json
+kibo resolver update rsv_123 --upstream https://dns.example/dns-query --no-input --json
 kibo ws network wks_123 --mode public_internet \
   --egress egr_123=10.0.0.0/8 --resolver rsv_123=egr_123 --no-input --json
 kibo ws network allow wks_123 203.0.113.0/24 --no-input --json

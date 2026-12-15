@@ -294,9 +294,9 @@ func TestWave3CLICatalog(t *testing.T) {
 	expectSuccess(t, h, "egress", "delete", "egr_test", "--json")
 	expectSuccess(t, h, "resolver", "list", "--json")
 	expectSuccess(t, h, "resolver", "get", "rsv_test", "--json")
-	expectSuccess(t, h, "resolver", "create", "--protocol", "udp", "--address", "10.0.0.53", "--json")
+	expectSuccess(t, h, "resolver", "create", "--protocol", "udp", "--upstream", "10.0.0.53", "--json")
 	expectSuccess(t, h, "resolver", "update", "rsv_test", "--unset-label", "old", "--json")
-	expectSuccess(t, h, "resolver", "update", "rsv_test", "--protocol", "https", "--url", "https://dns.example/dns-query", "--json")
+	expectSuccess(t, h, "resolver", "update", "rsv_test", "--protocol", "https", "--upstream", "https://dns.example/dns-query", "--json")
 	expectSuccess(t, h, "resolver", "delete", "rsv_test", "--json")
 }
 
@@ -315,7 +315,7 @@ func TestWave3CLIUsageErrors(t *testing.T) {
 		{"ws", "metrics", "wks_test", "--start", "invalid"},
 		{"ws", "network", "wks_test", "--mode", "public_internet", "--resolver", "rsv_1=other"},
 		{"egress", "update", "egr_1", "--name", "name", "--address", "proxy:1080"},
-		{"resolver", "create", "--protocol", "https", "--url", "http://dns.example"},
+		{"resolver", "create", "--protocol", "https", "--upstream", "http://dns.example"},
 		{"tunnel", "wks_test", "8080", "--unix-path", "/run/app.sock"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {

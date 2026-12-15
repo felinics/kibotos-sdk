@@ -21,7 +21,7 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
   target, and an essential port, address, protocol, command, path, or mount.
   A short optional name is appropriate in an existing guided creation flow.
 - Some operations need multiple essential values. File move and upload can ask for
-  two paths. Resolver creation may ask for protocol, upstream, and optional name.
+  two paths. Resolver creation asks for one upstream (an IP, host:port, or https:// URL; the protocol is inferred) and an optional name.
   Guided resize asks for three current resource values after choosing the workspace.
   Resource flags and prompts accept units such as `4Gi` and `512Mi`, and a bare
   integer means MiB; the volume size flag keeps GiB.
