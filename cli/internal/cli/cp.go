@@ -128,7 +128,6 @@ func (a *App) copyDownload(cmd *cobra.Command, plan copyPlan, user string) error
 	if local == "-" && a.printer().IsJSON() {
 		return usageErrorWithHint("Pass a local destination file to use --json.", "cp cannot combine JSON output with a stdout download")
 	}
-	lone := local == "" && strings.TrimSpace(plan.Ref) == ""
 	if strings.TrimSpace(remote) == "" {
 		if !a.isInteractive() {
 			return usageErrorWithHint(copyExample, "remote path is required")
@@ -136,7 +135,7 @@ func (a *App) copyDownload(cmd *cobra.Command, plan copyPlan, user string) error
 	} else if err := a.checkDownloadTarget(&local, remote); err != nil {
 		return err
 	}
-	client, id, err := a.copyWorkspace(cmd.Context(), plan.Ref, lone)
+	client, id, err := a.copyWorkspace(cmd.Context(), plan.Ref, false)
 	if err != nil {
 		return err
 	}

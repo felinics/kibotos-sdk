@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -79,7 +80,7 @@ func TestFilesLocalPathsBeforeAuth(t *testing.T) {
 				if flag == "--no-input" {
 					requireText(t, stderr, tc.want, tc.hint)
 				} else {
-					requireText(t, stderr, `"exit_code": 2`)
+					requireText(t, stderr, `"exit_code": 2`, strings.ReplaceAll(tc.want, `"`, `\"`))
 				}
 				if stdout != "" {
 					t.Fatalf("stdout = %q", stdout)
@@ -197,6 +198,7 @@ func TestCopyNonInteractive(t *testing.T) {
 		{[]string{"a.txt"}, []string{"cp requires a source and a destination", "kibo cp ./report.txt dev:/data/"}},
 		{[]string{"a.txt", ":/x"}, []string{"Name the workspace before the colon, for example `kibo cp ./a dev:/x`."}},
 		{[]string{":/x", "a.txt"}, []string{"Name the workspace before the colon"}},
+		{[]string{":/x"}, []string{"Name the workspace before the colon, for example `kibo cp ./a dev:/x`."}},
 		{[]string{"wks_test:"}, []string{"remote path is required"}},
 		{[]string{"wks_test:", "./a"}, []string{"remote path is required"}},
 	} {
@@ -218,4 +220,27 @@ func flagName(args []string) string {
 		name += " " + a
 	}
 	return name + " "
+}
+
+func TestRemoteBaseNameRejectsUnsafeNames(t *testing.T) {
+	for remote, want := range map[string]string{
+		"/data/report.txt": "report.txt", "/data/": "", "/": "", "": "", "..": "", ".": "",
+		`/data/..\evil`: "", `/data/a\b`: "", `..\..\x`: "",
+	} {
+		if got := remoteBaseName(remote); got != want {
+			t.Errorf("remoteBaseName(%q) = %q, want %q", remote, got, want)
+		}
+	}
+	if _, err := localDownloadPath(".", `/data/a\b`); err == nil || !strings.Contains(err.Error(), "cannot derive a file name") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestOptionalFileArgumentWithoutDefault(t *testing.T) {
+	a := &App{}
+	a.flagNoInput = true
+	err := a.runFileCommand(t.Context(), "x", "wks_test", nil, []fileArgument{{label: "Thing", optional: true}}, nil)
+	if err == nil || !strings.Contains(err.Error(), "Thing is required") {
+		t.Fatalf("err = %v", err)
+	}
 }

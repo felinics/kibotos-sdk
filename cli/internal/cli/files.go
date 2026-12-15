@@ -208,7 +208,7 @@ func (a *App) runFileCommand(ctx context.Context, name, ref string, paths []stri
 		}
 		for i := len(paths); i < len(required); i++ {
 			field := required[i]
-			if field.guidedOnly || (field.optional && field.defaultValue(paths) != "") {
+			if field.guidedOnly || (field.optional && field.defaultValue != nil && field.defaultValue(paths) != "") {
 				continue
 			}
 			return usageErrorWithHint("Supply the path arguments shown by `kibo files "+name+" --help`.", "%s is required", field.label)
@@ -284,10 +284,11 @@ func remoteBaseName(remote string) string {
 	if remote == "" || strings.HasSuffix(remote, "/") {
 		return ""
 	}
-	if base := path.Base(remote); base != "." && base != ".." && base != "/" {
-		return base
+	base := path.Base(remote)
+	if base == "." || base == ".." || base == "/" || strings.ContainsAny(base, `\/`+string(filepath.Separator)) {
+		return ""
 	}
-	return ""
+	return base
 }
 
 // localDownloadPath resolves the local target of a download. A directory,
