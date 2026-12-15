@@ -103,7 +103,10 @@ kibo desktop wks_... --no-input -q
 ```bash
 kibo exposure create wks_... 8080 --ttl 1h --json
 # Returns the active HTTPS exposure URL
+kibo exposure revoke wks_... 8080 --no-input --json
 ```
+
+The port is a positional argument (`[workspace] [port]`; a single integer is the port). `exposure get` and `revoke` accept an exposure ID or a port, which matches the active, unexpired exposure on that port. `kibo open wks_... 8080 --no-input --json` reuses an active exposure instead of creating a duplicate; `--ttl` applies only to a new one and warns when an exposure is reused.
 
 ### Provision and Attach a Persistent Volume
 
@@ -132,7 +135,7 @@ kibo open wks_... 8080 --no-input --json
 kibo tunnel wks_... 8080 --listen 127.0.0.1:18080 --no-input --json
 ```
 
-Pass `--stream --timeout <seconds>` for commands that may run past the default 30 seconds. A user can run `kibo shell` from a Unix terminal to open a login shell; a stopped workspace needs one `[Y/n]` answer or `--start` (also accepted by `exec -it`), and `--yes` does not answer it. Use `kibo exec` for machine-readable execution. A tunnel emits its listener address at startup and stays open until canceled.
+Pass `--stream --timeout <seconds>` for commands that may run past the default 30 seconds. A user can run `kibo shell` from a Unix terminal to open a login shell; a stopped workspace needs one `[Y/n]` answer or `--start` (also accepted by `exec -it`), and `--yes` does not answer it. Use `kibo exec` for machine-readable execution. A tunnel listens on `127.0.0.1:<port>` by default and falls back to a free local port with a notice; an explicit busy `--listen` fails with `listen_failed`. A tunnel emits its listener address at startup and stays open until canceled.
 
 ### Configure Packs, resources, and networking
 

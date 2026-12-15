@@ -40,7 +40,7 @@ The default synchronous timeout is 30 seconds. Timeouts over 600 seconds require
 | --- | --- |
 | `kibo files ls` | Lists `.` in the selected user's home directory |
 | `kibo files stat` | Asks for the remote path |
-| `kibo files get` | Asks for the remote path, then where to save it (`./<filename>` by default, `-` for stdout). With a remote path argument, the download goes to stdout |
+| `kibo files get` | Asks for the remote path, then where to save it (`./<filename>` by default, `-` for stdout). The local question appears only when the remote path was prompted; with a remote path argument, the download goes to stdout |
 | `kibo files put` | Asks for the local path. The remote path is optional and defaults to `./<filename>`. Uploading from stdin asks for a remote file path |
 | `kibo files mkdir` | Asks for the directory path |
 | `kibo files mv` | Asks for the source and destination paths |
@@ -68,13 +68,13 @@ kibo cp wks_123:/data/report.txt ./reports/ --no-input --json
 kibo cp wks_123:/data/report.txt - --no-input
 ```
 
-Without arguments in a terminal, `kibo cp` asks whether to upload or download and then asks for the paths. With only a local path it asks for a workspace and uploads to `./<filename>`. With only `workspace:/path` it downloads to `./<filename>`. `workspace:` as an upload destination means `./<filename>`; as a download source it asks for the remote path. In scripts, pass one local path and one `workspace:path` operand; a missing source, destination, or workspace name exits with code 2.
+Without arguments in a terminal, `kibo cp` asks "What do you want to copy?" (upload or download) and then asks for the paths. With only a local path it asks for a workspace and uploads to `./<filename>`. With only `workspace:/path` it downloads to `./<filename>`. `workspace:` as an upload destination means `./<filename>`; as a download source it asks for the remote path. In scripts, pass one local path and one `workspace:path` operand; a missing source, destination, or workspace name exits with code 2.
 
-Specify one local path and one `workspace:path` operand. Uploads to `.` or a path ending in `/` keep the local filename and have a 1 GiB limit. Downloads into an existing directory or a path ending in `/` keep the remote filename. A destination of `-` streams raw bytes to stdout. Use a local destination with `--json` for download metadata. Both directions accept `--user`. Uploads also accept `--mode` and `--create-only`.
+Specify one local path and one `workspace:path` operand. Copying one file is the limit: a directory is rejected with a hint to archive it first, and an upload over 1 GiB is rejected. These local checks run before authentication, as does the check for a missing source. Uploads to `.` or a path ending in `/` keep the local filename. Downloads into an existing directory or a path ending in `/` keep the remote filename. A destination of `-` streams raw bytes to stdout. Use a local destination with `--json` for download metadata. Both directions accept `--user`. Uploads also accept `--mode` and `--create-only`.
 
 ## Forward a local port
 
-Run `kibo tunnel` to choose an available workspace and enter a guest TCP port. Enter accepts `8080`. Pass `[workspace] [port]` as positional arguments; a single integer is treated as the port. The local listener defaults to `127.0.0.1:<port>` and falls back to a free local port, with a notice, if that port is in use. An explicit `--listen` never falls back and fails with `listen_failed` if the address is taken.
+Run `kibo tunnel` to choose an available workspace and enter a guest TCP port. The workspace must be `available`. Enter accepts `8080`. Pass `[workspace] [port]` as positional arguments; a single integer is treated as the port. The local listener defaults to `127.0.0.1:<port>` and falls back to a free local port, with a notice, if that port is in use. An explicit `--listen` never falls back and fails with `listen_failed` if the address is taken.
 
 ```bash
 kibo tunnel devbox 8080

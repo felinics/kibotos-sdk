@@ -104,7 +104,7 @@ kibo ws volume attach devbox datasets --mount /data --restart
 # Open a login shell or copy a file into the workspace
 kibo shell devbox
 kibo cp ./report.txt devbox:/tmp/
-kibo cp   # guided: choose upload or download, then answer the path questions
+kibo cp   # guided: "What do you want to copy?", then the paths
 
 # Clean up (prompts for confirmation in interactive TTY; pass -y to skip)
 kibo ws delete devbox
@@ -149,11 +149,12 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 
 | Command | Guided flow |
 | --- | --- |
-| `kibo exec` / `kibo exec -- uname -a` / `kibo exec -it` | Pick an available workspace. Enter a shell command when no argv or PTY is requested. `-it` opens a login shell and accepts `--start` and `--wait-timeout` |
-| `kibo files ls` / `stat` / `get` / `put` / `mkdir` / `mv` / `rm` | Pick an available workspace. Supply only missing required paths. `ls` defaults to `.`, `get` defaults to stdout, and `rm` confirms deletion |
-| `kibo shell` | Pick an available, starting, or stopped workspace and open a login shell. Starting a stopped workspace requires one `[Y/n]` answer or `--start` |
-| `kibo open` | Pick an available workspace, then reuse one of its active exposures or enter a port (default `8080`), and open its temporary HTTPS URL |
-| `kibo tunnel` | Pick an available workspace and enter a guest TCP port. Enter accepts `8080` |
+| `kibo exec` / `kibo exec -- uname -a` / `kibo exec -it` | Pick an available workspace. Enter a shell command when no argv or PTY is requested. The command goes after `--`; extra arguments without it exit 2 with a hint. `-it` opens a login shell and accepts `--start` (only with `-it`) and `--wait-timeout` |
+| `kibo files ls` / `stat` / `get` / `put` / `mkdir` / `mv` / `rm` | Pick an available workspace. Supply only missing required paths. `ls` defaults to `.`, `put` defaults the remote path to `./<file name>`, `get` defaults to stdout (when the remote path was prompted, it also asks for a local file, default `./<file name>`), and `rm` confirms deletion |
+| `kibo cp` | Without arguments, asks "What do you want to copy?". A lone local path uploads to `./<file name>`; a lone `workspace:/path` downloads to `./<file name>`. One file only: directories and uploads over 1 GiB are rejected before authentication |
+| `kibo shell` | Pick an available, starting, or stopped workspace and open a login shell. Starting a stopped workspace requires one `[Y/n]` answer or `--start` (`--yes` does not answer it) |
+| `kibo open` | Pick an available workspace, then pick one of its active exposures or `Other port…`, or enter a port (default `8080`). Reuses an active exposure for the port and opens its HTTPS URL in your browser unless you pass `--no-open` |
+| `kibo tunnel` | Pick an available workspace and enter a guest TCP port. Enter accepts `8080`. Listens on `127.0.0.1:<port>`, or a free port with a notice when it is busy |
 | `kibo desktop` | Pick a workspace and confirm a start or a restart if needed to activate the Desktop Pack |
 | `kibo template register` / `revision register` | Enter the missing image registration inputs. Revision registration can pick an organization template |
 | `kibo pack get` | Pick a Pack by ID |
@@ -170,7 +171,7 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 
 Send everything required as arguments and flags. Prefer canonical IDs for stable references. Use `kibo --version`, `kibo -v --json`, or `kibo version -q` to check the binary version.
 
-Resize, volume changes, and Pack updates on a running workspace offer one `[Y/n]` restart confirmation in a terminal. The default is No when the change also clears the last volume or all Packs, and `--yes` never answers it. Declining cancels the change. In non-interactive mode, pass `--restart` to allow a restart and `--start` to allow a stopped workspace to start for `shell`. Without these flags, running resize and volume mutations rely on the API state check and Pack changes apply at the next start.
+Resize, volume changes, and Pack updates on a running workspace offer one `[Y/n]` restart confirmation in a terminal. The default is No when the change also clears the last volume or all Packs, and `--yes` never answers it. Declining cancels the change. In non-interactive mode, pass `--restart` to allow a restart and `--start` to allow a stopped workspace to start for `shell`, `exec -it`, and `desktop`. Without these flags, running resize and volume mutations rely on the API state check and Pack changes apply at the next start.
 
 ```bash
 kibo exec wks_123 --no-input --json --workdir /app --env MODE=test --timeout 60 -- python3 main.py
@@ -191,7 +192,7 @@ kibo tunnel wks_123 8080 --listen 127.0.0.1:18080 --no-input --json
 kibo tunnel wks_123 --unix-path /run/app.sock --listen 127.0.0.1:18081 --no-input --json
 ```
 
-`exec` forwards the remote exit status. Use `--stream --json` for one JSON event per line. Download to a local file with `files get --json` to receive metadata, or omit JSON and the destination to stream raw bytes. A tunnel prints its local address at startup and stays open until cancelled. [Exec, files, and tunnels](docs/exec-files-and-tunnels.mdx)
+`exec` forwards the remote exit status. Use `--stream --json` for one JSON event per line. Download to a local file with `files get --json` to receive metadata, or omit JSON and the destination to stream raw bytes. A single integer argument to `open`, `tunnel`, or `exp create` is the port. A tunnel with `--listen` fails with `listen_failed` when the address is busy. A tunnel prints its local address at startup and stays open until cancelled. [Exec, files, and tunnels](docs/exec-files-and-tunnels.mdx)
 
 ```bash
 kibo pack list --zone global-1 --no-input --json
