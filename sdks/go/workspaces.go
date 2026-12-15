@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"iter"
-	"math"
 	"net/http"
 	"net/url"
-	"strconv"
 	"time"
 )
 
@@ -589,11 +587,6 @@ func (s *WorkspacesService) DetachVolume(ctx context.Context, id string, opts ..
 	return &ws, nil
 }
 
-const (
-	defaultWaitSeconds = 30
-	maxWaitChunkSecs   = 60
-)
-
 // Wait blocks until the workspace reaches one of params.Statuses, fails with
 // unexpected_status, or the timeout / context deadline expires.
 func (s *WorkspacesService) Wait(ctx context.Context, id string, params WaitWorkspaceParams, opts ...RequestOption) (*Workspace, error) {
@@ -603,67 +596,13 @@ func (s *WorkspacesService) Wait(ctx context.Context, id string, params WaitWork
 	if len(params.Statuses) == 0 {
 		return nil, errors.New("kibotos: at least one target status is required")
 	}
-	if ctx == nil {
-		ctx = context.Background()
+	var ws Workspace
+	statuses := make([]string, len(params.Statuses))
+	for i, st := range params.Statuses {
+		statuses[i] = string(st)
 	}
-
-	waitCtx, deadline, cancel := resolveWaitDeadline(ctx, params.Timeout)
-	defer cancel()
-
-	path := "/workspaces/" + url.PathEscape(id) + "/wait"
-	for {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			return nil, context.DeadlineExceeded
-		}
-		chunkSecs := computeWaitChunkSeconds(remaining)
-
-		q := url.Values{}
-		for _, st := range params.Statuses {
-			q.Add("status", string(st))
-		}
-		q.Set("timeout", strconv.Itoa(chunkSecs))
-
-		reqOpts := make([]RequestOption, 0, len(opts)+1)
-		reqOpts = append(reqOpts, opts...)
-		reqOpts = append(reqOpts, withWaitRequestConfig(time.Duration(chunkSecs)*time.Second+15*time.Second))
-
-		var ws Workspace
-		err := s.client.do(waitCtx, http.MethodGet, path, q, nil, &ws, reqOpts...)
-		if err == nil {
-			return &ws, nil
-		}
-		if IsWaitTimeout(err) {
-			if waitCtx.Err() != nil || time.Until(deadline) <= 0 {
-				return nil, err
-			}
-			continue
-		}
+	if err := s.client.wait(ctx, ResourceKindWorkspace, id, statuses, params.Timeout, &ws, opts); err != nil {
 		return nil, err
 	}
-}
-
-func resolveWaitDeadline(ctx context.Context, timeout time.Duration) (context.Context, time.Time, context.CancelFunc) {
-	if timeout > 0 {
-		waitCtx, cancel := context.WithTimeout(ctx, timeout)
-		deadline, _ := waitCtx.Deadline()
-		return waitCtx, deadline, cancel
-	}
-	if deadline, ok := ctx.Deadline(); ok {
-		return ctx, deadline, func() {}
-	}
-	waitCtx, cancel := context.WithTimeout(ctx, defaultWaitSeconds*time.Second)
-	deadline, _ := waitCtx.Deadline()
-	return waitCtx, deadline, cancel
-}
-
-func computeWaitChunkSeconds(remaining time.Duration) int {
-	secs := int(math.Ceil(remaining.Seconds()))
-	if secs < 1 {
-		return 1
-	}
-	if secs > maxWaitChunkSecs {
-		return maxWaitChunkSecs
-	}
-	return secs
+	return &ws, nil
 }

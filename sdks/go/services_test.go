@@ -425,6 +425,10 @@ func TestWorkspacesWaitChunksAndErrors(t *testing.T) {
 		Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable},
 		Timeout:  20 * time.Millisecond,
 	})
+	var wte *kibotos.WaitTimeoutError
+	if !errors.As(err, &wte) {
+		t.Fatalf("expected *WaitTimeoutError, got %T %v", err, err)
+	}
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected context.DeadlineExceeded, got %v", err)
 	}
