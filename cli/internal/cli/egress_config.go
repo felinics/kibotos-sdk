@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net"
@@ -110,7 +111,7 @@ func (f egressFlags) resolve(cmd *cobra.Command, env func(string) string) (egres
 		if set("peer-public-key") {
 			f.peerKey = cfg.PeerPublicKey
 		}
-		if set("tunnel-address") && len(cfg.Addresses) > 0 {
+		if len(cfg.Addresses) > 0 && set("tunnel-address") {
 			f.addresses = cfg.Addresses
 		}
 		if cfg.MTU != 0 && set("mtu") {
@@ -580,21 +581,34 @@ func (f egressFlags) preserveDefaults(cmd *cobra.Command, body *kibotos.ReplaceE
 
 // fillMissingEgressSecrets prompts for a missing password in a terminal.
 // Keys and anything else cannot be prompted, so those exit 2.
-func (a *App) fillMissingEgressSecrets(body *kibotos.ReplaceEgressRequest, missing []string, update bool) error {
+func (a *App) fillMissingEgressSecrets(body *kibotos.ReplaceEgressRequest, missing []string, target string) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	if body.WireGuard != nil {
-		return missingFlagError("--private-key", egressPrivateKeyHint)
-	}
 	if !a.isInteractive() {
+		if body.WireGuard != nil {
+			return missingFlagError("--private-key", egressPrivateKeyHint)
+		}
 		return missingFlagError("--password", egressPasswordHint)
+	}
+	if body.WireGuard != nil {
+		key, err := a.prompter().Password(fmt.Sprintf("WireGuard private key for %s (input hidden)", target), func(v string) error {
+			if raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(v)); err != nil || len(raw) != 32 {
+				return fmt.Errorf("enter a base64 WireGuard private key (32 bytes)")
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		body.WireGuard.PrivateKey = strings.TrimSpace(key)
+		return nil
 	}
 	label := "Shadowsocks password (input hidden)"
 	if body.Shadowsocks == nil {
 		label = "SOCKS5 password (input hidden)"
-		if u := body.Socks5.Username; update && u != nil {
-			label = fmt.Sprintf("SOCKS5 password for %s (input hidden)", *u)
+		if target != "" {
+			label = fmt.Sprintf("SOCKS5 password for %s (input hidden)", target)
 		}
 	}
 	secret, err := a.prompter().Password(label, validateNonEmpty)
@@ -700,7 +714,7 @@ func (a *App) egressConfig(cmd *cobra.Command, f egressFlags) (kibotos.ReplaceEg
 		if interactive {
 			prompted = true
 		}
-		err = a.fillMissingEgressSecrets(&body, []string{"--password"}, false)
+		err = a.fillMissingEgressSecrets(&body, []string{"--password"}, "")
 	}
 	return body, f, prompted, err
 }

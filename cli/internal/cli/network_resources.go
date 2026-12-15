@@ -161,7 +161,7 @@ func (a *App) newEgressCmd() *cobra.Command {
 					return err
 				}
 				if explicit {
-					if err = a.fillMissingEgressSecrets(&replacement, missing, true); err != nil {
+					if err = a.fillMissingEgressSecrets(&replacement, missing, resourceLabelName(ref, "this egress")); err != nil {
 						return err
 					}
 				}
@@ -200,7 +200,7 @@ func (a *App) newEgressCmd() *cobra.Command {
 					if err != nil {
 						return err
 					}
-					if err = a.fillMissingEgressSecrets(&replacement, missing, true); err != nil {
+					if err = a.fillMissingEgressSecrets(&replacement, missing, resourceLabelName(item.Name, item.ID)); err != nil {
 						return err
 					}
 					if w := replacement.WireGuard; w != nil && w.PresharedKey == nil {
@@ -592,4 +592,12 @@ func networkDeleteCmd[T any](a *App, kind string, resolve networkResourceResolve
 			}
 			return p.ID(id)
 		}}
+}
+
+// resourceLabelName is the name when set, else the ID.
+func resourceLabelName(name, id string) string {
+	if name != "" {
+		return name
+	}
+	return id
 }

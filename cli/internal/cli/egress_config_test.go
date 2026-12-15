@@ -234,6 +234,12 @@ func TestEgressSecretsNeverPrinted(t *testing.T) {
 	stdout, stderr := guidedResult(t, h, secretSOCKS+"\n\n", ExitOK, "egress", "create", "--address", "proxy:1080", "--username", "bob")
 	requireText(t, stderr, "SOCKS5 password (input hidden):")
 	rejectText(t, stdout+stderr, secrets...)
+
+	promptKey := base64.StdEncoding.EncodeToString([]byte("PROMPTKEYSENTINEL0123456789abcde"))
+	h = wave3Harness(t, expectedRequest{"GET", "/v1/egresses/egr_wg", "", wgResp}, expectedRequest{"PUT", "/v1/egresses/egr_wg", "", wgResp})
+	stdout, stderr = guidedResult(t, h, promptKey+"\n", ExitOK, "egress", "update", "egr_wg", "--mtu", "1300")
+	requireText(t, stderr, "WireGuard private key for egr_wg (input hidden):")
+	rejectText(t, stdout+stderr, append(secrets, promptKey)...)
 }
 
 func TestEgressUpdateMerge(t *testing.T) {
@@ -327,12 +333,28 @@ func TestEgressUpdateMerge(t *testing.T) {
 	t.Run("interactive password prompts", func(t *testing.T) {
 		h := wave3Harness(t, get("egr_s", socks), put("egr_s", `{"protocol":"socks5","socks5":{"address":"old:1080","username":"bob","password":"`+secretSOCKS+`",`+keepTLS+`},"udp_enabled":true}`))
 		stdout, stderr := guidedResult(t, h, secretSOCKS+"\n", ExitOK, "egress", "update", "egr_s", "--udp-enabled")
-		requireText(t, stderr, "SOCKS5 password for bob (input hidden):")
+		requireText(t, stderr, "SOCKS5 password for s (input hidden):")
 		rejectText(t, stdout+stderr, secretSOCKS)
 		h = wave3Harness(t, get("egr_ss", ss), put("egr_ss", `{"protocol":"shadowsocks","shadowsocks":{"address":"old.example:443","method":"2022-blake3-aes-128-gcm","password":"`+secretSSPass+`"},"udp_enabled":true}`))
 		stdout, stderr = guidedResult(t, h, secretSSPass+"\n", ExitOK, "egress", "update", "egr_ss", "--udp-enabled")
 		requireText(t, stderr, "Shadowsocks password (input hidden):")
 		rejectText(t, stdout+stderr, secretSSPass)
+	})
+
+	t.Run("config without Address keeps tunnel addresses", func(t *testing.T) {
+		noAddr := writeTempFile(t, "noaddr.conf", "[Interface]\nPrivateKey = "+secretPriv+"\n[Peer]\nPublicKey = PEERPUB=\nEndpoint = wg.example:51820\n")
+		h := wave3Harness(t, get("egr_wg", wg), put("egr_wg", wgBody("wg.example:51820", "PEERPUB=", `["10.9.0.2"]`, `,"mtu":1300`, "", "true")))
+		expectSuccess(t, h, "egress", "update", "egr_wg", "--no-input", "--json", "--wireguard-config", noAddr)
+	})
+
+	t.Run("interactive WireGuard private key", func(t *testing.T) {
+		key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("k", 32)))
+		want := strings.Replace(wgBody("old.example:51820", "OLDPEER=", `["10.9.0.2"]`, `,"mtu":1300`, "", "true"), secretPriv, key, 1)
+		h := wave3Harness(t, get("egr_wg", wg), put("egr_wg", want))
+		stdout, stderr := guidedResult(t, h, "not-a-key\n"+key+"\n", ExitOK, "egress", "update", "egr_wg", "--mtu", "1300")
+		requireText(t, stderr, "WireGuard private key for egr_wg (input hidden):", "enter a base64 WireGuard private key (32 bytes)")
+		rejectText(t, stdout+stderr, key, "not-a-key"+"\n"+key)
+		rejectText(t, strings.ReplaceAll(stderr, "enter a base64 WireGuard private key (32 bytes)", ""), "not-a-key")
 	})
 
 	t.Run("explicit protocol validates before auth", func(t *testing.T) {
