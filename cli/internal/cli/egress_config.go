@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -343,9 +344,11 @@ func (f egressFlags) config(cmd *cobra.Command, env func(string) string) (kiboto
 }
 
 const (
-	egressPasswordHint   = "Kibotos never returns egress secrets. Pass --password-env <VAR> or --shadowsocks-uri-env <VAR>."
-	egressPrivateKeyHint = "Kibotos never returns WireGuard keys. Pass --wireguard-config <file> or --private-key-env <VAR>."
-	egressPSKWarning     = "Kibotos does not return the preshared key. This update removes it unless you pass --preshared-key-env or --wireguard-config."
+	egressNeverReturns    = "Kibotos never returns egress secrets. "
+	egressSocks5Hint      = "Pass --password-env <VAR> with the SOCKS5 password."
+	egressShadowsocksHint = "Pass --password-env <VAR> or --shadowsocks-uri-env <VAR>."
+	egressPrivateKeyHint  = "Kibotos never returns WireGuard keys. Pass --wireguard-config <file> or --private-key-env <VAR>."
+	egressPSKWarning      = "Kibotos does not return the preshared key. This update removes it unless you pass --preshared-key-env or --wireguard-config."
 )
 
 // validateUpdate checks the flags that can be checked without knowing the
@@ -581,6 +584,28 @@ func (f egressFlags) preserveDefaults(cmd *cobra.Command, body *kibotos.ReplaceE
 
 // fillMissingEgressSecrets prompts for a missing password in a terminal.
 // Keys and anything else cannot be prompted, so those exit 2.
+// egressPasswordHint names the flags that fit the body's protocol. Only an
+// update prefixes the never-returns notice; a create has nothing to return.
+func egressPasswordHint(body *kibotos.ReplaceEgressRequest, update bool) string {
+	hint := egressSocks5Hint
+	if body.Shadowsocks != nil {
+		hint = egressShadowsocksHint
+	}
+	if update {
+		return egressNeverReturns + hint
+	}
+	return hint
+}
+
+// hiddenInputError maps a prompt that cannot hide input to the usage error for
+// the flag that supplies the same secret without a prompt.
+func hiddenInputError(err error, flag, hint string) error {
+	if errors.Is(err, prompt.ErrHiddenInputUnavailable) {
+		return missingFlagError(flag, hint)
+	}
+	return err
+}
+
 func (a *App) fillMissingEgressSecrets(body *kibotos.ReplaceEgressRequest, missing []string, target string) error {
 	if len(missing) == 0 {
 		return nil
@@ -589,7 +614,7 @@ func (a *App) fillMissingEgressSecrets(body *kibotos.ReplaceEgressRequest, missi
 		if body.WireGuard != nil {
 			return missingFlagError("--private-key", egressPrivateKeyHint)
 		}
-		return missingFlagError("--password", egressPasswordHint)
+		return missingFlagError("--password", egressPasswordHint(body, target != ""))
 	}
 	if body.WireGuard != nil {
 		key, err := a.prompter().Password(fmt.Sprintf("WireGuard private key for %s (input hidden)", target), func(v string) error {
@@ -599,7 +624,7 @@ func (a *App) fillMissingEgressSecrets(body *kibotos.ReplaceEgressRequest, missi
 			return nil
 		})
 		if err != nil {
-			return err
+			return hiddenInputError(err, "--private-key", egressPrivateKeyHint)
 		}
 		body.WireGuard.PrivateKey = strings.TrimSpace(key)
 		return nil
@@ -613,7 +638,7 @@ func (a *App) fillMissingEgressSecrets(body *kibotos.ReplaceEgressRequest, missi
 	}
 	secret, err := a.prompter().Password(label, validateNonEmpty)
 	if err != nil {
-		return err
+		return hiddenInputError(err, "--password", egressPasswordHint(body, target != ""))
 	}
 	if body.Shadowsocks != nil {
 		body.Shadowsocks.Password = secret
@@ -641,7 +666,7 @@ func (a *App) egressConfig(cmd *cobra.Command, f egressFlags) (kibotos.ReplaceEg
 	proto, ok := inferEgressProtocol(cmd, f)
 	if !ok {
 		if !interactive {
-			return body, f, false, missingFlagError("--protocol", "Pass --protocol socks5, wireguard, or shadowsocks, or import with --wireguard-config <file> or --shadowsocks-uri-env <VAR>.")
+			return body, f, false, missingFlagError("--protocol", "Pass --address <host:port> for SOCKS5, --wireguard-config <file>, or --shadowsocks-uri-env <VAR> (or --protocol).")
 		}
 		choice, err := a.prompter().Select("Egress protocol:", "Protocol", []prompt.Option{
 			{Value: "socks5", Label: "socks5", Description: "SOCKS5 proxy"},
@@ -679,7 +704,7 @@ func (a *App) egressConfig(cmd *cobra.Command, f egressFlags) (kibotos.ReplaceEg
 				return err
 			})
 			if err != nil {
-				return body, f, true, err
+				return body, f, true, hiddenInputError(err, "--shadowsocks-uri", "Pass --shadowsocks-uri-env <VAR> with the Shadowsocks ss:// URI.")
 			}
 			f.ssURI, prompted = uri, true
 		}

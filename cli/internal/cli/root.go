@@ -137,7 +137,7 @@ func newRootCommand(app *App) *cobra.Command {
 	pf.BoolVar(&app.flagNoColor, "no-color", false, "Disable colored output (env: NO_COLOR)")
 	pf.StringVar(&app.flagProfile, "profile", "", "Profile name to use (env: KIBO_PROFILE)")
 	pf.StringVar(&app.flagOrg, "org", "", "Organization ID for user sessions (env: KIBO_ORG); API keys are fixed to one organization")
-	pf.StringVar(&app.flagAPIKey, "api-key", "", "Kibotos API key for this command; `kibo login --api-key` saves it to the profile (env: KIBOTOS_API_KEY)")
+	pf.StringVar(&app.flagAPIKey, "api-key", "", "Kibotos API key for this command (env: KIBOTOS_API_KEY); kibo login --api-key saves one to the profile")
 	pf.StringVar(&app.flagAPIURL, "api-url", "", "Override Kibotos API base URL")
 
 	root.AddCommand(
@@ -606,7 +606,10 @@ func (a *App) newClientFromResolved(res config.Resolved) (*kibotos.Client, error
 // checkOrgOverride rejects an explicit --org together with an API key, and warns
 // once when KIBO_ORG is ignored for an API key. It decides from the resolved
 // configuration, so it never needs a request.
-func (a *App) checkOrgOverride(res config.Resolved) error {
+//
+// When the environment organization is ignored, res falls back to the
+// organization the saved profile records for the key, or to none.
+func (a *App) checkOrgOverride(cfg *config.Config, res *config.Resolved) error {
 	if res.AuthType != "api_key" {
 		return nil
 	}
@@ -619,6 +622,15 @@ func (a *App) checkOrgOverride(res config.Resolved) error {
 	if res.OrgSource == "env" && !a.warnedOrgEnv {
 		a.warnedOrgEnv = true
 		a.printer().Warnf("KIBO_ORG is ignored for API keys; an API key is fixed to one organization.")
+	}
+	if res.OrgSource == "env" {
+		if known := knownAPIKeyOrg(cfg, *res); known != "" {
+			res.OrganizationID = known
+			res.OrganizationName = cfg.Profiles[res.ProfileName].OrganizationName
+			res.OrgSource = "profile"
+		} else {
+			res.OrganizationID, res.OrganizationName, res.OrgSource = "", "", ""
+		}
 	}
 	return nil
 }
@@ -656,7 +668,7 @@ func (a *App) requireClientOrg(link bool) (*kibotos.Client, config.Resolved, err
 	}
 	switch {
 	case !link:
-		if err := a.checkOrgOverride(res); err != nil {
+		if err := a.checkOrgOverride(cfg, &res); err != nil {
 			return nil, res, err
 		}
 	case res.AuthType == "api_key":
@@ -664,7 +676,7 @@ func (a *App) requireClientOrg(link bool) (*kibotos.Client, config.Resolved, err
 			flag := strings.TrimSpace(a.flagOrg)
 			if flag != known {
 				// A different --org is rejected; with no flag only KIBO_ORG warns.
-				if err := a.checkOrgOverride(res); err != nil {
+				if err := a.checkOrgOverride(cfg, &res); err != nil {
 					return nil, res, err
 				}
 			}

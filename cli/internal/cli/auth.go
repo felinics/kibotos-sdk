@@ -66,6 +66,12 @@ func (a *App) newLoginCmd() *cobra.Command {
 				if key == "" {
 					return usageError("--api-key cannot be empty")
 				}
+				if strings.TrimSpace(a.flagOrg) != "" {
+					return usageErrorWithHint(
+						"Remove --org; an API key is fixed to one organization.",
+						"%s", "--org applies only to signed-in user sessions; API keys are fixed to one organization",
+					)
+				}
 				normalizedAPIURL, err := kibotos.NormalizeBaseURL(res.APIURL)
 				if err != nil {
 					return usageError("%v", err)
@@ -448,11 +454,11 @@ func (a *App) newWhoamiCmd() *cobra.Command {
 			ctx := cmd.Context()
 			p := a.printer()
 
-			_, res, err := a.loadAndResolve("")
+			cfg, res, err := a.loadAndResolve("")
 			if err != nil {
 				return err
 			}
-			if err := a.checkOrgOverride(res); err != nil {
+			if err := a.checkOrgOverride(cfg, &res); err != nil {
 				return err
 			}
 			cred := res.Credential()

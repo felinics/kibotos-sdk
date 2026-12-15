@@ -442,6 +442,10 @@ func (a *App) newTemplateTagSetCmd() *cobra.Command {
 				}
 				p := a.printer()
 				if current, ok := tpl.Tags[targets[1]]; ok {
+					if current == targets[2] {
+						p.Statusf("Tag %s already points to %s.", targets[1], targets[2])
+						return nil
+					}
 					expected = current
 					p.Statusf("Tag %s currently points to %s; moving it to %s.", targets[1], current, targets[2])
 				} else {

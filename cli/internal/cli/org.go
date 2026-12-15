@@ -338,6 +338,14 @@ func (a *App) newOrgUseCmd() *cobra.Command {
 				}
 			}
 
+			for _, key := range []string{"KIBO_ORG", "KIBOTOS_ORG"} {
+				if v := strings.TrimSpace(a.envLookup(key)); v != "" {
+					if v != chosen.ID {
+						p.Warnf("%s=%s overrides the active organization in this shell.", key, v)
+					}
+					break
+				}
+			}
 			if p.IsJSON() {
 				return p.JSON(map[string]any{
 					"profile":           res.ProfileName,

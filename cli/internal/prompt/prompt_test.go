@@ -1,11 +1,16 @@
 package prompt
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 	"testing"
+
+	"golang.org/x/term"
 )
 
 func TestPrompterSelectInputAndConfirm(t *testing.T) {
@@ -203,4 +208,36 @@ func TestPasswordKeyReader(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPasswordFailsClosedWhenRawModeUnavailable(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "tty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var out bytes.Buffer
+	p := New(strings.NewReader(""), &out, false)
+	p.rawIn, p.rawOut = f, f
+	p.makeRaw = func(int) (*term.State, error) { return nil, errors.New("boom") }
+	// Anything readable here would be echoed; the prompt must not read it.
+	p.reader = bufio.NewReader(&failReader{t})
+
+	secret, err := p.Password("Key", nil)
+	if !errors.Is(err, ErrHiddenInputUnavailable) {
+		t.Fatalf("err = %v, want ErrHiddenInputUnavailable", err)
+	}
+	if secret != "" {
+		t.Fatalf("secret = %q", secret)
+	}
+	if strings.Contains(out.String(), "(hidden)") || strings.Contains(out.String(), "✓") {
+		t.Fatalf("output claims hidden input: %q", out.String())
+	}
+}
+
+type failReader struct{ t *testing.T }
+
+func (r *failReader) Read([]byte) (int, error) {
+	r.t.Fatal("Password read input although echo could not be disabled")
+	return 0, io.EOF
 }

@@ -314,7 +314,7 @@ func TestEgressUpdateMerge(t *testing.T) {
 			id, resp, flag, hint string
 			args                 []string
 		}{
-			{"egr_s", socks, "--password", "Kibotos never returns egress secrets. Pass --password-env <VAR> or --shadowsocks-uri-env <VAR>.", []string{"--address", "n:1"}},
+			{"egr_s", socks, "--password", "Kibotos never returns egress secrets. Pass --password-env <VAR> with the SOCKS5 password.", []string{"--address", "n:1"}},
 			{"egr_ss", ss, "--password", "Kibotos never returns egress secrets. Pass --password-env <VAR> or --shadowsocks-uri-env <VAR>.", []string{"--address", "n:1"}},
 			{"egr_wg", wg, "--private-key", "Kibotos never returns WireGuard keys. Pass --wireguard-config <file> or --private-key-env <VAR>.", []string{"--mtu", "1400"}},
 		} {

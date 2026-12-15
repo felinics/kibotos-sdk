@@ -133,8 +133,7 @@ func TestTemplateGuidedRegistrationAndTag(t *testing.T) {
 		expectedRequest{"GET", "/v1/templates/base/revisions", "", revs},
 		expectedRequest{"PUT", "/v1/templates/base/tags/test", `{"expect_absent":true,"revision":"r1"}`, `{"tag":"test","revision":"r1"}`},
 		expectedRequest{"GET", "/v1/templates/base", "", tpl},
-		expectedRequest{"GET", "/v1/templates/base/revisions", "", revs},
-		expectedRequest{"PUT", "/v1/templates/base/tags/beta", `{"expected_revision":"r2","revision":"r2"}`, `{"tag":"beta","revision":"r2"}`})
+		expectedRequest{"GET", "/v1/templates/base/revisions", "", revs})
 	_, stderr := guidedResult(t, h, "org/tools@"+manifestDigest+"\n\n\n", ExitOK, "template", "register")
 	requireText(t, stderr, "Image (repository@sha256:digest):", "Display name [tools]:", "Description [tools]:")
 	_, stderr = guidedResult(t, h, "\n", ExitOK, "template", "revision", "create", "--description=", "--repository", "org/base", "--digest", manifestDigest)
@@ -151,7 +150,10 @@ func TestTemplateGuidedRegistrationAndTag(t *testing.T) {
 	rejectText(t, stderr, "building")
 	// An existing tag preselects its current revision (beta -> r2).
 	_, stderr = guidedResult(t, h, "\n", ExitOK, "template", "tag", "set", "base", "beta")
-	requireText(t, stderr, "Tag beta currently points to r2; moving it to r2.")
+	// Re-selecting the current revision is a no-op: no PUT is sent (the
+	// harness fails on any request beyond the two GETs above).
+	requireText(t, stderr, "Tag beta already points to r2.")
+	rejectText(t, stderr, "moving it")
 }
 
 func TestTemplateRegisterImageModes(t *testing.T) {
