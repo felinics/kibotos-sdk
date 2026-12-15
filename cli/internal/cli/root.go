@@ -270,7 +270,7 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 		} else {
 			colorErr := stderrColorForExecute(args, opts, envLookup)
 			errLabel := styleText(colorErr, color.FgRed, color.Bold, "Error:")
-			_, _ = fmt.Fprintf(opts.Stderr, "%s %s\n", errLabel, detail.Message)
+			_, _ = fmt.Fprintf(opts.Stderr, "%s %s\n", errLabel, errorMessageLine(detail))
 			if formattedDetails := errorDetailsLine(detail); formattedDetails != "" {
 				detLabel := styleText(colorErr, color.Faint, color.FgWhite, "Details:")
 				_, _ = fmt.Fprintf(opts.Stderr, "%s %s\n", detLabel, formattedDetails)
@@ -290,6 +290,13 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 		return code
 	}
 	return ExitOK
+}
+
+func errorMessageLine(d jsonErrorDetail) string {
+	if d.humanMessage != "" {
+		return d.humanMessage
+	}
+	return d.Message
 }
 
 func errorDetailsLine(d jsonErrorDetail) string {

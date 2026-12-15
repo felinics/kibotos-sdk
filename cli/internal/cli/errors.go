@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -122,7 +124,9 @@ type jsonErrorDetail struct {
 	Transition *transitionInfo `json:"transition,omitempty"`
 	Details    map[string]any  `json:"details,omitempty"`
 
-	// humanDetails replaces the scalar Details line in terminal output.
+	// humanMessage and humanDetails replace the Error and scalar Details lines
+	// in terminal output; JSON keeps Message and Details as reported.
+	humanMessage string
 	humanDetails string
 }
 
@@ -229,15 +233,21 @@ func classifyErrorInner(err error, hc hintContext) (int, jsonErrorDetail) {
 		if res == nil {
 			res = &kibotos.ResourceSnapshot{Kind: wte.Kind, ID: wte.ID, Status: wte.LastStatus}
 		}
-		return ExitError, jsonErrorDetail{
+		d := jsonErrorDetail{
 			Code:      "wait_timeout",
 			Message:   waitTimeoutMessage(wte),
 			ExitCode:  ExitError,
+			Status:    http.StatusRequestTimeout,
 			RequestID: wte.RequestID,
 			Retryable: true,
-			Hint:      waitTimeoutHint(wte),
+			Hint:      waitTimeoutHint(wte, hc),
 			Resource:  toJSONResource(res),
 		}
+		var last *kibotos.APIError
+		if errors.As(wte.Err, &last) {
+			d.Details = last.Details
+		}
+		return ExitError, d
 	}
 
 	if errors.Is(err, context.Canceled) {
@@ -282,7 +292,7 @@ func classifyErrorInner(err error, hc hintContext) (int, jsonErrorDetail) {
 		if hasRes {
 			d.Resource = toJSONResource(res)
 			if code == "unexpected_status" {
-				d.Message, d.humanDetails = summarizeResource(res)
+				d.humanMessage, d.humanDetails = summarizeResource(res)
 			}
 		}
 		d.Hint = hintFor(code, d, res, hc)
@@ -371,11 +381,14 @@ func waitTimeoutMessage(e *kibotos.WaitTimeoutError) string {
 	return msg + "."
 }
 
-func waitTimeoutHint(e *kibotos.WaitTimeoutError) string {
+func waitTimeoutHint(e *kibotos.WaitTimeoutError, hc hintContext) string {
 	for _, st := range e.Statuses {
 		if st == "deleted" || strings.HasPrefix(st, "network") {
 			return fmt.Sprintf("Kibotos is still working on it. Check progress with `kibo %s get %s`.", e.Kind, e.ID)
 		}
+	}
+	if h := settledStatusHint(e, hc); h != "" {
+		return h
 	}
 	next := 2 * e.Timeout
 	if next < 10*time.Minute {
@@ -383,6 +396,54 @@ func waitTimeoutHint(e *kibotos.WaitTimeoutError) string {
 	}
 	return fmt.Sprintf("Kibotos is still working on it. Keep waiting with `kibo %s wait %s --status %s --wait-timeout %s`, or re-run with a longer `--wait-timeout`.",
 		e.Kind, e.ID, strings.Join(e.Statuses, ","), formatWaitDuration(next))
+}
+
+// settledStatuses are the statuses a resource stays in until someone acts.
+// The wait endpoint fails fast only on failed/deleted (workspace) and
+// failed/lost (volume), so a wait for another status runs to its timeout.
+var settledStatuses = map[kibotos.ResourceKind][]string{
+	kibotos.ResourceKindWorkspace: {string(kibotos.WorkspaceStatusAvailable), string(kibotos.WorkspaceStatusStopped)},
+	kibotos.ResourceKindVolume:    {string(kibotos.VolumeStatusAvailable), string(kibotos.VolumeStatusAttached)},
+}
+
+// settledStatusHint tells the caller to act, not wait again, when the last
+// status is settled and not one of the targets. It returns "" otherwise.
+func settledStatusHint(e *kibotos.WaitTimeoutError, hc hintContext) string {
+	last := e.LastStatus
+	if last == "" || slices.Contains(e.Statuses, last) || !slices.Contains(settledStatuses[e.Kind], last) {
+		return ""
+	}
+	noun := "Workspace"
+	if e.Kind == kibotos.ResourceKindVolume {
+		noun = "Volume"
+	}
+	other := ""
+	if hc.Cmd != nil && hc.Cmd.Flag("status") != nil {
+		other = ", or wait for another status with `--status`"
+	}
+	wants := func(st string) bool { return slices.Contains(e.Statuses, st) }
+	var action string
+	switch {
+	case e.Kind == kibotos.ResourceKindWorkspace && last == "stopped" && wants("available"):
+		action = fmt.Sprintf("Start it with `kibo ws start %s`", e.ID)
+	case e.Kind == kibotos.ResourceKindWorkspace && last == "available" && wants("stopped"):
+		action = fmt.Sprintf("Stop it with `kibo ws stop %s`", e.ID)
+	case e.Kind == kibotos.ResourceKindVolume && last == "attached" && wants("available"):
+		workspace := "<workspace>"
+		if r := e.Resource; r != nil && r.Volume != nil && r.Volume.WorkspaceID != nil && *r.Volume.WorkspaceID != "" {
+			workspace = *r.Volume.WorkspaceID
+		}
+		action = fmt.Sprintf("Detach it with `kibo ws volume detach %s %s`", workspace, e.ID)
+		if other != "" {
+			other = ", or wait with `--status attached` instead"
+		}
+	case e.Kind == kibotos.ResourceKindVolume && last == "available" && wants("attached"):
+		action = fmt.Sprintf("Attach it with `kibo ws volume attach <workspace> %s`", e.ID)
+	default:
+		action = fmt.Sprintf("Check it with `kibo %s get %s`", e.Kind, e.ID)
+	}
+	return fmt.Sprintf("%s %s is %s and will not reach %s on its own. %s%s.",
+		noun, e.ID, last, strings.Join(e.Statuses, " or "), action, other)
 }
 
 // summarizeResource renders a one-line message and a scalar details line for a resource snapshot.

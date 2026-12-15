@@ -12,6 +12,7 @@ import (
 	"time"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
+	"github.com/spf13/cobra"
 
 	"github.com/felinics/kibotos-sdk/cli/internal/auth"
 	"github.com/felinics/kibotos-sdk/cli/internal/prompt"
@@ -78,7 +79,7 @@ func TestUnexpectedStatusHumanSummary(t *testing.T) {
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_1/wait":
-			writeAPIErrorDetails(w, http.StatusConflict, "unexpected_status", "workspace entered failed", false, failedWorkspaceDetails())
+			writeAPIErrorDetails(w, http.StatusConflict, "unexpected_status", unexpectedStatusMessage, false, failedWorkspaceDetails())
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces":
 			writeJSON(w, http.StatusAccepted, kibotos.Workspace{ID: "wks_1", Zone: "global-1", Status: kibotos.WorkspaceStatusCreating})
 		default:
@@ -121,6 +122,7 @@ func TestUnexpectedStatusHumanSummary(t *testing.T) {
 	var env struct {
 		Error struct {
 			Code     string `json:"code"`
+			Message  string `json:"message"`
 			Hint     string `json:"hint"`
 			Resource struct {
 				Kind    string `json:"kind"`
@@ -138,7 +140,13 @@ func TestUnexpectedStatusHumanSummary(t *testing.T) {
 	if e.Code != "unexpected_status" || e.Resource.Kind != "workspace" || e.Resource.Failure.Code != "resource_exhausted" || e.Hint == "" || e.Details["workspace"] == nil {
 		t.Fatalf("envelope = %+v", e)
 	}
+	// JSON keeps the API's message; the summary is only for the human Error line.
+	if e.Message != unexpectedStatusMessage {
+		t.Fatalf("json message = %q, want the API message", e.Message)
+	}
 }
+
+const unexpectedStatusMessage = "The Kibotos workspace reached an unexpected terminal state."
 
 // hangingWaitClient returns a client whose per-request header timeout stands in
 // for the SDK's wait limit (chunk + 15s grace), so a hung wait ends in ~1s.
@@ -180,6 +188,7 @@ func TestWaitTimeoutHint(t *testing.T) {
 	var env struct {
 		Error struct {
 			Code      string `json:"code"`
+			Status    int    `json:"status"`
 			Retryable bool   `json:"retryable"`
 			Resource  struct {
 				ID string `json:"id"`
@@ -189,7 +198,7 @@ func TestWaitTimeoutHint(t *testing.T) {
 	if err := json.Unmarshal([]byte(jsonPart(stderr)), &env); err != nil {
 		t.Fatalf("json: %v: %q", err, stderr)
 	}
-	if env.Error.Code != "wait_timeout" || !env.Error.Retryable || env.Error.Resource.ID != "wks_3" {
+	if env.Error.Code != "wait_timeout" || env.Error.Status != 408 || !env.Error.Retryable || env.Error.Resource.ID != "wks_3" {
 		t.Fatalf("envelope = %+v\n%s", env.Error, stderr)
 	}
 
@@ -228,6 +237,74 @@ func TestWaitTimeoutRendering(t *testing.T) {
 		if !strings.Contains(d.Hint, "--status available,stopped --wait-timeout "+tc.next+"`") {
 			t.Fatalf("%v hint = %q", tc.timeout, d.Hint)
 		}
+	}
+}
+
+func TestWaitTimeoutEnvelopeKeepsLast408(t *testing.T) {
+	t.Parallel()
+	last := &kibotos.APIError{Status: 408, Code: "wait_timeout", Message: "still starting", RequestID: "req_408",
+		Details: map[string]any{"workspace": map[string]any{"id": "wks_1", "status": "starting"}}}
+	err := &kibotos.WaitTimeoutError{Kind: kibotos.ResourceKindWorkspace, ID: "wks_1", Statuses: []string{"available"},
+		LastStatus: "starting", Timeout: time.Minute, RequestID: "req_408", Err: last}
+	_, d := classifyError(err, hintContext{})
+	if d.Status != 408 || d.Details["workspace"] == nil || d.RequestID != "req_408" {
+		t.Fatalf("envelope = %+v", d)
+	}
+	// A server hang has no 408 to copy details from, but keeps the status.
+	_, d = classifyError(&kibotos.WaitTimeoutError{Kind: kibotos.ResourceKindWorkspace, ID: "wks_1", Statuses: []string{"available"}, Timeout: time.Minute}, hintContext{})
+	if d.Status != 408 || d.Details != nil {
+		t.Fatalf("hang envelope = %+v", d)
+	}
+}
+
+func TestWaitTimeoutStableStatusHint(t *testing.T) {
+	t.Parallel()
+	root := NewRootCommand(Options{})
+	find := func(path ...string) *cobra.Command {
+		cmd, _, err := root.Find(path)
+		if err != nil {
+			t.Fatalf("find %v: %v", path, err)
+		}
+		return cmd
+	}
+	ws := func(last string, targets ...string) *kibotos.WaitTimeoutError {
+		return &kibotos.WaitTimeoutError{Kind: kibotos.ResourceKindWorkspace, ID: "wks_1", Statuses: targets, LastStatus: last, Timeout: time.Minute}
+	}
+	vol := func(last, workspace string, targets ...string) *kibotos.WaitTimeoutError {
+		e := &kibotos.WaitTimeoutError{Kind: kibotos.ResourceKindVolume, ID: "vol_1", Statuses: targets, LastStatus: last, Timeout: time.Minute}
+		if workspace != "" {
+			e.Resource = &kibotos.ResourceSnapshot{Kind: kibotos.ResourceKindVolume, ID: "vol_1", Status: last, Volume: &kibotos.Volume{ID: "vol_1", WorkspaceID: strPtr(workspace)}}
+		}
+		return e
+	}
+	cases := []struct {
+		name string
+		err  *kibotos.WaitTimeoutError
+		cmd  *cobra.Command
+		want string
+	}{
+		{"ws stopped to available", ws("stopped", "available"), find("workspace", "wait"),
+			"Workspace wks_1 is stopped and will not reach available on its own. Start it with `kibo ws start wks_1`, or wait for another status with `--status`."},
+		{"ws start stays stopped", ws("stopped", "available"), find("workspace", "start"),
+			"Workspace wks_1 is stopped and will not reach available on its own. Start it with `kibo ws start wks_1`."},
+		{"ws available to stopped", ws("available", "stopped"), find("workspace", "wait"),
+			"Workspace wks_1 is available and will not reach stopped on its own. Stop it with `kibo ws stop wks_1`, or wait for another status with `--status`."},
+		{"vol attached to available", vol("attached", "wks_7", "available"), find("volume", "wait"),
+			"Volume vol_1 is attached and will not reach available on its own. Detach it with `kibo ws volume detach wks_7 vol_1`, or wait with `--status attached` instead."},
+		{"vol attached unknown workspace", vol("attached", "", "available"), find("volume", "wait"),
+			"Volume vol_1 is attached and will not reach available on its own. Detach it with `kibo ws volume detach <workspace> vol_1`, or wait with `--status attached` instead."},
+		{"vol available to attached", vol("available", "", "attached"), find("volume", "wait"),
+			"Volume vol_1 is available and will not reach attached on its own. Attach it with `kibo ws volume attach <workspace> vol_1`, or wait for another status with `--status`."},
+		{"ws in progress keeps waiting", ws("starting", "available"), find("workspace", "wait"),
+			"Kibotos is still working on it. Keep waiting with `kibo workspace wait wks_1 --status available --wait-timeout 10m`, or re-run with a longer `--wait-timeout`."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, d := classifyError(tc.err, hintContext{Cmd: tc.cmd})
+			if d.Hint != tc.want {
+				t.Fatalf("hint = %q\nwant   %q", d.Hint, tc.want)
+			}
+		})
 	}
 }
 
