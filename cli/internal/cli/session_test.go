@@ -226,3 +226,36 @@ func TestWorkspaceRestartTransitionFailure(t *testing.T) {
 		t.Errorf("detail = %+v", d)
 	}
 }
+
+func TestWorkspaceRestartStartFailure(t *testing.T) {
+	h := transitionHarness(t,
+		step{method: "GET", uri: trWS, response: availableWorkspace},
+		step{method: "POST", uri: trWS + "/stop", response: shortcutStopping},
+		step{method: "GET", uri: "/v1/workspaces/wks_test/wait?status=stopped&timeout=60", response: shortcutStopped},
+		step{method: "POST", uri: trWS + "/start", apiError: "invalid_state"},
+		step{method: "GET", uri: trWS, response: shortcutStopped},
+	)
+	code, _, stderr := h.run("ws", "restart", "wks_test", "--json")
+	if code != ExitError {
+		t.Fatalf("exit = %d, stderr = %q", code, stderr)
+	}
+	d := envelope(t, stderr)
+	if d.Transition == nil || d.Transition.Phase != "start" || d.Transition.ChangesApplied {
+		t.Errorf("transition = %+v", d.Transition)
+	}
+	if want := "Workspace wks_test is stopped. Start it with `kibo ws start wks_test`."; d.Hint != want {
+		t.Errorf("hint = %q, want %q", d.Hint, want)
+	}
+	rejectText(t, d.Hint, "change was applied")
+}
+
+func TestWorkspaceCreateNoOpenWithoutDesktop(t *testing.T) {
+	h := wave3Harness(t,
+		expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"}}`, `{"id":"wks_test","status":"creating"}`},
+		expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", availableWorkspace},
+	)
+	guidedResult(t, h, "", ExitOK, "ws", "create", "-t", "debian", "--no-open")
+	if len(h.openedURLs) != 0 {
+		t.Errorf("opened URLs = %v", h.openedURLs)
+	}
+}

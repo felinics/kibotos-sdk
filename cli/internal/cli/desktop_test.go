@@ -279,6 +279,18 @@ func TestDesktopStartingWaits(t *testing.T) {
 	}
 }
 
+func TestDesktopStoppedMissingPackDecline(t *testing.T) {
+	h := wave3Harness(t,
+		expectedRequest{"GET", wave3Workspace, "", desktopStopped},
+		expectedRequest{"GET", "/v1/packs?zone=global-1", "", desktopCatalog},
+	)
+	stdout, stderr := guidedResult(t, h, "n\n", ExitError, "desktop", "wks_test")
+	requireText(t, stderr, "Attach the desktop Pack kibotos-desktop-env and start it? [Y/n]")
+	if stdout != "" || len(h.openedURLs) != 0 {
+		t.Errorf("stdout = %q, opened = %v", stdout, h.openedURLs)
+	}
+}
+
 func TestDesktopStoppingFails(t *testing.T) {
 	h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","status":"stopping"}`})
 	_, stderr := guidedResult(t, h, "", ExitError, "desktop", "wks_test")

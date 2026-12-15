@@ -57,7 +57,7 @@ func (a *App) restartWorkspaceAndWait(ctx context.Context, client *kibotos.Clien
 	}
 	started, err := a.startWorkspace(ctx, client, stopped, opts.Params, opts.Wait, opts.Timeout)
 	if err != nil {
-		return nil, a.transitionFailure(ctx, client, err, ws, "start", true)
+		return nil, a.transitionFailure(ctx, client, err, ws, "start", opts.Applied)
 	}
 	return started, nil
 }
@@ -169,6 +169,12 @@ func (a *App) transitionFailure(ctx context.Context, client *kibotos.Client, err
 		hint = fmt.Sprintf("Workspace %s is stopped. The change may not have been applied; check with `kibo ws get %s`. Start the workspace with `kibo ws start %s` when you are done.", ws.ID, ws.ID, ws.ID)
 	case phase == "apply":
 		hint = fmt.Sprintf("Workspace %s is stopped and the change was not applied. Fix the problem and rerun the command, or start the workspace with `kibo ws start %s`.", ws.ID, ws.ID)
+	case !applied && status == string(kibotos.WorkspaceStatusStarting):
+		hint = fmt.Sprintf("Workspace %s is still starting. Wait for it with `kibo ws wait %s`.", ws.ID, ws.ID)
+	case !applied && status == string(kibotos.WorkspaceStatusAvailable):
+		hint = fmt.Sprintf("Workspace %s is available.", ws.ID)
+	case !applied:
+		hint = fmt.Sprintf("Workspace %s %s. Start it with `kibo ws start %s`.", ws.ID, state, ws.ID)
 	case status == string(kibotos.WorkspaceStatusStarting):
 		hint = fmt.Sprintf("The change was applied; workspace %s is still starting. Wait for it with `kibo ws wait %s`.", ws.ID, ws.ID)
 	case status == string(kibotos.WorkspaceStatusAvailable):
@@ -176,7 +182,7 @@ func (a *App) transitionFailure(ctx context.Context, client *kibotos.Client, err
 	default:
 		hint = fmt.Sprintf("The change was applied, but workspace %s %s. Start it with `kibo ws start %s`.", ws.ID, state, ws.ID)
 	}
-	return &errorWithHint{Err: err, Hint: hint, Resource: snapshot, Transition: &transitionInfo{Phase: phase, ChangesApplied: applied || phase == "start"}}
+	return &errorWithHint{Err: err, Hint: hint, Resource: snapshot, Transition: &transitionInfo{Phase: phase, ChangesApplied: applied}}
 }
 
 // workspaceState loads the workspace only when an operation needs more than its ID.
