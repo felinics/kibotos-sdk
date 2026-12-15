@@ -11,9 +11,11 @@ description: Authenticate kibo using browser Device Authorization Flow or API ke
 kibo login
 ```
 
-`kibo login` initiates a Device Authorization session against the Kibotos Console (`https://dash.kibo.to`), prints a verification URL and one-time user code to `stderr`, opens your browser automatically, and polls until you confirm sign-in on that device. Once approved, `kibo` receives a **user-level CLI session token (`kbs_...`)** — managed alongside your browser sessions in **Account → Sessions** rather than minting an organization API key — and saves your profile locally.
+`kibo login` initiates a Device Authorization session against the Kibotos Console (`https://dash.kibo.to`), prints a verification URL and one-time user code to `stderr` (in every mode, including `-q` and `--json`), opens your browser automatically, and polls until you confirm sign-in on that device. Once approved, `kibo` receives a **user-level CLI session token (`kbs_...`)** — managed alongside your browser sessions in **Account → Sessions** rather than minting an organization API key — and saves your profile locally.
 
-If your account belongs to multiple organizations, you can switch organizations anytime without re-logging in:
+If your account belongs to more than one active organization, a terminal login asks which one to use as the default (suspended organizations are not offered). Pass `--org <id-or-name>` to choose it up front; an organization that is not available to your account produces a warning and the server default is kept. `kibo login -q` prints only the profile name.
+
+You can switch organizations anytime without re-logging in:
 
 ```bash
 # List organizations accessible to your signed-in account
@@ -25,6 +27,8 @@ kibo org use "Acme Corp"
 # Or override for a single command
 kibo ws list --org org_01j9...
 ```
+
+`kibo org use` matches an ID first, then an exact name, then a case-insensitive name. An ambiguous name opens a picker in a terminal and exits `2` with `ambiguous_name` and the candidate IDs otherwise. With one available organization it switches directly, or prints `Already using organization ...` when it is already current. An expired or revoked session exits `3`. `--org` applies only to user sessions: with an API key, an explicit `--org` exits `2` before any request, and `KIBO_ORG` from the environment only prints a warning. Desktop links (`kibo desktop`, `kibo ws create --desktop`) still accept `--org` with an API key to name the Console organization.
 
 ### Remote & SSH Sessions (`--no-browser`)
 
@@ -76,6 +80,8 @@ Pass `--offline` to inspect local configuration without making a network request
 kibo whoami --offline --json
 ```
 
+Values that come from `KIBO_PROFILE` or `KIBO_ORG` are annotated with `(from KIBO_PROFILE)` and `(from KIBO_ORG)`; values you typed as flags are not. `kibo whoami -q` prints only the profile name.
+
 If no credentials are configured or the API returns HTTP `401`, `kibo whoami` exits with code `3`.
 
 ## Log Out (`kibo logout`)
@@ -87,12 +93,14 @@ kibo logout
 kibo logout --profile staging
 ```
 
+Logout keeps the profile, its URLs and its organization, and does not switch the active profile; it clears only the session or API key and the user identity. If the server cannot revoke the session, a warning is printed and the local credentials are still removed. For an API-key profile it reminds you that the key itself remains valid. If `KIBOTOS_API_KEY` is still set in the environment, it warns that kibo keeps authenticating with it. `--json` reports `credentials_removed`, `session_revoked` (`null` when no session was revoked) and `revoke_error`.
+
 ## Manage Named Profiles (`kibo profile`)
 
 Aliases: `profiles`.
 
 ```bash
-# List all saved profiles (* marks the active profile)
+# List all saved profiles (* marks the profile in effect, including KIBO_PROFILE or --profile)
 kibo profile list
 
 # Switch the default active profile
@@ -101,6 +109,8 @@ kibo profile use prod
 # Delete a saved profile
 kibo profile delete staging
 ```
+
+`profile list --json` adds `effective_profile` and `effective_profile_source` (`flag`, `env`, `config` or `default`) next to `current_profile`. `profile use` prints `Already using profile ...` when there is only one profile and it is current, and warns when `KIBO_PROFILE` overrides the choice in this shell. Deleting the active profile prints the new active profile (or that none remain) on `stderr`, even under `-q`; the delete picker preselects a profile other than the active one.
 
 You can also target a profile for a single command without switching your default:
 

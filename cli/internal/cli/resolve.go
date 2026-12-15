@@ -466,7 +466,10 @@ func (a *App) resolveTemplate(ctx context.Context, client *kibotos.Client, zoneF
 }
 
 // resolveProfileName picks a saved profile interactively when name is omitted in TTY mode.
-func (a *App) resolveProfileName(cfg *config.Config, ref, promptTitle string) (string, error) {
+// With a single saved profile it returns that profile without asking. preferActive
+// preselects the active profile; otherwise the first non-active profile is preselected
+// (for destructive pickers).
+func (a *App) resolveProfileName(cfg *config.Config, ref, promptTitle string, preferActive bool) (string, error) {
 	ref = strings.TrimSpace(ref)
 	if ref != "" {
 		return ref, nil
@@ -486,21 +489,32 @@ func (a *App) resolveProfileName(cfg *config.Config, ref, promptTitle string) (s
 			Hint:     "Run `kibo login` to sign in.",
 		}
 	}
+	if len(names) == 1 {
+		return names[0], nil
+	}
 	active := cfg.ActiveProfileName()
 	opts := make([]prompt.Option, 0, len(names))
 	defaultIdx := 0
+	firstOther := -1
 	for i, name := range names {
 		prof := cfg.Profiles[name]
 		desc := formatOrg(prof.OrganizationName, prof.OrganizationID)
 		if name == active {
 			desc += " (active)"
-			defaultIdx = i
+			if preferActive {
+				defaultIdx = i
+			}
+		} else if firstOther < 0 {
+			firstOther = i
 		}
 		opts = append(opts, prompt.Option{
 			Value:       name,
 			Label:       name,
 			Description: desc,
 		})
+	}
+	if !preferActive && firstOther >= 0 {
+		defaultIdx = firstOther
 	}
 	if promptTitle == "" {
 		promptTitle = "Select a profile:"

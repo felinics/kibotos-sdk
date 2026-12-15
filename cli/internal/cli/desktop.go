@@ -129,7 +129,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 				return missingWorkspaceRef()
 			}
 
-			client, res, err := a.requireClient()
+			client, res, err := a.requireClientForConsoleLink()
 			if err != nil {
 				return err
 			}

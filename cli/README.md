@@ -49,7 +49,7 @@ go run ./cmd/kibo --help
 kibo login
 ```
 
-`kibo` displays a one-time verification code and opens the Kibotos Console in your browser to sign in on this device. This issues a **user-level CLI session token (`kbs_...`)** managed in **Account → Sessions** (no organization API key is minted), and lets you switch organizations anytime with `kibo org list` / `kibo org use` or `--org <id>`. Use `--no-browser` in remote or SSH sessions.
+`kibo` displays a one-time verification code and opens the Kibotos Console in your browser to sign in on this device. This issues a **user-level CLI session token (`kbs_...`)** managed in **Account → Sessions** (no organization API key is minted), and lets you switch organizations anytime with `kibo org list` / `kibo org use` or `--org <id>`. Use `--no-browser` in remote or SSH sessions. With several active organizations, a terminal login asks which one to use; pass `--org <id-or-name>` to choose it up front. `--org` applies only to user sessions, and an API key is fixed to one organization.
 
 ### Non-Interactive / CI Login
 

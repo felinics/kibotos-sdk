@@ -12,9 +12,9 @@ Available on every `kibo` command:
 | `--no-input` | `false` | Disable interactive prompts and fail fast on missing inputs (env: `KIBO_NO_INPUT` / `KIBOTOS_NO_INPUT` / `CI`) |
 | `-y, --yes` | `false` | Skip interactive `[y/N]` confirmation prompts for destructive actions (delete, revoke, clear, force-stop). It never starts or restarts a workspace |
 | `--no-color` | `false` | Disable colored output (also respects `NO_COLOR`) |
-| `--profile <name>` | active profile | Named profile from `config.json` |
-| `--org <id>` | active profile org | Override target organization ID (`X-Kibotos-Organization`, env: `KIBO_ORG` / `KIBOTOS_ORG`) |
-| `--api-key <key>` | — | Override Kibotos API key (`kb_...`) or session token (`kbs_...`) for this invocation |
+| `--profile <name>` | active profile | Profile name to use (env: `KIBO_PROFILE`) |
+| `--org <id>` | active profile org | Organization ID for user sessions (env: `KIBO_ORG`); API keys are fixed to one organization, so an explicit `--org` with an API key exits `2` before any request |
+| `--api-key <key>` | — | Kibotos API key for this command; `kibo login --api-key` saves it to the profile (env: `KIBOTOS_API_KEY`) |
 | `--api-url <url>` | `https://api.kibo.to/v1` | Override Kibotos v1 API base URL |
 
 Use `--no-input --json` with explicit IDs and required values for automation. Use
@@ -105,14 +105,17 @@ Authenticate interactively via browser Device Authorization Flow (default) or no
 | `--no-browser` | Print verification URL without attempting to open a browser |
 | `--api-key <kb_...>` | Non-interactive login with an API key (verifies via `GET /v1/zones` unless `--skip-verify`) |
 | `--skip-verify` | Skip live API check when using `--api-key` |
+| `--org <id-or-name>` | Organization to save as the default (a terminal asks when several are active; unknown values warn and keep the server default) |
+
+The verification URL and code go to `stderr` in every mode. `kibo login -q` prints only the profile name.
 
 ### `kibo logout`
 
-Remove saved credentials for the active profile (or `--profile <name>`).
+Revoke the session on the server and clear saved credentials for the active profile (or `--profile <name>`). The profile, its URLs and its organization stay, and the active profile does not change. `--json` reports `credentials_removed`, `session_revoked` (`null` when nothing was revoked) and `revoke_error`.
 
 ### `kibo whoami`
 
-Show active profile, auth source, organization, email, API URL, masked key, and live accessible zones.
+Show active profile, auth source, organization, email, API URL, masked key, and live accessible zones. Values taken from `KIBO_PROFILE` or `KIBO_ORG` are annotated `(from KIBO_PROFILE)` / `(from KIBO_ORG)`. `-q` prints only the profile name.
 
 | Flag | Description |
 | --- | --- |
@@ -121,13 +124,13 @@ Show active profile, auth source, organization, email, API URL, masked key, and 
 ### `kibo org` (aliases: `orgs`, `organization`, `organizations`)
 
 - `kibo org list` — List organizations accessible to your signed-in CLI user session (`*` marks active org)
-- `kibo org use [id-or-name]` — Switch the active organization for the current profile (prompts interactively if omitted in TTY)
+- `kibo org use [id-or-name]` — Switch the active organization for the current profile (prompts interactively if omitted in a terminal; with `--no-input` or `--json` a missing argument exits `2` before any request). Matches ID, then exact name, then case-insensitive name; an ambiguous name exits `2` with `ambiguous_name`. An expired session exits `3`
 
 ### `kibo profile` (alias: `profiles`)
 
-- `kibo profile list` — List saved profiles (`*` marks active profile)
-- `kibo profile use [name]` — Set active profile
-- `kibo profile delete [name]` — Delete a saved profile
+- `kibo profile list` — List saved profiles (`*` marks the profile in effect; `--json` adds `effective_profile` and `effective_profile_source`)
+- `kibo profile use [name]` — Set active profile (warns when `KIBO_PROFILE` overrides it)
+- `kibo profile delete [name]` — Delete a saved profile (announces the new active profile on `stderr`)
 
 ### `kibo version`
 

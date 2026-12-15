@@ -310,7 +310,12 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				return missingFlagError("--template", "Pass --template <id>. Run `kibo template list --json` to see available templates.")
 			}
 
-			client, res, err := a.requireClient()
+			requireFn := a.requireClient
+			if enableDesktop {
+				// The desktop link names the organization with --org / KIBO_ORG, even for API keys.
+				requireFn = a.requireClientForConsoleLink
+			}
+			client, res, err := requireFn()
 			if err != nil {
 				return err
 			}
