@@ -265,22 +265,34 @@ describe('wait() timeout typing', () => {
     expect(err.name).toBe('AbortError');
   });
 
-  it('bounds the per-request client limit to chunk + 15s and does not retry it in the http layer', async () => {
-    const { fetch, signals } = neverReturningFetch();
-    const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
-    const controller = new AbortController();
-    const spy = vi.spyOn(globalThis, 'setTimeout');
-    const p = client.workspaces
-      .wait('wks_123', { status: 'available', timeoutSeconds: 2 }, { signal: controller.signal })
-      .catch((e: unknown) => e);
-    await new Promise((r) => setTimeout(r, 50));
-    // Both a user signal and a limit are active, so the limit is a timer: min(2s chunk, remaining) + 15s.
-    expect(signals).toHaveLength(1);
-    expect(spy).toHaveBeenCalledWith(expect.any(Function), 17_000);
-    spy.mockRestore();
-    controller.abort();
-    await p;
-    expect(signals).toHaveLength(1);
+  it('re-polls after a per-request client timeout without transport retries, then ends in WaitTimeoutError', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fetch, signals } = neverReturningFetch();
+      const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
+      // A user signal keeps the per-request limit on the (faked) setTimeout path.
+      const controller = new AbortController();
+      const p = client.workspaces
+        .wait(
+          'wks_123',
+          { status: 'available', timeoutSeconds: 3 },
+          { signal: controller.signal, timeoutMs: 1000 },
+        )
+        .catch((e: unknown) => e);
+
+      await vi.advanceTimersByTimeAsync(1100);
+      // (b) the first request timed out client-side and the loop polled again.
+      expect(signals).toHaveLength(2);
+
+      await vi.advanceTimersByTimeAsync(5000);
+      const err = await p;
+      // (c) budget spent -> WaitTimeoutError; (a) one fetch per poll, no transport retries.
+      expect(err).toBeInstanceOf(WaitTimeoutError);
+      expect((err as WaitTimeoutError).timeoutSeconds).toBe(3);
+      expect(signals).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
