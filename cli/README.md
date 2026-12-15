@@ -239,7 +239,7 @@ kibo ws network use-resolver wks_123 rsv_123 --via-egress --no-input --json
 
 After removing references from workspace policies, delete the resources with `kibo egress delete egr_123 --no-input --json` and `kibo resolver delete rsv_123 --no-input --json`.
 
-Both networking resources support `list`, `get`, `create`, `update`, and `delete`. Updates accept metadata flags or a complete replacement configuration. Use the `--mode` form to replace the whole workspace policy. The network subcommands edit one field while retaining the rest. [Packs and networking](docs/packs-and-networking.mdx)
+Both networking resources support `list`, `get`, `create`, `update`, and `delete`. Updates accept metadata flags or a complete replacement configuration. Use `--mode` together with rule flags to replace the whole workspace policy. The network subcommands edit one field while retaining the rest. [Packs and networking](docs/packs-and-networking.mdx)
 
 ## Ergonomics: Interactive vs. Scripting / AI Agents
 

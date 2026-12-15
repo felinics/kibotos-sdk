@@ -178,7 +178,7 @@ kibo ws network agent-sandbox --mode deny_all
 kibo ws network agent-sandbox --mode public_internet
 ```
 
-Passing `--mode` with rule flags replaces the whole policy. `--mode` alone changes only the mode and keeps the existing rules (`deny_all` removes them, after a confirmation in a terminal). Without flags in a terminal the command asks for the mode. Combine it with repeatable `--allow` and `--deny` (an IP address or CIDR each), one `--egress egress_id=IP_OR_CIDR[,IP_OR_CIDR...]`, one `--resolver resolver_id[=egress_id]`, and `--drain-seconds` (`0`–`3600`). `deny_all` requires all four rule lists to be empty.
+Passing `--mode` with rule flags replaces the whole policy. `--mode` alone changes only the mode and keeps the existing rules (`deny_all` removes them, after a confirmation in a terminal). Rule flags alone merge into the current policy and need `public_internet`; on a `deny_all` workspace the command exits 1 with `invalid_state` and a hint to pass `--mode public_internet` explicitly. Without flags in a terminal the command asks for the mode. Combine it with repeatable `--allow` and `--deny` (an IP address or CIDR each), one `--egress egress_id=IP_OR_CIDR[,IP_OR_CIDR...]`, one `--resolver resolver_id[=egress_id]`, and `--drain-seconds` (`0`–`3600`). `deny_all` requires all four rule lists to be empty.
 
 ```bash
 kibo ws network agent-sandbox --mode public_internet \
@@ -189,7 +189,7 @@ To edit one rule and keep the rest, use `kibo ws network allow`, `deny`, `use-eg
 
 ## Attach and detach persistent volumes
 
-Run `kibo ws volume attach` to choose a running or stopped workspace and an available, unbound volume in its zone. The first volume on a workspace uses the API default mount path when `--mount` is omitted. A terminal asks for a mount path when the workspace already has a volume, and automation must pass `--mount` with an absolute path that no other binding uses. `--mount` is the only mount path flag.
+Run `kibo ws volume attach` to choose a running, stopped or failed workspace and an available, unbound volume in its zone. The first volume on a workspace uses the API default mount path when `--mount` is omitted. A terminal asks for a mount path when the workspace already has a volume, and automation must pass `--mount` with an absolute path that no other binding uses. `--mount` is the only mount path flag.
 
 Run `kibo ws volume detach` to choose a workspace with attached volumes. With multiple bindings, choose one volume by its mount path or choose **All volumes**. Detaching the sole binding or all bindings asks for confirmation, which defaults to No. A non-interactive `detach <workspace> <volume>` that names the volume proceeds without it.
 

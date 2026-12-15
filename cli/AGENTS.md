@@ -58,7 +58,7 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
 ## Auto-orchestration & state transitions
 
 - For resize and volume changes on a running workspace, ask one confirmation that names the stop, change, and start. Route the sequence through `withStoppedWorkspace`, and wrap mid-sequence failures with `transitionFailure`. With consent, stop, wait for `stopped`, apply the change, start, and wait for `available`. Pack changes on a running workspace ask before saving the new list and restarting. Opening a shell on a stopped workspace asks before starting it, and restarting a stopped or failed workspace starts it without a stop.
-- The transition question defaults to `[Y/n]`. A change that also clears data (detaching the last volume, clearing Packs, or dropping network rules) defaults to No, and that one question covers the clear and the restart. Ask at most one question. Declining returns `prompt.ErrCancelled` before any mutation.
+- The transition question defaults to `[Y/n]`. A change that also clears data (detaching the last volume or clearing Packs) defaults to No, and that one question covers the clear and the restart. Switching a workspace to `deny_all` has no restart; it uses its own default-No `confirmDestructive` question about the dropped rules. Ask at most one question. Declining returns `prompt.ErrCancelled` before any mutation.
 - `--yes` answers destructive confirmations only (delete, revoke, clear, force-stop). It never answers a transition question and never starts or restarts a workspace on its own. Only `--restart --yes` skips the clearing question.
 - Finish every check before the first question or stop. This includes volume zone, volume state, mount path, and no-op detection (`checkVolumeEligibility` and similar). A change that equals the current state prints a notice and returns without a transition.
 - When a step fails after the stop, `transitionFailure` prints the current status and a recovery command (`kibo ws start` or `kibo ws restart`) and does not start the workspace after a failed change. JSON errors carry `transition.phase`.
@@ -90,7 +90,7 @@ stdin and stderr checks in effect. Ask for explicit machine output in scripts.
    `resolve*` and pagination helpers. Canonical `wks_`, `vol_`, `egr_`,
    and `rsv_` IDs bypass lookup. Pack references are IDs and go directly
    to the requested API endpoint.
-4. Prefer an exact name match, then case-insensitive matches. Interactive
+4. Picker state filters apply only when the reference is omitted. An explicit name resolves exactly like its ID, and the command or the API judges the state. Prefer an exact name match, then case-insensitive matches. Interactive
    ambiguity uses a picker. Non-interactive ambiguity returns `ambiguous_name`
    and candidate IDs with exit 2. A reference with zero matches goes to the API.
 5. Fetch resource state when the operation needs it. `ws volume attach` can
