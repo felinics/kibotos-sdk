@@ -249,6 +249,12 @@ func TestWorkspaceDeleteConfirmation(t *testing.T) {
 			requireText(t, stderr, tc.question, "operation cancelled")
 		})
 	}
+	t.Run("legacy single volume", func(t *testing.T) {
+		body := `{"id":"wks_123","name":"dev","status":"available","zone":"global-1","volume":{"id":"vol_1","mount_path":"/data","delete_with_workspace":true}}`
+		h := wave3Harness(t, expectedRequest{"GET", lifecycleBase, "", body})
+		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "delete", "wks_123")
+		requireText(t, stderr, "Delete workspace dev (wks_123) and volume vol_1 (/data)? The volume is set to delete with the workspace. [y/N]:")
+	})
 	t.Run("accepted", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", lifecycleBase, "", lifecycleDev},
@@ -285,7 +291,7 @@ func TestWorkspaceForceStopPicker(t *testing.T) {
 		expectedRequest{"POST", "/v1/workspaces/wks_b/stop", `{"force":true}`, `{"id":"wks_b","status":"stopping"}`},
 	)
 	_, stderr := guidedResult(t, h, "1\ny\n", ExitOK, "ws", "stop", "--force", "--no-wait")
-	requireText(t, stderr, "Select a workspace to force stop:", "busy (wks_b)", "bad (wks_f)", "Force power-off workspace \"busy\" (wks_b) immediately?")
+	requireText(t, stderr, "Select a workspace to force stop:", "busy (wks_b)", "bad (wks_f)", "Force power-off workspace busy (wks_b) immediately?")
 	rejectText(t, stderr, "wks_s")
 
 	h = wave3Harness(t,
@@ -293,5 +299,5 @@ func TestWorkspaceForceStopPicker(t *testing.T) {
 		expectedRequest{"POST", lifecycleBase + "/stop", `{"force":true}`, `{"id":"wks_123","status":"stopping"}`},
 	)
 	_, stderr = guidedResult(t, h, "y\n", ExitOK, "ws", "stop", "wks_123", "--force", "--no-wait")
-	requireText(t, stderr, "\"dev\" (wks_123)")
+	requireText(t, stderr, "Force power-off workspace dev (wks_123) immediately?")
 }

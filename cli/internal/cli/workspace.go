@@ -670,7 +670,7 @@ func deletableWorkspace(w kibotos.Workspace) bool {
 func deleteWorkspacePrompt(ws *kibotos.Workspace) string {
 	label := resourceLabel(ws.ID, ws.Name)
 	var owned []kibotos.WorkspaceVolume
-	for _, v := range ws.Volumes {
+	for _, v := range workspaceVolumes(ws) {
 		if v.DeleteWithWorkspace {
 			owned = append(owned, v)
 		}
@@ -888,8 +888,8 @@ func (a *App) newWorkspaceStopCmd() *cobra.Command {
 					}
 				}
 				targetLabel := wsID
-				if picked != nil && picked.Name != "" {
-					targetLabel = fmt.Sprintf("%q (%s)", picked.Name, picked.ID)
+				if picked != nil {
+					targetLabel = resourceLabel(picked.ID, picked.Name)
 				}
 				ok, err := a.confirmDestructive(fmt.Sprintf("Force power-off workspace %s immediately?", targetLabel))
 				if err != nil {
