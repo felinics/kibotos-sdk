@@ -82,7 +82,7 @@ Every helper accepts any exception (or `None`) and follows the `__cause__` chain
 | `timeout` | `float \| None` | The wait budget in seconds. |
 | `resource` | `ResourceSnapshot \| None` | The resource snapshot from `details`, when present. |
 
-`__cause__` is the last `408` from the server, if there was one.
+`__cause__` is the last error the wait saw: the last `408` from the server, or an `APIConnectionError` when the last request timed out on the client side. It is `None` when there was neither.
 
 ```python
 from kibotos import Kibotos, WaitTimeoutError

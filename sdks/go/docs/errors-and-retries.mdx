@@ -24,12 +24,12 @@ All helpers work cleanly with wrapped errors via `errors.As`:
 
 | Helper | Matches |
 | --- | --- |
-| `kibotos.IsNotFound(err)` | HTTP `404` or codes `not_found`, `workspace_not_found`, `volume_not_found`, `exposure_not_found`, `template_not_found`, `template_revision_not_found`, `pack_not_found`, `egress_not_found`, `resolver_not_found`. |
+| `kibotos.IsNotFound(err)` | HTTP `404` or codes `not_found`, `workspace_not_found`, `volume_not_found`, `exposure_not_found`, `template_not_found`, `template_revision_not_found`, `pack_not_found`, `egress_not_found`, `resolver_not_found`, `file_not_found`. |
 | `kibotos.IsUnauthenticated(err)` | HTTP `401` or code `unauthenticated`. |
 | `kibotos.IsRateLimited(err)` | HTTP `429` or code `rate_limited`. |
 | `kibotos.IsWaitTimeout(err)` | A `*kibotos.WaitTimeoutError`, HTTP `408`, or code `wait_timeout`. |
 | `kibotos.IsUnexpectedStatus(err)` | Code `unexpected_status` (HTTP `409` during `Wait`). |
-| `kibotos.IsRetryable(err)` | Effective retry decision for the API error. |
+| `kibotos.IsRetryable(err)` | Effective retry decision for the API error. Always `true` for a `*kibotos.WaitTimeoutError`. |
 | `kibotos.IsStorageFull(err)` | HTTP 507 or code `storage_full`. |
 | `kibotos.IsCapabilityUnavailable(err)` | HTTP 501 or code `capability_unavailable`. |
 | `kibotos.IsTemplateUnavailable(err)` / `kibotos.IsPackUnavailable(err)` | Template or Pack selection conflicts. |
@@ -40,7 +40,7 @@ All helpers work cleanly with wrapped errors via `errors.As`:
 | `kibotos.IsCapacityUnavailable(err)` | Code `capacity_unavailable`. |
 | `kibotos.IsPermissionDenied(err)` | HTTP `403` or code `permission_denied`. |
 | `kibotos.IsConflict(err)` | HTTP `409`. |
-| `kibotos.HasCode(err, codes...)` | The error is an `*kibotos.APIError` whose `Code` equals any of `codes`. Use it for codes without a dedicated helper. |
+| `kibotos.HasCode(err, codes...)` | The error is an `*kibotos.APIError` whose `Code` equals any of `codes`, or a `*kibotos.WaitTimeoutError` and `codes` includes `wait_timeout`. Use it for codes without a dedicated helper. |
 
 ### Common Error Codes
 
@@ -117,7 +117,7 @@ if errors.As(err, &wte) {
 
 ### Reading the Failed Resource (`ResourceFromError`)
 
-When a wait ends because the resource entered a status that can no longer reach the target, the API returns `unexpected_status` with the resource in `Details`. `kibotos.ResourceFromError` returns it as a `*kibotos.ResourceSnapshot` without hand-parsing `Details`. It also works for a `*kibotos.WaitTimeoutError` and for wrapped errors.
+When a wait ends because the resource entered a status that can no longer reach the target, the API returns `unexpected_status` with the resource in `Details`. `kibotos.ResourceFromError` returns it as a `*kibotos.ResourceSnapshot` without hand-parsing `Details`. It also works for a `*kibotos.WaitTimeoutError` and for wrapped errors. Extraction is best-effort: if the full model does not decode, `ID`, `Status`, `Zone`, and `Failure` are still set and `Workspace` or `Volume` stays `nil`.
 
 ```go
 type ResourceSnapshot struct {
@@ -155,7 +155,7 @@ By default, `Client` retries up to `DefaultMaxRetries` (`3`) times using exponen
 
 Retries trigger automatically for:
 
-- Retryable network/transport errors (`net.Error`, `*net.OpError`, `io.EOF`, `io.ErrUnexpectedEOF`, attempt `context.DeadlineExceeded` while the caller's `ctx` is still active)
+- Retryable network/transport errors (`net.Error`, `*net.OpError`, `io.EOF`, `io.ErrUnexpectedEOF`, attempt `context.DeadlineExceeded` while the caller's `ctx` is still active). A `Wait` request that hits its time limit is not retried here; `Wait` polls again while its budget lasts.
 - HTTP `429`, `500`, `502`, `503`, `504` when the envelope omits `retryable`
 - Any API response with `apiErr.Retryable == true`
 
@@ -204,7 +204,7 @@ Every method takes a `context.Context` as its first argument. Canceling the cont
 | Method | Default bound |
 | --- | --- |
 | Most methods | Per-attempt timeout of `30s` (`WithTimeout`). |
-| `Wait` | Each request asks the server to wait `ceil(remaining)` seconds, capped at `60s`. The client-side limit for that request is the chunk plus `15s`. |
+| `Wait` | Each request asks the server to wait `ceil(remaining)` seconds, capped at `60s`. The client-side limit for that request is the chunk (or the remaining budget, if smaller) plus `15s`, and it also bounds that request's retries and backoff. |
 | `Exec` | Client timeout plus the command's `TimeoutSeconds` (or `30`). |
 | `MakeDir`, `MoveFile`, `DeleteFile` | Client timeout. |
 | `DialWS`, `DialTunnel`, `DialDesktopVNC` | Client timeout for the handshake only. |
