@@ -154,8 +154,8 @@ Show CLI version, Go SDK version, Go runtime, and platform. Root options `kibo -
 - `kibo template list [--owner <platform|organization>] [--zone <zone>] [--limit <n>] [--page-token <tok>]`
   - Returns `{ "data": Template[], "unavailable_zones": string[], "next_page_token": string | null }`.
 - `kibo template get <id>`
-- `kibo template revisions <id> [--limit <n>] [--page-token <tok>]`
-- `kibo template revision <id> <revision_id>`
+- `kibo template revision list [template] [--limit <n>] [--page-token <tok>]`
+- `kibo template revision get [template] [revision]` picks the template and then the revision in a terminal (the default revision is preselected). Automation passes both IDs.
 
 The catalog shows tags sorted as `tag=revision` and the owner. Organization template details include the zone. Revision details and lists include selection and delivery state/reason pairs.
 
@@ -249,7 +249,7 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 
 ## Packs, Egresses, and Resolvers
 
-- `kibo pack list [--zone <id>] [--limit <n>] [--page-token <token>]` queries the catalog. `kibo pack get [pack_id] [--revision <id>]` picks a Pack in a terminal when the ID is omitted. The equivalent revision command is `kibo pack revision PACK REVISION`. Inspect tags and architectures in the catalog and selection/delivery state and reasons on revisions. Always supply a Pack ID in automation.
+- `kibo pack list [--zone <id>] [--limit <n>] [--page-token <token>]` queries the catalog. `kibo pack get [pack_id]` picks a Pack in a terminal when the ID is omitted. `kibo pack revision get [pack] [revision]` shows a revision and, in a terminal, asks for the Pack and then the revision (default: the Pack's default revision). Inspect tags and architectures in the catalog and selection/delivery state and reasons on revisions. Always supply a Pack ID in automation.
 - `kibo egress list` and `kibo resolver list` accept `--zone`, repeatable `--label KEY=VALUE`, `--limit`, and `--page-token`. Lists auto-paginate unless a limit or cursor is supplied.
 - Both resources support `get [id-or-name]`, `update [id-or-name]`, and `delete [id-or-name]`. Terminal commands pick a resource when omitted. Automation requires a canonical ID or a unique name. Names match exactly first, then case-insensitively. Ambiguity yields exit 2 and candidate IDs in automation. A terminal delete confirms the action. Deletion fails while a workspace policy references the resource.
 - `kibo egress create --address <host:port>` creates a SOCKS5 proxy configuration. Omit the address in a terminal to enter it and optionally give the egress a name. Other flags include `--name`, `--zone`, repeatable `--label`, `--username`, `--password` or `--password-env <variable>`, `--tls`, `--server-name`, `--ca-cert <PEM-file>`, and `--udp-enabled`.

@@ -82,7 +82,16 @@ func (a *App) templateWriteTarget(cmd *cobra.Command, args []string, labels ...s
 	}
 	for _, label := range labels[len(args):] {
 		var value string
-		if label == "Revision" {
+		if label == "Revision" && cmd.Name() == "delete" {
+			tpl, err := client.Templates.Get(cmd.Context(), args[0])
+			if err != nil {
+				return nil, nil, err
+			}
+			value, err = a.pickTemplateRevision(cmd.Context(), client, tpl, nil, "Select a revision of %s:")
+			if err != nil {
+				return nil, nil, err
+			}
+		} else if label == "Revision" {
 			page, err := collectAllTemplateRevisions(cmd.Context(), client, args[0])
 			if err != nil {
 				return nil, nil, err

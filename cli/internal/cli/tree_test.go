@@ -27,6 +27,7 @@ func TestUnknownSubcommandsExitUsage(t *testing.T) {
 		{[]string{"template", "tag", "frob"}, `unknown command "frob" for "kibo template tag"`, ""},
 		{[]string{"registry", "creds"}, `unknown command "creds" for "kibo registry"`, ""},
 		{[]string{"workspace", "lsit"}, `unknown command "lsit" for "kibo workspace"`, "kibo workspace list"},
+		{[]string{"template", "revison"}, `unknown command "revison" for "kibo template"`, "kibo template revision"},
 		{[]string{"workspce"}, `unknown command "workspce" for "kibo"`, "kibo workspace"},
 	}
 	for _, tc := range cases {

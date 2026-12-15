@@ -5,13 +5,12 @@ description: Browse Kibotos Packs and configure SOCKS5, WireGuard, and Shadowsoc
 
 ## Packs
 
-Run `kibo pack list` to browse Packs. Run `kibo pack get` to pick a Pack by ID, with its version and available zones shown. Pack details include tags and supported architectures. Pass `--revision` or use `kibo pack revision` to inspect selection and delivery states and reasons.
+Run `kibo pack list` to browse Packs. Run `kibo pack get` to pick a Pack by ID, with its version and available zones shown. Pack details include tags and supported architectures. Use `kibo pack revision get [pack] [revision]` to inspect selection and delivery states and reasons. In a terminal it asks for the Pack and then the revision, offering the Pack's default revision.
 
 ```bash
 kibo pack list --zone global-1 --no-input --json
 kibo pack get node-22 --no-input --json
-kibo pack get node-22 --revision r42 --no-input --json
-kibo pack revision node-22 r42 --no-input --json
+kibo pack revision get node-22 r42 --no-input --json
 kibo ws packs set wks_123 node-22:lts kibotos-desktop-env --no-input --json
 kibo ws pack add wks_123 python-3.12@r2 --restart --no-input --json
 kibo ws pack remove wks_123 node-22 --no-input --json

@@ -669,10 +669,10 @@ func TestVolumeExposureTemplateZoneAndVersionCommands(t *testing.T) {
 	if code, out, errOut := h.run("template", "get", "python-3.12"); code != ExitOK || !strings.Contains(out, "Python 3.12") {
 		t.Fatalf("template get failed: code=%d out=%q err=%q", code, out, errOut)
 	}
-	if code, out, errOut := h.run("template", "revisions", "python-3.12"); code != ExitOK || !strings.Contains(out, "r42") {
-		t.Fatalf("template revisions failed: code=%d out=%q err=%q", code, out, errOut)
+	if code, out, errOut := h.run("template", "revision", "list", "python-3.12"); code != ExitOK || !strings.Contains(out, "r42") {
+		t.Fatalf("template revision list failed: code=%d out=%q err=%q", code, out, errOut)
 	}
-	if code, out, errOut := h.run("template", "revision", "python-3.12", "r42"); code != ExitOK || !strings.Contains(out, "2048 MiB") {
+	if code, out, errOut := h.run("template", "revision", "get", "python-3.12", "r42"); code != ExitOK || !strings.Contains(out, "2048 MiB") {
 		t.Fatalf("template revision failed: code=%d out=%q err=%q", code, out, errOut)
 	}
 

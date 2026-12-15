@@ -9,11 +9,11 @@ description: Push an OCI image to a Kibotos zone, register an organization templ
 kibo zone list --no-input --json
 kibo template list --zone global-1 --owner organization --no-input --json
 kibo template get "$TEMPLATE_ID" --no-input --json
-kibo template revisions "$TEMPLATE_ID" --no-input --json
-kibo template revision "$TEMPLATE_ID" "$REVISION" --no-input --json
+kibo template revision list "$TEMPLATE_ID" --no-input --json
+kibo template revision get "$TEMPLATE_ID" "$REVISION" --no-input --json
 ```
 
-In a terminal, `kibo template get` and `kibo template revisions` offer a template picker. The catalog shows each template's owner and tags. Organization templates also carry their registry zone. Inspect `selection_state` to see whether a revision can be selected and `delivery_state` to check delivery readiness. The corresponding reason fields give more detail when available.
+In a terminal, `kibo template get` and `kibo template revision list` offer a template picker, and `kibo template revision get` also offers a revision picker that preselects the default revision and shows each revision's status, selection state, and tags. The catalog shows each template's owner and tags. Organization templates also carry their registry zone. Inspect `selection_state` to see whether a revision can be selected and `delivery_state` to check delivery readiness. The corresponding reason fields give more detail when available.
 
 ## Push an OCI image
 
@@ -49,7 +49,7 @@ After pushing another image, set `NEXT_DIGEST` to its digest. Register it as a r
 ```bash
 REVISION=$(kibo template revision register "$TEMPLATE_ID" \
   --repository "$repository" --digest "$NEXT_DIGEST" --tag candidate --no-input -q)
-kibo template revision "$TEMPLATE_ID" "$REVISION" --no-input --json
+kibo template revision get "$TEMPLATE_ID" "$REVISION" --no-input --json
 ```
 
 Read the current binding before moving a tag. Supply exactly one precondition. Use `--expected-revision` for an existing binding or `--expect-absent` to create one. A conflict means the binding needs to be read again before deciding whether to proceed.

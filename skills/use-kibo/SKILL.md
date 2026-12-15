@@ -67,7 +67,7 @@ Follow these rules on every `kibo` invocation:
 kibo zone list --json
 kibo template list --json
 kibo template get python-3.12 --json
-kibo template revisions python-3.12 --json
+kibo template revision list python-3.12 --json
 credential=$(kibo registry credential --zone global-1 --lifetime-seconds 600 --no-input --json)
 TEMPLATE_ID=$(kibo template register --display-name Tools --description 'Build environment' \
   --zone global-1 --repository "$REPOSITORY" --digest "$DIGEST" --tag stable --no-input -q)

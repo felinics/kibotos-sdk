@@ -62,7 +62,7 @@ func TestTemplateWritesAndRevisionReadRouting(t *testing.T) {
 	if got := expectSuccess(t, h, args...); got != "r2\n" {
 		t.Fatal(got)
 	}
-	requireText(t, expectSuccess(t, h, "template", "revision", "base", "r2"), "Selection State:", "selected", "Delivery State:", "replicating")
+	requireText(t, expectSuccess(t, h, "template", "revision", "get", "base", "r2"), "Selection State:", "selected", "Delivery State:", "replicating")
 	requireText(t, expectSuccess(t, h, "template", "tag", "set", "base", "stable", "r2", "--expect-absent", "--idempotency-key", "request-1", "--json"), `"revision": "r2"`)
 	if got := expectSuccess(t, h, "template", "tag", "set", "base", "stable", "r3", "--expected-revision", "r2", "--idempotency-key", "request-1", "-q"); got != "r3\n" {
 		t.Fatal(got)
@@ -130,16 +130,14 @@ func TestTemplateAndPackCatalogDetails(t *testing.T) {
 		expectedRequest{"GET", "/v1/templates", "", `{"data":[` + templateJSON + `]}`}, expectedRequest{"GET", "/v1/templates/base", "", templateJSON},
 		expectedRequest{"GET", "/v1/templates/base/revisions", "", `{"data":[` + revisionJSON + `]}`},
 		expectedRequest{"GET", "/v1/packs", "", `{"data":[` + pack + `]}`}, expectedRequest{"GET", "/v1/packs/tools", "", pack},
-		expectedRequest{"GET", "/v1/packs/tools/revisions/r2", "", rev}, expectedRequest{"GET", "/v1/packs/tools/revisions/r2", "", rev})
+		expectedRequest{"GET", "/v1/packs/tools/revisions/r2", "", rev})
 	requireText(t, expectSuccess(t, h, "tpl", "list"), "organization", "beta=r2, stable=r1")
 	requireText(t, expectSuccess(t, h, "tpl", "get", "base"), "Zone:", "z1", "beta=r2, stable=r1")
-	requireText(t, expectSuccess(t, h, "tpl", "revisions", "base"), "SELECTION STATE", "selected", "DELIVERY REASON", "replicating")
+	requireText(t, expectSuccess(t, h, "tpl", "revision", "list", "base"), "SELECTION STATE", "selected", "DELIVERY REASON", "replicating")
 	for _, args := range [][]string{{"pack", "list"}, {"pack", "get", "tools"}} {
 		requireText(t, expectSuccess(t, h, args...), "amd64, arm64", "beta=r2, stable=r1")
 	}
-	for _, args := range [][]string{{"pack", "revision", "tools", "r2"}, {"pack", "get", "tools", "--revision", "r2"}} {
-		requireText(t, expectSuccess(t, h, args...), "arm64, amd64", "selectable", "pending", "replicating")
-	}
+	requireText(t, expectSuccess(t, h, "pack", "revision", "get", "tools", "r2"), "arm64, amd64", "selectable", "pending", "replicating")
 }
 
 func TestWorkspacePackSelectorRequestsAndObservations(t *testing.T) {
@@ -212,12 +210,12 @@ func TestWireGuardMTU(t *testing.T) {
 func TestParityUsageBeforeAuth(t *testing.T) {
 	for _, command := range []string{
 		"registry credential --zone=", "registry credential --lifetime-seconds 0", "registry credential --lifetime-seconds 59", "registry credential --lifetime-seconds 3601",
-		"template get", "template revisions", "template register", "template register --display-name Base", "template register --display-name Base --description Test",
+		"template get", "template revision list", "template revision get", "template revision get base", "pack revision get", "pack revision get tools", "template register", "template register --display-name Base", "template register --display-name Base --description Test",
 		"template register --display-name Base --description Test --repository org/base", "template register --display-name Base --description Test --repository org/base --digest sha256:no",
 		"template revision register base", "template revision register base --repository org/base", "template revision register --repository org/base --digest " + manifestDigest,
 		"template delete", "template revision delete base", "template tag set base stable r1", "template tag set base stable r1 --expected-revision r2 --expect-absent",
 		"template tag set base stable r1 --expect-absent=false", "template tag set base stable --expect-absent", "template tag delete base stable", "template tag delete --expected-revision r1",
-		"template register --idempotency-key=", "pack revision base", "ws create -t base --template-tag=", "ws create -t base --template-tag x --revision r1", "ws create -t base@r1 --template-tag x", "ws create -t base --revision r1 --template-tag x",
+		"template register --idempotency-key=", "pack revision get base --revision r1", "ws create -t base --template-tag=", "ws create -t base --template-tag x --revision r1", "ws create -t base@r1 --template-tag x", "ws create -t base --revision r1 --template-tag x",
 		"ws create -t base --pack :beta", "ws create -t base --pack node@", "ws create -t base --pack node:beta --pack node@r1", "ws packs set wks_test a b c d e", "ws packs set wks_test node:beta@r1", "ws pack add wks_test node:", "ws list --guest-condition unknown",
 		"egress create --protocol other", "egress create --icmp-enabled=false", "egress create --protocol shadowsocks --icmp-enabled", "egress create --protocol shadowsocks --method unknown",
 		"egress create --protocol shadowsocks --password x", "egress create --protocol shadowsocks --method 2022-blake3-aes-128-gcm", "egress create --protocol shadowsocks --method 2022-blake3-aes-128-gcm --password-env MISSING",
@@ -254,6 +252,46 @@ func TestParityErrorHints(t *testing.T) {
 		code, e := classifyError(&kibotos.APIError{Status: tc.status, Code: tc.code, RequestID: "req_example"}, hintContext{})
 		if code != ExitError || e.Hint != tc.hint || e.RequestID != "req_example" || e.Status != tc.status {
 			t.Errorf("%s: %+v", tc.code, e)
+		}
+	}
+}
+
+func TestGuidedRevisionGet(t *testing.T) {
+	const tpl = `{"id":"base","owner":"organization","display_name":"Base","default_revision":"r1","tags":{"stable":"r1","latest":"r1","beta":"r2"}}`
+	const revs = `{"data":[{"id":"r2","template_id":"base","status":"building","selection_state":"pending"},{"id":"r1","template_id":"base","status":"ready","selection_state":"selectable"}]}`
+	const rev = `{"id":"r1","template_id":"base","status":"ready","selection_state":"selectable"}`
+	h := wave3Harness(t,
+		expectedRequest{"GET", "/v1/templates", "", `{"data":[` + tpl + `]}`},
+		expectedRequest{"GET", "/v1/templates/base/revisions", "", revs},
+		expectedRequest{"GET", "/v1/templates/base/revisions/r1", "", rev},
+		expectedRequest{"GET", "/v1/templates/base", "", tpl},
+		expectedRequest{"GET", "/v1/templates/base/revisions", "", revs},
+		expectedRequest{"GET", "/v1/templates/base/revisions/r1", "", rev},
+		expectedRequest{"GET", "/v1/packs", "", `{"data":[{"id":"tools","default_revision":"r1"}]}`},
+		expectedRequest{"GET", "/v1/packs/tools/revisions/r1", "", `{"id":"r1","pack_id":"tools"}`},
+		expectedRequest{"GET", "/v1/packs/tools", "", `{"id":"tools","default_revision":"r1"}`},
+		expectedRequest{"GET", "/v1/packs/tools/revisions/r1", "", `{"id":"r1","pack_id":"tools"}`})
+	_, stderr := guidedResult(t, h, "\n\n", ExitOK, "template", "revision", "get")
+	requireText(t, stderr, "Select a revision of base:", "ready · selectable · default · tags: latest, stable", "building · pending · tags: beta")
+	_, stderr = guidedResult(t, h, "\n", ExitOK, "template", "revision", "get", "base")
+	requireText(t, stderr, "Select a revision of base:")
+	_, stderr = guidedResult(t, h, "\n\n", ExitOK, "pack", "revision", "get")
+	requireText(t, stderr, "Select a Pack:", "Revision [r1]:")
+	_, stderr = guidedResult(t, h, "\n", ExitOK, "pack", "revision", "get", "tools")
+	requireText(t, stderr, "Revision [r1]:")
+
+	for _, tc := range []struct {
+		hint string
+		args []string
+	}{
+		{"Pass a template ID and revision ID, for example `kibo template revision get tpl_123 r2`.", []string{"template", "revision", "get"}},
+		{"Pass a Pack ID and revision ID, for example `kibo pack revision get pack_123 r2`.", []string{"pack", "revision", "get", "tools"}},
+		{"Pass a template ID, for example `kibo template revision list tpl_123`.", []string{"template", "revision", "list"}},
+	} {
+		stdout, stderr := guidedResult(t, wave3Harness(t), "", ExitUsage, append([]string{"--no-input"}, tc.args...)...)
+		requireText(t, stderr, tc.hint)
+		if stdout != "" {
+			t.Fatal(stdout)
 		}
 	}
 }

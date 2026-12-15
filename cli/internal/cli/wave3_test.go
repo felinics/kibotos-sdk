@@ -281,7 +281,7 @@ func TestWave3CLICatalog(t *testing.T) {
 		t.Fatalf("pack list = %s", got)
 	}
 	expectSuccess(t, h, "pack", "get", "desk", "--json")
-	expectSuccess(t, h, "pack", "get", "desk", "--revision", "r1", "--json")
+	expectSuccess(t, h, "pack", "revision", "get", "desk", "r1", "--json")
 	expectSuccess(t, h, "egress", "list", "--label", "team=dev", "--limit", "10", "--json")
 	expectSuccess(t, h, "egress", "get", "egr_test", "--json")
 	got = expectSuccess(t, h, "egress", "create", "--name", "proxy", "--address", "proxy:1080", "--tls", "--udp-enabled", "--password-env", "EGRESS_PASSWORD", "--json")

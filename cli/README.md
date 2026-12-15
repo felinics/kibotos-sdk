@@ -137,7 +137,7 @@ TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools --desc
   --repository "$REPOSITORY" --digest "$DIGEST" --tag stable --no-input -q)
 REVISION=$(kibo template revision register "$TEMPLATE_ID" --repository "$REPOSITORY" \
   --digest "$NEXT_DIGEST" --no-input -q)
-kibo template revision "$TEMPLATE_ID" "$REVISION" --no-input --json
+kibo template revision get "$TEMPLATE_ID" "$REVISION" --no-input --json
 kibo template tag set "$TEMPLATE_ID" candidate "$REVISION" --expect-absent --no-input --json
 ```
 
@@ -196,7 +196,7 @@ kibo tunnel wks_123 --unix-path /run/app.sock --listen 127.0.0.1:18081 --no-inpu
 
 ```bash
 kibo pack list --zone global-1 --no-input --json
-kibo pack get node-22 --revision r42 --no-input --json
+kibo pack revision get node-22 r42 --no-input --json
 kibo workspace create --template "$TEMPLATE_ID" --template-tag stable \
   --pack node-22:lts --pack python-3.12@r2 --no-input --json
 kibo workspace list --guest-condition unresponsive --no-input --json

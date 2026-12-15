@@ -177,7 +177,7 @@ TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools --desc
 current=$(kibo template get "$TEMPLATE_ID" --no-input --json | jq -er .tags.stable)
 next=$(kibo template revision register "$TEMPLATE_ID" --repository "$REPOSITORY" \
   --digest "$NEXT_DIGEST" --tag candidate --no-input -q)
-kibo template revision "$TEMPLATE_ID" "$next" --no-input --json |
+kibo template revision get "$TEMPLATE_ID" "$next" --no-input --json |
   jq '{selection_state, selection_reason, delivery_state, delivery_reason}'
 ```
 
