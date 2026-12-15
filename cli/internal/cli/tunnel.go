@@ -65,7 +65,7 @@ func (a *App) newTunnelCmd(listenTCP func(context.Context, string, string) (net.
 					return err
 				}
 			}
-			client, id, ws, err := a.resolveCommandWorkspace(ctx, ref, isAvailableWorkspace, "no available workspaces found", "Select an available workspace:")
+			client, id, ws, err := a.resolveCommandWorkspace(withStartHint(ctx), ref, isAvailableWorkspace, "no available workspaces found", "Select an available workspace:")
 			if err != nil {
 				return err
 			}
@@ -94,7 +94,7 @@ func (a *App) newTunnelCmd(listenTCP func(context.Context, string, string) (net.
 			}
 			p := a.printer()
 			if fb, ok := listener.(*fallbackListener); ok {
-				p.Warnf("Local port %s is in use; listening on %s instead.", fb.wantedPort, fb.Addr())
+				p.Warnf("%s", fb.notice())
 			}
 			if p.IsJSON() {
 				if err := p.JSON(map[string]any{"workspace_id": id, "listen": listener.Addr().String()}); err != nil {
@@ -126,16 +126,28 @@ func (a *App) newTunnelCmd(listenTCP func(context.Context, string, string) (net.
 }
 
 // fallbackListener marks a listener bound to a free port because the default
-// local port was taken.
+// local port could not be bound.
 type fallbackListener struct {
 	net.Listener
 	wantedPort string
+	cause      error
+}
+
+// notice explains the fallback: a taken port is named as such, any other bind
+// error gives its short reason.
+func (f *fallbackListener) notice() string {
+	if errors.Is(f.cause, syscall.EADDRINUSE) {
+		return fmt.Sprintf("Local port %s is in use; listening on %s instead.", f.wantedPort, f.Addr())
+	}
+	return fmt.Sprintf("Cannot listen on %s (%s); listening on %s instead.",
+		net.JoinHostPort("127.0.0.1", f.wantedPort), listenReason(f.cause), f.Addr())
 }
 
 // listenTunnel binds the local tunnel listener. An empty explicit address
 // means 127.0.0.1:<remote port>, falling back to a free port only when that
-// default is taken; Unix-socket targets bind a free port directly. An explicit
-// address never falls back.
+// default cannot be bound (taken, or not permitted such as a port below 1024);
+// Unix-socket targets bind a free port directly. An explicit address never
+// falls back.
 func listenTunnel(ctx context.Context, listenTCP func(context.Context, string, string) (net.Listener, error), explicit string, target kibotos.TunnelOptions) (net.Listener, error) {
 	if explicit != "" {
 		l, err := listenTCP(ctx, "tcp", explicit)
@@ -153,27 +165,30 @@ func listenTunnel(ctx context.Context, listenTCP func(context.Context, string, s
 	}
 	wanted := strconv.Itoa(target.Port)
 	addr := net.JoinHostPort("127.0.0.1", wanted)
-	l, err := listenTCP(ctx, "tcp", addr)
-	if err == nil {
+	l, bindErr := listenTCP(ctx, "tcp", addr)
+	if bindErr == nil {
 		return l, nil
 	}
-	if !errors.Is(err, syscall.EADDRINUSE) {
-		return nil, listenFailed(addr, err)
-	}
-	l, err = listenTCP(ctx, "tcp", "127.0.0.1:0")
+	l, err := listenTCP(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, listenFailed("127.0.0.1:0", err)
+		return nil, listenFailed(addr, bindErr)
 	}
-	return &fallbackListener{Listener: l, wantedPort: wanted}, nil
+	return &fallbackListener{Listener: l, wantedPort: wanted, cause: bindErr}, nil
+}
+
+// listenReason is a short, human reason for a bind error.
+func listenReason(err error) string {
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return "address already in use"
+	}
+	if opErr := (*net.OpError)(nil); errors.As(err, &opErr) && opErr.Err != nil {
+		return opErr.Err.Error()
+	}
+	return err.Error()
 }
 
 func listenFailed(addr string, err error) error {
-	reason := err.Error()
-	if errors.Is(err, syscall.EADDRINUSE) {
-		reason = "address already in use"
-	} else if opErr := (*net.OpError)(nil); errors.As(err, &opErr) && opErr.Err != nil {
-		reason = opErr.Err.Error()
-	}
+	reason := listenReason(err)
 	return &CLIError{
 		ExitCode: ExitError,
 		Code:     "listen_failed",

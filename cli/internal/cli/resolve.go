@@ -109,6 +109,20 @@ func (a *App) resolveWorkspace(
 	}
 }
 
+type startHintKey struct{}
+
+// withStartHint opts a picker into the empty-list hints that suggest creating
+// or starting a workspace. Only commands that need an available workspace
+// enable it; for stop, restart or delete those suggestions make no sense.
+func withStartHint(ctx context.Context) context.Context {
+	return context.WithValue(ctx, startHintKey{}, true)
+}
+
+func wantsStartHint(ctx context.Context) bool {
+	on, _ := ctx.Value(startHintKey{}).(bool)
+	return on
+}
+
 func (a *App) pickWorkspace(ctx context.Context, client *kibotos.Client, filter func(kibotos.Workspace) bool, emptyFilterMsg, promptTitle string, compare func(kibotos.Workspace, kibotos.Workspace) int) (string, *kibotos.Workspace, error) {
 	page, err := collectAllWorkspaces(ctx, client, nil)
 	if err != nil {
@@ -125,10 +139,12 @@ func (a *App) pickWorkspace(ctx context.Context, client *kibotos.Client, filter 
 			emptyFilterMsg = "no workspaces found"
 		}
 		hint := ""
-		if len(page.Data) == 0 {
-			hint = "Create one with `kibo ws create`."
-		} else if slices.ContainsFunc(page.Data, func(ws kibotos.Workspace) bool { return ws.Status == kibotos.WorkspaceStatusStopped }) {
-			hint = "Start one with `kibo ws start <workspace>`, then try again."
+		if wantsStartHint(ctx) {
+			if len(page.Data) == 0 {
+				hint = "Create one with `kibo ws create`."
+			} else if slices.ContainsFunc(page.Data, func(ws kibotos.Workspace) bool { return ws.Status == kibotos.WorkspaceStatusStopped }) {
+				hint = "Start one with `kibo ws start <workspace>`, then try again."
+			}
 		}
 		return "", nil, &CLIError{
 			ExitCode: ExitError,

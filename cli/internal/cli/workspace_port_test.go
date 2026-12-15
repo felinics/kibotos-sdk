@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -70,10 +71,13 @@ func TestLonePortArgument(t *testing.T) {
 
 func TestTunnelListenDefaults(t *testing.T) {
 	inUse := &net.OpError{Op: "listen", Net: "tcp", Err: syscall.EADDRINUSE}
-	fake := func(inUseAddr string, calls *[]string) func(context.Context, string, string) (net.Listener, error) {
+	fake := func(inUseAddr string, calls *[]string, failure ...error) func(context.Context, string, string) (net.Listener, error) {
 		return func(_ context.Context, _, addr string) (net.Listener, error) {
 			*calls = append(*calls, addr)
 			if addr == inUseAddr {
+				if len(failure) > 0 {
+					return nil, failure[0]
+				}
 				return nil, inUse
 			}
 			return newGuidedTunnelListener(), nil
@@ -99,15 +103,39 @@ func TestTunnelListenDefaults(t *testing.T) {
 			t.Fatalf("listener = %#v", l)
 		}
 	})
-	t.Run("other listen errors do not fall back", func(t *testing.T) {
+	t.Run("permission errors fall back with their own notice", func(t *testing.T) {
 		var calls []string
-		_, err := listenTunnel(context.Background(), func(_ context.Context, _, addr string) (net.Listener, error) {
-			calls = append(calls, addr)
+		eacces := &net.OpError{Op: "listen", Net: "tcp", Err: os.NewSyscallError("bind", syscall.EACCES)}
+		l, err := listenTunnel(context.Background(), fake("127.0.0.1:22", &calls, eacces), "", kibotos.TunnelOptions{Port: 22})
+		if err != nil || strings.Join(calls, ",") != "127.0.0.1:22,127.0.0.1:0" {
+			t.Fatalf("err=%v calls=%v", err, calls)
+		}
+		fb, ok := l.(*fallbackListener)
+		if !ok {
+			t.Fatalf("listener = %#v", l)
+		}
+		want := "Cannot listen on 127.0.0.1:22 (bind: permission denied); listening on " + fb.Addr().String() + " instead."
+		if got := fb.notice(); got != want {
+			t.Fatalf("notice = %q, want %q", got, want)
+		}
+	})
+	t.Run("busy default keeps the in-use notice", func(t *testing.T) {
+		var calls []string
+		l, err := listenTunnel(context.Background(), fake("127.0.0.1:9090", &calls), "", kibotos.TunnelOptions{Port: 9090})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := l.(*fallbackListener).notice(), "Local port 9090 is in use; listening on "+l.Addr().String()+" instead."; got != want {
+			t.Fatalf("notice = %q, want %q", got, want)
+		}
+	})
+	t.Run("fallback failure reports the original error", func(t *testing.T) {
+		_, err := listenTunnel(context.Background(), func(context.Context, string, string) (net.Listener, error) {
 			return nil, errors.New("permission denied")
 		}, "", kibotos.TunnelOptions{Port: 80})
 		var cliErr *CLIError
-		if !errors.As(err, &cliErr) || cliErr.Code != "listen_failed" || cliErr.ExitCode != ExitError || len(calls) != 1 {
-			t.Fatalf("err = %v, calls = %v", err, calls)
+		if !errors.As(err, &cliErr) || cliErr.Code != "listen_failed" || cliErr.ExitCode != ExitError || !strings.Contains(cliErr.Message, "127.0.0.1:80") {
+			t.Fatalf("err = %v", err)
 		}
 	})
 	t.Run("explicit address never falls back", func(t *testing.T) {

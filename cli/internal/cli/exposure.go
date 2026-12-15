@@ -248,8 +248,7 @@ func (a *App) newExposureCreateCmd() *cobra.Command {
 
 			ctx := cmd.Context()
 			client, wsID, _, err := a.resolveCommandWorkspace(
-				ctx, ref,
-				func(w kibotos.Workspace) bool { return w.Status == kibotos.WorkspaceStatusAvailable },
+				withStartHint(ctx), ref, isAvailableWorkspace,
 				"no available workspaces found to expose",
 				"Select an available workspace:",
 			)

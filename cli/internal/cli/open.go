@@ -40,9 +40,23 @@ func (a *App) newOpenCmd() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			client, id, err := a.resolveAvailableWorkspace(ctx, ref)
+			client, id, ws, err := a.resolveCommandWorkspace(withStartHint(ctx), ref, isAvailableWorkspace, "no available workspaces found", "Select an available workspace:")
 			if err != nil {
 				return err
+			}
+			// Exposures outlive a stop, so check the state before reusing or creating one.
+			if ws == nil {
+				if ws, err = client.Workspaces.Get(ctx, id); err != nil {
+					return err
+				}
+			}
+			if ws.Status != kibotos.WorkspaceStatusAvailable {
+				return &CLIError{
+					ExitCode: ExitError,
+					Code:     "invalid_state",
+					Message:  fmt.Sprintf("workspace %s must be available to open a port (status: %s)", id, ws.Status),
+					Hint:     fmt.Sprintf("Start it with `kibo ws start %s`.", id),
+				}
 			}
 			now := time.Now()
 			var items []kibotos.Exposure

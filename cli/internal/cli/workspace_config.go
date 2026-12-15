@@ -28,9 +28,8 @@ func (a *App) resolveCommandWorkspace(ctx context.Context, ref string, filter fu
 }
 
 func (a *App) resolveAvailableWorkspace(ctx context.Context, ref string) (*kibotos.Client, string, error) {
-	client, id, _, err := a.resolveCommandWorkspace(ctx, ref, func(w kibotos.Workspace) bool {
-		return w.Status == kibotos.WorkspaceStatusAvailable
-	}, "no available workspaces found", "Select an available workspace:")
+	client, id, _, err := a.resolveCommandWorkspace(withStartHint(ctx), ref, isAvailableWorkspace,
+		"no available workspaces found", "Select an available workspace:")
 	return client, id, err
 }
 
