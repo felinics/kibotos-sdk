@@ -8,7 +8,13 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from kibotos import AsyncKibotos, RateLimitError, WaitTimeoutError
+from kibotos import (
+    APIConnectionError,
+    AsyncKibotos,
+    RateLimitError,
+    UnexpectedStatusError,
+    WaitTimeoutError,
+)
 from tests._fixtures import (
     make_error,
     make_exposure,
@@ -149,6 +155,69 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(wks.status, "available")
         self.assertEqual(chunks, ["60", "60", "10"])
+
+    async def test_async_unexpected_status_resource(self) -> None:
+        async def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                409,
+                json=make_error(
+                    status=409,
+                    code="unexpected_status",
+                    details={"volume": make_volume(status="lost")},
+                ),
+            )
+
+        async with AsyncKibotos("kb_test", transport=httpx.MockTransport(handler)) as client:
+            with self.assertRaises(UnexpectedStatusError) as ctx:
+                await client.volumes.wait("vol_01", status="available")
+        snap = ctx.exception.resource
+        assert snap is not None
+        self.assertEqual((snap.kind, snap.id, snap.status), ("volume", "vol_01", "lost"))
+        self.assertIsNotNone(snap.volume)
+
+    async def test_async_wait_exhaustion_is_typed(self) -> None:
+        async def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                408,
+                json=make_error(
+                    status=408,
+                    code="wait_timeout",
+                    retryable=True,
+                    details={"volume": make_volume(status="creating")},
+                ),
+            )
+
+        async with AsyncKibotos("kb_test", transport=httpx.MockTransport(handler)) as client:
+            with self.assertRaises(WaitTimeoutError) as ctx:
+                await client.volumes.wait("vol_01", status=["available", "lost"], timeout=65)
+        err = ctx.exception
+        self.assertEqual((err.resource_kind, err.resource_id), ("volume", "vol_01"))
+        self.assertEqual(err.target_statuses, ["available", "lost"])
+        self.assertEqual(err.last_status, "creating")
+        self.assertEqual(
+            err.message,
+            "Timed out after 65s waiting for volume vol_01 to reach available or lost (last status: creating)",
+        )
+        self.assertIsInstance(err.__cause__, WaitTimeoutError)
+
+    async def test_async_wait_client_timeout_repolls_without_transport_retries(self) -> None:
+        now = [1000.0]
+        limits: list[tuple[str, float]] = []
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            read = request.extensions["timeout"]["read"]
+            limits.append((request.url.params["timeout"], read))
+            now[0] += read
+            raise httpx.ReadTimeout("slow", request=request)
+
+        with patch("kibotos._wait.monotonic", lambda: now[0]):
+            async with AsyncKibotos(
+                "kb_test", max_retries=3, transport=httpx.MockTransport(handler)
+            ) as client:
+                with self.assertRaises(WaitTimeoutError) as ctx:
+                    await client.workspaces.wait("wks_01", status="available", timeout=100)
+        self.assertEqual(limits, [("60", 75.0), ("25", 40.0)])
+        self.assertIsInstance(ctx.exception.__cause__, APIConnectionError)
 
     async def test_async_wait_timeout_and_rate_limit_errors(self) -> None:
         async def timeout_handler(request: httpx.Request) -> httpx.Response:

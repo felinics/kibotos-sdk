@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import math
-import time
 from collections.abc import (
     AsyncGenerator,
     AsyncIterable,
@@ -33,7 +31,7 @@ from .._transport import (
     serialize_labels,
     to_payload,
 )
-from ..errors import WaitTimeoutError
+from .._wait import async_wait_for, wait_for
 from ..models import (
     ExecEvent,
     ExecRequest,
@@ -57,7 +55,6 @@ from ..models import (
 from ..websocket import web_socket_url
 from ._network import metadata_body
 
-MAX_SERVER_WAIT_SECONDS = 60
 _NO_STREAM_TIMEOUT = httpx.Timeout(None)
 
 _VolumeInput = WorkspaceVolumeInput | WorkspaceVolume | Mapping[str, Any]
@@ -676,42 +673,15 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         Supports timeouts greater than 60 seconds by looping server wait chunks of <= 60s.
         """
         statuses = _normalize_statuses(status)
-        if timeout <= 0:
-            raise ValueError("timeout must be positive.")
-
-        deadline = time.monotonic() + timeout
-        logical_remaining = float(timeout)
-        last_error: WaitTimeoutError | None = None
-        path = f"/workspaces/{encode_path_segment(workspace_id)}/wait"
-
-        while True:
-            wall_remaining = deadline - time.monotonic()
-            remaining = min(logical_remaining, wall_remaining)
-            if remaining <= 0:
-                if last_error is not None:
-                    raise last_error
-                raise WaitTimeoutError(
-                    f"Timed out waiting for workspace {workspace_id} to reach {statuses}",
-                    status=408,
-                    code="wait_timeout",
-                    retryable=True,
-                )
-
-            chunk = min(MAX_SERVER_WAIT_SECONDS, max(1, math.ceil(remaining)))
-            params: list[tuple[str, str]] = [("status", s) for s in statuses]
-            params.append(("timeout", str(chunk)))
-
-            try:
-                data = self._transport.request(
-                    "GET",
-                    path,
-                    params=params,
-                    timeout=max(float(chunk) + 10.0, 15.0),
-                )
-                return Workspace.model_validate(data)
-            except WaitTimeoutError as exc:
-                last_error = exc
-                logical_remaining -= chunk
+        return wait_for(
+            self._transport,
+            kind="workspace",
+            resource_id=workspace_id,
+            path=f"/workspaces/{encode_path_segment(workspace_id)}/wait",
+            statuses=statuses,
+            timeout=timeout,
+            model=Workspace,
+        )
 
 
 class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
@@ -1149,39 +1119,12 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         Supports timeouts greater than 60 seconds by looping server wait chunks of <= 60s.
         """
         statuses = _normalize_statuses(status)
-        if timeout <= 0:
-            raise ValueError("timeout must be positive.")
-
-        deadline = time.monotonic() + timeout
-        logical_remaining = float(timeout)
-        last_error: WaitTimeoutError | None = None
-        path = f"/workspaces/{encode_path_segment(workspace_id)}/wait"
-
-        while True:
-            wall_remaining = deadline - time.monotonic()
-            remaining = min(logical_remaining, wall_remaining)
-            if remaining <= 0:
-                if last_error is not None:
-                    raise last_error
-                raise WaitTimeoutError(
-                    f"Timed out waiting for workspace {workspace_id} to reach {statuses}",
-                    status=408,
-                    code="wait_timeout",
-                    retryable=True,
-                )
-
-            chunk = min(MAX_SERVER_WAIT_SECONDS, max(1, math.ceil(remaining)))
-            params: list[tuple[str, str]] = [("status", s) for s in statuses]
-            params.append(("timeout", str(chunk)))
-
-            try:
-                data = await self._transport.request(
-                    "GET",
-                    path,
-                    params=params,
-                    timeout=max(float(chunk) + 10.0, 15.0),
-                )
-                return Workspace.model_validate(data)
-            except WaitTimeoutError as exc:
-                last_error = exc
-                logical_remaining -= chunk
+        return await async_wait_for(
+            self._transport,
+            kind="workspace",
+            resource_id=workspace_id,
+            path=f"/workspaces/{encode_path_segment(workspace_id)}/wait",
+            statuses=statuses,
+            timeout=timeout,
+            model=Workspace,
+        )
