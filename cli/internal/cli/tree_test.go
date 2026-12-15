@@ -151,3 +151,19 @@ func TestBareRootStillShowsHelp(t *testing.T) {
 		t.Fatalf("exit=%d stdout=%q", code, stdout)
 	}
 }
+
+func TestUsageLines(t *testing.T) {
+	h := wave3Harness(t)
+	_, out, _ := h.run("workspace", "get", "--help")
+	if !strings.Contains(out, "Usage:\n  kibo workspace get") {
+		t.Errorf("leaf usage line missing: %q", out)
+	}
+	_, out, _ = h.run("template", "tag", "set", "--help")
+	if !strings.Contains(out, "Usage:\n  kibo template tag set") {
+		t.Errorf("nested leaf usage line missing: %q", out)
+	}
+	_, out, _ = h.run("workspace", "--help")
+	if !strings.Contains(out, "Usage:\n  kibo workspace [command]\n") || strings.Contains(out, "kibo workspace [flags]") {
+		t.Errorf("group usage wrong: %q", out)
+	}
+}

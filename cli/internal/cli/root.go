@@ -160,15 +160,19 @@ func newRootCommand(app *App) *cobra.Command {
 	)
 
 	root.SuggestionsMinimumDistance = 2
+	// Groups are runnable only to reject unknown subcommands; keep their help at
+	// "[command]" by hiding the synthetic runnable usage line for them.
+	root.SetUsageTemplate(strings.Replace(root.UsageTemplate(),
+		"{{if .Runnable}}", `{{if and .Runnable (not (index .Annotations "`+groupAnnotation+`"))}}`, 1))
 	app.installGroupGuards(root)
 
 	return root
 }
 
-// installGroupGuards makes every command group that is not runnable itself
-// reject unknown subcommands with a usage error instead of printing help.
 const groupAnnotation = "kibo.group"
 
+// installGroupGuards makes every command group that is not runnable itself
+// reject unknown subcommands with a usage error instead of printing help.
 func (a *App) installGroupGuards(cmd *cobra.Command) {
 	for _, sub := range cmd.Commands() {
 		if sub.Hidden || sub.Name() == "help" || sub.Name() == "completion" {
@@ -182,8 +186,6 @@ func (a *App) installGroupGuards(cmd *cobra.Command) {
 				sub.Annotations = map[string]string{}
 			}
 			sub.Annotations[groupAnnotation] = "true"
-			// Groups stay "[command]" in help; hide the synthetic runnable usage line.
-			sub.SetUsageTemplate(strings.Replace(sub.UsageTemplate(), "{{if .Runnable}}\n  {{.UseLine}}{{end}}", "", 1))
 		}
 		a.installGroupGuards(sub)
 	}
