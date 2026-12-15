@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from time import monotonic
-from typing import Any, TypeVar
+from typing import NoReturn, TypeVar
 
 from pydantic import BaseModel
 
@@ -40,11 +40,11 @@ class _WaitState:
         self.last_error: Exception | None = None
         self.last_timeout: WaitTimeoutError | None = None
 
-    def next_request(self) -> tuple[list[tuple[str, str]], float, int] | None:
-        """Return (params, client limit, chunk), or None once the budget is spent."""
+    def next_request(self) -> tuple[list[tuple[str, str]], float, int]:
+        """Return (params, client limit, chunk); raise `WaitTimeoutError` once the budget is spent."""
         self.remaining = min(self.remaining, self.deadline - monotonic())
         if self.remaining <= 0:
-            return None
+            self._raise_timed_out()
         chunk = min(MAX_SERVER_WAIT_SECONDS, max(1, math.ceil(self.remaining)))
         params = [("status", s) for s in self.statuses]
         params.append(("timeout", str(chunk)))
@@ -52,14 +52,22 @@ class _WaitState:
         limit = min(chunk, self.remaining) + HTTP_TIMEOUT_BUFFER_SECONDS
         return params, limit, chunk
 
-    def on_server_timeout(self, exc: WaitTimeoutError, chunk: int) -> bool:
-        """Record a server 408; return True while budget remains."""
-        self.last_error = self.last_timeout = exc
-        self.remaining = min(self.remaining - chunk, self.deadline - monotonic())
-        return self.remaining > 0
+    def handle_error(self, exc: Exception, chunk: int) -> None:
+        """Classify a failed wait request: return to poll again, or raise."""
+        if isinstance(exc, WaitTimeoutError):
+            self.last_error = self.last_timeout = exc
+            self.remaining = min(self.remaining - chunk, self.deadline - monotonic())
+            if self.remaining <= 0:
+                self._raise_timed_out()
+            return
+        if isinstance(exc, APIConnectionError) and exc.timed_out:
+            # Re-poll while budget remains; next_request reports exhaustion.
+            self.last_error = exc
+            return
+        raise exc
 
-    def on_client_timeout(self, exc: APIConnectionError) -> None:
-        self.last_error = exc
+    def _raise_timed_out(self) -> NoReturn:
+        raise self.timed_out() from self.last_error
 
     def timed_out(self) -> WaitTimeoutError:
         last = self.last_timeout
@@ -86,10 +94,6 @@ class _WaitState:
         )
 
 
-def _raise_timed_out(state: _WaitState) -> Any:
-    raise state.timed_out() from state.last_error
-
-
 def wait_for(
     transport: SyncTransport,
     *,
@@ -106,23 +110,13 @@ def wait_for(
     """
     state = _WaitState(kind=kind, resource_id=resource_id, statuses=statuses, timeout=timeout)
     while True:
-        nxt = state.next_request()
-        if nxt is None:
-            _raise_timed_out(state)
-        params, limit, chunk = nxt  # type: ignore[misc]
+        params, limit, chunk = state.next_request()
         try:
             data = transport.request(
                 "GET", path, params=params, timeout=limit, retry_timeouts=False,
             )
-        except WaitTimeoutError as exc:
-            if not state.on_server_timeout(exc, chunk):
-                _raise_timed_out(state)
-            continue
-        except APIConnectionError as exc:
-            if not exc.timed_out:
-                raise
-            # Re-poll while budget remains; the loop head reports exhaustion.
-            state.on_client_timeout(exc)
+        except (WaitTimeoutError, APIConnectionError) as exc:
+            state.handle_error(exc, chunk)
             continue
         return model.model_validate(data)
 
@@ -140,21 +134,12 @@ async def async_wait_for(
     """Async counterpart of `wait_for`."""
     state = _WaitState(kind=kind, resource_id=resource_id, statuses=statuses, timeout=timeout)
     while True:
-        nxt = state.next_request()
-        if nxt is None:
-            _raise_timed_out(state)
-        params, limit, chunk = nxt  # type: ignore[misc]
+        params, limit, chunk = state.next_request()
         try:
             data = await transport.request(
                 "GET", path, params=params, timeout=limit, retry_timeouts=False,
             )
-        except WaitTimeoutError as exc:
-            if not state.on_server_timeout(exc, chunk):
-                _raise_timed_out(state)
-            continue
-        except APIConnectionError as exc:
-            if not exc.timed_out:
-                raise
-            state.on_client_timeout(exc)
+        except (WaitTimeoutError, APIConnectionError) as exc:
+            state.handle_error(exc, chunk)
             continue
         return model.model_validate(data)
