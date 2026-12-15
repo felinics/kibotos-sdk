@@ -1170,7 +1170,7 @@ func (a *App) newWorkspaceWaitCmd() *cobra.Command {
 			}
 			if ws.Status == kibotos.WorkspaceStatusFailed {
 				if p := a.printer(); !p.IsJSON() && !p.IsQuiet() {
-					p.Warnf("workspace %s failed: %s", ws.ID, failureSummary(ws.Failure, "kibo ws start", "kibo ws delete", ws.ID))
+					p.Warnf("%s", failedWaitWarning(&kibotos.ResourceSnapshot{Kind: kibotos.ResourceKindWorkspace, ID: ws.ID, Status: string(ws.Status), Zone: ws.Zone, Failure: ws.Failure}, hintContext{Cmd: cmd}))
 				}
 			}
 			return a.renderWorkspace(ws)
@@ -1181,23 +1181,6 @@ func (a *App) newWorkspaceWaitCmd() *cobra.Command {
 	f.StringSliceVarP(&statuses, "status", "s", []string{string(kibotos.WorkspaceStatusAvailable)}, "Target status(es), comma-separated or repeatable")
 	f.StringVar(&waitTimeout, "wait-timeout", fmt.Sprintf("%ds", defaultWaitTimeoutSeconds), "Maximum duration to wait (e.g. 30s, 5m, 300)")
 	return cmd
-}
-
-// failureSummary renders a failed resource's reason and next steps.
-func failureSummary(f *kibotos.FailureInfo, startCmd, deleteCmd, id string) string {
-	msg := "no failure details were reported"
-	next := fmt.Sprintf("Delete it with `%s %s`.", deleteCmd, id)
-	if f != nil {
-		if f.Message != "" {
-			msg = fmt.Sprintf("%s (%s)", f.Message, f.Code)
-		} else if f.Code != "" {
-			msg = f.Code
-		}
-		if f.Retryable {
-			next = fmt.Sprintf("Retry with `%s %s`, or delete it with `%s %s`.", startCmd, id, deleteCmd, id)
-		}
-	}
-	return msg + ". " + next
 }
 
 func (a *App) renderWorkspace(ws *kibotos.Workspace) error {

@@ -139,6 +139,23 @@ func failedResourceHint(res *kibotos.ResourceSnapshot, hc hintContext) string {
 	return fmt.Sprintf("Retry with `kibo ws start %s`, or delete it with `kibo ws delete %s`.", res.ID, res.ID)
 }
 
+// failedWaitWarning renders the warning for a wait that explicitly targeted
+// failed, using the same next-step hint as the error renderer.
+func failedWaitWarning(res *kibotos.ResourceSnapshot, hc hintContext) string {
+	reason := "no failure details were reported"
+	if f := res.Failure; f != nil {
+		switch {
+		case f.Message != "" && f.Code != "":
+			reason = fmt.Sprintf("%s (%s)", f.Message, f.Code)
+		case f.Message != "":
+			reason = f.Message
+		case f.Code != "":
+			reason = f.Code
+		}
+	}
+	return fmt.Sprintf("%s %s failed: %s. %s", res.Kind, res.ID, reason, failedResourceHint(res, hc))
+}
+
 func unauthenticatedHint(hc hintContext) string {
 	if hc.Cmd != nil && hc.Cmd.Name() == "login" {
 		if f := hc.Cmd.Flag("api-key"); f != nil && f.Changed {

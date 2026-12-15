@@ -134,8 +134,38 @@ func TestWorkspaceWaitExplicitFailed(t *testing.T) {
 	h.env["KIBOTOS_API_URL"] = srv.URL
 
 	code, _, stderr := h.run("ws", "wait", "wks_test", "--status", "available,failed")
-	if code != ExitOK || !strings.Contains(stderr, "Warning: workspace wks_test failed:") {
+	want := "Warning: workspace wks_test failed: No capacity (resource_exhausted). Zone global-1 is out of capacity. Retry with `kibo ws start wks_test` later, recreate it in another zone (see `kibo zone list`), or delete it with `kibo ws delete wks_test`.\n"
+	if code != ExitOK || !strings.Contains(stderr, want) {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
+	}
+	// Non-TTY stderr has no spinner glyphs; the start line is the only progress output.
+	if !strings.Contains(stderr, "Waiting for workspace wks_test to reach available or failed...") {
+		t.Fatalf("stderr = %q", stderr)
+	}
+}
+
+func TestVolumeWaitExplicitFailed(t *testing.T) {
+	t.Parallel()
+	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/volumes/vol_x/wait" {
+			writeJSON(w, http.StatusOK, kibotos.Volume{ID: "vol_x", Zone: "global-1", Status: kibotos.VolumeStatusFailed,
+				Failure: &kibotos.FailureInfo{Code: "storage_error", Message: "Pool unavailable", Retryable: true}})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	h := newTestHarness(t, srv.Client())
+	h.env["KIBOTOS_API_KEY"] = "kb_test_vol_explicit_failed"
+	h.env["KIBOTOS_API_URL"] = srv.URL
+
+	code, _, stderr := h.run("vol", "wait", "vol_x", "--status", "available,failed")
+	want := "Warning: volume vol_x failed: Pool unavailable (storage_error). Inspect it with `kibo volume get vol_x`, or delete it with `kibo volume delete vol_x`.\n"
+	if code != ExitOK || !strings.Contains(stderr, want) || strings.Contains(stderr, "` vol_x`") {
+		t.Fatalf("code=%d stderr=%q", code, stderr)
+	}
+	if !strings.Contains(stderr, "Waiting for volume vol_x to reach available or failed...") {
+		t.Fatalf("stderr = %q", stderr)
 	}
 }
 

@@ -540,7 +540,7 @@ func (a *App) newVolumeWaitCmd() *cobra.Command {
 			}
 			if vol.Status == kibotos.VolumeStatusFailed {
 				if p := a.printer(); !p.IsJSON() && !p.IsQuiet() {
-					p.Warnf("volume %s failed: %s", vol.ID, failureSummary(vol.Failure, "", "kibo vol delete", vol.ID))
+					p.Warnf("%s", failedWaitWarning(&kibotos.ResourceSnapshot{Kind: kibotos.ResourceKindVolume, ID: vol.ID, Status: string(vol.Status), Zone: vol.Zone, Failure: vol.Failure}, hintContext{Cmd: cmd}))
 				}
 			}
 			return a.renderVolume(vol)
