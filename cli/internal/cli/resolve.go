@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -558,7 +559,12 @@ func collectCatalogPages[T any](noun, token string, list func(string) (*kibotos.
 	}
 }
 
-func (a *App) resolvePack(ctx context.Context, client *kibotos.Client, ref, zoneFilter, promptTitle string) (string, *kibotos.Pack, error) {
+// errAllPacksExcluded means the catalog has Packs but exclude hid every one.
+var errAllPacksExcluded = errors.New("every Pack is excluded")
+
+// resolvePack resolves a Pack ID, or picks one. exclude, when set, hides Packs
+// from the picker.
+func (a *App) resolvePack(ctx context.Context, client *kibotos.Client, ref, zoneFilter, promptTitle string, exclude func(kibotos.Pack) bool) (string, *kibotos.Pack, error) {
 	if ref != "" {
 		return ref, nil, nil
 	}
@@ -571,6 +577,12 @@ func (a *App) resolvePack(ctx context.Context, client *kibotos.Client, ref, zone
 	}
 	if len(page.Data) == 0 {
 		return "", nil, &CLIError{ExitCode: ExitError, Code: "no_matching_pack", Message: "no Packs found"}
+	}
+	if exclude != nil {
+		page.Data = slices.DeleteFunc(page.Data, exclude)
+		if len(page.Data) == 0 {
+			return "", nil, errAllPacksExcluded
+		}
 	}
 	if promptTitle == "" {
 		promptTitle = "Select a Pack:"

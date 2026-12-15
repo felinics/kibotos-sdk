@@ -207,7 +207,7 @@ func TestWave3CLIWorkspaceConfiguration(t *testing.T) {
 	expectSuccess(t, h, "ws", "volume", "detach", "wks_test", "vol_1", "--json")
 	expectSuccess(t, h, "ws", "volumes", "set", "wks_test", "--clear", "--json")
 	expectSuccess(t, h, "ws", "packs", "set", "wks_test", "desk", "node", "--json")
-	expectSuccess(t, h, "ws", "packs", "set", "wks_test", "--json")
+	expectSuccess(t, h, "ws", "packs", "set", "wks_test", "--clear", "--json")
 	expectSuccess(t, h, "ws", "resize", "wks_test", "--vcpus", "4", "--memory-mib", "4096", "--disk-mib", "20480", "--json")
 	expectSuccess(t, h, "ws", "metrics", "wks_test", "--start", "2026-11-16T10:00:00Z", "--end", "2026-11-16T11:00:00Z", "--json")
 	expectSuccess(t, h, "ws", "network", "wks_test", "--mode", "public_internet", "--allow", "203.0.113.10", "--deny", "203.0.113.0/24", "--egress", "egr_1=10.0.0.0/8,192.0.2.1", "--resolver", "rsv_1=egr_1", "--drain-seconds", "0", "--json")

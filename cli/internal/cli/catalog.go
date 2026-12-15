@@ -38,7 +38,7 @@ func (a *App) newPackCmd() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			id, _, err := a.resolvePack(ctx, client, ref, "", "Select a Pack:")
+			id, _, err := a.resolvePack(ctx, client, ref, "", "Select a Pack:", nil)
 			if err != nil {
 				return err
 			}

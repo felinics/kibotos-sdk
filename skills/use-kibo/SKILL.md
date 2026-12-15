@@ -158,7 +158,7 @@ kibo ws network use-resolver wks_... rsv_... --via-egress --no-input --json
 
 Use `kibo ws list --guest-condition unresponsive --no-input --json` to find affected guests. Inspect `guest_observation`, `last_stop`, and `storage_observations` with `kibo ws get`. For `storage_full`, identify the writable layer or volume ID before freeing space or growing its disk.
 
-The Pack list applies on the next start. Volume and Pack set commands replace the existing list. A workspace argument by itself clears the list in automation. The root disk can only grow. Incremental network subcommands preserve other policy fields. In `deny_all` mode, switch to `public_internet` before adding rules.
+The Pack list applies on the next start. Volume and Pack set commands replace the existing list. In automation, `ws packs set` needs `--clear` to remove every Pack. The root disk can only grow. Incremental network subcommands preserve other policy fields. In `deny_all` mode, switch to `public_internet` before adding rules.
 
 ### Extend Timeout, Toggle Network, Stop, or Clean Up
 

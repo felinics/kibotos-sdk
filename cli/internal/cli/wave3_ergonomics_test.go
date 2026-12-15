@@ -500,24 +500,26 @@ func TestWave3GuidedWorkspaceConfig(t *testing.T) {
 			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node-22","kibotos-desktop-env","python-3.12"]}`, stopped},
 		)
 		_, stderr := guidedResult(t, h, "2\nnode-22, kibotos-desktop-env python-3.12\n", ExitOK, "ws", "packs", "set")
-		requireText(t, stderr, "Select a workspace:", "Available packs: node-22, kibotos-desktop-env, python-3.12",
-			"Pack IDs (comma-separated, blank to clear):")
+		requireText(t, stderr, "Select a workspace:", "Available Packs in global-1: node-22, kibotos-desktop-env, python-3.12",
+			"Pack selectors (ID, ID:tag or ID@revision; none to clear):")
 	})
 	t.Run("clear Packs after selecting workspace", func(t *testing.T) {
 		const confirmation = "Clear all Packs on dev (wks_test)? [y/N]:"
+		const withPacks = `{"id":"wks_test","name":"dev","status":"stopped","zone":"global-1","packs":[{"id":"node-22"}]}`
+		packList := `{"data":[` + busy + `,` + withPacks + `]}`
 		for _, tc := range []struct {
 			name, input string
 			yes         bool
 			status      int
 		}{
-			{"confirmed", "2\n\ny\n", false, ExitOK},
-			{"cancelled", "2\n\n\n", false, ExitError},
-			{"assume yes", "2\n\n", true, ExitOK},
+			{"confirmed", "2\nnone\ny\n", false, ExitOK},
+			{"cancelled", "2\nnone\n\n", false, ExitError},
+			{"assume yes", "2\nnone\n", true, ExitOK},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				requests := []expectedRequest{
-					{"GET", workspaceListPath, "", list},
-					{"GET", "/v1/packs?zone=global-1", "", `{"data":[]}`},
+					{"GET", workspaceListPath, "", packList},
+					{"GET", "/v1/packs?zone=global-1", "", `{"data":[{"id":"node-22"}]}`},
 				}
 				if tc.status == ExitOK {
 					requests = append(requests, expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[]}`, stopped})
@@ -527,8 +529,7 @@ func TestWave3GuidedWorkspaceConfig(t *testing.T) {
 					args = append(args, "--yes")
 				}
 				_, stderr := guidedResult(t, wave3Harness(t, requests...), tc.input, tc.status, args...)
-				requireText(t, stderr, "Pack IDs (comma-separated, blank to clear):")
-				rejectText(t, stderr, "Available packs:")
+				requireText(t, stderr, "Pack selectors (ID, ID:tag or ID@revision; none to clear) [node-22]:")
 				if tc.yes {
 					rejectText(t, stderr, confirmation)
 				} else {
@@ -536,11 +537,6 @@ func TestWave3GuidedWorkspaceConfig(t *testing.T) {
 				}
 			})
 		}
-	})
-	t.Run("clear Packs on explicit workspace cancelled", func(t *testing.T) {
-		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", stopped})
-		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "packs", "set", "wks_test")
-		requireText(t, stderr, "Clear all Packs on dev (wks_test)? [y/N]:", "operation cancelled")
 	})
 	t.Run("set volumes detach all", func(t *testing.T) {
 		const withVolumes = `{"id":"wks_test","name":"dev","status":"stopped","zone":"global-1","volumes":[{"id":"vol_old","mount_path":"/data"}]}`
