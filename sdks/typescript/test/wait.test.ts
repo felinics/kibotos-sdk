@@ -294,6 +294,33 @@ describe('wait() timeout typing', () => {
       vi.useRealTimers();
     }
   });
+  it.each([
+    [2, 17_000],
+    [120, 75_000],
+  ])('bounds the first request of a %is wait to %ims client-side', async (timeoutSeconds, limitMs) => {
+    vi.useFakeTimers();
+    try {
+      const { fetch, signals } = neverReturningFetch();
+      const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
+      // A user signal keeps the per-request limit on the (faked) setTimeout path.
+      const controller = new AbortController();
+      const p = client.workspaces
+        .wait('wks_123', { status: 'available', timeoutSeconds }, { signal: controller.signal })
+        .catch((e: unknown) => e);
+
+      await vi.advanceTimersByTimeAsync(limitMs - 100);
+      expect(signals).toHaveLength(1);
+      expect(signals[0]?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(200);
+      expect(signals[0]?.aborted).toBe(true);
+
+      controller.abort();
+      await p;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('error predicates', () => {
