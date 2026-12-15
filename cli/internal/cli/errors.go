@@ -538,7 +538,7 @@ func formatErrorDetails(details map[string]any) string {
 	keys := make([]string, 0, len(details))
 	for k := range details {
 		switch k {
-		case "missing_flags", "candidates", "workspace", "volume":
+		case "missing_flags", "candidates", "workspace", "volume", "suggestions", "available_commands":
 			continue
 		}
 		keys = append(keys, k)

@@ -222,7 +222,7 @@ func unknownCommandError(cmd *cobra.Command, name string) *CLIError {
 		Message:  fmt.Sprintf("unknown command %q for %q", name, path),
 		Hint:     fmt.Sprintf("Run `%s --help` to see available commands.", path),
 	}
-	if suggestions := cmd.SuggestionsFor(name); len(suggestions) > 0 {
+	if suggestions := closestSuggestions(name, cmd.SuggestionsFor(name)); len(suggestions) > 0 {
 		full := make([]string, len(suggestions))
 		for i, s := range suggestions {
 			full[i] = path + " " + s
@@ -231,6 +231,49 @@ func unknownCommandError(cmd *cobra.Command, name string) *CLIError {
 		e.Details = map[string]any{"suggestions": full}
 	}
 	return e
+}
+
+// closestSuggestions keeps the candidates at the smallest edit distance from
+// typed, in their original order.
+func closestSuggestions(typed string, candidates []string) []string {
+	best := -1
+	var out []string
+	for _, c := range candidates {
+		switch d := editDistance(typed, c); {
+		case best < 0 || d < best:
+			best, out = d, []string{c}
+		case d == best:
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// editDistance is the case-insensitive optimal string alignment distance:
+// Levenshtein distance that also counts an adjacent transposition as one edit.
+func editDistance(a, b string) int {
+	ra, rb := []rune(strings.ToLower(a)), []rune(strings.ToLower(b))
+	d := make([][]int, len(ra)+1)
+	for i := range d {
+		d[i] = make([]int, len(rb)+1)
+		d[i][0] = i
+	}
+	for j := range d[0] {
+		d[0][j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			d[i][j] = min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+cost)
+			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
+				d[i][j] = min(d[i][j], d[i-2][j-2]+1)
+			}
+		}
+	}
+	return d[len(ra)][len(rb)]
 }
 
 // Execute runs the kibo CLI with args and returns the process exit code.

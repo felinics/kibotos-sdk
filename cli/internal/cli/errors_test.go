@@ -356,6 +356,10 @@ func TestHintTable(t *testing.T) {
 	flagCtx := hintContext{Cmd: find("workspace", "get").Cmd, AuthSource: "flag"}
 	get := find("workspace", "get")
 	volGet := find("volume", "get")
+	zoneFlagCtx := find("volume", "create")
+	if err := zoneFlagCtx.Cmd.Flags().Set("zone", "global-3"); err != nil {
+		t.Fatal(err)
+	}
 
 	cases := []struct {
 		name string
@@ -393,6 +397,10 @@ func TestHintTable(t *testing.T) {
 		{"501 empty code", api("", 501, false, nil), get, "This capability is not enabled in the target zone; check zone support or choose another zone."},
 		{"429 empty code", api("", 429, true, nil), get, "Kibotos is rate limiting requests. Wait a few seconds before retrying, and avoid running many kibo commands in parallel."},
 		{"retryable fallback", api("upstream_busy", 503, true, nil), get, "This error is retryable. Retry the command in a few seconds."},
+		{"capacity with zone flag", api("capacity_unavailable", 503, true, map[string]any{"zone": "global-1"}), find("workspace", "create"), "Zone global-1 is out of capacity. Retry later, or create it in another zone with `--zone` (see `kibo zone list`)."},
+		{"capacity without zone flag", api("capacity_unavailable", 503, true, map[string]any{"zone": "global-1"}), find("workspace", "start"), "Zone global-1 is out of capacity. Retry later, or recreate it in another zone (see `kibo zone list`)."},
+		{"capacity zone unknown", api("capacity_unavailable", 503, true, nil), find("workspace", "start"), "The zone is out of capacity. Retry later, or recreate it in another zone (see `kibo zone list`)."},
+		{"capacity zone from flag", api("capacity_unavailable", 503, true, nil), zoneFlagCtx, "Zone global-3 is out of capacity. Retry later, or create it in another zone with `--zone` (see `kibo zone list`)."},
 		{"request_timeout", context.DeadlineExceeded, get, "Check your network connection and retry."},
 		{"cancelled waiting", context.Canceled, hintContext{Cmd: get.Cmd, Wait: &waitTarget{Kind: kibotos.ResourceKindWorkspace, ID: "wks_1"}}, "The workspace change continues in Kibotos. Check it with `kibo workspace get wks_1`."},
 	}

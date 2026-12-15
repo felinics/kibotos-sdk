@@ -74,6 +74,8 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 		return "A selected Pack is unavailable in this zone; check available Packs with `kibo pack list`."
 	case "rate_limited":
 		return "Kibotos is rate limiting requests. Wait a few seconds before retrying, and avoid running many kibo commands in parallel."
+	case "capacity_unavailable":
+		return capacityHint(d, hc)
 	case "zone_draining":
 		if zone := detailString(d, "zone"); zone != "" {
 			return fmt.Sprintf("Zone %s is not accepting new resources. Choose another zone with `--zone` (see `kibo zone list`).", zone)
@@ -130,13 +132,34 @@ func failedResourceHint(res *kibotos.ResourceSnapshot, hc hintContext) string {
 		return fmt.Sprintf("Inspect it with `kibo ws get %s`, or delete it with `kibo ws delete %s`.", res.ID, res.ID)
 	}
 	if res.Failure.Code == "resource_exhausted" || res.Failure.Code == "capacity_unavailable" {
-		other := "recreate it in another zone (see `kibo zone list`)"
-		if hc.Cmd != nil && hc.Cmd.Flag("zone") != nil {
-			other = "create it in another zone with `--zone` (see `kibo zone list`)"
-		}
-		return fmt.Sprintf("Zone %s is out of capacity. Retry with `kibo ws start %s` later, %s, or delete it with `kibo ws delete %s`.", res.Zone, res.ID, other, res.ID)
+		return fmt.Sprintf("Zone %s is out of capacity. Retry with `kibo ws start %s` later, %s, or delete it with `kibo ws delete %s`.", res.Zone, res.ID, anotherZone(hc), res.ID)
 	}
 	return fmt.Sprintf("Retry with `kibo ws start %s`, or delete it with `kibo ws delete %s`.", res.ID, res.ID)
+}
+
+// anotherZone suggests moving to another zone, naming `--zone` when the
+// command has that flag.
+func anotherZone(hc hintContext) string {
+	if hc.Cmd != nil && hc.Cmd.Flag("zone") != nil {
+		return "create it in another zone with `--zone` (see `kibo zone list`)"
+	}
+	return "recreate it in another zone (see `kibo zone list`)"
+}
+
+// capacityHint covers a synchronous capacity_unavailable. It names the zone
+// from the error details, or from an explicit --zone flag.
+func capacityHint(d jsonErrorDetail, hc hintContext) string {
+	zone := detailString(d, "zone")
+	if zone == "" && hc.Cmd != nil {
+		if f := hc.Cmd.Flag("zone"); f != nil && f.Changed {
+			zone = f.Value.String()
+		}
+	}
+	lead := "The zone is out of capacity."
+	if zone != "" {
+		lead = fmt.Sprintf("Zone %s is out of capacity.", zone)
+	}
+	return fmt.Sprintf("%s Retry later, or %s.", lead, anotherZone(hc))
 }
 
 // failedWaitWarning renders the warning for a wait that explicitly targeted

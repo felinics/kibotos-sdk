@@ -76,6 +76,45 @@ func TestUnknownSubcommandsExitUsage(t *testing.T) {
 	}
 }
 
+func TestUnknownCommandClosestSuggestion(t *testing.T) {
+	h := wave3Harness(t)
+	code, _, stderr := h.run("workspace", "lsit")
+	l := errLines(stderr)
+	if code != ExitUsage || l["Hint:"] != "Did you mean `kibo workspace list`?" {
+		t.Fatalf("exit=%d stderr=%q", code, stderr)
+	}
+	// The hint already names the suggestion; human output has no Details line.
+	if strings.Contains(stderr, "Details:") {
+		t.Fatalf("human output repeats suggestions: %q", stderr)
+	}
+	code, _, stderr = h.run("workspace", "lsit", "--json")
+	d := parseErrorEnvelope(t, stderr)
+	if s, _ := d.Details["suggestions"].([]any); code != ExitUsage || len(s) != 1 || s[0] != "kibo workspace list" {
+		t.Fatalf("exit=%d details=%v", code, d.Details)
+	}
+
+	// Ties at the minimum distance stay in command order; farther ones drop.
+	root := &cobra.Command{Use: "kibo"}
+	for _, name := range []string{"shop", "step", "stop"} {
+		root.AddCommand(&cobra.Command{Use: name, Run: func(*cobra.Command, []string) {}})
+	}
+	root.SuggestionsMinimumDistance = 2
+	e := unknownCommandError(root, "stap")
+	if e.Hint != "Did you mean `kibo step`, `kibo stop`?" {
+		t.Fatalf("tie hint = %q", e.Hint)
+	}
+}
+
+func TestGroupDetailsHiddenInHumanOutput(t *testing.T) {
+	if got := formatErrorDetails(map[string]any{
+		"suggestions":        []string{"kibo workspace"},
+		"available_commands": []string{"list", "get"},
+		"field":              "name",
+	}); got != "field=name" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestAliasDoesNotSuggest(t *testing.T) {
 	h := wave3Harness(t)
 	code, _, stderr := h.run("workspce", "--json")
