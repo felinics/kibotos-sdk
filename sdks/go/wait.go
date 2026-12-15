@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -154,7 +155,7 @@ func (c *Client) wait(ctx context.Context, kind ResourceKind, id string, statuse
 		if remaining <= 0 {
 			return timedOut()
 		}
-		chunk := time.Duration(clampInt(int(remaining/time.Second), 1, int(maxWaitChunk/time.Second))) * time.Second
+		chunk := time.Duration(clampInt(int(math.Ceil(remaining.Seconds())), 1, int(maxWaitChunk/time.Second))) * time.Second
 
 		q := url.Values{}
 		for _, st := range statuses {
