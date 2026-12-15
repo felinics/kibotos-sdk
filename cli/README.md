@@ -132,16 +132,15 @@ kibo desktop wks_123 --no-input -q
 Run `kibo registry credential` to issue a short-lived push credential. Its JSON contains the registry, repository prefix, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image by repository path and manifest digest. [Registry login and template lifecycle](docs/templates-and-zones.mdx)
 
 ```bash
-credential=$(kibo registry credential --zone global-1 --lifetime-seconds 600 --no-input --json)
-TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools --description 'Build tools' \
-  --repository "$REPOSITORY" --digest "$DIGEST" --tag stable --no-input -q)
-REVISION=$(kibo template revision register "$TEMPLATE_ID" --repository "$REPOSITORY" \
-  --digest "$NEXT_DIGEST" --no-input -q)
+credential=$(kibo registry credential --zone global-1 --lifetime 10m --no-input --json)
+TEMPLATE_ID=$(kibo template register --zone global-1 \
+  --image "$REPOSITORY@$DIGEST" --tag stable --no-input -q)
+REVISION=$(kibo template revision register "$TEMPLATE_ID" --image "$REPOSITORY@$NEXT_DIGEST" --no-input -q)
 kibo template revision get "$TEMPLATE_ID" "$REVISION" --no-input --json
 kibo template tag set "$TEMPLATE_ID" candidate "$REVISION" --expect-absent --no-input --json
 ```
 
-Move an existing tag with `--expected-revision`. When retiring resources, use `kibo template tag delete` with the expected revision, `kibo template revision delete` for an unused revision, and `kibo template delete` for an empty template. Deletions prompt in a terminal and accept `--yes`. All template writes accept `--idempotency-key`.
+In a terminal, `template register` asks only for the image (`repository@sha256:digest`); the display name and description default to the repository name, so `--image ... --no-input` is enough. Tag set and tag delete pick the template, tag and revision and read the precondition for you; scripts pass `--expected-revision` or `--expect-absent`. Move an existing tag with `--expected-revision`. When retiring resources, use `kibo template tag delete` with the expected revision, `kibo template revision delete` for an unused revision, and `kibo template delete` for an empty template. Deletions prompt in a terminal and accept `--yes`; revision deletion skips revisions that a tag references. All template writes accept `--idempotency-key`.
 
 ## Guided commands
 
@@ -156,7 +155,7 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | `kibo open` | Pick an available workspace (a named one must be available too), then pick one of its active exposures or `Other port…`, or enter a port (default `8080`). Reuses an active exposure for the port and opens its HTTPS URL in your browser unless you pass `--no-open` |
 | `kibo tunnel` | Pick an available workspace and enter a guest TCP port. Enter accepts `8080`. Listens on `127.0.0.1:<port>`, or a free port with a notice when it is busy or cannot be bound |
 | `kibo desktop` | Pick a workspace and confirm a start or a restart if needed to activate the Desktop Pack |
-| `kibo template register` / `revision register` | Enter the missing image registration inputs. Revision registration can pick an organization template |
+| `kibo template register` / `revision register` | Pick the template (revision register), then enter the image; display name and description default from the repository |
 | `kibo pack get` | Pick a Pack by ID |
 | `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address, a WireGuard `--wireguard-config` file, or an `ss://` URI; the protocol is inferred from the flags. Updates merge with the current configuration, so only secrets must be passed again. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo resolver create` / `get` / `update` / `delete` | Create with one upstream (an IP, host:port, or https:// URL; the protocol is inferred, or pass `--protocol tcp` or `tls`) and an optional name. For other actions, pick the resolver. Flagless updates prompt for a name and deletion asks for confirmation |

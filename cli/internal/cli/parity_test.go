@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	testImage      = "org/base@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	manifestDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	templateJSON   = `{"id":"base","owner":"organization","display_name":"Base","zone":"z1","tags":{"stable":"r1","beta":"r2"}}`
 	revisionJSON   = `{"id":"r2","template_id":"base","selection_state":"selectable","selection_reason":"selected","delivery_state":"pending","delivery_reason":"replicating"}`
@@ -22,18 +23,19 @@ func TestRegistryCredentialOutputs(t *testing.T) {
 	const uri = "/v1/registry/credentials"
 	h := wave3Harness(t, expectedRequest{"POST", uri, `{"zone":"z1","lifetime_seconds":60}`, registryJSON},
 		expectedRequest{"POST", uri, `{"lifetime_seconds":3600}`, registryJSON}, expectedRequest{"POST", uri, `{}`, registryJSON})
-	stdout, stderr := guidedResult(t, h, "", ExitOK, "registry", "credential", "-z", "z1", "--lifetime-seconds", "60", "--json", "--no-input")
+	stdout, stderr := guidedResult(t, h, "", ExitOK, "registry", "credential", "-z", "z1", "--lifetime", "1m", "--json", "--no-input")
 	var fields map[string]string
 	if err := json.Unmarshal([]byte(stdout), &fields); err != nil || len(fields) != 6 || fields["password"] != "temporary" || stderr != "" {
 		t.Fatalf("stdout=%q stderr=%q", stdout, stderr)
 	}
-	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "credentials", "--lifetime-seconds", "3600", "-q")
+	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "credentials", "--lifetime", "1h", "-q")
 	if stdout != "temporary\n" || stderr != "" {
 		t.Fatalf("quiet stdout=%q stderr=%q", stdout, stderr)
 	}
 	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "cred")
 	requireText(t, stdout, "Zone:", "Registry:", "Repository Prefix:", "Username:", "Password:", "Expires At:", "temporary")
 	requireText(t, stderr, "docker login oci.example", "--password-stdin")
+	requireText(t, stderr, "Push to oci.example/org/<name>, then run `kibo template register --image org/<name>@sha256:…`.")
 	rejectText(t, stderr, "temporary")
 }
 
@@ -74,10 +76,11 @@ func TestTemplateDeleteConfirmations(t *testing.T) {
 		name     string
 		args     []string
 		path, id string
+		deleted  string
 	}{
-		{"template", []string{"template", "delete", "base"}, "/v1/templates/base", "base"},
-		{"revision", []string{"template", "revision", "delete", "base", "r1"}, "/v1/templates/base/revisions/r1", "r1"},
-		{"tag", []string{"template", "tag", "delete", "base", "stable", "--expected-revision", "r1"}, "/v1/templates/base/tags/stable?expected_revision=r1", "stable"},
+		{"template", []string{"template", "delete", "base"}, "/v1/templates/base", "base", "Deleted template base."},
+		{"revision", []string{"template", "revision", "delete", "base", "r1"}, "/v1/templates/base/revisions/r1", "r1", "Deleted revision r1 of template base."},
+		{"tag", []string{"template", "tag", "delete", "base", "stable", "--expected-revision", "r1"}, "/v1/templates/base/tags/stable?expected_revision=r1", "stable", "Deleted tag stable from template base."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, stderr := guidedResult(t, wave3Harness(t), "\n", ExitError, tc.args...)
@@ -96,10 +99,17 @@ func TestTemplateDeleteConfirmations(t *testing.T) {
 				} else {
 					rejectText(t, stderr, "[y/N]")
 				}
-				if mode == "--json" {
+				switch mode {
+				case "--json":
 					requireText(t, out, `"deleted": true`)
-				} else if out != tc.id+"\n" {
-					t.Fatal(out)
+				case "-q":
+					if out != tc.id+"\n" {
+						t.Fatal(out)
+					}
+				default:
+					if out != tc.deleted+"\n" {
+						t.Fatalf("%s: %q", mode, out)
+					}
 				}
 			}
 		})
@@ -108,20 +118,129 @@ func TestTemplateDeleteConfirmations(t *testing.T) {
 
 func TestTemplateGuidedRegistrationAndTag(t *testing.T) {
 	const list = "/v1/templates?owner=organization"
+	const tpl = `{"id":"base","owner":"organization","display_name":"Base","default_revision":"r1","zone":"z1","tags":{"stable":"r1","beta":"r2"}}`
+	const revs = `{"data":[{"id":"r1","status":"ready","selection_state":"selectable"},{"id":"r2","status":"ready","selection_state":"selectable"},{"id":"r3","status":"building","selection_state":"pending"}]}`
 	h := wave3Harness(t,
-		expectedRequest{"POST", "/v1/templates", `{"display_name":"Base","description":"Tools","repository":"org/base","digest":"` + manifestDigest + `"}`, `{"id":"base","revision":{"id":"r1"}}`},
-		expectedRequest{"GET", list, "", `{"data":[` + templateJSON + `]}`},
+		expectedRequest{"POST", "/v1/templates", `{"display_name":"tools","description":"tools","repository":"org/tools","digest":"` + manifestDigest + `"}`, `{"id":"base","revision":{"id":"r1"}}`},
+		expectedRequest{"GET", list, "", `{"data":[` + tpl + `]}`},
 		expectedRequest{"POST", "/v1/templates/base/revisions", `{"description":"","digest":"` + manifestDigest + `","repository":"org/base"}`, revisionJSON},
-		expectedRequest{"GET", list, "", `{"data":[` + templateJSON + `]}`},
-		expectedRequest{"GET", "/v1/templates/base", "", templateJSON},
-		expectedRequest{"GET", "/v1/templates/base/revisions", "", `{"data":[` + revisionJSON + `]}`},
-		expectedRequest{"PUT", "/v1/templates/base/tags/test", `{"expect_absent":true,"revision":"r2"}`, `{"tag":"test","revision":"r2"}`})
-	_, stderr := guidedResult(t, h, "Base\nTools\norg/base\n"+manifestDigest+"\n", ExitOK, "template", "register")
-	requireText(t, stderr, "Display name:", "Description:", "Repository:", "Image digest:")
+		expectedRequest{"GET", list, "", `{"data":[` + tpl + `]}`},
+		expectedRequest{"POST", "/v1/templates/base/revisions", `{"digest":"` + manifestDigest + `","repository":"org/base"}`, revisionJSON},
+		expectedRequest{"GET", "/v1/templates/base", "", tpl},
+		expectedRequest{"PUT", "/v1/templates/base/tags/stable", `{"expected_revision":"r1","revision":"r2"}`, `{"tag":"stable","revision":"r2"}`},
+		expectedRequest{"GET", list, "", `{"data":[` + tpl + `]}`},
+		expectedRequest{"GET", "/v1/templates/base", "", tpl},
+		expectedRequest{"GET", "/v1/templates/base/revisions", "", revs},
+		expectedRequest{"PUT", "/v1/templates/base/tags/test", `{"expect_absent":true,"revision":"r1"}`, `{"tag":"test","revision":"r1"}`},
+		expectedRequest{"GET", "/v1/templates/base", "", tpl},
+		expectedRequest{"GET", "/v1/templates/base/revisions", "", revs},
+		expectedRequest{"PUT", "/v1/templates/base/tags/beta", `{"expected_revision":"r2","revision":"r2"}`, `{"tag":"beta","revision":"r2"}`})
+	_, stderr := guidedResult(t, h, "org/tools@"+manifestDigest+"\n\n\n", ExitOK, "template", "register")
+	requireText(t, stderr, "Image (repository@sha256:digest):", "Display name [tools]:", "Description [tools]:")
 	_, stderr = guidedResult(t, h, "\n", ExitOK, "template", "revision", "create", "--description=", "--repository", "org/base", "--digest", manifestDigest)
-	requireText(t, stderr, "Select an organization template:")
-	_, stderr = guidedResult(t, h, "\ntest\n\n", ExitOK, "template", "tag", "set", "--expect-absent")
-	requireText(t, stderr, "Select an organization template:", "Tag:", "Select a revision of base:")
+	requireText(t, stderr, "Select an organization template:", "default r1 · tags: beta, stable · z1")
+	rejectText(t, stderr, "Image (", "Digest (")
+	_, stderr = guidedResult(t, h, "\norg/base@"+manifestDigest+"\n", ExitOK, "template", "revision", "register")
+	if strings.Index(stderr, "Select an organization template:") > strings.Index(stderr, "Image (repository@sha256:digest):") || !strings.Contains(stderr, "Image (") {
+		t.Fatal(stderr)
+	}
+	_, stderr = guidedResult(t, h, "", ExitOK, "template", "tag", "set", "base", "stable", "r2")
+	requireText(t, stderr, "Tag stable currently points to r1; moving it to r2.")
+	_, stderr = guidedResult(t, h, "\ntest\n\n", ExitOK, "template", "tag", "set")
+	requireText(t, stderr, "Select an organization template:", "Tag:", "Select a revision of base:", "Tag test is new.")
+	rejectText(t, stderr, "building")
+	// An existing tag preselects its current revision (beta -> r2).
+	_, stderr = guidedResult(t, h, "\n", ExitOK, "template", "tag", "set", "base", "beta")
+	requireText(t, stderr, "Tag beta currently points to r2; moving it to r2.")
+}
+
+func TestTemplateRegisterImageModes(t *testing.T) {
+	body := `{"display_name":"base","description":"base","repository":"org/base","digest":"` + manifestDigest + `"}`
+	h := wave3Harness(t,
+		expectedRequest{"POST", "/v1/templates", body, `{"id":"base","revision":{"id":"r1"}}`},
+		expectedRequest{"POST", "/v1/templates", body, `{"id":"base","revision":{"id":"r1"}}`},
+		expectedRequest{"POST", "/v1/templates", body, `{"id":"base","revision":{"id":"r1"}}`},
+		expectedRequest{"POST", "/v1/templates", body, `{"id":"base","revision":{"id":"r1"}}`})
+	expectSuccess(t, h, "template", "register", "--image", "registry.example.com/org/base:v1@"+manifestDigest, "--no-input", "-q")
+	_, stderr := guidedResult(t, h, "org/base\n\n\n", ExitOK, "template", "register", "--digest", manifestDigest)
+	requireText(t, stderr, "Repository:")
+	rejectText(t, stderr, "Image (", "Digest (")
+	_, stderr = guidedResult(t, h, manifestDigest+"\n\n\n", ExitOK, "template", "register", "--repository", "org/base")
+	requireText(t, stderr, "Digest (sha256:…):")
+	rejectText(t, stderr, "Image (", "Repository:")
+	expectSuccess(t, h, "template", "register", "--repository", "org/base", "--digest", manifestDigest, "--no-input", "-q")
+}
+
+func TestParseImageReference(t *testing.T) {
+	d := strings.Repeat("a", 64)
+	for _, tc := range []struct{ in, repo string }{
+		{"org/base@sha256:" + d, "org/base"},
+		{"registry.example.com/org/base@sha256:" + d, "org/base"},
+		{"localhost/org/base:v1@sha256:" + d, "org/base"},
+		{"localhost:5000/org/base@sha256:" + d, "org/base"},
+		{"base@sha256:" + d, "base"},
+		{"base:tag@sha256:" + d, "base"},
+		{"registry.example.com:443/base@sha256:" + d, "base"},
+	} {
+		repo, digest, err := parseImageReference(tc.in)
+		if err != nil || repo != tc.repo || digest != "sha256:"+d {
+			t.Errorf("%s: %q %q %v", tc.in, repo, digest, err)
+		}
+	}
+	// A single dotted segment is a repository, not a registry host.
+	if repo, _, err := parseImageReference("my.repo@sha256:" + d); err != nil || repo != "my.repo" {
+		t.Errorf("single segment: %q %v", repo, err)
+	}
+	for _, bad := range []string{"", "org/base", "org/base@sha256:" + d[:63], "org/base@sha256:" + strings.ToUpper(d), "@sha256:" + d, "org/base@sha512:" + d, "host.example/@sha256:" + d} {
+		if _, _, err := parseImageReference(bad); err == nil {
+			t.Errorf("%q: expected error", bad)
+		}
+	}
+}
+
+func TestValidateTemplateTag(t *testing.T) {
+	for _, ok := range []string{"stable", "v1.2", "latest-1"} {
+		if err := validateTemplateTag(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "  ", "a b", "a/b"} {
+		if err := validateTemplateTag(bad); err == nil {
+			t.Errorf("%q: expected error", bad)
+		}
+	}
+}
+
+func TestGuidedTagDelete(t *testing.T) {
+	const list = "/v1/templates?owner=organization"
+	const tpl = `{"id":"base","owner":"organization","default_revision":"r1","tags":{"stable":"r1","beta":"r2"}}`
+	h := wave3Harness(t,
+		expectedRequest{"GET", list, "", `{"data":[` + tpl + `]}`},
+		expectedRequest{"GET", "/v1/templates/base", "", tpl},
+		expectedRequest{"GET", list, "", `{"data":[` + tpl + `]}`},
+		expectedRequest{"GET", "/v1/templates/base", "", tpl},
+		expectedRequest{"DELETE", "/v1/templates/base/tags/beta?expected_revision=r2", "", ""})
+	_, stderr := guidedResult(t, h, "\n\n\n", ExitError, "template", "tag", "delete")
+	requireText(t, stderr, "→ r2", "Delete tag beta (→ r2) from template base?", "cancelled")
+	out, stderr := guidedResult(t, h, "\n\ny\n", ExitOK, "template", "tag", "delete")
+	requireText(t, stderr, "Delete tag beta (→ r2) from template base?")
+	if out != "Deleted tag beta from template base.\n" {
+		t.Fatal(out)
+	}
+}
+
+func TestRevisionDeleteNoDeletable(t *testing.T) {
+	const tpl = `{"id":"base","owner":"organization","default_revision":"r1","tags":{"stable":"r1","beta":"r2"}}`
+	const revs = `{"data":[{"id":"r1","status":"ready","selection_state":"selectable"},{"id":"r2","status":"ready","selection_state":"selectable"},{"id":"r3","status":"deleting","selection_state":"pending"}]}`
+	h := wave3Harness(t,
+		expectedRequest{"GET", "/v1/templates/base", "", tpl},
+		expectedRequest{"GET", "/v1/templates/base/revisions", "", revs})
+	out, stderr := guidedResult(t, h, "", ExitError, "template", "revision", "delete", "base")
+	requireText(t, stderr, "every revision of base is referenced by a tag", "Move or delete tags first with `kibo template tag delete`.")
+	rejectText(t, stderr, "Select a revision")
+	if out != "" {
+		t.Fatal(out)
+	}
 }
 
 func TestTemplateAndPackCatalogDetails(t *testing.T) {
@@ -210,7 +329,8 @@ func TestWireGuardMTU(t *testing.T) {
 
 func TestParityUsageBeforeAuth(t *testing.T) {
 	for _, command := range []string{
-		"registry credential --zone=", "registry credential --lifetime-seconds 0", "registry credential --lifetime-seconds 59", "registry credential --lifetime-seconds 3601",
+		"registry credential --zone=", "registry credential --lifetime 0", "registry credential --lifetime 59s", "registry credential --lifetime 61m", "registry credential --lifetime=", "registry credential --lifetime soon",
+		"template register --image org/base", "template register --image org/base@sha256:no", "template register --image " + testImage + " --repository org/base", "template register --image " + testImage + " --digest " + manifestDigest, "template revision register base --image " + testImage + " --repository org/base", "template revision register base --image host.example/@sha256:abc",
 		"template get", "template revision list", "template revision get", "template revision get base", "pack revision get", "pack revision get tools", "template register", "template register --display-name Base", "template register --display-name Base --description Test",
 		"template register --display-name Base --description Test --repository org/base", "template register --display-name Base --description Test --repository org/base --digest sha256:no",
 		"template revision register base", "template revision register base --repository org/base", "template revision register --repository org/base --digest " + manifestDigest,
@@ -301,7 +421,7 @@ func TestGuidedRevisionGet(t *testing.T) {
 
 func TestGuidedRevisionDeleteAvoidsDefault(t *testing.T) {
 	const list = "/v1/templates?owner=organization"
-	const tpl = `{"id":"base","owner":"organization","default_revision":"r1","tags":{"stable":"r1"}}`
+	const tpl = `{"id":"base","owner":"organization","default_revision":"r1","tags":{}}`
 	const revs = `{"data":[{"id":"r1","template_id":"base","status":"ready","selection_state":"selectable"},{"id":"r2","template_id":"base","status":"ready","selection_state":"selectable"}]}`
 	prefix := []expectedRequest{
 		{"GET", list, "", `{"data":[` + tpl + `]}`},
@@ -312,10 +432,10 @@ func TestGuidedRevisionDeleteAvoidsDefault(t *testing.T) {
 	// confirm defaults to No and sends no DELETE.
 	h := wave3Harness(t, prefix...)
 	_, stderr := guidedResult(t, h, "\n\n\n", ExitError, "template", "revision", "delete")
-	requireText(t, stderr, "Select a revision of base:", "ready · selectable · default · tags: stable", "Delete revision base/r2?", "[y/N]", "cancelled")
+	requireText(t, stderr, "Select a revision of base:", "ready · selectable · default", "Delete revision base/r2?", "[y/N]", "cancelled")
 	h = wave3Harness(t, append(prefix, expectedRequest{"DELETE", "/v1/templates/base/revisions/r2", "", ""})...)
 	out, _ := guidedResult(t, h, "\n\ny\n", ExitOK, "template", "revision", "delete")
-	if out != "r2\n" {
+	if out != "Deleted revision r2 of template base.\n" {
 		t.Fatal(out)
 	}
 }

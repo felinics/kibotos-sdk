@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+
 	"github.com/felinics/kibotos-sdk/cli/internal/output"
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
@@ -9,16 +11,28 @@ import (
 func (a *App) newRegistryCmd() *cobra.Command {
 	root := &cobra.Command{Use: "registry", Short: "Access the managed OCI registry"}
 	var body kibotos.CreateRegistryCredentialRequest
+	var lifetime string
 	cmd := &cobra.Command{
 		Use: "credential", Aliases: []string{"credentials", "cred"}, Short: "Issue a short-lived registry push credential",
-		Example: "  kibo registry credential\n  kibo registry credential -z global-1 --lifetime-seconds 600 --no-input --json",
+		Example: "  kibo registry credential\n  kibo registry credential -z global-1 --lifetime 10m --no-input --json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := validateNonEmptyFlag(cmd, "zone", body.Zone); err != nil {
 				return err
 			}
-			if _, err := optionalIntFlag(cmd, "lifetime-seconds", body.LifetimeSeconds, 60, 3600); err != nil {
-				return err
+			if cmd.Flags().Changed("lifetime") {
+				secs, err := parseDurationSeconds(lifetime, "lifetime")
+				if err == nil && (secs < 60 || secs > 3600) {
+					err = usageError("--lifetime must be between 1m and 1h (got %q)", lifetime)
+				}
+				if err != nil {
+					var ce *CLIError
+					if errors.As(err, &ce) && ce.Hint == "" {
+						ce.Hint = "Pass --lifetime between 1m and 1h, for example --lifetime 15m."
+					}
+					return err
+				}
+				body.LifetimeSeconds = secs
 			}
 			client, _, err := a.requireClient()
 			if err != nil {
@@ -36,15 +50,19 @@ func (a *App) newRegistryCmd() *cobra.Command {
 				return p.ID(cred.Password)
 			}
 			p.Statusf("Login with: docker login %s --username %s --password-stdin", cred.Registry, cred.Username)
-			return p.Details([]output.KV{
+			err = p.Details([]output.KV{
 				{Key: "Zone", Value: cred.Zone}, {Key: "Registry", Value: cred.Registry},
 				{Key: "Repository Prefix", Value: cred.RepositoryPrefix}, {Key: "Username", Value: cred.Username},
 				{Key: "Password", Value: cred.Password}, {Key: "Expires At", Value: output.FormatTime(cred.ExpiresAt)},
 			})
+			if err == nil {
+				p.Hintf("Push to %s/%s<name>, then run `kibo template register --image %s<name>@sha256:…`.", cred.Registry, cred.RepositoryPrefix, cred.RepositoryPrefix)
+			}
+			return err
 		},
 	}
 	cmd.Flags().StringVarP(&body.Zone, "zone", "z", "", "Registry zone ID")
-	cmd.Flags().IntVar(&body.LifetimeSeconds, "lifetime-seconds", 0, "Credential lifetime in seconds (60–3600, server default 3600)")
+	cmd.Flags().StringVar(&lifetime, "lifetime", "", "Credential lifetime, 1m to 1h (for example 15m; server default 1h)")
 	root.AddCommand(cmd)
 	return root
 }

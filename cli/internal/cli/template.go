@@ -417,6 +417,20 @@ func (a *App) pickTemplateRevision(ctx context.Context, client *kibotos.Client, 
 // first non-default revision (index 0 when all are default) so Enter never
 // lands on the default, for destructive commands.
 func (a *App) pickTemplateRevisionFor(ctx context.Context, client *kibotos.Client, tpl *kibotos.Template, eligible func(kibotos.TemplateRevision) bool, title string, avoidDefault bool) (string, error) {
+	return a.pickTemplateRevisionWith(ctx, client, tpl, eligible, title, revisionPickOpts{avoidDefault: avoidDefault})
+}
+
+// revisionPickOpts tunes pickTemplateRevisionWith. preselect, when it names an
+// eligible revision, is highlighted ahead of the default. none replaces the
+// generic error when eligible hides every revision of a non-empty list.
+type revisionPickOpts struct {
+	avoidDefault bool
+	preselect    string
+	none         error
+}
+
+func (a *App) pickTemplateRevisionWith(ctx context.Context, client *kibotos.Client, tpl *kibotos.Template, eligible func(kibotos.TemplateRevision) bool, title string, o revisionPickOpts) (string, error) {
+	avoidDefault := o.avoidDefault
 	page, err := collectAllTemplateRevisions(ctx, client, tpl.ID)
 	if err != nil {
 		return "", err
@@ -426,6 +440,9 @@ func (a *App) pickTemplateRevisionFor(ctx context.Context, client *kibotos.Clien
 		revisions = slices.DeleteFunc(slices.Clone(revisions), func(r kibotos.TemplateRevision) bool { return !eligible(r) })
 	}
 	if len(revisions) == 0 {
+		if o.none != nil && len(page.Data) > 0 {
+			return "", o.none
+		}
 		msg := fmt.Sprintf("template %s has no revisions", tpl.ID)
 		if eligible != nil {
 			msg = fmt.Sprintf("template %s has no matching revisions", tpl.ID)
@@ -455,6 +472,11 @@ func (a *App) pickTemplateRevisionFor(ctx context.Context, client *kibotos.Clien
 	if avoidDefault {
 		def = slices.IndexFunc(revisions, func(r kibotos.TemplateRevision) bool { return r.ID != tpl.DefaultRevision })
 		def = max(def, 0)
+	}
+	if o.preselect != "" {
+		if i := slices.IndexFunc(revisions, func(r kibotos.TemplateRevision) bool { return r.ID == o.preselect }); i >= 0 {
+			def = i
+		}
 	}
 	choice, err := a.prompter().Select(fmt.Sprintf(title, tpl.ID), "Revision", opts, def)
 	if err != nil {
