@@ -333,7 +333,7 @@ func TestEgressUpdateMerge(t *testing.T) {
 	t.Run("interactive password prompts", func(t *testing.T) {
 		h := wave3Harness(t, get("egr_s", socks), put("egr_s", `{"protocol":"socks5","socks5":{"address":"old:1080","username":"bob","password":"`+secretSOCKS+`",`+keepTLS+`},"udp_enabled":true}`))
 		stdout, stderr := guidedResult(t, h, secretSOCKS+"\n", ExitOK, "egress", "update", "egr_s", "--udp-enabled")
-		requireText(t, stderr, "SOCKS5 password for s (input hidden):")
+		requireText(t, stderr, "SOCKS5 password for bob (input hidden):")
 		rejectText(t, stdout+stderr, secretSOCKS)
 		h = wave3Harness(t, get("egr_ss", ss), put("egr_ss", `{"protocol":"shadowsocks","shadowsocks":{"address":"old.example:443","method":"2022-blake3-aes-128-gcm","password":"`+secretSSPass+`"},"udp_enabled":true}`))
 		stdout, stderr = guidedResult(t, h, secretSSPass+"\n", ExitOK, "egress", "update", "egr_ss", "--udp-enabled")

@@ -607,8 +607,8 @@ func (a *App) fillMissingEgressSecrets(body *kibotos.ReplaceEgressRequest, missi
 	label := "Shadowsocks password (input hidden)"
 	if body.Shadowsocks == nil {
 		label = "SOCKS5 password (input hidden)"
-		if target != "" {
-			label = fmt.Sprintf("SOCKS5 password for %s (input hidden)", target)
+		if u := body.Socks5.Username; target != "" && u != nil {
+			label = fmt.Sprintf("SOCKS5 password for %s (input hidden)", *u)
 		}
 	}
 	secret, err := a.prompter().Password(label, validateNonEmpty)
