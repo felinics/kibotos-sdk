@@ -130,7 +130,7 @@ In a terminal, `kibo` asks for essential missing inputs on stderr. Pick resource
 
 For scripts and AI agents, supply required arguments and flags with `--no-input --json` or use `-q` to capture IDs. Prompts are disabled when stdin or stderr is a non-TTY, the output format is JSON, or `--no-input`, `-q`, `TERM=dumb`, `CI`, `KIBO_NO_INPUT`, or `KIBOTOS_NO_INPUT` disables them. Missing required inputs fail with exit 2 and a hint before authentication.
 
-A running workspace can be stopped and restarted for a resize, volume update, or Pack change after one `[Y/n]` confirmation (yes by default). A shell or desktop on a stopped workspace offers to start it. Declining cancels before applying changes. Automation must pass `--restart` or `--start` to authorize these transitions. See [Apply configuration changes on a running workspace](workspaces#apply-configuration-changes-on-a-running-workspace).
+A running workspace can be stopped and restarted for a resize, volume update, or Pack change after one confirmation (`[Y/n]`, or `[y/N]` when the change clears volumes or Packs; `--yes` does not answer it). A shell or desktop on a stopped workspace offers to start it. Declining cancels before applying changes. Automation must pass `--restart` or `--start` to authorize these transitions. See [Apply configuration changes on a running workspace](workspaces#apply-configuration-changes-on-a-running-workspace).
 
 ## Scripting & JSON Mode
 

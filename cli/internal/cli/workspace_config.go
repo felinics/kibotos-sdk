@@ -98,7 +98,7 @@ func parseVolumeBindings(values []string) ([]kibotos.WorkspaceVolumeInput, error
 	return volumes, nil
 }
 
-func (a *App) updateWorkspaceVolumeBindings(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, volumeID, mount string, deleteWithWorkspace, restart bool, timeout time.Duration) error {
+func (a *App) updateWorkspaceVolumeBindings(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, volumeID, mount string, deleteWithWorkspace bool, opts transitionOptions) error {
 	volumes := workspaceVolumes(ws)
 	bindings := make([]kibotos.WorkspaceVolumeInput, 0, len(volumes)+1)
 	found := false
@@ -123,7 +123,11 @@ func (a *App) updateWorkspaceVolumeBindings(ctx context.Context, client *kibotos
 	} else if !found {
 		return a.renderWorkspace(ws)
 	}
-	ws, err := a.withStoppedWorkspace(ctx, client, ws, "update volumes", restart, timeout, func() (*kibotos.Workspace, error) {
+	change := workspaceChange{Action: "update volumes"}
+	if len(bindings) == 0 {
+		change = workspaceChange{Action: fmt.Sprintf("detach volume %s", volumeID), Clears: fmt.Sprintf("Detach the last volume from %s?", resourceLabel(ws.ID, ws.Name))}
+	}
+	ws, err := a.withStoppedWorkspace(ctx, client, ws, change, opts, func() (*kibotos.Workspace, error) {
 		return client.Workspaces.SetVolumes(ctx, ws.ID, bindings)
 	})
 	if err != nil {
@@ -134,7 +138,7 @@ func (a *App) updateWorkspaceVolumeBindings(ctx context.Context, client *kibotos
 
 func (a *App) newWorkspaceVolumesCmd() *cobra.Command {
 	root := &cobra.Command{Use: "volumes", Short: "Manage a workspace's full volume binding list"}
-	var restart bool
+	var restart, wait, noWait bool
 	var waitTimeout string
 	set := &cobra.Command{
 		Use:     "set [workspace] [vol_id:/path...]",
@@ -146,10 +150,11 @@ func (a *App) newWorkspaceVolumesCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			timeout, err := transitionTimeout(waitTimeout)
+			shouldWait, timeout, err := resolveRestartWait(cmd, wait, noWait, waitTimeout)
 			if err != nil {
 				return err
 			}
+			opts := transitionOptions{Restart: restart, Wait: shouldWait, Timeout: timeout}
 			ctx := cmd.Context()
 			client, id, ws, err := a.resolveCommandWorkspace(ctx, firstArg(args), stoppedOrAvailableWorkspace,
 				"no running or stopped workspaces found", "Select a running or stopped workspace:")
@@ -160,15 +165,15 @@ func (a *App) newWorkspaceVolumesCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			action := "update volumes"
+			change := workspaceChange{Action: "update volumes"}
 			if len(volumes) == 0 {
-				action = "detach all volumes"
 				question := fmt.Sprintf("Detach all volumes from %s?", resourceLabel(id, ws.Name))
+				change = workspaceChange{Action: "detach all volumes", Clears: question}
 				if err := a.confirmVolumeRemoval(ws, restart, question); err != nil {
 					return err
 				}
 			}
-			ws, err = a.withStoppedWorkspace(ctx, client, ws, action, restart, timeout, func() (*kibotos.Workspace, error) {
+			ws, err = a.withStoppedWorkspace(ctx, client, ws, change, opts, func() (*kibotos.Workspace, error) {
 				return client.Workspaces.SetVolumes(ctx, id, volumes)
 			})
 			if err != nil {
@@ -177,19 +182,19 @@ func (a *App) newWorkspaceVolumesCmd() *cobra.Command {
 			return a.renderWorkspace(ws)
 		},
 	}
-	addVolumeRestartFlags(set, &restart, &waitTimeout)
+	addVolumeRestartFlags(set, &restart, &wait, &noWait, &waitTimeout)
 	root.AddCommand(set)
 	return root
 }
 
-func addVolumeRestartFlags(cmd *cobra.Command, restart *bool, waitTimeout *string) {
+func addVolumeRestartFlags(cmd *cobra.Command, restart, wait, noWait *bool, waitTimeout *string) {
 	cmd.Flags().BoolVar(restart, "restart", false, "If the workspace is running, stop it, update volumes, and start it again")
-	addTransitionTimeout(cmd, waitTimeout)
+	addWaitFlags(cmd, wait, noWait, waitTimeout, "the restarted workspace reaches available")
 }
 
 func (a *App) confirmVolumeRemoval(ws *kibotos.Workspace, restart bool, question string) error {
-	// The transition confirmation includes the removal when both need consent.
-	if isAvailableWorkspace(*ws) && !restart && a.isInteractive() {
+	// withStoppedWorkspace asks about the removal when it also has to stop the workspace.
+	if a.willTransition(ws, restart) {
 		return nil
 	}
 	ok, err := a.confirmDestructive(question)
@@ -213,7 +218,7 @@ func validatePackCSV(value string) error {
 
 func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 	var resources kibotos.WorkspaceResourcesInput
-	var restart bool
+	var restart, wait, noWait bool
 	var waitTimeout string
 	cmd := &cobra.Command{
 		Use:     "resize [id-or-name]",
@@ -236,10 +241,11 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 			if _, err := optionalIntFlag(cmd, "disk-mib", resources.DiskMiB, minDiskMiB, maxDiskMiB); err != nil {
 				return err
 			}
-			timeout, err := transitionTimeout(waitTimeout)
+			shouldWait, timeout, err := resolveRestartWait(cmd, wait, noWait, waitTimeout)
 			if err != nil {
 				return err
 			}
+			opts := transitionOptions{Restart: restart, Wait: shouldWait, Timeout: timeout}
 			ctx := cmd.Context()
 			client, id, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), func(w kibotos.Workspace) bool {
 				return stoppedOrAvailableWorkspace(w) || w.Status == kibotos.WorkspaceStatusFailed
@@ -258,7 +264,7 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 					return err
 				}
 			}
-			ws, err := a.withStoppedWorkspace(ctx, client, picked, "resize", restart, timeout, func() (*kibotos.Workspace, error) {
+			ws, err := a.withStoppedWorkspace(ctx, client, picked, workspaceChange{Action: "resize"}, opts, func() (*kibotos.Workspace, error) {
 				return client.Workspaces.Update(ctx, id, kibotos.UpdateWorkspaceRequest{Resources: &request})
 			})
 			if err != nil {
@@ -271,7 +277,7 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 	cmd.Flags().IntVar(&resources.MemoryMiB, "memory-mib", 0, "New memory size in MiB")
 	cmd.Flags().IntVar(&resources.DiskMiB, "disk-mib", 0, "New root disk size in MiB")
 	cmd.Flags().BoolVar(&restart, "restart", false, "If the workspace is running, stop it, apply the resize, and start it again")
-	addTransitionTimeout(cmd, &waitTimeout)
+	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the restarted workspace reaches available")
 	return cmd
 }
 

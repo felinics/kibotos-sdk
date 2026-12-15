@@ -152,9 +152,9 @@ A restart always waits until the workspace is stopped. Use `--no-wait` to skip t
 
 ## Apply configuration changes on a running workspace
 
-Resize and volume changes require an offline workspace. On a running workspace, the terminal asks once before stopping, applying the change, starting again, and waiting for availability. Pack changes can be saved while running and take effect on the next start. The terminal asks once before saving and restarting. The default answer is yes, and declining cancels before any change.
+Resize and volume changes require an offline workspace. On a running workspace, the terminal asks once before stopping, applying the change, starting again, and waiting for availability. Pack changes can be saved while running and take effect on the next start. The terminal asks once before saving and restarting. The default answer is yes, except when the change clears data (the last volume or all Packs), where it is no. `--yes` never answers this question, and declining cancels before any change.
 
-For scripts, pass `--restart` to opt in explicitly. Without it, these commands leave the power state alone. The API rejects running resize and volume changes with `invalid_state`, and the next start activates saved Pack changes. `--wait-timeout` sets the limit for each transition and defaults to five minutes. If an offline mutation fails after stopping the workspace, the command returns the API error and leaves the workspace stopped.
+For scripts, pass `--restart` to opt in explicitly. Without it, these commands leave the power state alone. The API rejects running resize and volume changes with `invalid_state`, and the next start activates saved Pack changes. `--wait-timeout` sets the limit for each transition and defaults to five minutes. Resize and volume commands accept `--no-wait` to skip the final wait for `available`; the wait for `stopped` always happens. `--restart --yes` skips the question for a clearing change. If a step fails after stopping the workspace, the command returns the API error with a hint that states the current status and the recovery command (`kibo ws start` or `kibo ws restart`), and does not start the workspace after a failed change.
 
 ## Update Timeout Policy
 

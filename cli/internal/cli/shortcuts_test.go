@@ -41,7 +41,7 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 				{"GET", startWait, "", availableWorkspace},
 			}
 			args := append(slices.Clone(operation.args), "--wait-timeout", "4s")
-			question := "Workspace dev (wks_test) is running. Stop, " + operation.action + ", and start it again? [Y/n]:"
+			question := "Workspace dev (wks_test) is running. Stop it, " + operation.action + ", and start it again? [Y/n]:"
 			t.Run("interactive accept", func(t *testing.T) {
 				stdout, stderr := guidedResult(t, wave3Harness(t, sequence...), "\n", ExitOK, args...)
 				requireText(t, stdout, "available")
@@ -107,27 +107,38 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 }
 
 func TestShortcutVolumeRemoval(t *testing.T) {
-	const running = `{"id":"wks_test","status":"available","volumes":[{"id":"vol_old","mount_path":"/data"}]}`
+	const one = `{"id":"wks_test","name":"dev","status":"available","volumes":[{"id":"vol_old","mount_path":"/data"}]}`
+	const two = `{"id":"wks_test","name":"dev","status":"available","volumes":[{"id":"vol_old","mount_path":"/data"},{"id":"vol_keep","mount_path":"/keep"}]}`
 	for _, tc := range []struct {
 		args     []string
+		current  string
+		marker   string // [y/N] when the change clears all volumes
 		mutation expectedRequest
 	}{
-		{[]string{"volume", "detach", "wks_test", "vol_old"}, expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}},
-		{[]string{"volumes", "set", "wks_test", "vol_new:/data"}, expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped}},
-		{[]string{"volume", "detach", "wks_test"}, expectedRequest{"DELETE", wave3Workspace + "/volume", "", shortcutStopped}},
-		{[]string{"volumes", "set", "wks_test"}, expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}},
+		{[]string{"volume", "detach", "wks_test", "vol_old"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}},
+		{[]string{"volume", "detach", "wks_test", "vol_old"}, two, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_keep","mount_path":"/keep"}]}`, shortcutStopped}},
+		{[]string{"volumes", "set", "wks_test", "vol_new:/data"}, one, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped}},
+		{[]string{"volume", "detach", "wks_test"}, one, "y/N", expectedRequest{"DELETE", wave3Workspace + "/volume", "", shortcutStopped}},
+		{[]string{"volumes", "set", "wks_test"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}},
 	} {
-		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+		t.Run(strings.Join(tc.args, " ")+" "+tc.marker, func(t *testing.T) {
+			get := expectedRequest{"GET", wave3Workspace, "", tc.current}
 			h := wave3Harness(t,
-				expectedRequest{"GET", wave3Workspace, "", running},
+				get,
 				expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopped},
 				tc.mutation,
 				expectedRequest{"POST", wave3Workspace + "/start", "", availableWorkspace},
 			)
 			_, stderr := guidedResult(t, h, "y\n", ExitOK, append([]string{"ws"}, tc.args...)...)
-			requireText(t, stderr, "is running. Stop,", "and start it again? [Y/n]:")
-			if strings.Count(stderr, "[Y/n]") != 1 || strings.Contains(stderr, "[y/N]") {
+			requireText(t, stderr, "is running. Stop it,", "and start it again? ["+tc.marker+"]:")
+			if strings.Count(stderr, "[") != 1 {
 				t.Fatalf("expected one confirmation, got %q", stderr)
+			}
+			if tc.marker == "y/N" {
+				// Enter takes the default, which is No: nothing may be stopped.
+				h := wave3Harness(t, get)
+				_, stderr := guidedResult(t, h, "\n", ExitError, append([]string{"ws"}, tc.args...)...)
+				requireText(t, stderr, "["+tc.marker+"]:", "operation cancelled")
 			}
 		})
 	}
@@ -138,7 +149,7 @@ func TestShortcutWorkspacePacks(t *testing.T) {
 	get := expectedRequest{"GET", wave3Workspace, "", current}
 	add := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node","python","desk"]}`, current}
 	remove := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node"]}`, current}
-	const question = "Restart workspace now for Pack changes to take effect? [Y/n]:"
+	const question = "Workspace dev (wks_test) is running. Save the Pack changes and restart it now? [Y/n]:"
 	t.Run("add and remove are incremental without an implicit restart", func(t *testing.T) {
 		h := wave3Harness(t, get, add, get, remove)
 		expectSuccess(t, h, "ws", "pack", "add", "wks_test", "desk", "--json")

@@ -250,25 +250,26 @@ func addPackRestartFlags(cmd *cobra.Command, restart, wait, noWait *bool, waitTi
 }
 
 func (a *App) setWorkspacePacks(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, packs []kibotos.WorkspacePackSelectorInput, restart, shouldWait bool, timeout time.Duration) error {
-	running := isAvailableWorkspace(*ws)
-	if running && !restart && a.isInteractive() {
-		question := "Restart workspace now for Pack changes to take effect?"
+	running := a.willTransition(ws, restart)
+	if running && !restart {
+		question := fmt.Sprintf("Workspace %s is running. Save the Pack changes and restart it now?", resourceLabel(ws.ID, ws.Name))
 		if len(packs) == 0 {
-			question = "Clear all Packs and restart the workspace now?"
+			question = fmt.Sprintf("Workspace %s is running. Clear all Packs and restart it now?", resourceLabel(ws.ID, ws.Name))
 		}
-		if err := a.confirmTransition(question); err != nil {
+		if err := a.confirmTransition(question, len(packs) == 0); err != nil {
 			return err
 		}
-		restart = true
 	}
 	updated, err := client.Workspaces.SetPackSelectors(ctx, ws.ID, packs)
 	if err != nil {
 		return err
 	}
-	if running && restart {
-		updated, err = a.restartWorkspaceAndWait(ctx, client, updated, false, shouldWait, timeout)
-		if err != nil {
-			return err
+	if running {
+		if _, err := a.stopWorkspaceAndWait(ctx, client, updated, false, timeout); err != nil {
+			return a.transitionFailure(ctx, client, err, ws, "stop", true)
+		}
+		if updated, err = a.startWorkspace(ctx, client, ws, nil, shouldWait, timeout); err != nil {
+			return a.transitionFailure(ctx, client, err, ws, "start", true)
 		}
 	}
 	return a.renderWorkspace(updated)

@@ -956,6 +956,8 @@ func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
 		newMount                             string
 		deleteWithWorkspace                  bool
 		attachRestart, detachRestart         bool
+		attachWait, attachNoWait             bool
+		detachWait, detachNoWait             bool
 		attachWaitTimeout, detachWaitTimeout string
 	)
 
@@ -997,10 +999,11 @@ func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
 				}
 			}
 
-			timeout, err := transitionTimeout(attachWaitTimeout)
+			shouldWait, timeout, err := resolveRestartWait(cmd, attachWait, attachNoWait, attachWaitTimeout)
 			if err != nil {
 				return err
 			}
+			opts := transitionOptions{Restart: attachRestart, Wait: shouldWait, Timeout: timeout}
 			ctx := cmd.Context()
 			client, id, ws, err := a.resolveCommandWorkspace(ctx, firstArg(args), stoppedOrAvailableWorkspace,
 				"no running or stopped workspaces found", "Select a running or stopped workspace:")
@@ -1033,9 +1036,9 @@ func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
 					}
 					mount, _ = validateMountPath(mount)
 				}
-				return a.updateWorkspaceVolumeBindings(ctx, client, ws, volID, mount, deleteWithWorkspace, attachRestart, timeout)
+				return a.updateWorkspaceVolumeBindings(ctx, client, ws, volID, mount, deleteWithWorkspace, opts)
 			}
-			ws, err = a.withStoppedWorkspace(ctx, client, ws, "update volumes", attachRestart, timeout, func() (*kibotos.Workspace, error) {
+			ws, err = a.withStoppedWorkspace(ctx, client, ws, workspaceChange{Action: "update volumes"}, opts, func() (*kibotos.Workspace, error) {
 				return client.Workspaces.AttachVolume(ctx, id, kibotos.AttachVolumeParams{
 					ID: volID, MountPath: mount, DeleteWithWorkspace: deleteWithWorkspace,
 				})
@@ -1046,7 +1049,7 @@ func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
 			return a.renderWorkspace(ws)
 		},
 	}
-	addVolumeRestartFlags(attachCmd, &attachRestart, &attachWaitTimeout)
+	addVolumeRestartFlags(attachCmd, &attachRestart, &attachWait, &attachNoWait, &attachWaitTimeout)
 	af := attachCmd.Flags()
 	af.StringVar(&newMount, "mount", "", "Absolute path for the volume mount")
 	af.StringVar(&volumeRef, "volume", "", "Persistent volume ID or name to attach")
@@ -1062,10 +1065,11 @@ func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
 			if len(args) == 2 && strings.TrimSpace(args[1]) == "" {
 				return missingVolumeRef()
 			}
-			timeout, err := transitionTimeout(detachWaitTimeout)
+			shouldWait, timeout, err := resolveRestartWait(cmd, detachWait, detachNoWait, detachWaitTimeout)
 			if err != nil {
 				return err
 			}
+			opts := transitionOptions{Restart: detachRestart, Wait: shouldWait, Timeout: timeout}
 			ctx := cmd.Context()
 			client, id, ws, err := a.resolveCommandWorkspace(ctx, firstArg(args), func(w kibotos.Workspace) bool {
 				return len(workspaceVolumes(&w)) > 0
@@ -1086,9 +1090,9 @@ func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return a.updateWorkspaceVolumeBindings(ctx, client, ws, volID, "", false, detachRestart, timeout)
+				return a.updateWorkspaceVolumeBindings(ctx, client, ws, volID, "", false, opts)
 			}
-			action := "update volumes"
+			change := workspaceChange{Action: "detach all volumes"}
 			if a.isInteractive() {
 				vols := workspaceVolumes(ws)
 				if len(vols) == 0 {
@@ -1113,17 +1117,17 @@ func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
 					message = fmt.Sprintf("Detach volume %s from %s?", vols[0].ID, label)
 				}
 				if selected != "" {
-					return a.updateWorkspaceVolumeBindings(ctx, client, ws, selected, "", false, detachRestart, timeout)
+					return a.updateWorkspaceVolumeBindings(ctx, client, ws, selected, "", false, opts)
 				}
-				action = "detach all volumes"
+				change = workspaceChange{Action: "detach all volumes", Clears: message}
 				if len(vols) == 1 {
-					action = fmt.Sprintf("detach volume %s", vols[0].ID)
+					change.Action = fmt.Sprintf("detach volume %s", vols[0].ID)
 				}
 				if err := a.confirmVolumeRemoval(ws, detachRestart, message); err != nil {
 					return err
 				}
 			}
-			ws, err = a.withStoppedWorkspace(ctx, client, ws, action, detachRestart, timeout, func() (*kibotos.Workspace, error) {
+			ws, err = a.withStoppedWorkspace(ctx, client, ws, change, opts, func() (*kibotos.Workspace, error) {
 				return client.Workspaces.DetachVolume(ctx, id)
 			})
 			if err != nil {
@@ -1133,7 +1137,7 @@ func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
 		},
 	}
 
-	addVolumeRestartFlags(detachCmd, &detachRestart, &detachWaitTimeout)
+	addVolumeRestartFlags(detachCmd, &detachRestart, &detachWait, &detachNoWait, &detachWaitTimeout)
 	cmd.AddCommand(attachCmd, detachCmd)
 	return cmd
 }

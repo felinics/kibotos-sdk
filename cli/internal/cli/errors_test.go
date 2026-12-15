@@ -589,3 +589,10 @@ func TestWaitCommandTimeoutHints(t *testing.T) {
 		}
 	}
 }
+
+func TestErrorWithHintNilErrIsAnError(t *testing.T) {
+	code, d := classifyError(&errorWithHint{Hint: "h"}, hintContext{})
+	if code != ExitError || d.Code == "" || d.ExitCode != ExitError {
+		t.Fatalf("code = %d, detail = %+v", code, d)
+	}
+}
