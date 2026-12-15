@@ -135,10 +135,18 @@ func (a *App) transitionFailure(ctx context.Context, client *kibotos.Client, err
 		hint = fmt.Sprintf("The Pack changes were saved and take effect on the next start. Workspace %s %s. Restart it with `kibo ws restart %s`.", ws.ID, state, ws.ID)
 	case phase == "stop" && errors.Is(err, context.Canceled):
 		hint = fmt.Sprintf("No changes were applied. Workspace %s %s. If it stopped, start it again with `kibo ws start %s`.", ws.ID, state, ws.ID)
+	case phase == "stop" && status == string(kibotos.WorkspaceStatusStopped):
+		hint = fmt.Sprintf("No changes were applied. Workspace %s is stopped. Rerunning the command leaves it stopped, so start it with `kibo ws start %s` afterwards.", ws.ID, ws.ID)
 	case phase == "stop":
 		hint = fmt.Sprintf("No changes were applied. Workspace %s %s. Check it with `kibo ws get %s` and rerun the command.", ws.ID, state, ws.ID)
+	case phase == "apply" && errors.Is(err, context.Canceled):
+		hint = fmt.Sprintf("Workspace %s is stopped. The change may not have been applied; check with `kibo ws get %s`. Start the workspace with `kibo ws start %s` when you are done.", ws.ID, ws.ID, ws.ID)
 	case phase == "apply":
 		hint = fmt.Sprintf("Workspace %s is stopped and the change was not applied. Fix the problem and rerun the command, or start the workspace with `kibo ws start %s`.", ws.ID, ws.ID)
+	case status == string(kibotos.WorkspaceStatusStarting):
+		hint = fmt.Sprintf("The change was applied; workspace %s is still starting. Wait for it with `kibo ws wait %s`.", ws.ID, ws.ID)
+	case status == string(kibotos.WorkspaceStatusAvailable):
+		hint = fmt.Sprintf("The change was applied and workspace %s is available.", ws.ID)
 	default:
 		hint = fmt.Sprintf("The change was applied, but workspace %s %s. Start it with `kibo ws start %s`.", ws.ID, state, ws.ID)
 	}

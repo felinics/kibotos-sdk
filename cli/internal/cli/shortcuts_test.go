@@ -300,6 +300,15 @@ func TestShortcutWorkspacePacks(t *testing.T) {
 		_, stderr := guidedResult(t, h, "", ExitUsage, "ws", "pack", "add", "wks_test")
 		requireText(t, stderr, "at most four Packs", "Remove one first with `kibo ws pack remove wks_test`.")
 	})
+	t.Run("four Packs by name fails with the same hint", func(t *testing.T) {
+		const full = `{"id":"wks_test","name":"dev","status":"available","zone":"global-1","packs":[{"id":"one"},{"id":"two"},{"id":"three"},{"id":"four"}]}`
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", `{"data":[` + full + `]}`},
+			expectedRequest{"GET", wave3Workspace, "", full},
+		)
+		_, stderr := guidedResult(t, h, "", ExitUsage, "ws", "pack", "add", "dev", "node")
+		requireText(t, stderr, "at most four Packs", "Remove one first with `kibo ws pack remove wks_test`.")
+	})
 	t.Run("remove labels show tag and revision", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", tagged},
 			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"node-22","tag":"lts"}]}`, tagged})
@@ -487,6 +496,17 @@ func TestShortcutNetworkEdits(t *testing.T) {
 	t.Run("deny_all asks caller to switch mode before adding", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","network":{"mode":"deny_all"}}`})
 		code, _, stderr := h.run("ws", "network", "allow", "wks_test", "192.0.2.1", "--json")
+		if code != ExitError {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, stderr, `"code": "invalid_state"`, "Switch to public_internet first")
+	})
+	t.Run("deny_all by name still asks to switch mode", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", `{"data":[{"id":"wks_test","name":"dev","status":"stopped","network":{"mode":"deny_all"}}]}`},
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","network":{"mode":"deny_all"}}`},
+		)
+		code, _, stderr := h.run("ws", "network", "allow", "dev", "192.0.2.1", "--json")
 		if code != ExitError {
 			t.Fatalf("exit = %d, stderr = %q", code, stderr)
 		}

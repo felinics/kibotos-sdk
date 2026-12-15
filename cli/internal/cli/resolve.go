@@ -23,9 +23,10 @@ func (a *App) confirmDestructive(message string) (bool, error) {
 }
 
 // resolveWorkspace resolves an optional workspace ID or name argument.
-// - Fast path: if ref starts with "wks_", returns it directly without extra API calls.
-// - Name path: lists workspaces and matches by exact name (interactive pick on ambiguity, error in non-interactive).
-// - Missing path: in interactive mode, presents a filtered list picker; in non-interactive mode, returns exit 2 with hint.
+//   - Fast path: if ref starts with "wks_", returns it directly without extra API calls.
+//   - Name path: lists workspaces and matches by exact name (interactive pick on ambiguity, error in non-interactive).
+//     An explicit ref resolves like its ID: filter applies only to the picker used when ref is empty.
+//   - Missing path: in interactive mode, presents a filtered list picker; in non-interactive mode, returns exit 2 with hint.
 func (a *App) resolveWorkspace(
 	ctx context.Context,
 	client *kibotos.Client,
@@ -73,28 +74,18 @@ func (a *App) resolveWorkspace(
 		// Fall through to let API return workspace_not_found if ref was a custom ID.
 		return ref, nil, nil
 	case 1:
-		// A single name match must pass the picker's state filter too.
-		if filter != nil && !filter(matches[0]) {
-			return "", nil, &CLIError{ExitCode: ExitError, Code: "no_matching_workspace", Message: orDefault(emptyFilterMsg, "no workspaces found")}
-		}
 		return matches[0].ID, &matches[0], nil
 	default:
 		if a.isInteractive() {
 			opts := make([]prompt.Option, 0, len(matches))
 			byID := make(map[string]kibotos.Workspace, len(matches))
 			for _, ws := range matches {
-				if filter != nil && !filter(ws) {
-					continue
-				}
 				byID[ws.ID] = ws
 				opts = append(opts, prompt.Option{
 					Value:       ws.ID,
 					Label:       fmt.Sprintf("%s (%s)", ws.Name, ws.ID),
 					Description: fmt.Sprintf("%s · %s · %s", ws.Status, ws.Zone, ws.Template.ID),
 				})
-			}
-			if len(opts) == 0 {
-				return "", nil, &CLIError{ExitCode: ExitError, Code: "no_matching_workspace", Message: emptyFilterMsg}
 			}
 			choice, err := a.prompter().Select(fmt.Sprintf("Multiple workspaces named %q:", ref), "Workspace", opts, 0)
 			if err != nil {
@@ -255,28 +246,18 @@ func (a *App) resolveVolume(
 	case 0:
 		return ref, nil, nil
 	case 1:
-		// A single name match must pass the picker's state filter too.
-		if filter != nil && !filter(matches[0]) {
-			return "", nil, &CLIError{ExitCode: ExitError, Code: "no_matching_volume", Message: orDefault(emptyFilterMsg, "no volumes found")}
-		}
 		return matches[0].ID, &matches[0], nil
 	default:
 		if a.isInteractive() {
 			opts := make([]prompt.Option, 0, len(matches))
 			byID := make(map[string]kibotos.Volume, len(matches))
 			for _, v := range matches {
-				if filter != nil && !filter(v) {
-					continue
-				}
 				byID[v.ID] = v
 				opts = append(opts, prompt.Option{
 					Value:       v.ID,
 					Label:       fmt.Sprintf("%s (%s)", v.Name, v.ID),
 					Description: fmt.Sprintf("%d GiB · %s · %s", v.SizeGiB, v.Status, v.Zone),
 				})
-			}
-			if len(opts) == 0 {
-				return "", nil, &CLIError{ExitCode: ExitError, Code: "no_matching_volume", Message: emptyFilterMsg}
 			}
 			choice, err := a.prompter().Select(fmt.Sprintf("Multiple volumes named %q:", ref), "Volume", opts, 0)
 			if err != nil {
@@ -433,13 +414,6 @@ func (a *App) resolveProfileName(cfg *config.Config, ref, promptTitle string) (s
 		return "", err
 	}
 	return choice.Value, nil
-}
-
-func orDefault(value, fallback string) string {
-	if value == "" {
-		return fallback
-	}
-	return value
 }
 
 func firstArg(args []string) string {

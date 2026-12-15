@@ -216,7 +216,8 @@ func (a *App) newVolumeDetachCmd() *cobra.Command {
 			loaded := picked != nil || needed
 			bindings := workspaceVolumes(ws)
 			if loaded && len(bindings) == 0 && volumeRef == "" {
-				return &CLIError{ExitCode: ExitError, Code: "no_matching_volume", Message: "workspace has no attached volumes"}
+				_, _ = fmt.Fprintf(a.stderr, "No volumes are attached to %s; nothing to detach.\n", resourceLabel(ws.ID, ws.Name))
+				return a.renderWorkspace(ws)
 			}
 
 			if volumeRef != "" {

@@ -172,6 +172,38 @@ func TestTransitionFailureRecovery(t *testing.T) {
 		}
 	})
 
+	t.Run("start wait cut short while still starting points at ws wait", func(t *testing.T) {
+		steps := append(stopSteps(),
+			step{method: "PATCH", uri: trWS, response: trPatchBody},
+			step{method: "POST", uri: trWS + "/start", response: shortcutStarting},
+			step{method: "GET", uri: trStartWait, apiError: "invalid_state"},
+			step{method: "GET", uri: trWS, response: shortcutStarting},
+		)
+		h := transitionHarness(t, steps...)
+		code, _, stderr := h.run(resize...)
+		if code != ExitError {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		d := envelope(t, stderr)
+		want := "The change was applied; workspace wks_test is still starting. Wait for it with `kibo ws wait wks_test`."
+		if d.Hint != want || d.Transition == nil || d.Transition.Phase != "start" || !d.Transition.ChangesApplied {
+			t.Errorf("hint = %q, transition = %+v", d.Hint, d.Transition)
+		}
+	})
+
+	t.Run("stop failure that ended stopped mentions ws start", func(t *testing.T) {
+		h := transitionHarness(t,
+			step{method: "GET", uri: trWS, response: availableWorkspace},
+			step{method: "POST", uri: trWS + "/stop", apiError: "invalid_state"},
+			step{method: "GET", uri: trWS, response: shortcutStopped},
+		)
+		code, _, stderr := h.run(resize...)
+		if code != ExitError {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, envelope(t, stderr).Hint, "No changes were applied. Workspace wks_test is stopped.", "`kibo ws start wks_test`")
+	})
+
 	t.Run("Pack saved but stop failed", func(t *testing.T) {
 		h := transitionHarness(t,
 			step{method: "GET", uri: trWS, response: availableWorkspace},
@@ -219,6 +251,20 @@ func TestTransitionYesRule(t *testing.T) {
 		h := transitionHarness(t, steps...)
 		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "volumes", "set", "wks_test", "--clear", "--restart", "--yes", "--wait-timeout", "4s")
 		rejectText(t, stderr, "[Y/n]", "[y/N]")
+	})
+	t.Run("--restart with a volume clear and no --yes asks default no", func(t *testing.T) {
+		h := transitionHarness(t, step{method: "GET", uri: trWS,
+			response: `{"id":"wks_test","name":"dev","status":"available","volumes":[{"id":"vol_old","mount_path":"/data"}]}`})
+		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "volume", "detach", "wks_test", "vol_old", "--restart", "--wait-timeout", "4s")
+		requireText(t, stderr, "Detach the last volume from dev (wks_test)? [y/N]:", "operation cancelled")
+		rejectText(t, stderr, "[Y/n]")
+	})
+	t.Run("--restart with packs set --clear and no --yes asks default no", func(t *testing.T) {
+		h := transitionHarness(t, step{method: "GET", uri: trWS,
+			response: `{"id":"wks_test","name":"dev","status":"available","packs":[{"id":"node"}]}`})
+		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "packs", "set", "wks_test", "--clear", "--restart", "--wait-timeout", "4s")
+		requireText(t, stderr, "Clear all Packs on dev (wks_test)? [y/N]:", "operation cancelled")
+		rejectText(t, stderr, "[Y/n]")
 	})
 	t.Run("a clear without --restart asks once with default no", func(t *testing.T) {
 		h := transitionHarness(t, step{method: "GET", uri: trWS,
@@ -275,6 +321,33 @@ func TestTransitionCancelledMidway(t *testing.T) {
 		t.Errorf("detail = %+v", d)
 	}
 	if d.Transition == nil || d.Transition.Phase != "stop" || d.Transition.ChangesApplied {
+		t.Errorf("transition = %+v", d.Transition)
+	}
+}
+
+func TestTransitionCancelledDuringApply(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	steps := append(stopSteps(),
+		step{method: "PATCH", uri: trWS, onRequest: cancel, failWith: context.Canceled},
+		step{method: "GET", uri: trWS, response: shortcutStopped},
+	)
+	h := transitionHarness(t, steps...)
+	var stdout, stderr bytes.Buffer
+	code := Execute(ctx, []string{"ws", "resize", "wks_test", "--vcpus", "4", "--restart", "--wait-timeout", "4s", "--json"}, Options{
+		Stdout: &stdout, Stderr: &stderr, Store: h.store,
+		EnvLookup:            func(k string) string { return h.env[k] },
+		HTTPClient:           h.httpClient,
+		PollIntervalOverride: 5 * time.Millisecond,
+	})
+	if code != ExitError {
+		t.Fatalf("exit = %d, stderr = %q", code, stderr.String())
+	}
+	d := envelope(t, stderr.String())
+	if !strings.Contains(d.Hint, "The change may not have been applied; check with `kibo ws get wks_test`.") || strings.Contains(d.Hint, "was not applied") {
+		t.Errorf("hint = %q", d.Hint)
+	}
+	if d.Transition == nil || d.Transition.Phase != "apply" || d.Transition.ChangesApplied {
 		t.Errorf("transition = %+v", d.Transition)
 	}
 }

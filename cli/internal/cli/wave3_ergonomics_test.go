@@ -620,8 +620,16 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 	})
 	t.Run("explicit workspace without attachments", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", "/v1/workspaces/wks_empty", "", empty})
-		_, stderr := guidedResult(t, h, "", ExitError, "ws", "volume", "detach", "wks_empty")
-		requireText(t, stderr, "workspace has no attached volumes")
+		stdout, stderr := guidedResult(t, h, "", ExitOK, "ws", "volume", "detach", "wks_empty")
+		requireText(t, stderr, "No volumes are attached to empty (wks_empty); nothing to detach.")
+		requireText(t, stdout, "wks_empty")
+		rejectText(t, stderr, "[y/N]")
+	})
+	t.Run("--all without attachments is a no-op", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", "/v1/workspaces/wks_empty", "", empty})
+		stdout, stderr := guidedResult(t, h, "", ExitOK, "ws", "volume", "detach", "wks_empty", "--all")
+		requireText(t, stderr, "No volumes are attached to empty (wks_empty); nothing to detach.")
+		requireText(t, stdout, "wks_empty")
 		rejectText(t, stderr, "[y/N]")
 	})
 }

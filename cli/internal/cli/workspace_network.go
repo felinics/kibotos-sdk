@@ -29,7 +29,19 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "network [id-or-name]",
 		Short: "Update a workspace's outbound network policy",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Update a workspace's outbound network policy.
+
+  Rule flags alone (--allow, --deny, --egress, --resolver) merge into the current
+  policy and keep every existing rule. They need public_internet; a deny_all
+  workspace is never opened implicitly.
+  --mode alone changes only the mode and keeps the current rules, except that
+  deny_all removes them (a terminal asks first unless --yes is set).
+  --mode together with rule flags replaces the whole policy.`,
+		Example: "  kibo ws network\n" +
+			"  kibo ws network wks_123 --allow 203.0.113.0/24\n" +
+			"  kibo ws network wks_123 --mode public_internet --no-input\n" +
+			"  kibo ws network wks_123 --mode public_internet --deny 198.51.100.2 --no-input --json",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ref := firstArg(args)
 			if isNetworkAddressArg(ref) {
@@ -91,11 +103,15 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 					// no current resolver can be left behind.
 				case parsedMode == kibotos.NetworkModeDenyAll:
 					// deny_all always clears the rules; only a terminal asks first.
+					// One read tells whether there is anything to change.
+					cur, err := current()
+					if err != nil {
+						return err
+					}
+					if cur.Network.Mode == parsedMode {
+						return a.networkNoop(cur, parsedMode)
+					}
 					if a.isInteractive() {
-						cur, err := current()
-						if err != nil {
-							return err
-						}
 						if err := a.confirmDropNetworkRules(cur); err != nil {
 							return err
 						}
@@ -107,17 +123,26 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 						return err
 					}
 					if cur.Network.Mode == parsedMode {
-						_, _ = fmt.Fprintf(a.stderr, "Network mode is already %s; nothing to change.\n", parsedMode)
-						return nil
+						return a.networkNoop(cur, parsedMode)
 					}
 					params.Allow, params.Deny = cur.Network.Allow, cur.Network.Deny
 					params.Egresses, params.Resolvers = cur.Network.Egresses, cur.Network.Resolvers
 				}
 			case hasRules:
-				// Rules without a mode mean public_internet; keep what is already there.
+				// Rules without a mode merge into a public_internet policy. A
+				// deny_all workspace is never opened implicitly.
 				cur, err := current()
 				if err != nil {
 					return err
+				}
+				if cur.Network.Mode == kibotos.NetworkModeDenyAll {
+					return &CLIError{
+						ExitCode: ExitError,
+						Code:     "invalid_state",
+						Message:  fmt.Sprintf("%s uses deny_all; rule flags need public_internet", resourceLabel(cur.ID, cur.Name)),
+						Hint: fmt.Sprintf("Switch explicitly with `kibo ws network %s --mode public_internet%s`.",
+							orDefaultRef(ref, cur.ID), networkRuleFlagsText(allow, deny, egresses, resolvers)),
+					}
 				}
 				flagged := params
 				params.Mode = kibotos.NetworkModePublicInternet
@@ -143,8 +168,7 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 					return err
 				}
 				if chosen == cur.Network.Mode {
-					_, _ = fmt.Fprintf(a.stderr, "Network mode is already %s; nothing to change.\n", chosen)
-					return nil
+					return a.networkNoop(cur, chosen)
 				}
 				params.Mode = chosen
 				if chosen == kibotos.NetworkModeDenyAll {
@@ -341,6 +365,34 @@ func droppedNetworkRules(n kibotos.WorkspaceNetwork) string {
 		return parts[0] + " and " + parts[1]
 	}
 	return strings.Join(parts[:len(parts)-1], ", ") + ", and " + parts[len(parts)-1]
+}
+
+// networkNoop reports that the requested mode is already set and still prints
+// the workspace, like the other no-op commands, so JSON callers get a result.
+func (a *App) networkNoop(ws *kibotos.Workspace, mode kibotos.NetworkMode) error {
+	_, _ = fmt.Fprintf(a.stderr, "Network mode is already %s; nothing to change.\n", mode)
+	return a.renderWorkspace(ws)
+}
+
+func orDefaultRef(ref, fallback string) string {
+	if strings.TrimSpace(ref) == "" {
+		return fallback
+	}
+	return ref
+}
+
+// networkRuleFlagsText rebuilds the rule flags the user passed, with a leading space.
+func networkRuleFlagsText(allow, deny, egresses, resolvers []string) string {
+	var b strings.Builder
+	for _, group := range []struct {
+		flag   string
+		values []string
+	}{{"--allow", allow}, {"--deny", deny}, {"--egress", egresses}, {"--resolver", resolvers}} {
+		for _, v := range group.values {
+			b.WriteString(" " + group.flag + " " + v)
+		}
+	}
+	return b.String()
 }
 
 func (a *App) confirmDropNetworkRules(ws *kibotos.Workspace) error {

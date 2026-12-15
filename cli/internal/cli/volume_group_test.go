@@ -350,13 +350,27 @@ func TestWorkspaceVolumeGroupShape(t *testing.T) {
 	}
 }
 
-func TestSingleNameMatchHonoursStateFilter(t *testing.T) {
-	h := wave3Harness(t, expectedRequest{"GET", workspaceListPath, "", `{"data":[{"id":"wks_test","name":"dev","status":"creating","zone":"global-1"}]}`})
-	code, stdout, stderr := h.run("ws", "volume", "attach", "dev", "vol_1", "--mount", "/data", "--json")
-	if code != ExitError || stdout != "" {
-		t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+func TestSingleNameMatchIgnoresStateFilter(t *testing.T) {
+	// A name resolves like its ID, so a creating workspace reaches the volume
+	// lookup instead of failing in the picker's state filter.
+	h := wave3Harness(t,
+		expectedRequest{"GET", workspaceListPath, "", `{"data":[{"id":"wks_test","name":"dev","status":"creating","zone":"global-1"}]}`},
+		expectedRequest{"GET", "/v1/volumes/vol_1", "", `{"id":"vol_1","zone":"global-1","status":"available"}`},
+		expectedRequest{"PUT", wave3Workspace + "/volumes", "", `{"id":"wks_test","name":"dev","status":"creating"}`},
+	)
+	if code, _, stderr := h.run("ws", "volume", "attach", "dev", "vol_1", "--mount", "/data", "--json"); code != ExitOK {
+		t.Errorf("exit = %d, stderr = %q", code, stderr)
 	}
-	if d := envelope(t, stderr); d.Code != "no_matching_workspace" {
-		t.Errorf("detail = %+v", d)
+}
+
+func TestVolumeSetByNameWithoutVolumes(t *testing.T) {
+	const dev = `{"id":"wks_test","name":"dev","status":"stopped","zone":"global-1"}`
+	h := wave3Harness(t,
+		expectedRequest{"GET", workspaceListPath, "", `{"data":[` + dev + `]}`},
+		expectedRequest{"GET", "/v1/volumes/vol_1", "", `{"id":"vol_1","zone":"global-1","status":"available"}`},
+		expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_1","mount_path":"/data"}]}`, dev},
+	)
+	if code, _, stderr := h.run("ws", "volume", "set", "dev", "vol_1:/data", "--no-input", "--json"); code != ExitOK {
+		t.Errorf("exit = %d, stderr = %q", code, stderr)
 	}
 }

@@ -236,6 +236,16 @@ func TestWorkspaceRestartStoppedStartsDirectly(t *testing.T) {
 	}
 }
 
+func TestWorkspaceRestartByNameStartsStopped(t *testing.T) {
+	h := wave3Harness(t,
+		expectedRequest{"GET", "/v1/workspaces", "", `{"data":[{"id":"wks_123","name":"dev","status":"stopped","zone":"global-1"}]}`},
+		expectedRequest{"POST", lifecycleBase + "/start", "", `{"id":"wks_123","status":"starting"}`},
+	)
+	_, stderr := guidedResult(t, h, "", ExitOK, "ws", "restart", "dev", "--no-wait")
+	requireText(t, stderr, "Workspace dev (wks_123) is stopped; starting it.")
+	rejectText(t, stderr, "no available workspaces")
+}
+
 func TestWorkspaceDeleteConfirmation(t *testing.T) {
 	cases := []struct{ name, body, question string }{
 		{"no volumes", lifecycleDev, "Delete workspace dev (wks_123)? [y/N]:"},
@@ -312,6 +322,7 @@ func TestWorkspaceResizeComparesCurrent(t *testing.T) {
 			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 		}
 		requireText(t, stderr, "No resource changes for dev (wks_123); nothing to apply.")
+		requireText(t, stdout, "wks_123", "dev")
 	})
 	t.Run("disk shrink is rejected before any stop", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", root, "", strings.Replace(stopped, `"stopped"`, `"available"`, 1)})

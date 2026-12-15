@@ -73,9 +73,23 @@ func TestWorkspaceNetworkGuidedMode(t *testing.T) {
 		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "network", "wks_test", "--mode", "deny_all")
 		requireText(t, stderr, confirm)
 	})
-	t.Run("--allow alone infers public_internet from deny_all", func(t *testing.T) {
+	t.Run("--allow alone on deny_all is refused before any PUT", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", guidedNetDenyAll})
+		code, stdout, stderr := h.run("ws", "network", "wks_test", "--allow", "192.0.2.1", "--deny", "198.51.100.9", "--no-input")
+		if code != ExitError || stdout != "" {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		requireText(t, stderr, "dev (wks_test) uses deny_all; rule flags need public_internet",
+			"Switch explicitly with `kibo ws network wks_test --mode public_internet --allow 192.0.2.1 --deny 198.51.100.9`.")
+		h = wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", guidedNetDenyAll})
+		code, _, stderr = h.run("ws", "network", "wks_test", "--allow", "192.0.2.1", "--no-input", "--json")
+		if d := envelope(t, stderr); code != ExitError || d.Code != "invalid_state" {
+			t.Errorf("exit = %d, detail = %+v", code, d)
+		}
+	})
+	t.Run("--allow alone on public_internet infers the mode", func(t *testing.T) {
 		h := wave3Harness(t,
-			expectedRequest{"GET", wave3Workspace, "", guidedNetDenyAll},
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","status":"available","network":{"mode":"public_internet"}}`},
 			expectedRequest{"PUT", endpoint, `{"mode":"public_internet","allow":["192.0.2.1"]}`, shortcutStopped},
 		)
 		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "network", "wks_test", "--allow", "192.0.2.1")
@@ -93,10 +107,29 @@ func TestWorkspaceNetworkGuidedMode(t *testing.T) {
 	t.Run("explicit current mode without rule flags sends nothing", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", guidedNetPublic})
 		code, stdout, stderr := h.run("ws", "network", "wks_test", "--mode", "public_internet", "--no-input")
-		if code != ExitOK || stdout != "" {
+		if code != ExitOK {
 			t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
 		}
 		requireText(t, stderr, nothing)
+		requireText(t, stdout, "wks_test", "public_internet")
+	})
+	t.Run("explicit current mode prints the workspace as JSON", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", guidedNetPublic})
+		code, stdout, stderr := h.run("ws", "network", "wks_test", "--mode", "public_internet", "--json")
+		if code != ExitOK {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, stdout, `"id": "wks_test"`)
+		requireText(t, stderr, nothing)
+	})
+	t.Run("explicit deny_all on deny_all sends nothing and prints the workspace", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", guidedNetDenyAll})
+		code, stdout, stderr := h.run("ws", "network", "wks_test", "--mode", "deny_all", "--no-input", "--json")
+		if code != ExitOK {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, stdout, `"id": "wks_test"`, "deny_all")
+		requireText(t, stderr, "Network mode is already deny_all; nothing to change.")
 	})
 	t.Run("explicit mode change keeps the current rules", func(t *testing.T) {
 		h := wave3Harness(t,
