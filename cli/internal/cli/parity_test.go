@@ -599,3 +599,45 @@ func TestNetworkRenameAndDeleteOutput(t *testing.T) {
 		t.Errorf("json delete stdout = %q", out)
 	}
 }
+
+func TestPickerWarnsUnavailableZones(t *testing.T) {
+	const down = `"unavailable_zones":["z2","z3"]`
+	const tpl = `{"id":"base","owner":"organization","display_name":"Base","default_revision":"r1","tags":{"stable":"r1"}}`
+	const revs = `{"data":[{"id":"r1","template_id":"base","status":"ready","selection_state":"selectable"}]}`
+	for _, tc := range []struct {
+		name, input, warn, prompt string
+		reqs                      []expectedRequest
+		status                    int
+		args                      []string
+	}{
+		{"egress", "\n", "Some zones did not respond, so their egresses are not listed: z2, z3", "Select an egress:",
+			[]expectedRequest{{"GET", "/v1/egresses", "", `{"data":[{"id":"egr_1","name":"a","zone":"z1"}],` + down + `}`}, {"GET", "/v1/egresses/egr_1", "", `{"id":"egr_1","name":"a","zone":"z1"}`}},
+			ExitOK, []string{"egress", "get"}},
+		{"resolver empty", "", "Some zones did not respond, so their resolvers are not listed: z2, z3", "",
+			[]expectedRequest{{"GET", "/v1/resolvers", "", `{"data":[],` + down + `}`}},
+			ExitError, []string{"resolver", "get"}},
+		{"templates", "\n\n", "Some zones did not respond, so their templates are not listed: z2, z3", "Select a template:",
+			[]expectedRequest{{"GET", "/v1/templates", "", `{"data":[` + tpl + `],` + down + `}`}, {"GET", "/v1/templates/base/revisions", "", revs}, {"GET", "/v1/templates/base/revisions/r1", "", `{"id":"r1","template_id":"base"}`}},
+			ExitOK, []string{"template", "revision", "get"}},
+		{"template write target", "\ntest\n\n", "Some zones did not respond, so their templates are not listed: z2, z3", "Select an organization template:",
+			[]expectedRequest{{"GET", "/v1/templates?owner=organization", "", `{"data":[` + tpl + `],` + down + `}`}, {"GET", "/v1/templates/base", "", tpl}, {"GET", "/v1/templates/base/revisions", "", revs}, {"PUT", "/v1/templates/base/tags/test", `{"expect_absent":true,"revision":"r1"}`, `{"tag":"test","revision":"r1"}`}},
+			ExitOK, []string{"template", "tag", "set"}},
+		{"Packs", "\n\n", "Some zones did not respond, so their Packs are not listed: z2, z3", "Select a Pack:",
+			[]expectedRequest{{"GET", "/v1/packs", "", `{"data":[{"id":"tools","default_revision":"r1"}],` + down + `}`}, {"GET", "/v1/packs/tools/revisions/r1", "", `{"id":"r1","pack_id":"tools"}`}},
+			ExitOK, []string{"pack", "revision", "get"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := wave3Harness(t, tc.reqs...)
+			_, stderr := guidedResult(t, h, tc.input, tc.status, tc.args...)
+			requireText(t, stderr, tc.warn+"\n")
+			if tc.prompt != "" && strings.Index(stderr, tc.warn) > strings.Index(stderr, tc.prompt) {
+				t.Errorf("warning after picker prompt: %q", stderr)
+			}
+		})
+	}
+	t.Run("explicit ref", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", "/v1/packs/tools", "", `{"id":"tools","default_revision":"r1"}`}, expectedRequest{"GET", "/v1/packs/tools/revisions/r1", "", `{"id":"r1","pack_id":"tools"}`})
+		_, stderr := guidedResult(t, h, "\n", ExitOK, "pack", "revision", "get", "tools")
+		rejectText(t, stderr, "did not respond")
+	})
+}

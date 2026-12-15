@@ -13,7 +13,7 @@ kibo login
 
 `kibo login` initiates a Device Authorization session against the Kibotos Console (`https://dash.kibo.to`), prints a verification URL and one-time user code to `stderr` (in every mode, including `-q` and `--json`), opens your browser automatically, and polls until you confirm sign-in on that device. Once approved, `kibo` receives a **user-level CLI session token (`kbs_...`)** — managed alongside your browser sessions in **Account → Sessions** rather than minting an organization API key — and saves your profile locally.
 
-If your account belongs to more than one active organization, a terminal login asks which one to use as the default (suspended organizations are not offered). Pass `--org <id-or-name>` to choose it up front; an organization that is not available to your account produces a warning and the server default is kept. `kibo login -q` prints only the profile name.
+If your account belongs to more than one active organization, a terminal login asks which one to use as the default (suspended organizations are not offered, and a suspended server default is skipped). With exactly one eligible organization it is chosen without asking. Pass `--org <id-or-name>` to choose it up front; an organization that is not available to your account produces a warning and the server default is kept. `kibo login -q` prints only the profile name. After sign-in, `kibo login`, `kibo org use`, `kibo profile use` and `kibo logout` say which organization or profile is now active.
 
 You can switch organizations anytime without re-logging in:
 

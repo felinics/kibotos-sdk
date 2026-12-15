@@ -427,12 +427,22 @@ func (a *App) workspaceLabel(ctx context.Context, client *kibotos.Client, wsID, 
 	return resourceLabel(wsID, name)
 }
 
+// warnUnavailableZones tells a picker's user that zones which did not respond
+// are missing from the list. noun is the plural resource name.
+func (a *App) warnUnavailableZones(noun string, zones []string) {
+	if len(zones) == 0 {
+		return
+	}
+	a.printer().Warnf("Some zones did not respond, so their %s are not listed: %s", noun, strings.Join(zones, ", "))
+}
+
 // resolveTemplate interactively picks a template when omitted in TTY mode.
 func (a *App) resolveTemplate(ctx context.Context, client *kibotos.Client, zoneFilter string) (*kibotos.Template, error) {
 	page, err := collectAllTemplates(ctx, client, &kibotos.TemplateListParams{Zone: zoneFilter})
 	if err != nil {
 		return nil, err
 	}
+	a.warnUnavailableZones("templates", page.UnavailableZones)
 	if len(page.Data) == 0 {
 		return nil, &CLIError{
 			ExitCode: ExitError,
@@ -659,6 +669,7 @@ func (a *App) resolvePack(ctx context.Context, client *kibotos.Client, ref, zone
 	if err != nil {
 		return "", nil, err
 	}
+	a.warnUnavailableZones("Packs", page.UnavailableZones)
 	if len(page.Data) == 0 {
 		return "", nil, &CLIError{ExitCode: ExitError, Code: "no_matching_pack", Message: "no Packs found"}
 	}
@@ -727,6 +738,7 @@ func resolveNetworkResource[T any](a *App, ref, zone, kind, plural, prefix, titl
 	}
 	items := page.Data
 	if ref == "" {
+		a.warnUnavailableZones(plural, page.UnavailableZones)
 		if len(items) == 0 {
 			err := &CLIError{ExitCode: ExitError, Code: "no_matching_" + kind, Message: "no " + plural + " found"}
 			if zone != "" {

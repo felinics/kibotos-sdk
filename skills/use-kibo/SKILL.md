@@ -68,13 +68,13 @@ kibo zone list --json
 kibo template list --json
 kibo template get python-3.12 --json
 kibo template revision list python-3.12 --json
-credential=$(kibo registry credential --zone global-1 --lifetime-seconds 600 --no-input --json)
+credential=$(kibo registry credential --zone global-1 --lifetime 10m --no-input --json)
 TEMPLATE_ID=$(kibo template register --display-name Tools --description 'Build environment' \
-  --zone global-1 --repository "$REPOSITORY" --digest "$DIGEST" --tag stable --no-input -q)
-kibo template revision register "$TEMPLATE_ID" --repository "$REPOSITORY" --digest "$NEXT_DIGEST" --no-input --json
+  --zone global-1 --image "$REPOSITORY@$DIGEST" --tag stable --no-input -q)
+kibo template revision register "$TEMPLATE_ID" --image "$REPOSITORY@$NEXT_DIGEST" --no-input --json
 ```
 
-Keep the registry response out of transcripts and logs. Use the username and password from the same response for the OCI push. Registration takes the pushed manifest digest. Promote an existing template tag with `kibo template tag set` and `--expected-revision`, or create a tag with `--expect-absent`. Inspect selection and delivery states before using the revision. [OCI workflow](references/workflows.md#workflow-9-publish-and-promote-an-organization-template)
+Keep the registry response out of transcripts and logs. Use the username and password from the same response for the OCI push. Registration takes the pushed image as `--image repository@sha256:digest` (or `--repository` plus `--digest`). Promote an existing template tag with `kibo template tag set` and `--expected-revision`, or create a tag with `--expect-absent`. Inspect selection and delivery states before using the revision. [OCI workflow](references/workflows.md#workflow-9-publish-and-promote-an-organization-template)
 
 ### Spin Up a Kibotos Workspace (Waits Until Available by Default)
 
@@ -153,7 +153,8 @@ kibo egress create --protocol wireguard --endpoint vpn.example.com:51820 --peer-
   --private-key-env WG_PRIVATE_KEY --tunnel-address 10.0.0.2 --no-input --json
 kibo egress create --protocol shadowsocks --address proxy.example.com:443 \
   --method 2022-blake3-aes-256-gcm --password-env SS_PASSWORD --no-input --json
-kibo resolver create --protocol https --url https://dns.example/dns-query --no-input --json
+kibo resolver create --upstream https://dns.example/dns-query --no-input --json
+kibo egress create --wireguard-config office.conf --no-input --json
 kibo ws network allow wks_... 203.0.113.0/24 --no-input --json
 kibo ws network use-egress wks_... egr_... 10.0.0.0/8 --no-input --json
 kibo ws network use-resolver wks_... rsv_... --via-egress --no-input --json

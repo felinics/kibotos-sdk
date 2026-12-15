@@ -131,7 +131,7 @@ Create the resources, capture their canonical IDs, and apply the complete outbou
 ```bash
 EGRESS_ID=$(kibo egress create --address proxy.example.com:1080 --name proxy \
   --password-env PROXY_PASSWORD --udp-enabled --no-input -q)
-RESOLVER_ID=$(kibo resolver create --protocol udp --address 10.0.0.53:53 --no-input -q)
+RESOLVER_ID=$(kibo resolver create --upstream 10.0.0.53:53 --no-input -q)
 kibo ws network "$WS_ID" --mode public_internet \
   --egress "$EGRESS_ID=10.0.0.0/8" --resolver "$RESOLVER_ID=$EGRESS_ID" --no-input --json
 ```
@@ -158,7 +158,7 @@ Use the `url` field when the workspace is available and `restart_required` is fa
 Use a Kibotos key with `templates:write`. With shell tracing disabled, capture one credential in Bash and authenticate Docker. Use the returned repository prefix for the image path. This example assumes a local `tools:build` image and jq.
 
 ```bash
-credential=$(kibo registry credential --zone global-1 --lifetime-seconds 900 --no-input --json)
+credential=$(kibo registry credential --zone global-1 --lifetime 15m --no-input --json)
 registry=$(jq -er .registry <<<"$credential")
 prefix=$(jq -er .repository_prefix <<<"$credential")
 username=$(jq -er .username <<<"$credential")
@@ -173,10 +173,10 @@ Set `DIGEST` to the pushed manifest's SHA-256 digest, including its `sha256:` pr
 
 ```bash
 TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools --description 'Build environment' \
-  --repository "$REPOSITORY" --digest "$DIGEST" --tag stable --no-input -q)
+  --image "$REPOSITORY@$DIGEST" --tag stable --no-input -q)
 current=$(kibo template get "$TEMPLATE_ID" --no-input --json | jq -er .tags.stable)
-next=$(kibo template revision register "$TEMPLATE_ID" --repository "$REPOSITORY" \
-  --digest "$NEXT_DIGEST" --tag candidate --no-input -q)
+next=$(kibo template revision register "$TEMPLATE_ID" \
+  --image "$REPOSITORY@$NEXT_DIGEST" --tag candidate --no-input -q)
 kibo template revision get "$TEMPLATE_ID" "$next" --no-input --json |
   jq '{selection_state, selection_reason, delivery_state, delivery_reason}'
 ```
@@ -202,7 +202,7 @@ kibo egress get "$WG_ID" --no-input --json | jq -r .wireguard.public_key
 kibo ws network use-egress "$WS_ID" "$WG_ID" 10.0.0.0/8 --no-input --json
 ```
 
-For a Shadowsocks upstream, choose its configured 2022 method and use the matching password environment variable. To rotate credentials, replace the full configuration and provide the new secret. WireGuard replacement accepts only omitted or zero drain.
+For a Shadowsocks upstream, choose its configured 2022 method and use the matching password environment variable. To rotate credentials, update the egress and provide the new secret again; secrets are never returned, so scripts pass `--password-env`, `--shadowsocks-uri-env` or `--private-key-env`, while a terminal prompts with hidden input. Other settings merge with the current configuration. WireGuard replacement accepts only omitted or zero drain.
 
 ```bash
 SS_ID=$(kibo egress create --zone "$ZONE" --protocol shadowsocks --address ss.example.com:443 \
@@ -256,4 +256,4 @@ kibo volume resize "$VOL_ID" --size "$NEW_VOLUME_SIZE" --no-input --json
 | `resource_exhausted` (standalone, retryable) | Transient capacity or limit condition | Hint: `This error is retryable. Retry the command in a few seconds.` Advice (not emitted): if it persists, try another `--zone` |
 | `resource_exhausted` (standalone, not retryable, `409`) | The request exceeds a Kibotos resource limit | Hint: `The request exceeds a Kibotos resource limit. Request fewer resources, or delete workspaces and volumes you no longer need.` |
 | `unexpected_status` (`409`) | Resource transitioned to `failed` (or `lost` for volumes) during `--wait` | Read `error.resource.failure` from the JSON error. If `retryable` is true, `kibo ws start <id>`, or for `resource_exhausted` and `capacity_unavailable` failures recreate it in another zone; otherwise delete it. Or run `kibo workspace get <id> --json` (or `volume get`) and inspect `.status`, `.failure.code`, and `.failure.message` |
-| Non-empty `unavailable_zones` in list | One or more zones were temporarily unreachable during fan-out | Inform the user which zones were unavailable; retry or query a specific `--zone` |
+| Non-empty `unavailable_zones` in list | One or more zones were temporarily unreachable during fan-out | Inform the user which zones were unavailable; retry or query a specific `--zone`. Terminal pickers print `Some zones did not respond, so their <resources> are not listed: <zones>` on stderr |

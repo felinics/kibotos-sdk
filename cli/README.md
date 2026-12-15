@@ -129,7 +129,7 @@ kibo desktop wks_123 --no-input -q
 
 ## Registry and organization templates
 
-Run `kibo registry credential` to issue a short-lived push credential. Its JSON contains the registry, repository prefix, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image by repository path and manifest digest. [Registry login and template lifecycle](docs/templates-and-zones.mdx)
+Run `kibo registry credential` to issue a short-lived push credential. Its JSON contains the registry, repository prefix, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image as `repository@sha256:digest` (`--image`). [Registry login and template lifecycle](docs/templates-and-zones.mdx)
 
 ```bash
 credential=$(kibo registry credential --zone global-1 --lifetime 10m --no-input --json)
@@ -156,7 +156,7 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | `kibo tunnel` | Pick an available workspace and enter a guest TCP port. Enter accepts `8080`. Listens on `127.0.0.1:<port>`, or a free port with a notice when it is busy or cannot be bound |
 | `kibo desktop` | Pick a workspace and confirm a start or a restart if needed to activate the Desktop Pack |
 | `kibo template register` / `revision register` | Pick the template (revision register), then enter the image; display name and description default from the repository |
-| `kibo pack get` | Pick a Pack by ID |
+| `kibo pack get` | Pick a Pack by ID; if some zones do not respond, a warning on stderr names them |
 | `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address, a WireGuard `--wireguard-config` file, or an `ss://` URI; the protocol is inferred from the flags. Updates merge with the current configuration, so only secrets must be passed again. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo resolver create` / `get` / `update` / `delete` | Create with one upstream (an IP, host:port, or https:// URL; the protocol is inferred, or pass `--protocol tcp` or `tls`) and an optional name. For other actions, pick the resolver. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo ws resize` | Pick a running, stopped, or failed workspace. Enter resource changes (units such as `4Gi`; a bare integer is MiB) or keep current values. An unchanged result prints a notice and applies nothing |

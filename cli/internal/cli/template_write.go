@@ -132,6 +132,7 @@ func (a *App) templateWriteTargetWith(cmd *cobra.Command, args []string, o *temp
 		if err != nil {
 			return nil, nil, err
 		}
+		a.warnUnavailableZones("templates", page.UnavailableZones)
 		if len(page.Data) == 0 {
 			return nil, nil, fmt.Errorf("no organization templates available")
 		}
