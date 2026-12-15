@@ -90,6 +90,35 @@ func TestWorkspaceNetworkGuidedMode(t *testing.T) {
 		)
 		expectSuccess(t, h, "ws", "network", "wks_test", "--allow", "192.0.2.1", "--no-input", "--no-wait", "--json")
 	})
+	t.Run("explicit current mode without rule flags sends nothing", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", guidedNetPublic})
+		code, stdout, stderr := h.run("ws", "network", "wks_test", "--mode", "public_internet", "--no-input")
+		if code != ExitOK || stdout != "" {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		requireText(t, stderr, nothing)
+	})
+	t.Run("explicit mode change keeps the current rules", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","network":{"mode":"deny_all",` + guidedNetRules + `}}`},
+			expectedRequest{"PUT", endpoint, `{"mode":"public_internet",` + guidedNetRules + `}`, shortcutStopped},
+		)
+		expectSuccess(t, h, "ws", "network", "wks_test", "--mode", "public_internet", "--no-input", "--no-wait", "--json")
+	})
+	t.Run("explicit mode with rule flags still replaces the policy", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"PUT", endpoint, `{"mode":"public_internet","allow":["192.0.2.1"]}`, shortcutStopped})
+		expectSuccess(t, h, "ws", "network", "wks_test", "--mode", "public_internet", "--allow", "192.0.2.1", "--no-input", "--no-wait", "--json")
+	})
+	t.Run("--egress alone moves the resolver that used the old egress", func(t *testing.T) {
+		const via = `"resolvers":[{"resolver_id":"rsv_1","path":{"type":"egress","egress_id":"egr_1"}}]`
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","network":{"mode":"public_internet","egresses":[{"egress_id":"egr_1","destinations":["10.0.0.0/8"]}],` + via + `}}`},
+			expectedRequest{"PUT", endpoint, `{"mode":"public_internet","egresses":[{"egress_id":"egr_new","destinations":["10.0.0.0/8"]}],` +
+				`"resolvers":[{"resolver_id":"rsv_1","path":{"type":"egress","egress_id":"egr_new"}}]}`, shortcutStopped},
+		)
+		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "network", "wks_test", "--egress", "egr_new=10.0.0.0/8", "--no-wait")
+		requireText(t, stderr, "Resolver rsv_1 now routes DNS through egress egr_new.")
+	})
 	t.Run("an address is never a workspace", func(t *testing.T) {
 		h := wave3Harness(t)
 		for _, address := range []string{"192.0.2.1", "10.0.0.0/8", "2001:db8::1", "2001:db8::/32"} {

@@ -81,18 +81,37 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 				return ws, err
 			}
 
+			var note string
 			switch {
 			case modeSet:
-				// An explicit mode with explicit rules is a full replacement.
 				params.Mode = parsedMode
-				if parsedMode == kibotos.NetworkModeDenyAll && a.isInteractive() && !a.flagYes {
+				switch {
+				case hasRules:
+					// Explicit mode with explicit rules is a full replacement, so
+					// no current resolver can be left behind.
+				case parsedMode == kibotos.NetworkModeDenyAll:
+					// deny_all always clears the rules; only a terminal asks first.
+					if a.isInteractive() {
+						cur, err := current()
+						if err != nil {
+							return err
+						}
+						if err := a.confirmDropNetworkRules(cur); err != nil {
+							return err
+						}
+					}
+				default:
+					// Only the mode changes; keep the current rules.
 					cur, err := current()
 					if err != nil {
 						return err
 					}
-					if err := a.confirmDropNetworkRules(cur); err != nil {
-						return err
+					if cur.Network.Mode == parsedMode {
+						_, _ = fmt.Fprintf(a.stderr, "Network mode is already %s; nothing to change.\n", parsedMode)
+						return nil
 					}
+					params.Allow, params.Deny = cur.Network.Allow, cur.Network.Deny
+					params.Egresses, params.Resolvers = cur.Network.Egresses, cur.Network.Resolvers
 				}
 			case hasRules:
 				// Rules without a mode mean public_internet; keep what is already there.
@@ -107,6 +126,9 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 				params.Egresses, params.Resolvers = cur.Network.Egresses, cur.Network.Resolvers
 				if len(flagged.Egresses) > 0 {
 					params.Egresses = flagged.Egresses
+					if len(flagged.Resolvers) == 0 && len(cur.Network.Egresses) > 0 {
+						params.Resolvers, note = followEgress(params.Resolvers, cur.Network.Egresses[0].EgressID, flagged.Egresses[0].EgressID)
+					}
 				}
 				if len(flagged.Resolvers) > 0 {
 					params.Resolvers = flagged.Resolvers
@@ -134,7 +156,13 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 					params.Egresses, params.Resolvers = cur.Network.Egresses, cur.Network.Resolvers
 				}
 			}
-			return a.setWorkspaceNetwork(ctx, client, wsID, params, shouldWait, waitDur)
+			if err := a.setWorkspaceNetwork(ctx, client, wsID, params, shouldWait, waitDur); err != nil {
+				return err
+			}
+			if note != "" {
+				_, _ = fmt.Fprintln(a.stderr, note)
+			}
+			return nil
 		},
 	}
 
@@ -557,20 +585,31 @@ func (a *App) newWorkspaceNetworkEgressCmd() *cobra.Command {
 			}
 			params.Egresses = []kibotos.NetworkEgressRule{{EgressID: id, Destinations: destinations}}
 			if previous != "" && previous != id {
-				// A resolver that reached DNS through the old egress follows the new one.
-				params.Resolvers = slices.Clone(params.Resolvers)
-				for i, rule := range params.Resolvers {
-					if rule.Path.Type == "egress" && rule.Path.EgressID == previous {
-						params.Resolvers[i].Path.EgressID = id
-						note = fmt.Sprintf("Resolver %s now routes DNS through egress %s.", rule.ResolverID, id)
-					}
-				}
+				params.Resolvers, note = followEgress(params.Resolvers, previous, id)
 			}
 			return nil
 		}
 		return edit, nil
 	})
 	return cmd
+}
+
+// followEgress moves resolvers that route DNS through the previous egress to
+// the new one. It returns a copy and the notice to print after saving, or ""
+// when nothing moved.
+func followEgress(resolvers []kibotos.NetworkResolverRule, previous, next string) ([]kibotos.NetworkResolverRule, string) {
+	if previous == "" || previous == next {
+		return resolvers, ""
+	}
+	moved := slices.Clone(resolvers)
+	var note string
+	for i, rule := range moved {
+		if rule.Path.Type == "egress" && rule.Path.EgressID == previous {
+			moved[i].Path.EgressID = next
+			note = fmt.Sprintf("Resolver %s now routes DNS through egress %s.", rule.ResolverID, next)
+		}
+	}
+	return moved, note
 }
 
 // networkZoneMismatch rejects an egress or resolver outside the workspace's zone.

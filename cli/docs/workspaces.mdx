@@ -176,7 +176,7 @@ kibo ws network agent-sandbox --mode deny_all
 kibo ws network agent-sandbox --mode public_internet
 ```
 
-Passing `--mode` with rule flags replaces the whole policy; without flags in a terminal the command asks for the mode and keeps the existing rules. Combine it with repeatable `--allow` and `--deny` (an IP address or CIDR each), one `--egress egress_id=IP_OR_CIDR[,IP_OR_CIDR...]`, one `--resolver resolver_id[=egress_id]`, and `--drain-seconds` (`0`–`3600`). `deny_all` requires all four rule lists to be empty.
+Passing `--mode` with rule flags replaces the whole policy. `--mode` alone changes only the mode and keeps the existing rules (`deny_all` removes them, after a confirmation in a terminal). Without flags in a terminal the command asks for the mode. Combine it with repeatable `--allow` and `--deny` (an IP address or CIDR each), one `--egress egress_id=IP_OR_CIDR[,IP_OR_CIDR...]`, one `--resolver resolver_id[=egress_id]`, and `--drain-seconds` (`0`–`3600`). `deny_all` requires all four rule lists to be empty.
 
 ```bash
 kibo ws network agent-sandbox --mode public_internet \
