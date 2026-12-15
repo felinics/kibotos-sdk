@@ -31,7 +31,7 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
   file `--mode`, `--range`, `--family`, `--listen`, `--revision`, `--start`,
   `--end`, and resource overrides during workspace creation.
 - Use only `internal/prompt` for questions. `Select` handles arrow keys,
-  `Input` handles a short validated line, and `Confirm` handles an explicit
+  `Input` handles a short validated line, `Password` reads a masked secret, and `Confirm` handles an explicit
   yes or no. Prompts go to stderr. Terminal selectors collapse to
   `✓ Label: value` and restore terminal state before returning.
 - Reuse the same validation for prompted and explicit input where applicable.
