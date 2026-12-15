@@ -52,6 +52,13 @@ func (a *App) requiredInput(cmd *cobra.Command, flag, value, label string, check
 }
 
 func (a *App) templateWriteTarget(cmd *cobra.Command, args []string, labels ...string) (*kibotos.Client, []string, error) {
+	return a.templateWriteTargetFor(cmd, args, false, labels...)
+}
+
+// templateWriteTargetFor is templateWriteTarget with control over the revision
+// picker: avoidDefault keeps the template's default revision from being
+// preselected, for destructive commands.
+func (a *App) templateWriteTargetFor(cmd *cobra.Command, args []string, avoidDefault bool, labels ...string) (*kibotos.Client, []string, error) {
 	for i, arg := range args {
 		if strings.TrimSpace(arg) == "" {
 			return nil, nil, usageErrorWithHint("Pass a nonempty "+labels[i]+".", "%s cannot be empty", labels[i])
@@ -82,26 +89,12 @@ func (a *App) templateWriteTarget(cmd *cobra.Command, args []string, labels ...s
 	}
 	for _, label := range labels[len(args):] {
 		var value string
-		if label == "Revision" && cmd.Name() == "delete" {
+		if label == "Revision" {
 			tpl, err := client.Templates.Get(cmd.Context(), args[0])
 			if err != nil {
 				return nil, nil, err
 			}
-			value, err = a.pickTemplateRevision(cmd.Context(), client, tpl, nil, "Select a revision of %s:")
-			if err != nil {
-				return nil, nil, err
-			}
-		} else if label == "Revision" {
-			page, err := collectAllTemplateRevisions(cmd.Context(), client, args[0])
-			if err != nil {
-				return nil, nil, err
-			}
-			if len(page.Data) == 0 {
-				return nil, nil, fmt.Errorf("template %s has no revisions", args[0])
-			}
-			value, _, err = pickResource(a, "Select a revision:", "Revision", page.Data, func(r kibotos.TemplateRevision) prompt.Option {
-				return prompt.Option{Value: r.ID, Label: r.ID, Description: r.Status}
-			})
+			value, err = a.pickTemplateRevisionFor(cmd.Context(), client, tpl, nil, "Select a revision of %s:", avoidDefault)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -242,7 +235,7 @@ func (a *App) newTemplateDeleteCmd(kind string) *cobra.Command {
 		if kind == "tag" && strings.TrimSpace(expected) == "" {
 			return missingFlagError("--expected-revision", "Pass --expected-revision with the current tag revision from `kibo template get`.")
 		}
-		client, targets, err := a.templateWriteTarget(cmd, args, labels...)
+		client, targets, err := a.templateWriteTargetFor(cmd, args, kind == "revision", labels...)
 		if err != nil {
 			return err
 		}

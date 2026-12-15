@@ -410,6 +410,13 @@ func (a *App) templateRevisionTarget(cmd *cobra.Command, args []string) (*kiboto
 // The template's default revision is preselected. eligible, when set, hides
 // revisions from the picker; title is a format taking the template ID.
 func (a *App) pickTemplateRevision(ctx context.Context, client *kibotos.Client, tpl *kibotos.Template, eligible func(kibotos.TemplateRevision) bool, title string) (string, error) {
+	return a.pickTemplateRevisionFor(ctx, client, tpl, eligible, title, false)
+}
+
+// pickTemplateRevisionFor is pickTemplateRevision; avoidDefault preselects the
+// first non-default revision (index 0 when all are default) so Enter never
+// lands on the default, for destructive commands.
+func (a *App) pickTemplateRevisionFor(ctx context.Context, client *kibotos.Client, tpl *kibotos.Template, eligible func(kibotos.TemplateRevision) bool, title string, avoidDefault bool) (string, error) {
 	page, err := collectAllTemplateRevisions(ctx, client, tpl.ID)
 	if err != nil {
 		return "", err
@@ -419,7 +426,11 @@ func (a *App) pickTemplateRevision(ctx context.Context, client *kibotos.Client, 
 		revisions = slices.DeleteFunc(slices.Clone(revisions), func(r kibotos.TemplateRevision) bool { return !eligible(r) })
 	}
 	if len(revisions) == 0 {
-		return "", &CLIError{ExitCode: ExitError, Code: "no_template_revisions", Message: fmt.Sprintf("template %s has no matching revisions", tpl.ID)}
+		msg := fmt.Sprintf("template %s has no revisions", tpl.ID)
+		if eligible != nil {
+			msg = fmt.Sprintf("template %s has no matching revisions", tpl.ID)
+		}
+		return "", &CLIError{ExitCode: ExitError, Code: "no_template_revisions", Message: msg}
 	}
 	tagsByRevision := map[string][]string{}
 	for tag, revID := range tpl.Tags {
@@ -431,13 +442,19 @@ func (a *App) pickTemplateRevision(ctx context.Context, client *kibotos.Client, 
 		parts := []string{r.Status, r.SelectionState}
 		if r.ID == tpl.DefaultRevision {
 			parts = append(parts, "default")
-			def = i
+			if !avoidDefault {
+				def = i
+			}
 		}
 		if tags := tagsByRevision[r.ID]; len(tags) > 0 {
 			slices.Sort(tags)
 			parts = append(parts, "tags: "+strings.Join(tags, ", "))
 		}
 		opts = append(opts, prompt.Option{Value: r.ID, Label: r.ID, Description: strings.Join(parts, " · ")})
+	}
+	if avoidDefault {
+		def = slices.IndexFunc(revisions, func(r kibotos.TemplateRevision) bool { return r.ID != tpl.DefaultRevision })
+		def = max(def, 0)
 	}
 	choice, err := a.prompter().Select(fmt.Sprintf(title, tpl.ID), "Revision", opts, def)
 	if err != nil {

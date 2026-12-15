@@ -113,6 +113,7 @@ func TestTemplateGuidedRegistrationAndTag(t *testing.T) {
 		expectedRequest{"GET", list, "", `{"data":[` + templateJSON + `]}`},
 		expectedRequest{"POST", "/v1/templates/base/revisions", `{"description":"","digest":"` + manifestDigest + `","repository":"org/base"}`, revisionJSON},
 		expectedRequest{"GET", list, "", `{"data":[` + templateJSON + `]}`},
+		expectedRequest{"GET", "/v1/templates/base", "", templateJSON},
 		expectedRequest{"GET", "/v1/templates/base/revisions", "", `{"data":[` + revisionJSON + `]}`},
 		expectedRequest{"PUT", "/v1/templates/base/tags/test", `{"expect_absent":true,"revision":"r2"}`, `{"tag":"test","revision":"r2"}`})
 	_, stderr := guidedResult(t, h, "Base\nTools\norg/base\n"+manifestDigest+"\n", ExitOK, "template", "register")
@@ -120,7 +121,7 @@ func TestTemplateGuidedRegistrationAndTag(t *testing.T) {
 	_, stderr = guidedResult(t, h, "\n", ExitOK, "template", "revision", "create", "--description=", "--repository", "org/base", "--digest", manifestDigest)
 	requireText(t, stderr, "Select an organization template:")
 	_, stderr = guidedResult(t, h, "\ntest\n\n", ExitOK, "template", "tag", "set", "--expect-absent")
-	requireText(t, stderr, "Select an organization template:", "Tag:", "Select a revision:")
+	requireText(t, stderr, "Select an organization template:", "Tag:", "Select a revision of base:")
 }
 
 func TestTemplateAndPackCatalogDetails(t *testing.T) {
@@ -293,5 +294,26 @@ func TestGuidedRevisionGet(t *testing.T) {
 		if stdout != "" {
 			t.Fatal(stdout)
 		}
+	}
+}
+
+func TestGuidedRevisionDeleteAvoidsDefault(t *testing.T) {
+	const list = "/v1/templates?owner=organization"
+	const tpl = `{"id":"base","owner":"organization","default_revision":"r1","tags":{"stable":"r1"}}`
+	const revs = `{"data":[{"id":"r1","template_id":"base","status":"ready","selection_state":"selectable"},{"id":"r2","template_id":"base","status":"ready","selection_state":"selectable"}]}`
+	prefix := []expectedRequest{
+		{"GET", list, "", `{"data":[` + tpl + `]}`},
+		{"GET", "/v1/templates/base", "", tpl},
+		{"GET", "/v1/templates/base/revisions", "", revs},
+	}
+	// Enter at the picker lands on r2, not the default r1; Enter at the
+	// confirm defaults to No and sends no DELETE.
+	h := wave3Harness(t, prefix...)
+	_, stderr := guidedResult(t, h, "\n\n\n", ExitError, "template", "revision", "delete")
+	requireText(t, stderr, "Select a revision of base:", "ready · selectable · default · tags: stable", "Delete revision base/r2?", "[y/N]", "cancelled")
+	h = wave3Harness(t, append(prefix, expectedRequest{"DELETE", "/v1/templates/base/revisions/r2", "", ""})...)
+	out, _ := guidedResult(t, h, "\n\ny\n", ExitOK, "template", "revision", "delete")
+	if out != "r2\n" {
+		t.Fatal(out)
 	}
 }
