@@ -96,7 +96,12 @@ func newRootCommand(app *App) *cobra.Command {
 		Long:          "kibo is the official command-line interface for Kibotos.\nManage workspaces, run commands, transfer files, and open tunnels. Configure volumes, Packs, exposures, and networking.",
 		SilenceErrors: true,
 		SilenceUsage:  true,
-		Args:          cobra.NoArgs,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return unknownCommandError(cmd, args[0])
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if version {
 				return app.renderVersion()
@@ -154,7 +159,76 @@ func newRootCommand(app *App) *cobra.Command {
 		app.newVersionCmd(),
 	)
 
+	root.SuggestionsMinimumDistance = 2
+	app.installGroupGuards(root)
+
 	return root
+}
+
+// installGroupGuards makes every command group that is not runnable itself
+// reject unknown subcommands with a usage error instead of printing help.
+const groupAnnotation = "kibo.group"
+
+func (a *App) installGroupGuards(cmd *cobra.Command) {
+	for _, sub := range cmd.Commands() {
+		if sub.Hidden || sub.Name() == "help" || sub.Name() == "completion" {
+			continue
+		}
+		if !sub.Runnable() && sub.HasSubCommands() {
+			sub.Args = cobra.ArbitraryArgs
+			sub.RunE = a.runGroup
+			sub.SuggestionsMinimumDistance = 2
+			if sub.Annotations == nil {
+				sub.Annotations = map[string]string{}
+			}
+			sub.Annotations[groupAnnotation] = "true"
+			// Groups stay "[command]" in help; hide the synthetic runnable usage line.
+			sub.SetUsageTemplate(strings.Replace(sub.UsageTemplate(), "{{if .Runnable}}\n  {{.UseLine}}{{end}}", "", 1))
+		}
+		a.installGroupGuards(sub)
+	}
+}
+
+// runGroup handles a group invoked without a subcommand or with an unknown one.
+func (a *App) runGroup(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return unknownCommandError(cmd, args[0])
+	}
+	if a.outputFormat() == output.FormatJSON {
+		var names []string
+		for _, sub := range cmd.Commands() {
+			if sub.IsAvailableCommand() {
+				names = append(names, sub.Name())
+			}
+		}
+		return &CLIError{
+			ExitCode: ExitUsage,
+			Code:     "invalid_usage",
+			Message:  fmt.Sprintf("`%s` requires a subcommand", cmd.CommandPath()),
+			Hint:     fmt.Sprintf("Run `%s --help` to see available commands.", cmd.CommandPath()),
+			Details:  map[string]any{"available_commands": names},
+		}
+	}
+	return cmd.Help()
+}
+
+func unknownCommandError(cmd *cobra.Command, name string) *CLIError {
+	path := cmd.CommandPath()
+	e := &CLIError{
+		ExitCode: ExitUsage,
+		Code:     "invalid_usage",
+		Message:  fmt.Sprintf("unknown command %q for %q", name, path),
+		Hint:     fmt.Sprintf("Run `%s --help` to see available commands.", path),
+	}
+	if suggestions := cmd.SuggestionsFor(name); len(suggestions) > 0 {
+		full := make([]string, len(suggestions))
+		for i, s := range suggestions {
+			full[i] = path + " " + s
+		}
+		e.Hint = fmt.Sprintf("Did you mean `%s`?", strings.Join(full, "`, `"))
+		e.Details = map[string]any{"suggestions": full}
+	}
+	return e
 }
 
 // Execute runs the kibo CLI with args and returns the process exit code.

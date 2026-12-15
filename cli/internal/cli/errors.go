@@ -184,6 +184,9 @@ func classifyError(err error, hc hintContext) (int, jsonErrorDetail) {
 	code, d := classifyErrorInner(err, hc)
 	if d.Code == "invalid_usage" && d.Usage == "" && hc.Cmd != nil && hc.Cmd.HasParent() {
 		d.Usage = hc.Cmd.UseLine()
+		if hc.Cmd.Annotations[groupAnnotation] != "" {
+			d.Usage = hc.Cmd.CommandPath() + " [command]"
+		}
 	}
 	return code, d
 }
