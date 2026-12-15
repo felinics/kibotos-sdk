@@ -56,6 +56,7 @@ kibo workspace stop "$WS_ID" --json
 kibo volume resize "$VOL_ID" --size 100Gi --json
 
 # 4. Detach the volume before deleting it or moving it to another workspace
+# (an attached volume cannot be deleted: volume_attached)
 kibo workspace volume detach "$WS_ID" "$VOL_ID" --json
 ```
 

@@ -39,7 +39,7 @@ Follow these rules on every `kibo` invocation:
    - In `--json` mode, `stdout` carries JSON and interactive prompts are disabled. `exec --stream --json` emits one JSON event per line. Plain `files get` and `cp workspace:path -` stream file bytes to stdout. Use a local destination for JSON download metadata.
    - Progress updates, interactive login URLs/codes, multi-zone warnings, and structured error envelopes (`{"error": {...}}`) are always written to `stderr`.
    - For shell capture, `-q` (`--quiet`) prints bare IDs for resource commands and the bare URL for `desktop` and `open`. `open` also skips launching a browser with `--no-open` or `--json`.
-   - Pass `--restart` only when a running workspace may be restarted for resize, volume, or Pack changes. Pack changes without this flag take effect on the next start. Use `--start` only when a stopped workspace may be powered on. `--yes` alone does not authorize these transitions.
+   - Pass `--restart` only when a running workspace may be restarted for resize, volume, or Pack changes. Pack changes without this flag take effect on the next start. Use `--start` only when a stopped workspace may be powered on. `--yes` only answers destructive confirmations (delete, revoke, clear, force-stop); it never starts or restarts a workspace. Clearing every Pack in automation needs `--clear`.
 2. **Async lifecycle commands wait by default (`--no-wait` for parallel fan-out)**:
    - Creation, start, stop, restart, deletion, live network changes, and volume creation/resize/deletion **wait until completion by default** (`--wait-timeout` defaults to `5m` / `300s`).
    - Pass `--no-wait` only when you intentionally want to trigger multiple operations in parallel and wait on them afterwards.
@@ -107,7 +107,7 @@ kibo exposure create wks_... --port 8080 --ttl 1h --json
 
 ### Provision and Attach a Persistent Volume
 
-Volumes must be in the same zone as the workspace and attached while the workspace is stopped (or attached at creation time with `--volume`):
+Volumes must be in the same zone as the workspace. Attach them while the workspace is stopped, with `--restart` on a running workspace, or at creation time with `--volume`. The mount path flag is `--mount`, and the first volume uses the API default mount when it is omitted:
 
 ```bash
 # Option A: Create volume, then create workspace with it mounted
@@ -158,7 +158,7 @@ kibo ws network use-resolver wks_... rsv_... --via-egress --no-input --json
 
 Use `kibo ws list --guest-condition unresponsive --no-input --json` to find affected guests. Inspect `guest_observation`, `last_stop`, and `storage_observations` with `kibo ws get`. For `storage_full`, identify the writable layer or volume ID before freeing space or growing its disk.
 
-The Pack list applies on the next start. Volume and Pack set commands replace the existing list. In automation, `ws packs set` needs `--clear` to remove every Pack. The root disk can only grow. Incremental network subcommands preserve other policy fields. In `deny_all` mode, switch to `public_internet` before adding rules.
+The Pack list applies on the next start. Volume and Pack set commands replace the existing list, and the Pack order matters (at most four). Setting the same Pack list changes nothing. In automation, `ws packs set` needs `--clear` to remove every Pack, and `ws volume detach` needs `--all` to detach every volume. `ws resize` takes `--vcpus`, `--memory`, and `--disk` with units such as `4Gi`, and a bare integer means MiB. A resize that matches the current configuration changes nothing. The root disk can only grow. Incremental network subcommands preserve other policy fields. In `deny_all` mode, switch to `public_internet` before adding rules.
 
 ### Extend Timeout, Toggle Network, Stop, or Clean Up
 

@@ -10,7 +10,7 @@ Available on every `kibo` command:
 | `-o, --output <format>` | `table` | Output format: `table` or `json` (env: `KIBO_OUTPUT` / `KIBOTOS_OUTPUT`) |
 | `-q, --quiet` | `false` | Print bare output such as resource IDs or a Desktop URL and suppress progress messages |
 | `--no-input` | `false` | Disable interactive prompts and fail fast on missing inputs (env: `KIBO_NO_INPUT` / `KIBOTOS_NO_INPUT` / `CI`) |
-| `-y, --yes` | `false` | Skip interactive `[y/N]` confirmation prompts for destructive actions |
+| `-y, --yes` | `false` | Skip interactive `[y/N]` confirmation prompts for destructive actions (delete, revoke, clear, force-stop). It never starts or restarts a workspace |
 | `--no-color` | `false` | Disable colored output (also respects `NO_COLOR`) |
 | `--profile <name>` | active profile | Named profile from `config.json` |
 | `--org <id>` | active profile org | Override target organization ID (`X-Kibotos-Organization`, env: `KIBO_ORG` / `KIBOTOS_ORG`) |
@@ -199,11 +199,11 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 - `kibo workspace update [id-or-name] [-n|--name <n>] [--clear-name] [-l|--label k=v] [--unset-label k]`
   - `--name` and `--clear-name` are mutually exclusive. `--label` and `--unset-label` are repeatable.
 - `kibo workspace delete [id-or-name] [--no-wait] [--wait-timeout <dur>] [-y]`
-  - Waits by default until deletion completes (`404`) and returns `"status": "deleted"`. Confirms in TTY unless `-y`.
+  - Waits by default until deletion completes (`404`) and returns `"status": "deleted"`. Confirms in TTY unless `-y`, and the confirmation lists volumes that are deleted with the workspace. The picker lists every workspace that is not deleting.
 - `kibo workspace start [id-or-name] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-wait] [--wait-timeout <dur>]`
 - `kibo workspace stop [id-or-name] [--force] [--no-wait] [--wait-timeout <dur>] [-y]`
 - `kibo workspace restart [id-or-name] [--force] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-wait] [--wait-timeout <dur>]`
-  - Always waits for `stopped` before starting again. `--no-wait` skips the final wait for `available`. In a terminal, `--force` asks a default-no confirmation unless `-y` is set.
+  - Pickers list workspaces in states the API accepts: `start` lists stopped or failed, and `stop` and `restart` list available. Restarting a stopped or failed workspace starts it without a stop. Always waits for `stopped` before starting again. `--no-wait` skips the final wait for `available`. In a terminal, `--force` asks a default-no confirmation unless `-y` is set.
 - `kibo workspace timeout [id-or-name] --seconds <dur> [--action <stop|delete>]`
 - `kibo workspace network [id-or-name] --mode <public_internet|deny_all> [--no-wait] [--wait-timeout <dur>]`
   - Add repeatable `--allow <IP_OR_CIDR>` and `--deny <IP_OR_CIDR>`, up to one `--egress <egress_id=IP_OR_CIDR[,IP_OR_CIDR...]>`, and up to one `--resolver <resolver_id[=egress_id]>`. The resolver uses a direct path when the egress ID is omitted. Use `--drain-seconds <0..3600>` to control egress connection draining.

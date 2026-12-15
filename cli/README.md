@@ -158,16 +158,18 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | `kibo pack get` | Pick a Pack by ID |
 | `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address and optional name, or select WireGuard or Shadowsocks with protocol flags. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo resolver create` / `get` / `update` / `delete` | Create with a protocol, upstream, and optional name. For other actions, pick the resolver. Flagless updates prompt for a name and deletion asks for confirmation |
-| `kibo ws resize` | Pick a running, stopped, or failed workspace. Enter resource changes or keep current values |
-| `kibo ws volume set` / `kibo ws volume attach` / `kibo ws volume detach` | Pick an eligible workspace. Clearing bindings asks for confirmation. Attach offers same-zone available volumes and asks for a mount path when required |
-| `kibo ws pack add` / `remove` / `set` | Pick a workspace and a Pack or enter the ordered list for `set` |
-| `kibo ws restart` | Pick a running workspace to stop and start again |
+| `kibo ws resize` | Pick a running, stopped, or failed workspace. Enter resource changes (units such as `4Gi`; a bare integer is MiB) or keep current values. An unchanged result prints a notice and applies nothing |
+| `kibo ws volume set` / `kibo ws volume attach` / `kibo ws volume detach` | Pick an eligible workspace. Clearing bindings asks for confirmation (default No). Attach offers same-zone available volumes and asks for a mount path when required |
+| `kibo ws pack add` / `remove` / `set` | Pick a workspace and a Pack, or edit the ordered list for `set` (the current list is the default, `none` clears it with a default-No confirmation) |
+| `kibo ws network` | Pick a workspace and a mode. Existing rules are kept, and switching to `deny_all` asks before dropping them (default No). Egress and resolver choices are limited to the workspace zone |
+| `kibo ws start` / `stop` / `restart` / `delete` | Pick a workspace in a state the API accepts for that command. Restarting a stopped or failed workspace starts it. The delete confirmation lists the volumes that are deleted with it |
+| `kibo volume delete` | Pick an unattached volume. An attached volume fails with `volume_attached` and a `kibo ws volume detach` hint before any confirmation |
 
 ## Explicit commands for scripts and agents
 
 Send everything required as arguments and flags. Prefer canonical IDs for stable references. Use `kibo --version`, `kibo -v --json`, or `kibo version -q` to check the binary version.
 
-Resize, volume changes, and Pack updates on a running workspace offer one `[Y/n]` restart confirmation in a terminal. Declining cancels the change. In non-interactive mode, pass `--restart` to allow a restart and `--start` to allow a stopped workspace to start for `shell`. Without these flags, running resize and volume mutations rely on the API state check and Pack changes apply at the next start.
+Resize, volume changes, and Pack updates on a running workspace offer one `[Y/n]` restart confirmation in a terminal. The default is No when the change also clears the last volume or all Packs, and `--yes` never answers it. Declining cancels the change. In non-interactive mode, pass `--restart` to allow a restart and `--start` to allow a stopped workspace to start for `shell`. Without these flags, running resize and volume mutations rely on the API state check and Pack changes apply at the next start.
 
 ```bash
 kibo exec wks_123 --no-input --json --workdir /app --env MODE=test --timeout 60 -- python3 main.py
@@ -244,7 +246,7 @@ Both networking resources support `list`, `get`, `create`, `update`, and `delete
 - **Interactive terminal (TTY)**:
   - Omitting required flags or resource IDs opens minimal inline arrow-key pickers (`↑`/`↓` + `Enter`, e.g., `kibo ws create`, `kibo ws stop`, `kibo exp create`) — no heavy full-screen TUI.
   - Async mutations (`workspace create/start/stop/delete/network`, `volume create/resize/delete`) **wait by default** with a live stderr spinner; pass `--no-wait` to return immediately.
-  - Destructive commands (`delete`, `revoke`, `stop --force`) ask `[y/N]` confirmation in interactive terminals (skip with `-y` / `--yes`).
+  - Destructive commands (`delete`, `revoke`, `stop --force`, and clearing Packs, volumes, or network rules) ask `[y/N]` confirmation in interactive terminals (skip with `-y` / `--yes`, which never starts or restarts a workspace).
   - Supports human-friendly units (`--memory 4Gi`, `--disk 20Gi`, `--size 50Gi`, `--timeout 1h30m`, `--template python-3.12@r42`) and unique workspace, volume, egress, and resolver names in place of IDs.
   - Colored status output via ANSI (automatically disabled on non-TTY or when `NO_COLOR` / `--no-color` is set).
 - **Scripting & AI Agents (Non-Interactive)**:
