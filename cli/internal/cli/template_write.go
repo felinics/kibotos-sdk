@@ -1,9 +1,9 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -13,15 +13,6 @@ import (
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
 )
-
-var imageDigest = regexp.MustCompile("^sha256:[0-9a-f]{64}$")
-
-func validateImageDigest(value string) error {
-	if !imageDigest.MatchString(value) {
-		return usageErrorWithHint("Pass --digest sha256: followed by 64 lowercase hexadecimal digits.", "invalid OCI manifest digest")
-	}
-	return nil
-}
 
 // The API can deduplicate retries of the same template mutation across CLI invocations.
 func addTemplateWriteFlags(cmd *cobra.Command) {
@@ -40,47 +31,6 @@ func templateWriteOptions(cmd *cobra.Command) []kibotos.RequestOption {
 	return []kibotos.RequestOption{kibotos.WithIdempotencyKey(key)}
 }
 
-func (a *App) requiredInput(cmd *cobra.Command, flag, value, label string, check func(string) error) (string, error) {
-	if value == "" && !cmd.Flags().Changed(flag) {
-		if a.isInteractive() {
-			return a.prompter().Input(label, "", check)
-		}
-		return "", missingFlagError("--"+flag, "Pass --"+flag+" to supply the "+strings.ToLower(label)+".")
-	}
-	if err := check(value); err != nil {
-		return "", usageErrorWithHint("Pass a valid --"+flag+" value.", "--%s: %v", flag, err)
-	}
-	return value, nil
-}
-
-// parseImageReference splits "[registry/]repository[:tag]@sha256:<digest>" into
-// the repository (registry host and tag removed) and the digest. A first path
-// segment is a registry host when it contains "." or ":" or is "localhost", and
-// only when the repository has more than one segment.
-func parseImageReference(raw string) (repository, digest string, err error) {
-	fail := func() (string, string, error) {
-		return "", "", usageErrorWithHint("Use <repository>@sha256:<64 lowercase hex digits>, for example org/base@sha256:….", "invalid image reference %q", raw)
-	}
-	s := strings.TrimSpace(raw)
-	at := strings.LastIndex(s, "@")
-	if at < 0 || !imageDigest.MatchString(s[at+1:]) {
-		return fail()
-	}
-	digest = s[at+1:]
-	segs := strings.Split(s[:at], "/")
-	if len(segs) > 1 && (strings.ContainsAny(segs[0], ".:") || segs[0] == "localhost") {
-		segs = segs[1:]
-	}
-	last := len(segs) - 1
-	if i := strings.LastIndex(segs[last], ":"); i >= 0 {
-		segs[last] = segs[last][:i]
-	}
-	if slices.Contains(segs, "") || strings.ContainsAny(strings.Join(segs, ""), " \t") {
-		return fail()
-	}
-	return strings.Join(segs, "/"), digest, nil
-}
-
 func validateTemplateTag(s string) error {
 	if strings.TrimSpace(s) == "" {
 		return fmt.Errorf("tag cannot be empty")
@@ -89,65 +39,6 @@ func validateTemplateTag(s string) error {
 		return fmt.Errorf("tag cannot contain spaces or slashes")
 	}
 	return nil
-}
-
-// validateImageFlags checks --image, --repository and --digest before auth. In
-// a terminal, missing parts are left for promptImage; otherwise they are errors.
-func (a *App) validateImageFlags(cmd *cobra.Command, image string, body *kibotos.CreateTemplateRequest) error {
-	f := cmd.Flags()
-	if f.Changed("image") {
-		if f.Changed("repository") || f.Changed("digest") {
-			return usageErrorWithHint("Pass --image alone, or --repository with --digest.", "--image cannot be combined with --repository or --digest")
-		}
-		repo, digest, err := parseImageReference(image)
-		if err != nil {
-			return err
-		}
-		body.Repository, body.Digest = repo, digest
-		return nil
-	}
-	if f.Changed("repository") {
-		if err := validateNonEmpty(body.Repository); err != nil {
-			return usageErrorWithHint("Pass a valid --repository value.", "--repository: %v", err)
-		}
-	}
-	if f.Changed("digest") {
-		if err := validateImageDigest(body.Digest); err != nil {
-			return err
-		}
-	}
-	switch {
-	case a.isInteractive() || (body.Repository != "" && body.Digest != ""):
-		return nil
-	case body.Repository == "" && body.Digest == "":
-		return missingFlagError("--image", "Pass --image <repository>@sha256:<digest>, or both --repository and --digest.")
-	case body.Repository == "":
-		return missingFlagError("--repository", "Pass --repository with the managed OCI repository, or use --image <repository>@sha256:<digest>.")
-	default:
-		return missingFlagError("--digest", "Pass --digest sha256: followed by 64 lowercase hexadecimal digits, or use --image <repository>@sha256:<digest>.")
-	}
-}
-
-// promptImage asks for whatever validateImageFlags left unset.
-func (a *App) promptImage(body *kibotos.CreateTemplateRequest) error {
-	var err error
-	switch {
-	case body.Repository != "" && body.Digest != "":
-	case body.Repository == "" && body.Digest == "":
-		var image string
-		image, err = a.prompter().Input("Image (repository@sha256:digest)", "", func(s string) error {
-			_, _, e := parseImageReference(s)
-			return e
-		})
-		if err == nil {
-			body.Repository, body.Digest, err = parseImageReference(image)
-		}
-	case body.Repository == "":
-		body.Repository, err = a.prompter().Input("Repository", "", validateNonEmpty)
-	default:
-		body.Digest, err = a.prompter().Input("Digest (sha256:…)", "", validateImageDigest)
-	}
-	return err
 }
 
 // defaultedInput returns an explicit flag value after checking it. When the flag
@@ -199,6 +90,19 @@ type templateTargetOpts struct {
 	tpl          *kibotos.Template
 }
 
+// template returns the template read for a picker when it is the one asked for,
+// and otherwise reads it fresh and remembers it.
+func (o *templateTargetOpts) template(ctx context.Context, client *kibotos.Client, id string) (*kibotos.Template, error) {
+	if o.tpl == nil || o.tpl.ID != id {
+		tpl, err := client.Templates.Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		o.tpl = tpl
+	}
+	return o.tpl, nil
+}
+
 func (a *App) templateWriteTarget(cmd *cobra.Command, args []string, labels ...string) (*kibotos.Client, []string, error) {
 	return a.templateWriteTargetFor(cmd, args, false, labels...)
 }
@@ -239,16 +143,7 @@ func (a *App) templateWriteTargetWith(cmd *cobra.Command, args []string, o *temp
 		}
 		args = append(args, id)
 	}
-	getTemplate := func() (*kibotos.Template, error) {
-		if o.tpl == nil || o.tpl.ID != args[0] {
-			tpl, err := client.Templates.Get(cmd.Context(), args[0])
-			if err != nil {
-				return nil, err
-			}
-			o.tpl = tpl
-		}
-		return o.tpl, nil
-	}
+	getTemplate := func() (*kibotos.Template, error) { return o.template(cmd.Context(), client, args[0]) }
 	for _, label := range labels[len(args):] {
 		var value string
 		switch {
@@ -466,11 +361,9 @@ func (a *App) newTemplateDeleteCmd(kind string) *cobra.Command {
 		message := fmt.Sprintf("Delete %s %s?", kind, strings.Join(targets, "/"))
 		if kind == "tag" {
 			if expected == "" {
-				tpl := o.tpl
-				if tpl == nil || tpl.ID != targets[0] {
-					if tpl, err = client.Templates.Get(cmd.Context(), targets[0]); err != nil {
-						return err
-					}
+				tpl, err := o.template(cmd.Context(), client, targets[0])
+				if err != nil {
+					return err
 				}
 				current, ok := tpl.Tags[targets[1]]
 				if !ok {
@@ -542,11 +435,9 @@ func (a *App) newTemplateTagSetCmd() *cobra.Command {
 			}
 			if !explicit {
 				// Derive the precondition from a fresh read of the template.
-				tpl := o.tpl
-				if tpl == nil || tpl.ID != targets[0] {
-					if tpl, err = client.Templates.Get(cmd.Context(), targets[0]); err != nil {
-						return err
-					}
+				tpl, err := o.template(cmd.Context(), client, targets[0])
+				if err != nil {
+					return err
 				}
 				p := a.printer()
 				if current, ok := tpl.Tags[targets[1]]; ok {

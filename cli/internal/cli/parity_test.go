@@ -229,6 +229,34 @@ func TestGuidedTagDelete(t *testing.T) {
 	}
 }
 
+func TestGuidedTagDeleteErrors(t *testing.T) {
+	const list = "/v1/templates?owner=organization"
+	const tpl = `{"id":"base","owner":"organization","default_revision":"r1","tags":{"stable":"r1"}}`
+	const bare = `{"id":"base","owner":"organization","default_revision":"r1","tags":{}}`
+	for _, tc := range []struct {
+		name, message string
+		args          []string
+		requests      []expectedRequest
+	}{
+		{"tag_not_found", "template base has no tag nope", []string{"template", "tag", "delete", "base", "nope"},
+			[]expectedRequest{{"GET", "/v1/templates/base", "", tpl}}},
+		{"no_template_tags", "template base has no tags", []string{"template", "tag", "delete"},
+			[]expectedRequest{{"GET", list, "", `{"data":[` + bare + `]}`}, {"GET", "/v1/templates/base", "", bare}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := wave3Harness(t, tc.requests...)
+			// --json would make the command non-interactive, so the code is not visible; the
+			// message identifies the path and exit 1 separates it from a usage error.
+			out, stderr := guidedResult(t, h, "\n", ExitError, tc.args...)
+			if out != "" {
+				t.Fatal(out)
+			}
+			requireText(t, stderr, "Error: "+tc.message)
+			rejectText(t, stderr, "Usage:")
+		})
+	}
+}
+
 func TestRevisionDeleteNoDeletable(t *testing.T) {
 	const tpl = `{"id":"base","owner":"organization","default_revision":"r1","tags":{"stable":"r1","beta":"r2"}}`
 	const revs = `{"data":[{"id":"r1","status":"ready","selection_state":"selectable"},{"id":"r2","status":"ready","selection_state":"selectable"},{"id":"r3","status":"deleting","selection_state":"pending"}]}`
