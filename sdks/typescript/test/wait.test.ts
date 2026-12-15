@@ -1,9 +1,29 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   Kibotos,
+  KibotosAPIError,
   KibotosError,
   UnexpectedStatusError,
   WaitTimeoutError,
+  hasErrorCode,
+  isCapacityUnavailable,
+  isCapabilityUnavailable,
+  isConflict,
+  isInvalidState,
+  isNotFound,
+  isOperationInProgress,
+  isPackUnavailable,
+  isPermissionDenied,
+  isRateLimited,
+  isResourceExhausted,
+  isResourceInUse,
+  isRetryable,
+  isStorageFull,
+  isTemplateUnavailable,
+  isUnauthenticated,
+  isUnexpectedStatus,
+  isWaitTimeout,
+  resourceFromError,
 } from '../src/index';
 import {
   createMockFetch,
@@ -145,5 +165,194 @@ describe('workspaces.wait() and volumes.wait()', () => {
     await expect(
       client.workspaces.wait('wks_123', { status: 'available', timeoutSeconds: 0 }),
     ).rejects.toBeInstanceOf(KibotosError);
+  });
+});
+
+function neverReturningFetch(): { fetch: typeof globalThis.fetch; signals: (AbortSignal | null | undefined)[] } {
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const fetch: typeof globalThis.fetch = (_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      signals.push(init?.signal);
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+    });
+  return { fetch, signals };
+}
+
+function apiError(status: number, code: string, details?: Record<string, unknown>): KibotosAPIError {
+  return new KibotosAPIError({ status, code, message: code, retryable: false, details });
+}
+
+describe('wait() timeout typing', () => {
+  it('throws WaitTimeoutError with resource fields when budget exhausted', async () => {
+    const { fetch } = createMockFetch(() =>
+      errorResponse(408, 'wait_timeout', 'Still creating', {
+        retryable: true,
+        requestId: 'req_last',
+        details: { workspace: { ...sampleWorkspace, status: 'creating' } },
+      }),
+    );
+    const client = new Kibotos({ apiKey: 'kb_test', fetch });
+
+    const err = (await client.workspaces
+      .wait('wks_123', { status: ['available'], timeoutSeconds: 5 })
+      .catch((e: unknown) => e)) as WaitTimeoutError;
+
+    expect(err).toBeInstanceOf(WaitTimeoutError);
+    expect(err.status).toBe(408);
+    expect(err.code).toBe('wait_timeout');
+    expect(err.retryable).toBe(true);
+    expect(err.resourceKind).toBe('workspace');
+    expect(err.resourceId).toBe('wks_123');
+    expect(err.lastStatus).toBe('creating');
+    expect(err.targetStatuses).toEqual(['available']);
+    expect(err.timeoutSeconds).toBe(5);
+    expect(err.requestId).toBe('req_last');
+    expect(err.resource?.status).toBe('creating');
+    expect(err.message).toBe(
+      'Timed out after 5s waiting for workspace wks_123 to reach available (last status: creating)',
+    );
+    expect(err.cause).toBeInstanceOf(WaitTimeoutError);
+    expect((err.cause as WaitTimeoutError).message).toBe('Still creating');
+  });
+
+  it('omits the last status clause when no resource was seen', async () => {
+    const { fetch } = createMockFetch(() => errorResponse(408, 'wait_timeout', 'x', { retryable: true }));
+    const client = new Kibotos({ apiKey: 'kb_test', fetch });
+    const err = (await client.volumes
+      .wait('vol_9', { status: ['available', 'lost'], timeoutSeconds: 3 })
+      .catch((e: unknown) => e)) as WaitTimeoutError;
+    expect(err.message).toBe('Timed out after 3s waiting for volume vol_9 to reach available or lost');
+    expect(err.resourceKind).toBe('volume');
+    expect(err.lastStatus).toBe('');
+  });
+
+  it('fills volume fields on volume wait timeout', async () => {
+    const { fetch } = createMockFetch(() =>
+      errorResponse(408, 'wait_timeout', 'x', {
+        retryable: true,
+        details: { volume: { ...sampleVolume, status: 'creating' } },
+      }),
+    );
+    const client = new Kibotos({ apiKey: 'kb_test', fetch });
+    const err = (await client.volumes
+      .wait('vol_123', { status: 'available', timeoutSeconds: 2 })
+      .catch((e: unknown) => e)) as WaitTimeoutError;
+    expect(err.resourceKind).toBe('volume');
+    expect(err.lastStatus).toBe('creating');
+    expect(resourceFromError(err)?.volume?.id).toBe('vol_123');
+  });
+
+  it('maps AbortSignal.timeout to WaitTimeoutError', async () => {
+    const { fetch } = neverReturningFetch();
+    const client = new Kibotos({ apiKey: 'kb_test', fetch });
+    const err = (await client.workspaces
+      .wait('wks_123', { status: 'available', timeoutSeconds: 30 }, { signal: AbortSignal.timeout(30) })
+      .catch((e: unknown) => e)) as WaitTimeoutError;
+    expect(err).toBeInstanceOf(WaitTimeoutError);
+    expect(err.resourceId).toBe('wks_123');
+    expect(isWaitTimeout(err)).toBe(true);
+  });
+
+  it('manual abort stays AbortError', async () => {
+    const { fetch } = neverReturningFetch();
+    const client = new Kibotos({ apiKey: 'kb_test', fetch });
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 20);
+    const err = (await client.workspaces
+      .wait('wks_123', { status: 'available', timeoutSeconds: 30 }, { signal: controller.signal })
+      .catch((e: unknown) => e)) as Error;
+    expect(err).not.toBeInstanceOf(WaitTimeoutError);
+    expect(err.name).toBe('AbortError');
+  });
+
+  it('bounds the per-request client limit to chunk + 15s and does not retry it in the http layer', async () => {
+    const { fetch, signals } = neverReturningFetch();
+    const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
+    const controller = new AbortController();
+    const spy = vi.spyOn(globalThis, 'setTimeout');
+    const p = client.workspaces
+      .wait('wks_123', { status: 'available', timeoutSeconds: 2 }, { signal: controller.signal })
+      .catch((e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 50));
+    // Both a user signal and a limit are active, so the limit is a timer: min(2s chunk, remaining) + 15s.
+    expect(signals).toHaveLength(1);
+    expect(spy).toHaveBeenCalledWith(expect.any(Function), 17_000);
+    spy.mockRestore();
+    controller.abort();
+    await p;
+    expect(signals).toHaveLength(1);
+  });
+});
+
+describe('error predicates', () => {
+  const cases: [string, (e: unknown) => boolean, KibotosAPIError, KibotosAPIError][] = [
+    ['isNotFound status', isNotFound, apiError(404, 'x'), apiError(400, 'bad')],
+    ['isNotFound file_not_found', isNotFound, apiError(400, 'file_not_found'), apiError(400, 'bad')],
+    ['isUnauthenticated', isUnauthenticated, apiError(401, 'x'), apiError(403, 'x')],
+    ['isRateLimited', isRateLimited, apiError(429, 'x'), apiError(400, 'x')],
+    ['isWaitTimeout', isWaitTimeout, apiError(408, 'x'), apiError(400, 'x')],
+    ['isUnexpectedStatus', isUnexpectedStatus, apiError(409, 'unexpected_status'), apiError(409, 'x')],
+    ['isStorageFull', isStorageFull, apiError(507, 'x'), apiError(400, 'x')],
+    ['isCapabilityUnavailable', isCapabilityUnavailable, apiError(501, 'x'), apiError(400, 'x')],
+    ['isTemplateUnavailable', isTemplateUnavailable, apiError(409, 'template_unavailable'), apiError(409, 'x')],
+    ['isPackUnavailable', isPackUnavailable, apiError(409, 'pack_unavailable'), apiError(409, 'x')],
+    ['isResourceInUse', isResourceInUse, apiError(409, 'resource_in_use'), apiError(409, 'x')],
+    ['isInvalidState', isInvalidState, apiError(409, 'invalid_state'), apiError(409, 'x')],
+    ['isResourceExhausted', isResourceExhausted, apiError(409, 'resource_exhausted'), apiError(409, 'x')],
+    ['isOperationInProgress', isOperationInProgress, apiError(409, 'operation_in_progress'), apiError(409, 'x')],
+    ['isCapacityUnavailable', isCapacityUnavailable, apiError(503, 'capacity_unavailable'), apiError(503, 'x')],
+    ['isPermissionDenied status', isPermissionDenied, apiError(403, 'zone_not_permitted'), apiError(401, 'x')],
+    ['isPermissionDenied code', isPermissionDenied, apiError(400, 'permission_denied'), apiError(400, 'x')],
+    ['isConflict', isConflict, apiError(409, 'x'), apiError(400, 'x')],
+  ];
+
+  it.each(cases)('%s matches directly and through cause chains', (_name, pred, yes, no) => {
+    expect(pred(yes)).toBe(true);
+    expect(pred(no)).toBe(false);
+    expect(pred(new Error('wrapper', { cause: new Error('mid', { cause: yes }) }))).toBe(true);
+    expect(pred(new Error('plain'))).toBe(false);
+    expect(pred(undefined)).toBe(false);
+  });
+
+  it('isRetryable follows the retryable flag and hasErrorCode matches any code', () => {
+    const e = new KibotosAPIError({ status: 500, code: 'boom', message: 'm', retryable: true });
+    expect(isRetryable(e)).toBe(true);
+    expect(isRetryable(apiError(400, 'x'))).toBe(false);
+    expect(hasErrorCode(new Error('w', { cause: e }), 'a', 'boom')).toBe(true);
+    expect(hasErrorCode(e, 'a')).toBe(false);
+  });
+});
+
+describe('resourceFromError', () => {
+  it('reads workspace and volume details from API errors, including wrapped', async () => {
+    const { fetch } = createMockFetch(() =>
+      errorResponse(409, 'unexpected_status', 'failed', {
+        details: { workspace: { ...sampleWorkspace, status: 'failed', failure: { code: 'oom', message: 'x' } } },
+      }),
+    );
+    const client = new Kibotos({ apiKey: 'kb_test', fetch });
+    const err = (await client.workspaces
+      .wait('wks_123', { status: 'available' })
+      .catch((e: unknown) => e)) as UnexpectedStatusError;
+
+    const snap = resourceFromError(new Error('wrap', { cause: err }));
+    expect(snap?.kind).toBe('workspace');
+    expect(snap?.id).toBe('wks_123');
+    expect(snap?.status).toBe('failed');
+    expect(snap?.zone).toBe('global-1');
+    expect(snap?.failure).toMatchObject({ code: 'oom' });
+    expect(snap?.workspace?.name).toBe('agent-runner');
+    expect(err.resource?.id).toBe('wks_123');
+
+    const vol = resourceFromError(apiError(409, 'unexpected_status', { volume: sampleVolume }));
+    expect(vol?.kind).toBe('volume');
+    expect(vol?.volume?.size_gib).toBe(50);
+  });
+
+  it('returns undefined without details or for non-API errors', () => {
+    expect(resourceFromError(apiError(409, 'x'))).toBeUndefined();
+    expect(resourceFromError(apiError(409, 'x', { other: 1 }))).toBeUndefined();
+    expect(resourceFromError(new Error('x'))).toBeUndefined();
+    expect(resourceFromError(null)).toBeUndefined();
   });
 });

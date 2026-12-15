@@ -328,8 +328,12 @@ export class HttpClient {
           throw createAbortError(userSignal);
         }
 
-        const connectionError = isTimeout()
-          ? new APIConnectionError(`Request timed out after ${effectiveTimeoutMs}ms`, { cause: err })
+        const requestTimedOut = isTimeout();
+        const connectionError = requestTimedOut
+          ? new APIConnectionError(`Request timed out after ${effectiveTimeoutMs}ms`, {
+              cause: err,
+              timedOut: true,
+            })
           : new APIConnectionError(
               err instanceof Error && err.message
                 ? `Network error: ${err.message}`
@@ -337,7 +341,9 @@ export class HttpClient {
               { cause: err },
             );
 
-        if (attempt < maxRetries) {
+        // Wait loops own timeout retries; do not retry a per-request client timeout here.
+        const skipRetry = disableWaitTimeoutRetry === true && requestTimedOut;
+        if (!skipRetry && attempt < maxRetries) {
           const delayMs = calculateBackoffMs(attempt);
           attempt += 1;
           await sleep(delayMs, userSignal);

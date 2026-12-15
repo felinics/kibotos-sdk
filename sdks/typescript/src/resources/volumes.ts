@@ -123,6 +123,8 @@ export class VolumesResource {
   wait(id: string, params: WaitVolumeParams, opts?: RequestOptions): Promise<Volume> {
     return executeWaitLoop<Volume, VolumeStatus>(this.http, {
       path: `/volumes/${encodeURIComponent(id)}/wait`,
+      resourceKind: 'volume',
+      resourceId: id,
       status: params.status,
       timeoutSeconds: params.timeoutSeconds,
       opts,
