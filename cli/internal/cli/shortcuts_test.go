@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 )
 
 const (
@@ -228,10 +230,16 @@ func TestShortcutWorkspacePacks(t *testing.T) {
 			"Pack selectors (ID, ID:tag or ID@revision; none to clear) [node-22:lts python-3.12]:",
 			"Packs unchanged on dev (wks_test).")
 	})
-	t.Run("guided set treats a bare ID like latest in any order", func(t *testing.T) {
+	t.Run("guided set treats a bare ID like latest", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", tagged}, catalog)
-		_, stderr := guidedResult(t, h, "python-3.12 node-22:lts\n", ExitOK, "ws", "packs", "set", "wks_test")
+		_, stderr := guidedResult(t, h, "node-22:lts python-3.12:latest\n", ExitOK, "ws", "packs", "set", "wks_test")
 		requireText(t, stderr, "Packs unchanged on dev (wks_test).")
+	})
+	t.Run("guided set sends a reorder", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", tagged}, catalog,
+			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["python-3.12",{"id":"node-22","tag":"lts"}]}`, tagged})
+		_, stderr := guidedResult(t, h, "python-3.12 node-22:lts\n", ExitOK, "ws", "packs", "set", "wks_test")
+		rejectText(t, stderr, "Packs unchanged")
 	})
 	t.Run("none on running asks [y/N] once", func(t *testing.T) {
 		h := wave3Harness(t,
@@ -635,6 +643,28 @@ func TestShortcutVersionFlags(t *testing.T) {
 		}
 		if slices.Contains(tc.flags, "-q") && actual != tc.check {
 			t.Fatalf("quiet output = %q, want %q", actual, tc.check)
+		}
+	}
+}
+
+func TestSamePackSelectors(t *testing.T) {
+	sel := func(id, tag, rev string) kibotos.WorkspacePackSelectorInput {
+		return kibotos.WorkspacePackSelectorInput{ID: id, Tag: tag, Revision: rev}
+	}
+	a, b := sel("node-22", "", ""), sel("python-3.12", "", "")
+	for _, tc := range []struct {
+		name string
+		x, y []kibotos.WorkspacePackSelectorInput
+		want bool
+	}{
+		{"same order", []kibotos.WorkspacePackSelectorInput{a, b}, []kibotos.WorkspacePackSelectorInput{a, b}, true},
+		{"reordered", []kibotos.WorkspacePackSelectorInput{a, b}, []kibotos.WorkspacePackSelectorInput{b, a}, false},
+		{"bare equals latest", []kibotos.WorkspacePackSelectorInput{a}, []kibotos.WorkspacePackSelectorInput{sel("node-22", "latest", "")}, true},
+		{"different pins", []kibotos.WorkspacePackSelectorInput{sel("node-22", "", "r2")}, []kibotos.WorkspacePackSelectorInput{sel("node-22", "", "r3")}, false},
+		{"different lengths", []kibotos.WorkspacePackSelectorInput{a}, []kibotos.WorkspacePackSelectorInput{a, b}, false},
+	} {
+		if got := samePackSelectors(tc.x, tc.y); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

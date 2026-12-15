@@ -153,24 +153,12 @@ func formatPackSelector(s kibotos.WorkspacePackSelectorInput) string {
 	return s.ID
 }
 
-// samePackSelectors compares the lists as sets. A bare ID equals the same ID
-// with the latest tag; revision pins compare exactly.
+// samePackSelectors compares the ordered lists element by element. A bare ID
+// equals the same ID with the latest tag; revision pins compare exactly.
 func samePackSelectors(a, b []kibotos.WorkspacePackSelectorInput) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	normalize := func(list []kibotos.WorkspacePackSelectorInput) []string {
-		keys := make([]string, len(list))
-		for i, s := range list {
-			if s.Tag == packLatestTag {
-				s.Tag = ""
-			}
-			keys[i] = formatPackSelector(s)
-		}
-		slices.Sort(keys)
-		return keys
-	}
-	return slices.Equal(normalize(a), normalize(b))
+	return slices.EqualFunc(a, b, func(x, y kibotos.WorkspacePackSelectorInput) bool {
+		return formatPackSelector(x) == formatPackSelector(y)
+	})
 }
 
 func (a *App) newWorkspacePackChangeCmd(add bool) *cobra.Command {
