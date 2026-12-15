@@ -398,7 +398,7 @@ func TestShortcutCopy(t *testing.T) {
 	}
 	h := wave3Harness(t,
 		expectedRequest{"PUT", endpoint + "?create_only=true&mode=0640&path=%2Fdata%2Freport.txt&user=app", "upload", `{"path":"/data/report.txt","size_bytes":6}`},
-		expectedRequest{"PUT", endpoint + "?path=report.txt", "upload", `{"path":"report.txt","size_bytes":6}`},
+		expectedRequest{"PUT", endpoint + "?path=.%2Freport.txt", "upload", `{"path":"./report.txt","size_bytes":6}`},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Ftarget.txt&user=app", "", "from workspace"},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Fother.txt", "", "other"},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Ftarget.txt", "", "stream"},
@@ -805,7 +805,7 @@ func TestShortcutValidationBeforeAuth(t *testing.T) {
 		{[]string{"ws", "packs", "remove", "wks_test"}, "Pass a Pack ID"},
 		{[]string{"cp", `C:\local.txt`, "d:/out.txt"}, "Use exactly one workspace:path"},
 		{[]string{"cp", "wks_one:/file", "wks_two:/file"}, "Use exactly one workspace:path"},
-		{[]string{"cp", "wks_one:", "./file"}, "nonempty paths"},
+		{[]string{"cp", "wks_one:", "./file"}, "remote path is required"},
 		{[]string{"cp", "wks_one:/file", "out", "--create-only"}, "upload options"},
 		{[]string{"ws", "network", "allow"}, "Pass a workspace ID or name"},
 		{[]string{"ws", "network", "deny", "wks_test"}, "Pass one or more IP addresses"},

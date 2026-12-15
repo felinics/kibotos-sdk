@@ -104,6 +104,7 @@ kibo ws volume attach devbox datasets --mount /data --restart
 # Open a login shell or copy a file into the workspace
 kibo shell devbox
 kibo cp ./report.txt devbox:/tmp/
+kibo cp   # guided: choose upload or download, then answer the path questions
 
 # Clean up (prompts for confirmation in interactive TTY; pass -y to skip)
 kibo ws delete devbox

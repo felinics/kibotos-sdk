@@ -112,14 +112,21 @@ func TestWave3GuidedFiles(t *testing.T) {
 			[]expectedRequest{{"GET", files + "?depth=1&path=.", "", `{"path":".","entries":[]}`}}, nil},
 		{"stat", "\n/app/file\n", []string{"stat"}, ExitOK,
 			[]expectedRequest{{"GET", files + "/stat?path=%2Fapp%2Ffile", "", entry}}, []string{"Remote path:"}},
-		{"get", "\n/app/file\n", []string{"get"}, ExitOK,
-			[]expectedRequest{{"GET", files + "/content?path=%2Fapp%2Ffile", "", "file bytes"}}, []string{"Remote path:"}},
-		{"put", "\n" + source + "\n\n", []string{"put"}, ExitOK,
+		{"get", "\n/app/file\n\n", []string{"get"}, ExitOK,
+			[]expectedRequest{{"GET", files + "/content?path=%2Fapp%2Ffile", "", "file bytes"}},
+			[]string{"Remote path:", "Local file (- for stdout) [./file]:"}},
+		{"get stdout", "\n/app/file\n-\n", []string{"get"}, ExitOK,
+			[]expectedRequest{{"GET", files + "/content?path=%2Fapp%2Ffile", "", "file bytes"}},
+			[]string{"Remote path:", "Local file (- for stdout)"}},
+		{"put", "\n" + source + "\n", []string{"put"}, ExitOK,
 			[]expectedRequest{{"PUT", files + "/content?path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}},
-			[]string{"Local file path:", "Remote destination path [./upload.txt]:"}},
+			[]string{"Local file path:"}},
+		{"put retry", "\n./missing.txt\n" + source + "\n", []string{"put"}, ExitOK,
+			[]expectedRequest{{"PUT", files + "/content?path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}},
+			[]string{"Local file path:", `local file "./missing.txt" does not exist`}},
 		{"put stdin", "\n-\n/app/file\nupload body", []string{"put"}, ExitOK,
 			[]expectedRequest{{"PUT", files + "/content?path=%2Fapp%2Ffile", "upload body", entry}},
-			[]string{"Local file path:", "Remote destination path:"}},
+			[]string{"Local file path:", "Remote destination path:", "Reading stdin from the terminal; press Ctrl-D to finish."}},
 		{"mkdir", "\n/app/dir\n", []string{"mkdir"}, ExitOK,
 			[]expectedRequest{{"POST", files + "/mkdir", `{"path":"/app/dir"}`, `{"path":"/app/dir","type":"directory"}`}},
 			[]string{"Directory path:"}},
@@ -133,6 +140,7 @@ func TestWave3GuidedFiles(t *testing.T) {
 			[]expectedRequest{{"DELETE", files + "?path=%2Fapp%2Ffile", "", ""}}, []string{"Remote path to delete:"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
 			h := wave3Harness(t, append([]expectedRequest{{"GET", workspaceListPath, "", availableWorkspaceList}}, tc.requests...)...)
 			out, errOut := guidedResult(t, h, tc.input, tc.status, append([]string{"files"}, tc.args...)...)
 			requireText(t, errOut, "Select an available workspace:", "dev (wks_test)")
@@ -141,8 +149,18 @@ func TestWave3GuidedFiles(t *testing.T) {
 			if tc.name == "rm confirmed by flag" {
 				rejectText(t, errOut, "[y/N]")
 			}
-			if tc.name == "get" && out != "file bytes" {
-				t.Errorf("get stdout = %q", out)
+			switch tc.name {
+			case "get":
+				if got, err := os.ReadFile("file"); err != nil || string(got) != "file bytes" || out != "./file\n" {
+					t.Errorf("get wrote %q, %v; stdout = %q", got, err, out)
+				}
+			case "get stdout":
+				if out != "file bytes" {
+					t.Errorf("get stdout = %q", out)
+				}
+				if _, err := os.Stat("file"); err == nil {
+					t.Error("get - created a local file")
+				}
 			}
 		})
 	}

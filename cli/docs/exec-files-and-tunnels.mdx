@@ -39,13 +39,14 @@ The default synchronous timeout is 30 seconds. Timeouts over 600 seconds require
 | Interactive command | After choosing a workspace |
 | --- | --- |
 | `kibo files ls` | Lists `.` in the selected user's home directory |
-| `kibo files stat` or `kibo files get` | Asks for the remote path. Downloads default to stdout |
-| `kibo files put` | Asks for the local path and remote destination. The default destination uses the local filename |
+| `kibo files stat` | Asks for the remote path |
+| `kibo files get` | Asks for the remote path, then where to save it (`./<filename>` by default, `-` for stdout). With a remote path argument, the download goes to stdout |
+| `kibo files put` | Asks for the local path. The remote path is optional and defaults to `./<filename>`. Uploading from stdin asks for a remote file path |
 | `kibo files mkdir` | Asks for the directory path |
 | `kibo files mv` | Asks for the source and destination paths |
 | `kibo files rm` | Asks for the remote path and confirms deletion |
 
-Use `--user` to select a guest user. Optional `--depth`, `--range`, `--mode`, and `--create-only` stay on flags. With `--json`, downloads require a local destination and return metadata. To write raw bytes to stdout, use `--no-input` with a workspace and path and omit `--json`. Use `-` as the upload source to read from stdin.
+Use `--user` to select a guest user. Optional `--depth`, `--range`, `--mode`, and `--create-only` stay on flags. With `--json`, downloads require a local destination and return metadata. To write raw bytes to stdout, use `--no-input` with a workspace and path and omit `--json`. Use `-` as the upload source to read from stdin; it needs a remote file path, not a directory. A local destination that is an existing directory, `.`, or ends in `/` receives the remote filename, and its parent directory must exist.
 
 ```bash
 kibo files ls wks_123 /app --depth 2 --no-input --json
@@ -60,10 +61,14 @@ kibo files rm wks_123 /app/archive/output.log --no-input --json
 ## Copy a file with `kibo cp`
 
 ```bash
+kibo cp
+kibo cp ./report.txt
 kibo cp ./report.txt devbox:/data/
 kibo cp wks_123:/data/report.txt ./reports/ --no-input --json
 kibo cp wks_123:/data/report.txt - --no-input
 ```
+
+Without arguments in a terminal, `kibo cp` asks whether to upload or download and then asks for the paths. With only a local path it asks for a workspace and uploads to `./<filename>`. With only `workspace:/path` it downloads to `./<filename>`. `workspace:` as an upload destination means `./<filename>`; as a download source it asks for the remote path. In scripts, pass one local path and one `workspace:path` operand; a missing source, destination, or workspace name exits with code 2.
 
 Specify one local path and one `workspace:path` operand. Uploads to `.` or a path ending in `/` keep the local filename and have a 1 GiB limit. Downloads into an existing directory or a path ending in `/` keep the remote filename. A destination of `-` streams raw bytes to stdout. Use a local destination with `--json` for download metadata. Both directions accept `--user`. Uploads also accept `--mode` and `--create-only`.
 
