@@ -490,7 +490,7 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 	}
 
 	// Timeout.
-	code, _, stderr = h.run("ws", "timeout", "wks_123", "--seconds", "7200", "--action", "delete", "--json")
+	code, _, stderr = h.run("ws", "timeout", "wks_123", "7200", "--timeout-action", "delete", "--json")
 	if code != ExitOK {
 		t.Fatalf("ws timeout exit=%d stderr=%s", code, stderr)
 	}

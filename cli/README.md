@@ -210,7 +210,7 @@ kibo ws pack remove wks_123 node-22 --no-input --json
 kibo ws packs set wks_123 --clear --no-input --json
 ```
 
-A bare Pack ID follows latest, `id:tag` follows a named tag, and `id@revision` pins a revision. Supply up to four distinct IDs to create or set. For templates, choose one of `--template-tag` and `--template-revision` (also `--revision`). Use `workspace get` to inspect resolved Packs, the last stop, storage observations, and guest health. The guest-condition filter also accepts `responding`.
+A bare Pack ID follows latest, `id:tag` follows a named tag, and `id@revision` pins a revision. Supply up to four distinct IDs to create or set. For templates, choose one of `--template-tag` and `--revision`. Use `workspace get` to inspect resolved Packs, the last stop, storage observations, and guest health. The guest-condition filter also accepts `responding`.
 
 Resources can be resized while a workspace is stopped or failed. The root disk can only grow. Pack changes take effect on the next start. In scripts, `ws volume set` needs `--clear` (and `ws volume detach` needs `--all`) to detach every volume, and `ws packs set` needs `--clear` to remove every Pack. [Workspace configuration](docs/workspaces.mdx)
 

@@ -739,7 +739,14 @@ func TestShortcutValidationBeforeAuth(t *testing.T) {
 		{[]string{"ws", "restart", "wks_test", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined"},
 		{[]string{"ws", "start", "wks_test", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined"},
 		{[]string{"ws", "create", "-t", "debian", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined"},
-		{[]string{"ws", "timeout", "wks_test", "--no-timeout", "--seconds", "1h"}, "--no-timeout cannot be combined"},
+		{[]string{"ws", "timeout", "wks_test", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined with a duration, --timeout, or --timeout-action"},
+		{[]string{"ws", "timeout", "wks_test", "1h", "--no-timeout"}, "--no-timeout cannot be combined with a duration, --timeout, or --timeout-action"},
+		{[]string{"ws", "timeout", "wks_test", "--no-timeout", "--timeout-action", "stop"}, "--no-timeout cannot be combined with a duration, --timeout, or --timeout-action"},
+		{[]string{"ws", "timeout", "wks_test", "1h", "--timeout", "2h"}, "pass the duration as an argument or with --timeout, not both"},
+		{[]string{"ws", "timeout", "wks_test"}, "Pass a duration such as `kibo ws timeout <workspace> 2h`, or --no-timeout to disable expiration."},
+		{[]string{"ws", "timeout", "wks_test", "--timeout-action", "stop"}, "Pass a duration such as `kibo ws timeout <workspace> 2h`"},
+		{[]string{"ws", "timeout", "wks_test", "1h", "--timeout-action", "pause"}, "invalid timeout action"},
+		{[]string{"ws", "timeout", "wks_test", "--seconds", "1h"}, "unknown flag: --seconds"},
 		{[]string{"ws", "restart", "wks_test", "--no-wait", "--wait-timeout", "bogus"}, "--wait-timeout"},
 		{[]string{"ws", "network", "allow", "192.0.2.1"}, "Pass a workspace ID or name"},
 		{[]string{"ws", "pack", "add"}, "Pass a workspace ID or name"},
@@ -777,11 +784,13 @@ func TestShortcutValidationBeforeAuth(t *testing.T) {
 			})
 		}
 	}
+	_, stderr := guidedResult(t, h, "", ExitUsage, "ws", "create", "-t", "debian", "--timeout-action", "stop", "--json")
+	requireText(t, stderr, `"missing_flags"`, `"--timeout"`, "Pass --timeout with --timeout-action, for example --timeout 1h.")
 	for _, args := range [][]string{{"shell"}, {"shell", "wks_test", "--start"}, {"shell", "wks_test", "--no-input"}} {
 		_, stderr := guidedResult(t, h, "", ExitUsage, args...)
 		requireText(t, stderr, "shell requires a terminal on stdin")
 	}
-	_, stderr := guidedResult(t, h, "", ExitUsage, "shell", "wks_test", "--json")
+	_, stderr = guidedResult(t, h, "", ExitUsage, "shell", "wks_test", "--json")
 	requireText(t, stderr, "shell cannot be combined with JSON output")
 }
 

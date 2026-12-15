@@ -164,7 +164,7 @@ The Pack list applies on the next start. Volume and Pack set commands replace th
 
 ```bash
 # Extend available workspace timeout by 2 hours
-kibo workspace timeout wks_... --seconds 2h --action stop --json
+kibo workspace timeout wks_... 2h --timeout-action stop --json
 
 # Lock down outbound internet access (waits until applied by default)
 kibo workspace network wks_... --mode deny_all --json

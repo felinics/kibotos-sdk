@@ -647,7 +647,7 @@ func TestWave3NonInteractiveMissingInputs(t *testing.T) {
 		{"resolver", "create"}, {"resolver", "create", "--protocol", "https"}, {"resolver", "create", "--protocol", "tls"},
 		{"resolver", "get"}, {"resolver", "update", "rsv_test"}, {"resolver", "update", "--name", "new"}, {"resolver", "delete"},
 		{"ws", "get"}, {"ws", "update"}, {"ws", "update", "--name", "new"}, {"ws", "delete"},
-		{"ws", "start"}, {"ws", "stop"}, {"ws", "timeout", "--seconds", "2h"}, {"ws", "wait", "--status", "available"},
+		{"ws", "start"}, {"ws", "stop"}, {"ws", "timeout", "--timeout", "2h"}, {"ws", "wait", "--status", "available"},
 		{"vol", "get"}, {"vol", "update"}, {"vol", "update", "--name", "new"}, {"vol", "resize", "--size", "20Gi"},
 		{"vol", "delete"}, {"vol", "wait", "--status", "available"},
 		{"exp", "list"}, {"exp", "get"}, {"exp", "get", "workspace-name"}, {"exp", "create", "--port", "8080"},

@@ -254,11 +254,13 @@ func TestInteractiveGuidedFlowsAndConfirmations(t *testing.T) {
 
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/zones":
+			writeJSON(w, http.StatusOK, kibotos.Page[kibotos.Zone]{Data: []kibotos.Zone{{ID: "global-1", Default: true}}})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/templates":
 			writeJSON(w, http.StatusOK, kibotos.MultiZonePage[kibotos.Template]{
 				Data: []kibotos.Template{
-					{ID: "python-3.12", DisplayName: "Python 3.12", Zones: []string{"global-1", "eu-1"}},
-					{ID: "node-22", DisplayName: "Node 22", Zones: []string{"global-1"}},
+					{ID: "python-3.12", DisplayName: "Python 3.12", DefaultRevision: "r1", Zones: []string{"global-1", "eu-1"}},
+					{ID: "node-22", DisplayName: "Node 22", DefaultRevision: "r1", Zones: []string{"global-1"}},
 				},
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces":
@@ -303,32 +305,22 @@ func TestInteractiveGuidedFlowsAndConfirmations(t *testing.T) {
 	h.env["KIBOTOS_API_KEY"] = "kb_test_interactive_1234"
 	h.env["KIBOTOS_API_URL"] = srv.URL
 
-	// 1. Minimal interactive `kibo ws create`: template + resource preset + optional name.
-	code, stdout, stderr := h.runInteractive("1\n2\nquickbox\n", "ws", "create")
+	// 1. Minimal interactive `kibo ws create`: template and optional name.
+	code, stdout, stderr := h.runInteractive("1\nquickbox\n", "ws", "create")
 	if code != ExitOK {
 		t.Fatalf("interactive ws create failed: code=%d stderr=%s", code, stderr)
 	}
 	if lastCreate.Template.ID != "python-3.12" || lastCreate.Name != "quickbox" {
 		t.Fatalf("unexpected create params: %+v", lastCreate)
 	}
-	if lastCreate.Resources == nil || lastCreate.Resources.VCPUs != 2 || lastCreate.Resources.MemoryMiB != 4096 || lastCreate.Resources.DiskMiB != 0 {
-		t.Fatalf("expected 2c4g preset resources, got %+v", lastCreate.Resources)
+	if lastCreate.Resources != nil {
+		t.Fatalf("expected no resources in the request, got %+v", lastCreate.Resources)
 	}
 	if !strings.Contains(stdout, "wks_new") || !strings.Contains(stderr, "Hint: Expose a port") {
 		t.Fatalf("expected details and hint, stdout=%q stderr=%q", stdout, stderr)
 	}
 	if strings.Contains(stderr, "Customize") || strings.Contains(stderr, "Outbound network") || strings.Contains(stderr, "Timeout action") {
 		t.Fatalf("interactive ws create should stay minimal without advanced prompts, got stderr=%q", stderr)
-	}
-
-	// 1b. Interactive `kibo ws create` with custom resources.
-	code, _, stderr = h.runInteractive("1\n6\n3\n6G\n20G\ncustombox\n", "ws", "create")
-	if code != ExitOK {
-		t.Fatalf("interactive custom ws create failed: code=%d stderr=%s", code, stderr)
-	}
-	if lastCreate.Name != "custombox" || lastCreate.Resources == nil ||
-		lastCreate.Resources.VCPUs != 3 || lastCreate.Resources.MemoryMiB != 6144 || lastCreate.Resources.DiskMiB != 20480 {
-		t.Fatalf("unexpected custom resources create params: %+v", lastCreate)
 	}
 
 	// 2. Advanced options remain available directly via flags (with human-friendly units).

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"path"
@@ -98,6 +99,41 @@ func parseDurationSeconds(raw, flagName string) (int, error) {
 		return 0, usageError("--%s exceeds maximum allowed duration (%d seconds)", flagName, maxDurationSeconds)
 	}
 	return int(math.Round(totalSec)), nil
+}
+
+// validateDurationInput validates a duration typed at a prompt.
+func validateDurationInput(raw string) error {
+	if _, err := parseDurationSeconds(raw, "timeout"); err != nil {
+		return errors.New("enter a duration such as 30m, 1h, or 3600")
+	}
+	return nil
+}
+
+// parseTimeoutFlags validates --timeout, --timeout-action and --no-timeout together.
+// It returns nil when no timeout is requested, including when disable is set.
+func parseTimeoutFlags(cmd *cobra.Command, raw, action string, disable bool) (*kibotos.TimeoutSpec, error) {
+	timeoutSet, actionSet := cmd.Flags().Changed("timeout"), cmd.Flags().Changed("timeout-action")
+	if disable {
+		if timeoutSet || actionSet {
+			return nil, usageError("--no-timeout cannot be combined with a duration, --timeout, or --timeout-action")
+		}
+		return nil, nil
+	}
+	if !timeoutSet {
+		if actionSet {
+			return nil, missingFlagError("--timeout", "Pass --timeout with --timeout-action, for example --timeout 1h.")
+		}
+		return nil, nil
+	}
+	seconds, err := parseDurationSeconds(raw, "timeout")
+	if err != nil {
+		return nil, err
+	}
+	act, err := parseTimeoutAction(action)
+	if err != nil {
+		return nil, err
+	}
+	return &kibotos.TimeoutSpec{Seconds: seconds, Action: act}, nil
 }
 
 // parseSizeMiB parses either a bare positive integer in MiB (e.g. "4096")

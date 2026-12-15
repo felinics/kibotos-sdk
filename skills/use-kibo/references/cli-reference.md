@@ -176,8 +176,8 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
   - Status values: `creating`, `available`, `stopping`, `stopped`, `starting`, `deleting`, `failed`, `unknown`.
 - `kibo workspace get [id-or-name]` shows Pack tags and resolved revisions, plus `last_stop`, `storage_observations` and `guest_observation` when reported.
 - `kibo workspace create [-t|--template <id>] [flags]`
-  - `-t, --template <id>` *(prompted in TTY; required non-interactively)*: Template ID (supports `template@revision`)
-  - `--template-revision <rev>` (alias `--revision`) pins a revision. Alternatively, use `--template-tag <tag>` to select the revision bound to a tag.
+  - `-t, --template <id>` *(prompted in TTY; required non-interactively)*: Template ID (supports `template@revision`). The prompt lists templates with a usable revision in the effective zone and never asks for resources
+  - `--revision <rev>` pins a revision. Alternatively, use `--template-tag <tag>` to select the revision bound to a tag.
   - `-n, --name <name>`: Human-readable workspace name
   - `-z, --zone <zone>`: Target zone ID (defaults to org default zone)
   - `--vcpus <n>`: vCPU count override
@@ -204,7 +204,8 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 - `kibo workspace stop [id-or-name] [--force] [--no-wait] [--wait-timeout <dur>] [-y]`
 - `kibo workspace restart [id-or-name] [--force] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-wait] [--wait-timeout <dur>]`
   - Pickers list workspaces in states the API accepts: `start` lists stopped or failed, and `stop` and `restart` list available. Restarting a stopped or failed workspace starts it without a stop. Always waits for `stopped` before starting again. `--no-wait` skips the final wait for `available`. In a terminal, `--force` asks a default-no confirmation unless `-y` is set.
-- `kibo workspace timeout [id-or-name] --seconds <dur> [--action <stop|delete>]`
+- `kibo workspace timeout [workspace] [duration] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-timeout]`
+  - Pass the duration as an argument or with `--timeout`, not both. `--no-timeout` cannot be combined with a duration. Automation requires a duration or `--no-timeout`.
 - `kibo workspace network [id-or-name] --mode <public_internet|deny_all> [--no-wait] [--wait-timeout <dur>]`
   - Add repeatable `--allow <IP_OR_CIDR>` and `--deny <IP_OR_CIDR>`, up to one `--egress <egress_id=IP_OR_CIDR[,IP_OR_CIDR...]>`, and up to one `--resolver <resolver_id[=egress_id]>`. The resolver uses a direct path when the egress ID is omitted. Use `--drain-seconds <0..3600>` to control egress connection draining.
   - `--mode` with rule flags replaces the complete policy; `--mode` alone changes only the mode and keeps the rules (nothing is sent when the mode is already set). Without `--mode`, a terminal asks for the mode (the current one is the default and changes nothing) and keeps the existing rules; rules passed without `--mode` are merged into the current policy when it is `public_internet`, and fail with `invalid_state` (exit 1, before any request that changes it) on `deny_all`. A no-op still prints the workspace. Switching to `deny_all` removes every rule; a terminal confirms (default No) and `-y` skips it. Running workspaces wait by default until `network.applied` is true. Stopped workspaces apply the policy on the next start.
