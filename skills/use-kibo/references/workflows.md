@@ -105,7 +105,7 @@ kibo cp "$WS_ID:/app/output.log" ./output.log --no-input --json
 kibo ws metrics "$WS_ID" --no-input --json
 ```
 
-Check the remote process status before downloading its artifacts. Use a local file for JSON download metadata. For a service that needs a local connection, start the tunnel in a separate process, read its JSON startup line, and cancel it when finished. The local listener defaults to `127.0.0.1:<port>`; without `--listen` it falls back to a free port when that one is busy, so read the `listen` field instead of assuming the port.
+Check the remote process status before downloading its artifacts. Use a local file for JSON download metadata. For a service that needs a local connection, start the tunnel in a separate process, read its JSON startup line, and cancel it when finished. The local listener defaults to `127.0.0.1:<port>`; without `--listen` it falls back to a free port when that one is busy or cannot be bound, so read the `listen` field instead of assuming the port.
 
 ```bash
 kibo tunnel "$WS_ID" 8080 --listen 127.0.0.1:18080 --no-input --json

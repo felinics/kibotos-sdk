@@ -135,7 +135,7 @@ kibo open wks_... 8080 --no-input --json
 kibo tunnel wks_... 8080 --listen 127.0.0.1:18080 --no-input --json
 ```
 
-Pass `--stream --timeout <seconds>` for commands that may run past the default 30 seconds. A user can run `kibo shell` from a Unix terminal to open a login shell; a stopped workspace needs one `[Y/n]` answer or `--start` (also accepted by `exec -it`), and `--yes` does not answer it. Use `kibo exec` for machine-readable execution. A tunnel listens on `127.0.0.1:<port>` by default and falls back to a free local port with a notice; an explicit busy `--listen` fails with `listen_failed`. A tunnel emits its listener address at startup and stays open until canceled.
+Pass `--stream --timeout <seconds>` for commands that may run past the default 30 seconds. A user can run `kibo shell` from a Unix terminal to open a login shell; a stopped or failed workspace needs one `[Y/n]` answer or `--start` (also accepted by `exec -it`), and `--yes` does not answer it. Use `kibo exec` for machine-readable execution. A tunnel listens on `127.0.0.1:<port>` by default and falls back to a free local port with a notice when it is busy or cannot be bound; an explicit busy `--listen` fails with `listen_failed`. A tunnel emits its listener address at startup and stays open until canceled.
 
 ### Configure Packs, resources, and networking
 

@@ -48,6 +48,35 @@ func compareSessionWorkspaces(left, right kibotos.Workspace) int {
 
 const sessionEmptyMessage = "no running or stopped workspaces found"
 
+// sessionKind names the command a session workspace is resolved for, so
+// prompts and hints speak about that command rather than a generic shell.
+type sessionKind struct {
+	// pickerTitle titles the workspace picker.
+	pickerTitle string
+	// startUsage is the command that starts the workspace itself, for example
+	// "kibo shell <workspace> --start".
+	startUsage string
+	// opens finishes the start question: "Start it and <opens>?".
+	opens string
+}
+
+var (
+	shellSession = sessionKind{
+		pickerTitle: "Select a workspace for the shell:",
+		startUsage:  "kibo shell <workspace> --start",
+		opens:       "open shell",
+	}
+	execTerminalSession = sessionKind{
+		pickerTitle: "Select a workspace for the terminal:",
+		startUsage:  "kibo exec <workspace> -it --start",
+		opens:       "open a terminal",
+	}
+	desktopSession = sessionKind{
+		pickerTitle: "Select a workspace for desktop:",
+		startUsage:  "kibo desktop <workspace> --start",
+	}
+)
+
 // pickSessionWorkspace resolves ref, or shows the session picker when it is
 // empty. An explicit name resolves exactly like its ID; the state filter and
 // order apply to the picker only.
@@ -56,14 +85,14 @@ func (a *App) pickSessionWorkspace(ctx context.Context, client *kibotos.Client, 
 		if !a.isInteractive() {
 			return "", nil, missingWorkspaceRef()
 		}
-		return a.pickWorkspace(ctx, client, sessionEligible, sessionEmptyMessage, title, compareSessionWorkspaces)
+		return a.pickWorkspace(withStartHint(ctx), client, sessionEligible, sessionEmptyMessage, title, compareSessionWorkspaces)
 	}
 	return a.resolveWorkspace(ctx, client, ref, nil, sessionEmptyMessage, title)
 }
 
 // awaitSessionWorkspace waits out a starting or creating workspace without
 // asking, and rejects one that is stopping. Other statuses pass through.
-func (a *App) awaitSessionWorkspace(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, command string, timeout time.Duration) (*kibotos.Workspace, error) {
+func (a *App) awaitSessionWorkspace(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, kind sessionKind, timeout time.Duration) (*kibotos.Workspace, error) {
 	switch ws.Status {
 	case kibotos.WorkspaceStatusStarting, kibotos.WorkspaceStatusCreating:
 		return a.waitForWorkspaceStatus(ctx, client, ws, kibotos.WorkspaceStatusAvailable, timeout)
@@ -72,35 +101,38 @@ func (a *App) awaitSessionWorkspace(ctx context.Context, client *kibotos.Client,
 			ExitCode: ExitError,
 			Code:     "invalid_state",
 			Message:  fmt.Sprintf("workspace %s is stopping", ws.ID),
-			Hint:     fmt.Sprintf("Wait for it to stop, then run `kibo %s <workspace> --start`.", command),
+			Hint:     fmt.Sprintf("Wait for it to stop, then run `%s`.", kind.startUsage),
 		}
 	}
 	return ws, nil
 }
 
 // resolveSessionWorkspace returns an available workspace for shell and exec -it.
-// A stopped workspace starts only with --start or one [Y/n] answer in a
-// terminal; --yes never answers that question.
-func (a *App) resolveSessionWorkspace(ctx context.Context, client *kibotos.Client, ref string, start bool, timeout time.Duration) (string, *kibotos.Workspace, error) {
-	id, ws, err := a.pickSessionWorkspace(ctx, client, ref, "Select a workspace for the shell:")
+// A stopped or failed workspace starts only with --start or one [Y/n] answer in
+// a terminal; --yes never answers that question.
+func (a *App) resolveSessionWorkspace(ctx context.Context, client *kibotos.Client, ref string, start bool, timeout time.Duration, kind sessionKind) (string, *kibotos.Workspace, error) {
+	id, ws, err := a.pickSessionWorkspace(ctx, client, ref, kind.pickerTitle)
 	if err != nil {
 		return "", nil, err
 	}
 	if ws, err = workspaceState(ctx, client, id, ws, true); err != nil {
 		return "", nil, err
 	}
-	if ws, err = a.awaitSessionWorkspace(ctx, client, ws, "shell", timeout); err != nil {
+	if ws, err = a.awaitSessionWorkspace(ctx, client, ws, kind, timeout); err != nil {
 		return "", nil, err
 	}
-	switch ws.Status {
-	case kibotos.WorkspaceStatusAvailable:
+	switch {
+	case ws.Status == kibotos.WorkspaceStatusAvailable:
 		return id, ws, nil
-	case kibotos.WorkspaceStatusStopped:
+	case startableWorkspace(*ws):
 		if !start {
+			label := resourceLabel(id, ws.Name)
 			if !a.isInteractive() {
-				return "", nil, &CLIError{ExitCode: ExitError, Code: "invalid_state", Message: "workspace is stopped", Hint: "Pass --start to start the workspace and open a terminal."}
+				return "", nil, &CLIError{ExitCode: ExitError, Code: "invalid_state",
+					Message: fmt.Sprintf("workspace %s is %s", label, ws.Status),
+					Hint:    "Pass --start to start the workspace and open a terminal."}
 			}
-			message := fmt.Sprintf("Workspace %s is stopped. Start it and open shell?", resourceLabel(id, ws.Name))
+			message := fmt.Sprintf("Workspace %s is %s. Start it and %s?", label, ws.Status, kind.opens)
 			if err := a.confirmTransition(message, false); err != nil {
 				return "", nil, err
 			}

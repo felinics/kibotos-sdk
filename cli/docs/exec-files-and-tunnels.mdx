@@ -13,7 +13,7 @@ kibo shell devbox --workdir /app --user app --env MODE=dev
 kibo shell wks_123 --start --wait-timeout 2m --no-input
 ```
 
-`kibo shell` picks an available, starting, or stopped workspace, listing them in that order. It opens a Bash login shell when Bash is installed and falls back to `sh`. A starting workspace is waited on without a question. On a stopped workspace, a terminal asks one `[Y/n]` question before starting it and waiting for availability. `--yes` does not answer that question. With `--no-input`, pass `--start` to allow the start, otherwise the command fails with `invalid_state`. A stopping workspace fails with `invalid_state`. Shell sessions require Unix terminal stdin and terminal output mode.
+`kibo shell` picks an available, starting, or stopped workspace, listing them in that order. It opens a Bash login shell when Bash is installed and falls back to `sh`. A starting workspace is waited on without a question. On a stopped or failed workspace, a terminal asks one `[Y/n]` question before starting it and waiting for availability. `--yes` does not answer that question. With `--no-input`, pass `--start` to allow the start, otherwise the command fails with `invalid_state` naming the workspace. A stopping workspace fails with `invalid_state`. Shell sessions require Unix terminal stdin and terminal output mode.
 
 ## Run a command
 
@@ -24,7 +24,7 @@ kibo exec -it                      # Pick a workspace and open a login shell
 kibo exec devbox -it -- /bin/sh     # Open a PTY for an explicit command
 ```
 
-`kibo exec devbox` asks for a command and runs it with `/bin/sh -c`. Arguments after `--` are sent as argv; put the whole remote command there, because `kibo exec devbox ls -la` is a usage error. `--` with no command asks for one in a terminal and fails with exit 2 otherwise. A bare `-it` starts Bash if installed and otherwise starts `sh`. `-it` accepts `--start` and `--wait-timeout` and treats a stopped workspace the same way as `kibo shell`; `--start` without `-it` is a usage error. The PTY requires a local Unix terminal and forwards size changes. Use `--workdir`, repeatable `--env`, `--timeout` in seconds, or `--user` to tune execution.
+`kibo exec devbox` asks for a command and runs it with `/bin/sh -c`. Arguments after `--` are sent as argv; put the whole remote command there, because `kibo exec devbox ls -la` is a usage error. `--` with no command asks for one in a terminal and fails with exit 2 otherwise. A bare `-it` starts Bash if installed and otherwise starts `sh`. `-it` accepts `--start` and `--wait-timeout` and treats a stopped or failed workspace the same way as `kibo shell`, but its prompts and hints name the terminal and `kibo exec <workspace> -it --start`; `--start` without `-it` is a usage error. The PTY requires a local Unix terminal and forwards size changes. Use `--workdir`, repeatable `--env`, `--timeout` in seconds, or `--user` to tune execution.
 
 ```bash
 kibo exec wks_123 --no-input --json --workdir /app --env MODE=test --timeout 60 -- python3 main.py
@@ -40,7 +40,7 @@ The default synchronous timeout is 30 seconds. Timeouts over 600 seconds require
 | --- | --- |
 | `kibo files ls` | Lists `.` in the selected user's home directory |
 | `kibo files stat` | Asks for the remote path |
-| `kibo files get` | Asks for the remote path, then where to save it (`./<filename>` by default, `-` for stdout). The local question appears only when the remote path was prompted; with a remote path argument, the download goes to stdout |
+| `kibo files get` | Asks for the remote path, then where to save it (`./<filename>` by default, `-` for stdout). The local question appears only when the remote path was prompted; with a remote path argument, the download goes to stdout. If the default `./<filename>` already exists, the terminal asks before overwriting it |
 | `kibo files put` | Asks for the local path. The remote path is optional and defaults to `./<filename>`. Uploading from stdin asks for a remote file path |
 | `kibo files mkdir` | Asks for the directory path |
 | `kibo files mv` | Asks for the source and destination paths |
@@ -68,13 +68,13 @@ kibo cp wks_123:/data/report.txt ./reports/ --no-input --json
 kibo cp wks_123:/data/report.txt - --no-input
 ```
 
-Without arguments in a terminal, `kibo cp` asks "What do you want to copy?" (upload or download) and then asks for the paths. With only a local path it asks for a workspace and uploads to `./<filename>`. With only `workspace:/path` it downloads to `./<filename>`. `workspace:` as an upload destination means `./<filename>`; as a download source it asks for the remote path. In scripts, pass one local path and one `workspace:path` operand; a missing source, destination, or workspace name exits with code 2.
+Without arguments in a terminal, `kibo cp` asks "What do you want to copy?" (upload or download) and then asks for the paths. With only a local path it asks for a workspace and uploads to `./<filename>`. With only `workspace:/path` it downloads to `./<filename>`. A defaulted local path (`./<filename>`) that already exists is never replaced silently: a terminal asks `Overwrite local file "./<filename>"?` (default No, and `--yes` answers it), and automation without `--yes` exits 2 before any request with a hint to pass a destination. A destination you type or pass explicitly overwrites without a question. The workspace picker lists available workspaces only. `workspace:` as an upload destination means `./<filename>`; as a download source it asks for the remote path. In scripts, pass one local path and one `workspace:path` operand; a missing source, destination, or workspace name exits with code 2.
 
 Specify one local path and one `workspace:path` operand. Copying one file is the limit: a directory is rejected with a hint to archive it first, and an upload over 1 GiB is rejected. These local checks run before authentication, as does the check for a missing source. Uploads to `.` or a path ending in `/` keep the local filename. Downloads into an existing directory or a path ending in `/` keep the remote filename. A destination of `-` streams raw bytes to stdout. Use a local destination with `--json` for download metadata. Both directions accept `--user`. Uploads also accept `--mode` and `--create-only`.
 
 ## Forward a local port
 
-Run `kibo tunnel` to choose an available workspace and enter a guest TCP port. The workspace must be `available`. Enter accepts `8080`. Pass `[workspace] [port]` as positional arguments; a single integer is treated as the port. The local listener defaults to `127.0.0.1:<port>` and falls back to a free local port, with a notice, if that port is in use. An explicit `--listen` never falls back and fails with `listen_failed` if the address is taken.
+Run `kibo tunnel` to choose an available workspace and enter a guest TCP port. The workspace must be `available`. Enter accepts `8080`. Pass `[workspace] [port]` as positional arguments; a single integer is treated as the port. The local listener defaults to `127.0.0.1:<port>` and falls back to a free local port, with a notice, if that port is in use or cannot be bound (for example, a port below 1024 without permission). An explicit `--listen` never falls back and fails with `listen_failed` if the address is taken.
 
 ```bash
 kibo tunnel devbox 8080
@@ -93,7 +93,7 @@ kibo open wks_123 8080 --no-input --no-open
 kibo open wks_123 8080 --no-input -q
 ```
 
-`kibo open [workspace] [port]` picks an available workspace. When the port is omitted and the workspace has active exposures, it offers them (sorted by port) plus `Other port…`. Otherwise it asks for a port, defaulting to `8080`. A single integer argument is the port. It reuses an active exposure for the port or creates one if needed. `--ttl` sets the lifetime of a new exposure and prints a warning when an existing exposure is reused. In a terminal, human output prints the URL and opens the browser unless you pass `--no-open`. `-q`, `--json`, `--no-input`, and non-terminal runs never launch a browser; `-q` prints the bare URL and `--json` returns the exposure object.
+`kibo open [workspace] [port]` picks an available workspace. A workspace you name must be available too: otherwise the command fails with `invalid_state` and a hint to run `kibo ws start`, before it lists, reuses, or creates any exposure. When the port is omitted and the workspace has active exposures, it offers them (sorted by port) plus `Other port…`. Otherwise it asks for a port, defaulting to `8080`. A single integer argument is the port. It reuses an active exposure for the port or creates one if needed. `--ttl` sets the lifetime of a new exposure and prints a warning when an existing exposure is reused. In a terminal, human output prints the URL and opens the browser unless you pass `--no-open`. `-q`, `--json`, `--no-input`, and non-terminal runs never launch a browser; `-q` prints the bare URL and `--json` returns the exposure object.
 
 ## Open the browser desktop
 

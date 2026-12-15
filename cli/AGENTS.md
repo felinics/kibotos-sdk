@@ -42,7 +42,7 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
   same-zone, available, unbound volumes, volume delete uses unattached volumes,
   lifecycle commands use the states the API accepts, and network egress and
   resolver pickers use the workspace zone (an explicit one from another zone
-  returns `zone_mismatch`). Give an empty picker a clear message.
+  returns `zone_mismatch`). Give an empty picker a clear message. The create/start suggestions on an empty picker are opt-in per command through `withStartHint`; use them only where an available workspace is needed, never for stop, restart, or delete. A default local download path that already exists needs `confirmDefaultOverwrite` (terminal question, or exit 2 without `--yes`); an explicit destination overwrites.
 - Take a port as a positional argument, never a flag: `open`, `tunnel`, and
   `exposure create` use `[workspace] [port]`, and `exposure get` and `revoke` use
   `[workspace] [exposure_id|port]`. When a command takes `[workspace] [port]` and
@@ -51,7 +51,7 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
   `get` or `revoke` matches only the active, unexpired exposure on that port.
 - Open a browser automatically only when `shouldOpenBrowser` allows it: the
   terminal is interactive (`a.isInteractive()`), the output is for humans (not
-  `--json` or `-q`), `--no-open` was not passed, and the target is available.
+  `--json` or `-q`), `--no-open` was not passed, and the target is available. `open` checks the workspace state (a named one too) before it touches exposures, as `tunnel` does; `ws create` opens the desktop only with `--desktop`.
   The opt-out flag is `--no-open`; do not add an `--open` flag. Print the URL
   either way.
 - The mount path flag is `--mount` everywhere. Do not add `--mount-path` or a
@@ -68,7 +68,7 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
 
 ## Auto-orchestration & state transitions
 
-- For resize and volume changes on a running workspace, ask one confirmation that names the stop, change, and start. Route the sequence through `withStoppedWorkspace`, and wrap mid-sequence failures with `transitionFailure`. With consent, stop, wait for `stopped`, apply the change, start, and wait for `available`. Pack changes on a running workspace ask before saving the new list and restarting. Opening a shell, `exec -it`, or desktop on a stopped workspace asks one `[Y/n]` question before starting it (`resolveSessionWorkspace`), and `--start` skips the question. `--start` on `exec` requires `-it` and is a usage error otherwise. A starting or creating workspace is waited on without a question, and a stopping one is an `invalid_state` error; a stop-then-start restart goes through `restartWorkspaceAndWait`. Restarting a stopped or failed workspace starts it without a stop.
+- For resize and volume changes on a running workspace, ask one confirmation that names the stop, change, and start. Route the sequence through `withStoppedWorkspace`, and wrap mid-sequence failures with `transitionFailure`. With consent, stop, wait for `stopped`, apply the change, start, and wait for `available`. Pack changes on a running workspace ask before saving the new list and restarting. Opening a shell or `exec -it` on a stopped or failed workspace asks one `[Y/n]` question before starting it (`resolveSessionWorkspace`, with `sessionKind` supplying the command's own wording), and `--start` skips the question. Desktop shares `pickSessionWorkspace` and `awaitSessionWorkspace` but runs its own flow: in a terminal it asks the same question, but non-interactively without `--start` it warns on stderr (also under `-q` and `--json`) and exits 0 instead of returning `invalid_state`, because the URL is still useful. `--start` on `exec` requires `-it` and is a usage error otherwise. A starting or creating workspace is waited on without a question, and a stopping one is an `invalid_state` error; a stop-then-start restart goes through `restartWorkspaceAndWait`. Restarting a stopped or failed workspace starts it without a stop.
 - The transition question defaults to `[Y/n]`. A change that also clears data (detaching the last volume or clearing Packs) defaults to No, and that one question covers the clear and the restart. Switching a workspace to `deny_all` has no restart; it uses its own default-No `confirmDestructive` question about the dropped rules. Ask at most one question. Declining returns `prompt.ErrCancelled` before any mutation.
 - `--yes` answers destructive confirmations only (delete, revoke, clear, force-stop). It never answers a transition question and never starts or restarts a workspace on its own. Only `--restart --yes` skips the clearing question.
 - Finish every check before the first question or stop. This includes volume zone, volume state, mount path, and no-op detection (`checkVolumeEligibility` and similar). A change that equals the current state prints a notice and returns without a transition.

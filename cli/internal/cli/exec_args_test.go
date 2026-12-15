@@ -1,6 +1,9 @@
 package cli
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestExecArgumentErrors(t *testing.T) {
 	for _, tc := range []struct {
@@ -79,5 +82,16 @@ func TestExecStdinTerminalNotice(t *testing.T) {
 	)
 	_, stderr := guidedResult(t, h, "payload", ExitOK, "exec", "wks_test", "--stdin", "-", "--", "cat")
 	requireText(t, stderr, notice)
+}
 
+func TestExecStdinNoticeComesAfterPrompts(t *testing.T) {
+	const notice = "Reading stdin from the terminal; press Ctrl-D to finish."
+	h := wave3Harness(t,
+		expectedRequest{"POST", wave3Workspace + "/exec", `{"argv":["/bin/sh","-c","cat"],"stdin":"payload"}`, `{"exit_code":0,"stdout":"payload"}`},
+	)
+	_, stderr := guidedResult(t, h, "cat\npayload", ExitOK, "exec", "wks_test", "--stdin", "-", "--")
+	before, _, found := strings.Cut(stderr, notice)
+	if !found || !strings.Contains(before, "Command:") {
+		t.Fatalf("notice must follow the Command prompt: %q", stderr)
+	}
 }

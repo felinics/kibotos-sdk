@@ -53,11 +53,11 @@ type restartOptions struct {
 func (a *App) restartWorkspaceAndWait(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, opts restartOptions) (*kibotos.Workspace, error) {
 	stopped, err := a.stopWorkspaceAndWait(ctx, client, ws, opts.Force, opts.Timeout)
 	if err != nil {
-		return nil, a.transitionFailure(ctx, client, err, ws, "stop", opts.Applied)
+		return nil, a.transitionFailureFor(ctx, client, err, ws, "stop", opts.Applied, true)
 	}
 	started, err := a.startWorkspace(ctx, client, stopped, opts.Params, opts.Wait, opts.Timeout)
 	if err != nil {
-		return nil, a.transitionFailure(ctx, client, err, ws, "start", opts.Applied)
+		return nil, a.transitionFailureFor(ctx, client, err, ws, "start", opts.Applied, true)
 	}
 	return started, nil
 }
@@ -142,6 +142,13 @@ func (a *App) confirmTransition(message string, destructive bool) error {
 // current status and the command that recovers. phase is stop, apply or start;
 // applied reports whether the change is already saved.
 func (a *App) transitionFailure(ctx context.Context, client *kibotos.Client, err error, ws *kibotos.Workspace, phase string, applied bool) error {
+	return a.transitionFailureFor(ctx, client, err, ws, phase, applied, false)
+}
+
+// transitionFailureFor is transitionFailure for a caller that may itself be
+// the recovery. When rerunStarts is true (ws restart), rerunning the command
+// on a stopped workspace starts it, so the hint does not say it stays stopped.
+func (a *App) transitionFailureFor(ctx context.Context, client *kibotos.Client, err error, ws *kibotos.Workspace, phase string, applied, rerunStarts bool) error {
 	// A cancelled context must not stop the status lookup.
 	lookup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -161,6 +168,8 @@ func (a *App) transitionFailure(ctx context.Context, client *kibotos.Client, err
 		hint = fmt.Sprintf("The Pack changes were saved and take effect on the next start. Workspace %s %s. Restart it with `kibo ws restart %s`.", ws.ID, state, ws.ID)
 	case phase == "stop" && errors.Is(err, context.Canceled):
 		hint = fmt.Sprintf("No changes were applied. Workspace %s %s. If it stopped, start it again with `kibo ws start %s`.", ws.ID, state, ws.ID)
+	case phase == "stop" && status == string(kibotos.WorkspaceStatusStopped) && rerunStarts:
+		hint = fmt.Sprintf("No changes were applied. Workspace %s is stopped. Start it with `kibo ws start %s`.", ws.ID, ws.ID)
 	case phase == "stop" && status == string(kibotos.WorkspaceStatusStopped):
 		hint = fmt.Sprintf("No changes were applied. Workspace %s is stopped. Rerunning the command leaves it stopped, so start it with `kibo ws start %s` afterwards.", ws.ID, ws.ID)
 	case phase == "stop":

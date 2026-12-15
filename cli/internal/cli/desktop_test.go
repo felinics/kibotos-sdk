@@ -429,3 +429,41 @@ func TestDesktopNameResolution(t *testing.T) {
 		t.Fatalf("folded name URL = %q", stdout)
 	}
 }
+
+func TestDesktopWarningsSurviveQuietAndJSON(t *testing.T) {
+	const stoppedWithPack = `{"id":"wks_test","name":"dev","status":"stopped"` + desktopBinding
+	stopped := []expectedRequest{{"GET", wave3Workspace, "", stoppedWithPack}}
+	pending := []expectedRequest{
+		{"GET", wave3Workspace, "", availableWorkspace},
+		{"GET", "/v1/packs?zone=global-1", "", desktopCatalog},
+		{"PUT", wave3Workspace + "/packs", `{"packs":["kibotos-desktop-env"]}`, desktopReady},
+	}
+	for _, tc := range []struct {
+		name     string
+		requests []expectedRequest
+		flag     string
+		warning  string
+	}{
+		{"stopped quiet", stopped, "-q", "Workspace wks_test is stopped; run `kibo desktop wks_test --start` to start it."},
+		{"stopped json", stopped, "--json", "Workspace wks_test is stopped; run `kibo desktop wks_test --start` to start it."},
+		{"restart required quiet", pending, "-q", "Desktop Pack attached; restart the workspace (wks_test) for it to take effect."},
+		{"restart required json", pending, "--json", "Desktop Pack attached; restart the workspace (wks_test) for it to take effect."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := wave3Harness(t, tc.requests...)
+			code, stdout, stderr := h.run("desktop", "wks_test", "--no-input", tc.flag)
+			if code != ExitOK {
+				t.Fatalf("exit = %d, stderr = %q", code, stderr)
+			}
+			requireText(t, stderr, tc.warning)
+			rejectText(t, stdout, "Warning", "stopped;", "restart the workspace")
+			if tc.flag == "-q" {
+				if stdout != desktopTestURL+"\n" {
+					t.Fatalf("stdout = %q", stdout)
+				}
+			} else if !json.Valid([]byte(stdout)) {
+				t.Fatalf("stdout is not JSON: %q", stdout)
+			}
+		})
+	}
+}

@@ -103,7 +103,7 @@ func (a *App) copyWorkspace(ctx context.Context, ref string, lone bool) (*kiboto
 		}
 		return nil, "", usageErrorWithHint(copyWorkspaceHint, "cp needs a workspace name before the colon")
 	}
-	client, id, _, err := a.resolveCommandWorkspace(ctx, ref, nil, "no workspaces found", "Select a workspace:")
+	client, id, _, err := a.resolveCommandWorkspace(withStartHint(ctx), ref, isAvailableWorkspace, "no available workspaces found", "Select an available workspace:")
 	return client, id, err
 }
 

@@ -151,10 +151,10 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | --- | --- |
 | `kibo exec` / `kibo exec -- uname -a` / `kibo exec -it` | Pick an available workspace. Enter a shell command when no argv or PTY is requested. The command goes after `--`; extra arguments without it exit 2 with a hint. `-it` opens a login shell and accepts `--start` (only with `-it`) and `--wait-timeout` |
 | `kibo files ls` / `stat` / `get` / `put` / `mkdir` / `mv` / `rm` | Pick an available workspace. Supply only missing required paths. `ls` defaults to `.`, `put` defaults the remote path to `./<file name>`, `get` defaults to stdout (when the remote path was prompted, it also asks for a local file, default `./<file name>`), and `rm` confirms deletion |
-| `kibo cp` | Without arguments, asks "What do you want to copy?". A lone local path uploads to `./<file name>`; a lone `workspace:/path` downloads to `./<file name>`. One file only: directories and uploads over 1 GiB are rejected before authentication |
-| `kibo shell` | Pick an available, starting, or stopped workspace and open a login shell. Starting a stopped workspace requires one `[Y/n]` answer or `--start` (`--yes` does not answer it) |
-| `kibo open` | Pick an available workspace, then pick one of its active exposures or `Other port…`, or enter a port (default `8080`). Reuses an active exposure for the port and opens its HTTPS URL in your browser unless you pass `--no-open` |
-| `kibo tunnel` | Pick an available workspace and enter a guest TCP port. Enter accepts `8080`. Listens on `127.0.0.1:<port>`, or a free port with a notice when it is busy |
+| `kibo cp` | Without arguments, asks "What do you want to copy?". A lone local path uploads to `./<file name>`; a lone `workspace:/path` downloads to `./<file name>`, asking before it replaces an existing file (automation needs `--yes` or an explicit destination). One file only: directories and uploads over 1 GiB are rejected before authentication |
+| `kibo shell` | Pick an available, starting, or stopped workspace and open a login shell. Starting a stopped or failed workspace requires one `[Y/n]` answer or `--start` (`--yes` does not answer it) |
+| `kibo open` | Pick an available workspace (a named one must be available too), then pick one of its active exposures or `Other port…`, or enter a port (default `8080`). Reuses an active exposure for the port and opens its HTTPS URL in your browser unless you pass `--no-open` |
+| `kibo tunnel` | Pick an available workspace and enter a guest TCP port. Enter accepts `8080`. Listens on `127.0.0.1:<port>`, or a free port with a notice when it is busy or cannot be bound |
 | `kibo desktop` | Pick a workspace and confirm a start or a restart if needed to activate the Desktop Pack |
 | `kibo template register` / `revision register` | Enter the missing image registration inputs. Revision registration can pick an organization template |
 | `kibo pack get` | Pick a Pack by ID |

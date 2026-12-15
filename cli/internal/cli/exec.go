@@ -111,10 +111,14 @@ func (a *App) newExecCmd() *cobra.Command {
 			// A workspace name can still need a picker for ambiguous matches.
 			deferStdin := hasStdin && prompting && stdin == "-" &&
 				(len(req.Argv) == 0 || !strings.HasPrefix(strings.TrimSpace(ref), "wks_"))
-			if hasStdin && stdin == "-" && a.stdinIsTerminal() {
-				a.printer().Statusf("Reading stdin from the terminal; press Ctrl-D to finish.")
+			// Print the notice right before stdin is read, after any picker or prompt.
+			readingNotice := func() {
+				if hasStdin && stdin == "-" && a.stdinIsTerminal() {
+					a.printer().Statusf("Reading stdin from the terminal; press Ctrl-D to finish.")
+				}
 			}
 			if hasStdin && !deferStdin {
+				readingNotice()
 				if err := setExecStdin(&req, stdin, a.stdin); err != nil {
 					return err
 				}
@@ -126,7 +130,7 @@ func (a *App) newExecCmd() *cobra.Command {
 				if client, _, err = a.requireClient(); err != nil {
 					return err
 				}
-				id, _, err = a.resolveSessionWorkspace(ctx, client, ref, start, timeout)
+				id, _, err = a.resolveSessionWorkspace(ctx, client, ref, start, timeout, execTerminalSession)
 			} else {
 				client, id, err = a.resolveAvailableWorkspace(ctx, ref)
 			}
@@ -142,6 +146,7 @@ func (a *App) newExecCmd() *cobra.Command {
 				req.Argv = []string{"/bin/sh", "-c", command}
 			}
 			if deferStdin {
+				readingNotice()
 				if err := setExecStdin(&req, stdin, a.remainingStdin()); err != nil {
 					return err
 				}

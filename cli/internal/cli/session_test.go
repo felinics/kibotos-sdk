@@ -22,6 +22,11 @@ const (
 // sessionCall runs resolveSessionWorkspace against a scripted terminal.
 func sessionCall(t *testing.T, h *testHarness, input string, interactive, yes bool, ref string, start bool) (string, *kibotos.Workspace, string, error) {
 	t.Helper()
+	return sessionCallKind(t, h, input, interactive, yes, ref, start, shellSession)
+}
+
+func sessionCallKind(t *testing.T, h *testHarness, input string, interactive, yes bool, ref string, start bool, kind sessionKind) (string, *kibotos.Workspace, string, error) {
+	t.Helper()
 	var stderr bytes.Buffer
 	app := newApp(Options{
 		Stdin: strings.NewReader(input), Stdout: &bytes.Buffer{}, Stderr: &stderr,
@@ -33,8 +38,73 @@ func sessionCall(t *testing.T, h *testHarness, input string, interactive, yes bo
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, ws, err := app.resolveSessionWorkspace(context.Background(), client, ref, start, 60e9)
+	id, ws, err := app.resolveSessionWorkspace(context.Background(), client, ref, start, 60e9, kind)
 	return id, ws, stderr.String(), err
+}
+
+func TestResolveSessionWorkspaceStates(t *testing.T) {
+	const sessionFailed = `{"id":"wks_test","name":"dev","status":"failed","zone":"global-1"}`
+	startRequests := func(first string) []expectedRequest {
+		return []expectedRequest{
+			{"GET", wave3Workspace, "", first},
+			{"POST", wave3Workspace + "/start", "", sessionStarting},
+			{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", availableWorkspace},
+		}
+	}
+	t.Run("exec -it speaks about a terminal", func(t *testing.T) {
+		h := wave3Harness(t, startRequests(sessionStopped)...)
+		_, _, stderr, err := sessionCallKind(t, h, "\n", true, false, "wks_test", false, execTerminalSession)
+		if err != nil || strings.Count(stderr, "Workspace dev (wks_test) is stopped. Start it and open a terminal? [Y/n]") != 1 {
+			t.Fatalf("err = %v, stderr = %q", err, stderr)
+		}
+		rejectText(t, stderr, "open shell")
+	})
+	t.Run("exec -it stopping hint names exec", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", sessionStopping})
+		_, _, _, err := sessionCallKind(t, h, "", true, false, "wks_test", false, execTerminalSession)
+		var cliErr *CLIError
+		if !errors.As(err, &cliErr) || cliErr.Hint != "Wait for it to stop, then run `kibo exec <workspace> -it --start`." {
+			t.Fatalf("err = %#v", err)
+		}
+	})
+	t.Run("exec -it picker title", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", workspaceListPath, "", availableWorkspaceList})
+		_, _, stderr, err := sessionCallKind(t, h, "\n", true, false, "", false, execTerminalSession)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireText(t, stderr, "Select a workspace for the terminal:")
+	})
+	t.Run("non-interactive stopped error names the workspace", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", sessionStopped})
+		_, _, _, err := sessionCall(t, h, "", false, false, "wks_test", false)
+		var cliErr *CLIError
+		if !errors.As(err, &cliErr) || cliErr.Code != "invalid_state" || cliErr.Message != "workspace dev (wks_test) is stopped" ||
+			cliErr.Hint != "Pass --start to start the workspace and open a terminal." {
+			t.Fatalf("err = %#v", err)
+		}
+	})
+	t.Run("failed workspace asks like a stopped one", func(t *testing.T) {
+		h := wave3Harness(t, startRequests(sessionFailed)...)
+		_, _, stderr, err := sessionCall(t, h, "\n", true, false, "wks_test", false)
+		if err != nil || strings.Count(stderr, "Workspace dev (wks_test) is failed. Start it and open shell? [Y/n]") != 1 {
+			t.Fatalf("err = %v, stderr = %q", err, stderr)
+		}
+	})
+	t.Run("failed workspace honors --start", func(t *testing.T) {
+		h := wave3Harness(t, startRequests(sessionFailed)...)
+		if _, _, _, err := sessionCall(t, h, "", false, false, "wks_test", true); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("failed workspace non-interactive points at --start", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", sessionFailed})
+		_, _, _, err := sessionCall(t, h, "", false, false, "wks_test", false)
+		var cliErr *CLIError
+		if !errors.As(err, &cliErr) || cliErr.Code != "invalid_state" || cliErr.Message != "workspace dev (wks_test) is failed" || cliErr.Hint == "" {
+			t.Fatalf("err = %#v", err)
+		}
+	})
 }
 
 func TestResolveSessionWorkspace(t *testing.T) {
@@ -225,6 +295,11 @@ func TestWorkspaceRestartTransitionFailure(t *testing.T) {
 	if d.Transition == nil || d.Transition.Phase != "stop" || d.Code != "invalid_state" {
 		t.Errorf("detail = %+v", d)
 	}
+	// Rerunning ws restart on a stopped workspace starts it.
+	rejectText(t, d.Hint, "Rerunning the command leaves it stopped")
+	if want := "No changes were applied. Workspace wks_test is stopped. Start it with `kibo ws start wks_test`."; d.Hint != want {
+		t.Errorf("hint = %q, want %q", d.Hint, want)
+	}
 }
 
 func TestWorkspaceRestartStartFailure(t *testing.T) {
@@ -249,12 +324,26 @@ func TestWorkspaceRestartStartFailure(t *testing.T) {
 	rejectText(t, d.Hint, "change was applied")
 }
 
-func TestWorkspaceCreateNoOpenWithoutDesktop(t *testing.T) {
+func TestWorkspaceCreateNoOpenFlag(t *testing.T) {
 	h := wave3Harness(t,
 		expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"}}`, `{"id":"wks_test","status":"creating"}`},
 		expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", availableWorkspace},
 	)
 	guidedResult(t, h, "", ExitOK, "ws", "create", "-t", "debian", "--no-open")
+	if len(h.openedURLs) != 0 {
+		t.Errorf("opened URLs = %v", h.openedURLs)
+	}
+}
+
+// A template that already provides a desktop is not the --desktop request, so
+// create prints the URL but never opens the browser on its own.
+func TestWorkspaceCreateDesktopCapableTemplateDoesNotOpenBrowser(t *testing.T) {
+	h := wave3Harness(t,
+		expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"}}`, `{"id":"wks_test","status":"creating"}`},
+		expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", desktopReady},
+	)
+	stdout, _ := guidedResult(t, h, "", ExitOK, "ws", "create", "-t", "debian")
+	requireText(t, stdout, "Desktop URL:")
 	if len(h.openedURLs) != 0 {
 		t.Errorf("opened URLs = %v", h.openedURLs)
 	}

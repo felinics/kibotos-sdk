@@ -134,7 +134,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			wsID, ws, err := a.pickSessionWorkspace(ctx, client, ref, "Select a workspace for desktop:")
+			wsID, ws, err := a.pickSessionWorkspace(ctx, client, ref, desktopSession.pickerTitle)
 			if err != nil {
 				return err
 			}
@@ -142,7 +142,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if ws, err = a.awaitSessionWorkspace(ctx, client, ws, "desktop", waitDur); err != nil {
+			if ws, err = a.awaitSessionWorkspace(ctx, client, ws, desktopSession, waitDur); err != nil {
 				return err
 			}
 
@@ -219,6 +219,13 @@ func (a *App) newDesktopCmd() *cobra.Command {
 			if a.shouldOpenBrowser(noOpen) && !restartRequired && ws.Status == kibotos.WorkspaceStatusAvailable {
 				a.launchBrowser(p, desktopURL, "desktop URL")
 			}
+			// Warnings go to stderr, so they stay visible under -q and --json.
+			if restartRequired {
+				p.Warnf("Desktop Pack attached; restart the workspace (%s) for it to take effect.", wsID)
+			}
+			if ws.Status == kibotos.WorkspaceStatusStopped {
+				p.Warnf("Workspace %s is stopped; run `kibo desktop %s --start` to start it.", wsID, wsID)
+			}
 			if p.IsJSON() {
 				return p.JSON(desktopResult{
 					WorkspaceID:     wsID,
@@ -231,12 +238,6 @@ func (a *App) newDesktopCmd() *cobra.Command {
 			}
 			if p.IsQuiet() {
 				return p.ID(desktopURL)
-			}
-			if restartRequired {
-				p.Warnf("Desktop Pack attached; restart the workspace (%s) for it to take effect.", wsID)
-			}
-			if ws.Status == kibotos.WorkspaceStatusStopped {
-				p.Warnf("Workspace %s is stopped; run `kibo desktop %s --start` to start it.", wsID, wsID)
 			}
 			return p.Details([]output.KV{
 				{Key: "Workspace", Value: wsID},

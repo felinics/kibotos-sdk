@@ -52,7 +52,7 @@ func (a *App) newShellCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			id, _, err := a.resolveSessionWorkspace(cmd.Context(), client, ref, start, timeout)
+			id, _, err := a.resolveSessionWorkspace(cmd.Context(), client, ref, start, timeout, shellSession)
 			if err != nil {
 				return err
 			}
