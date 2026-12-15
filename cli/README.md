@@ -158,7 +158,7 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | `kibo desktop` | Pick a workspace and confirm a start or a restart if needed to activate the Desktop Pack |
 | `kibo template register` / `revision register` | Enter the missing image registration inputs. Revision registration can pick an organization template |
 | `kibo pack get` | Pick a Pack by ID |
-| `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address and optional name, or select WireGuard or Shadowsocks with protocol flags. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
+| `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address, a WireGuard `--wireguard-config` file, or an `ss://` URI; the protocol is inferred from the flags. Updates merge with the current configuration, so only secrets must be passed again. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo resolver create` / `get` / `update` / `delete` | Create with a protocol, upstream, and optional name. For other actions, pick the resolver. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo ws resize` | Pick a running, stopped, or failed workspace. Enter resource changes (units such as `4Gi`; a bare integer is MiB) or keep current values. An unchanged result prints a notice and applies nothing |
 | `kibo ws volume set` / `kibo ws volume attach` / `kibo ws volume detach` | Pick an eligible workspace. Clearing bindings asks for confirmation (default No). Attach offers same-zone available volumes and asks for a mount path when required |
@@ -224,6 +224,9 @@ kibo egress create --protocol wireguard --endpoint vpn.example.com:51820 \
   --tunnel-address 10.0.0.2 --udp-enabled --no-input --json
 kibo egress create --protocol shadowsocks --address proxy.example.com:443 \
   --method 2022-blake3-aes-256-gcm --password-env SS_PASSWORD --no-input --json
+kibo egress create --wireguard-config office.conf --no-input --json
+kibo egress create --shadowsocks-uri-env SS_URI --no-input --json
+kibo egress update egr_123 --password-env PROXY_PASSWORD --no-input --json
 kibo egress list --no-input --json
 kibo egress get egr_123 --no-input --json
 kibo egress update egr_123 --name proxy-east --no-input --json

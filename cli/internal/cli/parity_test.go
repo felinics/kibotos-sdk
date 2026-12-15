@@ -165,8 +165,8 @@ func TestWorkspacePackSelectorRequestsAndObservations(t *testing.T) {
 func TestEgressProtocols(t *testing.T) {
 	const wg = `"protocol":"wireguard","wireguard":{"endpoint":"wg.example:51820","private_key":"secret-fixture","peer_public_key":"peer","preshared_key":"secret-fixture","addresses":["10.0.0.2","fd00::2"],"mtu":1400},"udp_enabled":true,"icmp_enabled":true`
 	const ss = `"protocol":"shadowsocks","shadowsocks":{"address":"ss.example:443","method":"2022-blake3-aes-128-gcm","password":"secret-fixture"},"udp_enabled":true`
-	h := wave3Harness(t, expectedRequest{"POST", "/v1/egresses", "{" + wg + "}", wgPublicJSON}, expectedRequest{"PUT", "/v1/egresses/egr_wg", "{" + wg + `,"drain_seconds":0}`, wgPublicJSON},
-		expectedRequest{"POST", "/v1/egresses", "{" + ss + "}", ssPublicJSON}, expectedRequest{"PUT", "/v1/egresses/egr_ss", "{" + ss + `,"drain_seconds":60}`, ssPublicJSON},
+	h := wave3Harness(t, expectedRequest{"POST", "/v1/egresses", "{" + wg + "}", wgPublicJSON}, expectedRequest{"GET", "/v1/egresses/egr_wg", "", wgPublicJSON}, expectedRequest{"PUT", "/v1/egresses/egr_wg", "{" + wg + `,"drain_seconds":0}`, wgPublicJSON},
+		expectedRequest{"POST", "/v1/egresses", "{" + ss + "}", ssPublicJSON}, expectedRequest{"GET", "/v1/egresses/egr_ss", "", ssPublicJSON}, expectedRequest{"PUT", "/v1/egresses/egr_ss", "{" + ss + `,"drain_seconds":60}`, ssPublicJSON},
 		expectedRequest{"GET", "/v1/egresses", "", `{"data":[` + wgPublicJSON + "," + ssPublicJSON + `]}`},
 		expectedRequest{"GET", "/v1/egresses/egr_wg", "", wgPublicJSON}, expectedRequest{"GET", "/v1/egresses/egr_ss", "", ssPublicJSON})
 	h.env["TEST_SECRET"] = "secret-fixture"
@@ -225,6 +225,8 @@ func TestParityUsageBeforeAuth(t *testing.T) {
 		"egress create --protocol wireguard --private-key x --peer-public-key y", "egress create --protocol wireguard --private-key x --peer-public-key y --tunnel-address 10.0.0.2/32",
 		"egress create --protocol wireguard --private-key x --peer-public-key y --tunnel-address 10.0.0.2 --tunnel-address 10.0.0.3",
 		"egress create --protocol wireguard --private-key x --peer-public-key y --tunnel-address 10.0.0.2 --endpoint invalid",
+		"egress create --wireguard-config /nonexistent", "egress update egr_test --wireguard-config /nonexistent", "egress create --shadowsocks-uri ss://bad", "egress update egr_test --shadowsocks-uri ss://bad",
+		"egress create --tls=false --server-name x", "egress update egr_test --tls=false --server-name x", "egress create", "egress create --username bob",
 	} {
 		t.Run(command, func(t *testing.T) {
 			h := wave3Harness(t)

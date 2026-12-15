@@ -77,15 +77,18 @@ func (a *App) networkUpdateMode(cmd *cobra.Command, configFlags ...string) (repl
 	}
 }
 
-func (a *App) promptNetworkRename(kind, current, config string) (kibotos.NetworkResourceUpdate, error) {
+// promptNetworkRename asks for a new name. The bool is false when the answer
+// leaves the name as it is, which is not an error.
+func (a *App) promptNetworkRename(kind, current string) (kibotos.NetworkResourceUpdate, bool, error) {
 	name, err := a.prompter().Input("New "+kind+" name", current, validateOptionalResourceName)
 	if err != nil {
-		return kibotos.NetworkResourceUpdate{}, err
+		return kibotos.NetworkResourceUpdate{}, false, err
 	}
 	if name == "" || name == current {
-		return kibotos.NetworkResourceUpdate{}, usageError("no changes specified; pass --name, --clear-name, --label, --unset-label, or %s config flags", config)
+		a.printer().Statusf("No changes")
+		return kibotos.NetworkResourceUpdate{}, false, nil
 	}
-	return kibotos.NetworkResourceUpdate{Name: kibotos.Some(name)}, nil
+	return kibotos.NetworkResourceUpdate{Name: kibotos.Some(name)}, true, nil
 }
 
 func (a *App) newEgressCmd() *cobra.Command {
@@ -98,15 +101,24 @@ func (a *App) newEgressCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			config, prompted, err := a.egressConfig(cmd, createFlags, true)
+			config, resolved, prompted, err := a.egressConfig(cmd, createFlags)
 			if err != nil {
 				return err
 			}
 			name := createMeta.name
-			if prompted && !cmd.Flags().Changed("name") {
-				name, err = a.prompter().Input("Name (optional)", "", validateOptionalResourceName)
-				if err != nil {
-					return err
+			if !cmd.Flags().Changed("name") {
+				// A URI tag or config file name is only a suggestion.
+				suggestion := resolved.defaultName
+				if validateOptionalResourceName(suggestion) != nil {
+					suggestion = ""
+				}
+				if prompted {
+					name, err = a.prompter().Input("Name (optional)", suggestion, validateOptionalResourceName)
+					if err != nil {
+						return err
+					}
+				} else if resolved.ssURI != "" || resolved.ssURIEnv != "" {
+					name = suggestion
 				}
 			}
 			client, _, err := a.requireClient()
@@ -128,17 +140,32 @@ func (a *App) newEgressCmd() *cobra.Command {
 	update := &cobra.Command{Use: "update [id-or-name]", Short: "Update metadata or replace egress configuration", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, ref := cmd.Context(), firstArg(args)
-			replace, rename, err := a.networkUpdateMode(cmd, "protocol", "endpoint", "peer-public-key", "private-key", "private-key-env", "preshared-key", "preshared-key-env", "tunnel-address", "mtu", "icmp-enabled", "method", "address", "username", "password", "password-env", "tls", "server-name", "ca-cert", "udp-enabled", "drain-seconds")
+			replace, rename, err := a.networkUpdateMode(cmd, "protocol", "wireguard-config", "shadowsocks-uri", "shadowsocks-uri-env", "endpoint", "peer-public-key", "private-key", "private-key-env", "preshared-key", "preshared-key-env", "tunnel-address", "mtu", "icmp-enabled", "method", "address", "username", "password", "password-env", "tls", "server-name", "ca-cert", "udp-enabled", "drain-seconds")
 			if err != nil {
 				return err
 			}
 			var body kibotos.NetworkResourceUpdate
 			var replacement kibotos.ReplaceEgressRequest
+			var flags egressFlags
+			explicit := cmd.Flags().Changed("protocol")
 			if replace {
-				replacement, _, err = a.egressConfig(cmd, updateFlags, false)
+				// Everything that can be checked without the current egress is
+				// checked here, before authentication.
+				flags, err = updateFlags.resolve(cmd, a.envLookup)
 				if err != nil {
 					return err
 				}
+				var missing []string
+				replacement, missing, err = mergeEgressConfig(cmd, flags, nil, a.envLookup)
+				if err != nil {
+					return err
+				}
+				if explicit {
+					if err = a.fillMissingEgressSecrets(&replacement, missing, true); err != nil {
+						return err
+					}
+				}
+				a.warnIgnoredWireGuard(flags)
 			} else {
 				body, err = updateMeta.update(cmd)
 				if err != nil {
@@ -149,19 +176,37 @@ func (a *App) newEgressCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if rename {
+			if rename || replace {
 				if item == nil {
 					item, err = client.Egresses.Get(ctx, id)
 					if err != nil {
 						return err
 					}
 				}
-				body, err = a.promptNetworkRename("egress", item.Name, "egress")
-				if err != nil {
+			}
+			if rename {
+				var changed bool
+				body, changed, err = a.promptNetworkRename("egress", item.Name)
+				if err != nil || !changed {
 					return err
 				}
 			}
 			if replace {
+				if explicit {
+					flags.preserveDefaults(cmd, &replacement, item)
+				} else {
+					var missing []string
+					replacement, missing, err = mergeEgressConfig(cmd, flags, item, a.envLookup)
+					if err != nil {
+						return err
+					}
+					if err = a.fillMissingEgressSecrets(&replacement, missing, true); err != nil {
+						return err
+					}
+					if w := replacement.WireGuard; w != nil && w.PresharedKey == nil {
+						a.printer().Warnf("%s", egressPSKWarning)
+					}
+				}
 				item, err = client.Egresses.Replace(ctx, id, replacement)
 			} else {
 				item, err = client.Egresses.Update(ctx, id, body)
@@ -419,8 +464,9 @@ func (a *App) newResolverCmd() *cobra.Command {
 						return err
 					}
 				}
-				body, err = a.promptNetworkRename("resolver", item.Name, "DNS")
-				if err != nil {
+				var changed bool
+				body, changed, err = a.promptNetworkRename("resolver", item.Name)
+				if err != nil || !changed {
 					return err
 				}
 			}

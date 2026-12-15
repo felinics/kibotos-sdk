@@ -324,9 +324,9 @@ func TestWave3GuidedNetworkResources(t *testing.T) {
 		requests    []expectedRequest
 		prompts     []string
 	}{
-		{"egress create", "proxy:1080\nproxy\n", []string{"egress", "create"}, ExitOK,
+		{"egress create", "\nproxy:1080\nproxy\n", []string{"egress", "create"}, ExitOK,
 			[]expectedRequest{{"POST", "/v1/egresses", `{"name":"proxy","protocol":"socks5","udp_enabled":false,"socks5":{"address":"proxy:1080"}}`, egress}},
-			[]string{"SOCKS5 address (host:port):", "Name (optional):"}},
+			[]string{"Egress protocol:", "SOCKS5 address (host:port):", "Name (optional):"}},
 		{"egress explicit address", "", []string{"egress", "create", "--address", "proxy:1080"}, ExitOK,
 			[]expectedRequest{{"POST", "/v1/egresses", `{"protocol":"socks5","udp_enabled":false,"socks5":{"address":"proxy:1080"}}`, egress}}, nil},
 		{"egress get", "\n", []string{"egress", "get"}, ExitOK,
@@ -335,9 +335,9 @@ func TestWave3GuidedNetworkResources(t *testing.T) {
 		{"egress rename", "\nnew proxy\n", []string{"egress", "update"}, ExitOK,
 			[]expectedRequest{{"GET", "/v1/egresses", "", `{"data":[` + egress + `]}`}, {"PATCH", "/v1/egresses/egr_test", `{"name":"new proxy"}`, egress}},
 			[]string{"Select an egress:", "New egress name [proxy]:"}},
-		{"egress unchanged", "\n", []string{"egress", "update", "egr_test"}, ExitUsage,
+		{"egress unchanged", "\n", []string{"egress", "update", "egr_test"}, ExitOK,
 			[]expectedRequest{{"GET", "/v1/egresses/egr_test", "", egress}},
-			[]string{"New egress name [proxy]:", "no changes specified"}},
+			[]string{"New egress name [proxy]:", "No changes"}},
 		{"egress delete confirmed", "\ny\n", []string{"egress", "delete"}, ExitOK,
 			[]expectedRequest{{"GET", "/v1/egresses", "", `{"data":[` + egress + `]}`}, {"DELETE", "/v1/egresses/egr_test", "", ""}},
 			[]string{"Select an egress:", "Delete egress proxy (egr_test)? [y/N]:"}},
@@ -664,7 +664,7 @@ func TestWave3NonInteractiveMissingInputs(t *testing.T) {
 		{"tunnel", "8080"}, {"tunnel", "wks_test"},
 		{"pack", "get"},
 		{"egress", "create"}, {"egress", "get"}, {"egress", "update", "egr_test"}, {"egress", "update", "--name", "new"},
-		{"egress", "update", "egr_test", "--tls"}, {"egress", "delete"},
+		{"egress", "delete"},
 		{"resolver", "create"}, {"resolver", "create", "--protocol", "https"}, {"resolver", "create", "--protocol", "tls"},
 		{"resolver", "get"}, {"resolver", "update", "rsv_test"}, {"resolver", "update", "--name", "new"}, {"resolver", "delete"},
 		{"ws", "get"}, {"ws", "update"}, {"ws", "update", "--name", "new"}, {"ws", "delete"},

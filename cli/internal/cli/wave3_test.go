@@ -266,6 +266,7 @@ func TestWave3CLICatalog(t *testing.T) {
 		expectedRequest{"GET", "/v1/egresses/egr_test", "", egress},
 		expectedRequest{"POST", "/v1/egresses", `{"name":"proxy","protocol":"socks5","udp_enabled":true,"socks5":{"address":"proxy:1080","password":"fixture","tls":{}}}`, egress},
 		expectedRequest{"PATCH", "/v1/egresses/egr_test", `{"name":null,"labels":{"tier":"test"}}`, egress},
+		expectedRequest{"GET", "/v1/egresses/egr_test", "", egress},
 		expectedRequest{"PUT", "/v1/egresses/egr_test", `{"protocol":"socks5","udp_enabled":false,"socks5":{"address":"other:1080"},"drain_seconds":0}`, egress},
 		expectedRequest{"DELETE", "/v1/egresses/egr_test", "", ""},
 		expectedRequest{"GET", "/v1/resolvers", "", `{"data":[` + resolver + `]}`},
