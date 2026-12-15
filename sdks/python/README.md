@@ -155,8 +155,25 @@ All exceptions inherit from `KibotosError`:
   - `ConflictError` (409)
     - `UnexpectedStatusError` (409 `unexpected_status`)
   - `RateLimitError` (429, includes `retry_after`)
-  - `WaitTimeoutError` (408 `wait_timeout`)
+  - `WaitTimeoutError` (408 `wait_timeout`; adds `resource_kind`, `resource_id`, `target_statuses`, `last_status`, `timeout`, and `resource`)
 - `APIConnectionError` (network/transport failures)
+
+Predicate helpers (`is_not_found`, `is_wait_timeout`, `is_retryable`, `is_resource_in_use`, ...) and `has_error_code(err, *codes)` accept any exception and follow its `__cause__` chain. When a wait ends because a resource failed, `resource_from_error(err)` returns its `ResourceSnapshot` (`kind`, `id`, `status`, `zone`, `failure`):
+
+```python
+from kibotos import Kibotos, is_wait_timeout, resource_from_error
+
+with Kibotos() as client:
+    try:
+        client.workspaces.wait("wks_01j9...", status="available", timeout=300)
+    except Exception as err:
+        if is_wait_timeout(err):
+            print("Still working; wait again.")
+        elif (res := resource_from_error(err)) is not None and res.failure is not None:
+            print(res.failure.code, res.failure.retryable)
+```
+
+See [Errors & Retries](./docs/errors-and-retries.mdx) for the full helper list.
 
 ## Documentation
 

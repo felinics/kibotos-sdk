@@ -157,12 +157,86 @@ In `--json` mode, errors are written to `stderr` using a consistent JSON envelop
 }
 ```
 
+An error that concerns a specific resource also carries a `resource` object. A usage error carries `usage`. A failed wait or workspace creation for a failed workspace looks like this:
+
+```json
+{
+  "error": {
+    "code": "unexpected_status",
+    "message": "Workspace wks_01j9... failed: The zone has insufficient resources for this operation.",
+    "exit_code": 1,
+    "status": 409,
+    "request_id": "req_01j9...",
+    "retryable": false,
+    "hint": "Zone global-1 is out of capacity. Retry with `kibo ws start wks_01j9...` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_01j9...`.",
+    "resource": {
+      "kind": "workspace",
+      "id": "wks_01j9...",
+      "status": "failed",
+      "zone": "global-1",
+      "failure": {
+        "code": "resource_exhausted",
+        "message": "The zone has insufficient resources for this operation.",
+        "retryable": true
+      }
+    }
+  }
+}
+```
+
+| Field | Present | Meaning |
+| --- | --- | --- |
+| `code`, `message`, `exit_code` | Always | Stable error code, summary, and process exit code. |
+| `status`, `request_id`, `retryable` | When the API returned them | HTTP status, request ID to quote to support, and whether a retry may succeed. |
+| `hint` | When a next step is known | The suggested next command. Existing fields never change meaning. |
+| `usage` | Usage errors (`invalid_usage`) | The usage line of the command, such as `kibo workspace get [id-or-name] [flags]`. |
+| `resource` | Failed waits and `wait_timeout` | `kind`, `id`, `status`, `zone`, and `failure` of the resource the error refers to. |
+| `transition` | Failed stop-apply-start sequences | `phase` (`stop`, `apply`, or `start`) and `changes_applied`. |
+| `details` | When the error has extra context | Structured context such as `missing_flags`, `candidates`, or `suggestions`. |
+
+### Human error output
+
+Without `--json`, the same information is written to `stderr` on up to five labelled lines. `Details:` lists scalar values only and never raw JSON. `Usage:` appears only for usage errors:
+
+```text
+Error: Workspace wks_… failed: The zone has insufficient resources for this operation.
+Details: status=failed; failure=resource_exhausted (retryable); zone=global-1; template=kibotos-minimal; 4 vCPU / 4096 MiB
+Request ID: req_…
+Hint: Zone global-1 is out of capacity. Retry with `kibo ws start wks_…` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_…`.
+```
+
+A wait that runs out of time reports the last status it saw and how to keep waiting:
+
+```text
+Error: Timed out after 5m waiting for workspace wks_… to reach available (last status: starting).
+Hint: Kibotos is still working on it. Keep waiting with `kibo workspace wait wks_… --status available --wait-timeout 10m`, or re-run with a longer `--wait-timeout`.
+```
+
+An unknown subcommand exits with code 2 and suggests the closest match, for example ``Did you mean `kibo workspace list`?``. In JSON mode the candidates are in `error.details.suggestions`.
+
+### Error hints
+
+| Code | Hint |
+| --- | --- |
+| `unexpected_status` (failed resource, retryable failure) | Retry with `kibo ws start <id>`, or delete it. For `resource_exhausted` and `capacity_unavailable` failures the hint names the zone and suggests `--zone`. |
+| `unexpected_status` (failed resource, permanent failure) | Inspect it with `kibo ws get <id>`, or delete it with `kibo ws delete <id>`. Volumes use `kibo volume get` and `kibo volume delete`. |
+| `wait_timeout` | Keep waiting with `kibo <workspace\|volume> wait <id> --status <statuses> --wait-timeout <longer>`, or check progress with `get` for deletes and network changes. |
+| `cancelled` | The change continues in Kibotos. Check it with `kibo <kind> get <id>`. |
+| `request_timeout` | Check your network connection and retry. |
+| `invalid_state` | Re-run with `--restart` or `--start` when the command supports it, otherwise check the resource with `get`. |
+| `operation_in_progress` | Wait for the running change with `kibo workspace wait` or `kibo volume wait`, then retry. |
+| `resource_in_use` | Remove the network policy reference first (`kibo workspace network <workspace>`). |
+| `resource_exhausted` | Retryable: capacity is short, retry later or use another zone. Not retryable: request fewer resources or delete unused workspaces and volumes. |
+| `rate_limited` | Wait a few seconds and avoid running many `kibo` commands in parallel. |
+| `unauthenticated` | Run `kibo login` or set `KIBOTOS_API_KEY`. The hint names the source of a rejected key. |
+| `*_not_found` | Run the matching list command, such as `kibo workspace list`. |
+
 ## Exit Codes
 
 | Exit Code | Meaning | Recommended Handling |
 | --- | --- | --- |
 | `0` | Success | Parse `stdout` output. |
-| `1` | API or runtime error | Inspect `stderr` (`error.code`, `error.retryable`, `error.request_id`). Retry briefly if `retryable` is `true`. |
+| `1` | API or runtime error, including `wait_timeout` and `cancelled` | Inspect `stderr` (`error.code`, `error.retryable`, `error.request_id`). Retry briefly if `retryable` is `true`. After `wait_timeout`, keep waiting with the command in `error.hint`. |
 | `2` | Usage, argument, or flag validation error | Fix command flags or arguments before retrying. |
 | `3` | Unauthenticated (no credentials or HTTP `401`) | Run `kibo login` or configure `KIBOTOS_API_KEY`. |
 

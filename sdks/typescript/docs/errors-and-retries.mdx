@@ -50,6 +50,76 @@ KibotosError
 | `unexpected_status` | `UnexpectedStatusError` | `wait()` observed a status outside the requested targets. |
 | `wait_timeout` | `WaitTimeoutError` | `wait()` ran out of time. |
 
+### Error Predicate Helpers
+
+Every helper accepts `unknown` and looks through the `cause` chain, so it works on wrapped errors:
+
+| Helper | Matches |
+| --- | --- |
+| `isNotFound(err)` | HTTP `404` or a `*_not_found` code such as `workspace_not_found`. |
+| `isUnauthenticated(err)` | HTTP `401` or code `unauthenticated`. |
+| `isPermissionDenied(err)` | HTTP `403` or code `permission_denied`. |
+| `isRateLimited(err)` | HTTP `429` or code `rate_limited`. |
+| `isWaitTimeout(err)` | A `WaitTimeoutError`, HTTP `408`, or code `wait_timeout`. |
+| `isUnexpectedStatus(err)` | Code `unexpected_status`. |
+| `isRetryable(err)` | The API marked the error `retryable`. |
+| `isConflict(err)` | HTTP `409`. |
+| `isStorageFull(err)` | HTTP `507` or code `storage_full`. |
+| `isCapabilityUnavailable(err)` | HTTP `501` or code `capability_unavailable`. |
+| `isTemplateUnavailable(err)` / `isPackUnavailable(err)` | Template or Pack selection conflicts. |
+| `isResourceInUse(err)` / `isInvalidState(err)` / `isResourceExhausted(err)` / `isOperationInProgress(err)` / `isCapacityUnavailable(err)` | The matching error code. |
+| `hasErrorCode(err, ...codes)` | The API error code equals any of `codes`. Use it for codes without a dedicated helper. |
+
+### `WaitTimeoutError`
+
+`wait()` throws `WaitTimeoutError` (code `wait_timeout`, status `408`, `retryable: true`) when its time budget runs out. Besides the `KibotosAPIError` properties it exposes:
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `resourceKind` | `'workspace' \| 'volume' \| undefined` | The kind of resource being waited on. |
+| `resourceId` | `string \| undefined` | The resource ID. |
+| `targetStatuses` | `string[]` | The statuses `wait()` was waiting for. |
+| `lastStatus` | `string` | The last status the server reported, or `''`. |
+| `timeoutSeconds` | `number \| undefined` | The wait budget in seconds. |
+| `resource` | `ResourceSnapshot \| undefined` | The resource snapshot from `details`, when present. |
+
+```ts
+import { WaitTimeoutError } from '@kibotos/sdk';
+
+try {
+  await client.workspaces.wait('wks_01j9...', { status: 'available', timeoutSeconds: 120 });
+} catch (err) {
+  if (err instanceof WaitTimeoutError) {
+    console.error(
+      `${err.resourceKind} ${err.resourceId} is still ${err.lastStatus} after ${err.timeoutSeconds}s`,
+      'wanted:', err.targetStatuses,
+    );
+    // Keep waiting: the change continues on the server.
+  } else {
+    throw err;
+  }
+}
+```
+
+### Reading the Failed Resource (`resourceFromError`)
+
+When a wait ends because the resource can no longer reach the target status, the API returns `unexpected_status` with the resource in `details`. `resourceFromError(err)` returns it as a `ResourceSnapshot` (`kind`, `id`, `status`, `zone`, `failure`, plus the full `workspace` or `volume`), or `undefined` when the error carries none. `UnexpectedStatusError` and `WaitTimeoutError` also expose it as `err.resource`.
+
+```ts
+import { resourceFromError } from '@kibotos/sdk';
+
+try {
+  await client.workspaces.wait('wks_01j9...', { status: 'available', timeoutSeconds: 300 });
+} catch (err) {
+  const res = resourceFromError(err);
+  if (res?.failure) {
+    console.error(`${res.kind} ${res.id} failed in ${res.zone}: ${res.failure.message}`);
+    console.error(res.failure.retryable ? 'Retry later or use another zone.' : 'Delete it and recreate.');
+  }
+  throw err;
+}
+```
+
 ### Catching Specific Errors
 
 ```ts
@@ -164,7 +234,7 @@ Caller-initiated aborts propagate immediately without triggering retries.
 | Method | Default client timeout |
 | --- | --- |
 | Most methods | `timeoutMs` from the client options (`30000`). |
-| `wait` | Each long-poll chunk gets at least its window plus 15 seconds. |
+| `wait` | Each request asks the server to wait `ceil(remaining)` seconds, capped at `60`. The client-side limit for that request is the chunk (or the remaining budget, if smaller) plus `15` seconds. |
 | `exec` | `timeout_seconds` (or `30`) plus 15 seconds. |
 | `execStream`, `readFile`, `writeFile` | No deadline. Pass `timeoutMs` or `signal`. |
 

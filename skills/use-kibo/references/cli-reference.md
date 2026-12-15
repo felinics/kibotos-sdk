@@ -44,7 +44,7 @@ Credential & URL precedence (highest to lowest):
 | Exit Code | Meaning | Agent Action |
 | --- | --- | --- |
 | `0` | Success | Parse `stdout` JSON |
-| `1` | API or runtime error | Parse `stderr` JSON (`error.code`, `error.retryable`, `error.request_id`) |
+| `1` | API or runtime error, including `wait_timeout` and `cancelled` | Parse `stderr` JSON (`error.code`, `error.retryable`, `error.request_id`) |
 | `2` | Usage or validation error | Fix flags/arguments before re-running |
 | `3` | Unauthenticated / HTTP `401` | Guide user to run `kibo login` or configure `KIBOTOS_API_KEY` |
 
@@ -59,10 +59,33 @@ Credential & URL precedence (highest to lowest):
     "status": 409,
     "request_id": "req_...",
     "retryable": false,
-    "hint": "Optional remediation hint"
+    "hint": "Optional remediation hint",
+    "usage": "Usage errors only: kibo workspace get [id-or-name] [flags]",
+    "resource": {
+      "kind": "workspace",
+      "id": "wks_...",
+      "status": "failed",
+      "zone": "global-1",
+      "failure": { "code": "resource_exhausted", "message": "...", "retryable": true }
+    },
+    "transition": { "phase": "apply", "changes_applied": false }
   }
 }
 ```
+
+`hint`, `usage`, `resource`, `transition`, and `details` are optional and only present when they apply. `resource` appears on failed waits, failed creations, and `wait_timeout`. `transition` appears when an implicit stop, apply, and start sequence fails, and records the `phase` that failed (`stop`, `apply`, or `start`) and whether the change was applied. Without `--json`, `stderr` shows `Error:`, `Details:`, `Request ID:`, `Usage:` (usage errors only), and `Hint:` lines.
+
+### Error and hint reference
+
+| Code | When | Retryable | What to do |
+| --- | --- | --- | --- |
+| `wait_timeout` | A `--wait-timeout` window elapsed before the target status. `error.resource` has the last seen `status`. Exit `1`. | Yes | Run the command in `error.hint`: `kibo workspace wait <id> --status <statuses> --wait-timeout <longer>` (or `kibo volume wait`). For `delete` and network changes the hint is `kibo <kind> get <id>`. The change continues in Kibotos. |
+| `cancelled` | The command was interrupted (Ctrl-C) or its context cancelled. Exit `1`. | No | The change continues in Kibotos. Check it with `kibo <kind> get <id>`. |
+| `request_timeout` | A single request to Kibotos timed out (not a wait window). Exit `1`. | Yes | Check network connectivity and retry. |
+| `unexpected_status` | A waited-on resource entered `failed` (or `lost`). `error.resource.failure` has the cause. | Depends on `error.resource.failure.retryable` | Retryable: `kibo ws start <id>` later or recreate in another `--zone`. Not retryable: inspect with `get`, then delete. |
+| `resource_exhausted` | Retryable: the zone is out of capacity. | Yes | Retry later or choose another `--zone` (`kibo zone list`). |
+| `resource_exhausted` | Not retryable: the request exceeds a Kibotos resource limit. | No | Request fewer resources, or delete workspaces and volumes you no longer need. |
+| `resource_in_use` | A workspace network policy still references the resource. | No | Remove the reference first (`kibo workspace network <workspace>`), then retry. |
 
 ## Authentication & Profile Commands
 
@@ -194,7 +217,7 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 - Resize and volume commands ask once before stopping, applying the change, and starting a running workspace in a terminal. Pack mutations ask once before saving and restarting a running workspace. Declining cancels before mutation. In automation, pass `--restart` to opt in. `--wait-timeout` applies to each transition. Pack commands also accept `--no-wait` to skip the final wait for `available`.
 - `kibo workspace metrics [id-or-name] [--start <RFC3339>] [--end <RFC3339>]` reads host and guest time series. If both bounds are given, start must precede end. Only the workspace is prompted.
 - `kibo workspace wait [id-or-name] [-s|--status <s1,s2>] [--wait-timeout <dur>]` (default `--status`: `available`; default `--wait-timeout`: `5m`)
-  - `--status` accepts comma-separated values or repeated flags (default `--timeout`: `30s`).
+  - `--status` accepts comma-separated values or repeated flags. A wait that runs out of time fails with `wait_timeout` (exit `1`); re-run with a longer `--wait-timeout`.
 
 ### `kibo desktop [workspace]` (also `kibo ws desktop`)
 

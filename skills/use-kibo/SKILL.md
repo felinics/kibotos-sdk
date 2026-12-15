@@ -45,10 +45,13 @@ Follow these rules on every `kibo` invocation:
    - Pass `--no-wait` only when you intentionally want to trigger multiple operations in parallel and wait on them afterwards.
 3. **Check exit codes & `retryable` errors**:
    - `0` = success
-   - `1` = API or runtime error (parse stderr JSON for `error.code`, `error.retryable`, `error.request_id`)
+   - `1` = API or runtime error, including `wait_timeout` and `cancelled` (parse stderr JSON for `error.code`, `error.retryable`, `error.request_id`, and `error.hint`)
    - `2` = invalid usage, missing flag (`error.details.missing_flags`), ambiguous name (`error.details.candidates`), or flag validation error — inspect `error.hint` and fix the command rather than retrying
    - `3` = unauthenticated — prompt the user to run `kibo login` or set `KIBOTOS_API_KEY`
    - `exec` propagates the remote process status. Inspect its result or exit event before interpreting a nonzero status as a CLI error.
+   - When a wait fails because a resource entered `failed`, `error.resource` carries its `kind`, `id`, `status`, `zone`, and `failure` (`code`, `message`, `retryable`). Read `error.resource.failure.retryable` to choose between `kibo ws start <id>` (or another `--zone`) and deleting the resource. `error.hint` holds the suggested command.
+   - On `wait_timeout` (exit `1`, retryable) the change is still running in Kibotos. Do not recreate the resource. Run `kibo workspace wait <id> --status available --wait-timeout 10m` (or `kibo volume wait`), or use the exact command in `error.hint`. `ws wait` and `vol wait` default to `--status available` and `--wait-timeout 5m`.
+   - With `ws create -q`, the ID is printed as soon as the create request is accepted, so capture it before checking the exit code and clean up a failed workspace with `kibo ws delete`.
    - Retry safe requests after a short backoff when `error.retryable` is true. Check the outcome of execution or a file mutation before issuing it again.
 4. **Protect secrets**:
    - Never print raw `kb_...` API keys or read `~/.config/kibo/config.json` into logs or chat responses. `kibo whoami` and `kibo profile list` always mask keys (`kb_...xxxx`).

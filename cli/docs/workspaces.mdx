@@ -48,6 +48,25 @@ kibo workspace create \
 | `--no-wait` | No | `false` | Return immediately without waiting for completion. |
 | `--wait-timeout <dur>` | No | `5m` (`300s`) | Maximum duration to wait. |
 
+### When creation fails
+
+The workspace exists as soon as the create request is accepted. If it then enters `failed` while `kibo ws create` waits, the command exits with code 1 and explains why and what to do next:
+
+```text
+Error: Workspace wks_… failed: The zone has insufficient resources for this operation.
+Details: status=failed; failure=resource_exhausted (retryable); zone=global-1; template=kibotos-minimal; 4 vCPU / 4096 MiB
+Request ID: req_…
+Hint: Zone global-1 is out of capacity. Retry with `kibo ws start wks_…` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_…`.
+```
+
+A retryable failure suggests `kibo ws start <id>` or another zone. A failure that is not retryable suggests inspecting the workspace with `kibo ws get <id>` or deleting it. With `--json`, the same information is in `error.resource` and `error.hint`. With `-q`, the workspace ID is printed to `stdout` as soon as the create request is accepted, before the wait begins, so scripts can still clean up after a failure:
+
+```bash
+WS_ID=$(kibo ws create -t python-3.12 --no-input -q) || kibo ws delete "$WS_ID" -y --no-input
+```
+
+If the wait runs out of time instead, the error code is `wait_timeout` (exit 1, retryable) and the workspace keeps changing in Kibotos. Resume with `kibo ws wait <id> --wait-timeout 10m`.
+
 ## Remote desktop
 
 ```bash
@@ -207,7 +226,7 @@ kibo ws pack remove wks_123 node-22 --no-input --json
 
 ## Explicit Wait (`kibo workspace wait`)
 
-Block until a workspace reaches any of the given statuses (`--status` accepts comma-separated values or repeated flags and defaults to `available`; `--wait-timeout` defaults to `5m` and auto-chunks long waits). Add `failed` to `--status` to treat a failed workspace as a normal result instead of an error:
+Block until a workspace reaches any of the given statuses (`--status` accepts comma-separated values or repeated flags and defaults to `available`; `--wait-timeout` defaults to `5m` and auto-chunks long waits). Add `failed` to `--status` to treat a failed workspace as a normal result instead of an error (the command then prints a warning with the same next-step hint). If the window elapses first, the command exits 1 with `wait_timeout`, and the hint gives the command to keep waiting:
 
 ```bash
 kibo ws wait wks_01j9... --status available,failed --wait-timeout 3m --json
