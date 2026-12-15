@@ -83,7 +83,7 @@ func (a *App) newTunnelCmd(listenTCP func(context.Context, string, string) (net.
 			return serveTunnel(ctx, listener, func(ctx context.Context) (*kibotos.BinarySocket, error) {
 				return client.Workspaces.DialTunnel(ctx, id, target)
 			}, func(err error) {
-				_, detail := classifyError(err)
+				_, detail := classifyError(err, hintContext{})
 				if p.IsJSON() {
 					p.ErrorJSON(jsonErrorEnvelope{Error: detail})
 				} else {

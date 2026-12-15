@@ -251,7 +251,7 @@ func TestParityErrorHints(t *testing.T) {
 		{409, "template_unavailable", "The template or revision is unavailable in this zone; check available templates with `kibo template list`."},
 		{409, "pack_unavailable", "A selected Pack is unavailable in this zone; check available Packs with `kibo pack list`."},
 	} {
-		code, e := classifyError(&kibotos.APIError{Status: tc.status, Code: tc.code, RequestID: "req_example"})
+		code, e := classifyError(&kibotos.APIError{Status: tc.status, Code: tc.code, RequestID: "req_example"}, hintContext{})
 		if code != ExitError || e.Hint != tc.hint || e.RequestID != "req_example" || e.Status != tc.status {
 			t.Errorf("%s: %+v", tc.code, e)
 		}

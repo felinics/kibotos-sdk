@@ -76,11 +76,19 @@ type App struct {
 	flagOrg     string
 	flagAPIKey  string
 	flagAPIURL  string
+
+	// authSource records where the credential of the last requireClient call came from.
+	authSource string
+	// activeWait is set while a command waits for a resource, for error hints.
+	activeWait *waitTarget
 }
 
 // NewRootCommand builds the complete `kibo` cobra command tree.
 func NewRootCommand(opts Options) *cobra.Command {
-	app := newApp(opts)
+	return newRootCommand(newApp(opts))
+}
+
+func newRootCommand(app *App) *cobra.Command {
 	var version bool
 
 	root := &cobra.Command{
@@ -169,14 +177,15 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 		envLookup = os.Getenv
 	}
 
-	root := NewRootCommand(opts)
+	app := newApp(opts)
+	root := newRootCommand(app)
 	root.SetArgs(args)
 
 	if cmd, err := root.ExecuteContextC(ctx); err != nil {
 		if status, ok := err.(processStatus); ok {
 			return int(status)
 		}
-		code, detail := classifyError(err)
+		code, detail := classifyError(err, hintContext{Cmd: cmd, AuthSource: app.authSource, Wait: app.activeWait})
 		if code == ExitUsage && detail.Hint == "" && cmd != nil {
 			detail.Hint = fmt.Sprintf("Run `%s --help` for accepted arguments and flags.", cmd.CommandPath())
 		}
@@ -187,13 +196,16 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 			colorErr := stderrColorForExecute(args, opts, envLookup)
 			errLabel := styleText(colorErr, color.FgRed, color.Bold, "Error:")
 			_, _ = fmt.Fprintf(opts.Stderr, "%s %s\n", errLabel, detail.Message)
-			if formattedDetails := formatErrorDetails(detail.Details); formattedDetails != "" {
+			if formattedDetails := errorDetailsLine(detail); formattedDetails != "" {
 				detLabel := styleText(colorErr, color.Faint, color.FgWhite, "Details:")
 				_, _ = fmt.Fprintf(opts.Stderr, "%s %s\n", detLabel, formattedDetails)
 			}
 			if detail.RequestID != "" {
 				reqLabel := styleText(colorErr, color.Faint, color.FgWhite, "Request ID:")
 				_, _ = fmt.Fprintf(opts.Stderr, "%s %s\n", reqLabel, detail.RequestID)
+			}
+			if detail.Usage != "" {
+				_, _ = fmt.Fprintf(opts.Stderr, "Usage: %s\n", detail.Usage)
 			}
 			if detail.Hint != "" {
 				hintLabel := styleText(colorErr, color.FgCyan, color.Bold, "Hint:")
@@ -203,6 +215,13 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 		return code
 	}
 	return ExitOK
+}
+
+func errorDetailsLine(d jsonErrorDetail) string {
+	if d.humanDetails != "" {
+		return d.humanDetails
+	}
+	return formatErrorDetails(d.Details)
 }
 
 func styleText(enabled bool, attr1, attr2 color.Attribute, text string) string {
@@ -444,6 +463,7 @@ func (a *App) requireClient() (*kibotos.Client, config.Resolved, error) {
 	if err != nil {
 		return nil, config.Resolved{}, err
 	}
+	a.authSource = res.AuthSource
 	client, err := a.newClientFromResolved(res)
 	if err != nil {
 		return nil, res, err
