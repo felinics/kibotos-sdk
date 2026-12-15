@@ -36,6 +36,32 @@ func (a *App) startWorkspace(ctx context.Context, client *kibotos.Client, ws *ki
 	return a.waitForWorkspaceStatus(ctx, client, starting, kibotos.WorkspaceStatusAvailable, timeout)
 }
 
+// restartOptions control one stop-then-start sequence. Applied reports that a
+// change (such as a Pack list) is already saved, which changes the recovery hint
+// when the stop fails. Wait covers only the final wait for available; the stop
+// is always awaited.
+type restartOptions struct {
+	Params  *kibotos.StartWorkspaceParams
+	Force   bool
+	Applied bool
+	Wait    bool
+	Timeout time.Duration
+}
+
+// restartWorkspaceAndWait stops a running workspace, waits for stopped, and
+// starts it again. Failures carry the transition phase and a recovery hint.
+func (a *App) restartWorkspaceAndWait(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, opts restartOptions) (*kibotos.Workspace, error) {
+	stopped, err := a.stopWorkspaceAndWait(ctx, client, ws, opts.Force, opts.Timeout)
+	if err != nil {
+		return nil, a.transitionFailure(ctx, client, err, ws, "stop", opts.Applied)
+	}
+	started, err := a.startWorkspace(ctx, client, stopped, opts.Params, opts.Wait, opts.Timeout)
+	if err != nil {
+		return nil, a.transitionFailure(ctx, client, err, ws, "start", true)
+	}
+	return started, nil
+}
+
 // workspaceChange describes the mutation a transition wraps. Clears is the
 // question to ask when the change discards data (it also makes the single
 // transition question default to No).

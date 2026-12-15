@@ -76,7 +76,7 @@ func (a *App) newVolumeAttachCmd() *cobra.Command {
 
 			ctx := cmd.Context()
 			client, id, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), volumeWorkspace,
-				"no running, stopped or failed workspaces found", "Select a workspace to attach a volume to:")
+				"no available, stopped, or failed workspaces found", "Select a workspace to attach a volume to:")
 			if err != nil {
 				return err
 			}

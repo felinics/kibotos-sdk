@@ -187,7 +187,7 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
   - `--volume <vol_id:/path>` binds an existing volume at creation. Repeat it for each mount or pass one volume ID or name with `--mount`.
   - `--pack <pack_id>` accepts a bare ID (follow latest), `id:tag` (follow a named tag), or `id@revision` (pin). Pass up to four unique IDs.
   - `--desktop` attaches a Pack that provides `desktop.v1`, counts it toward the four-Pack limit, and shows the Desktop URL in human output.
-  - `--open` launches the desktop when the workspace is available and requires `--desktop`.
+  - `--no-open` skips launching the desktop in a terminal; the browser otherwise opens when the workspace is available. With no `--zone`, the desktop Pack is looked up only in the default zone.
   - `--console-url <url>` overrides the HTTP or HTTPS base for desktop links. JSON and quiet mode produce the workspace object and workspace ID, respectively.
   - `--mount <path>`: Mount path for `--volume` (e.g. `/data`)
   - `--delete-with-workspace`: Delete the attached volume when the workspace is deleted (requires `--volume`)
@@ -226,9 +226,9 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 ### `kibo desktop [workspace]` (also `kibo ws desktop`)
 
 - Choose a workspace in a terminal or pass an ID or unique name. Attaches a Pack that provides `desktop.v1` if needed, preserving existing Pack bindings.
-- `--start` starts a stopped workspace. `--restart` restarts an available workspace when the command just attached the Pack. In a terminal, the command offers the applicable action if its flag is omitted.
+- `--start` starts a stopped workspace. `--restart` restarts an available workspace when the command just attached the Pack. In a terminal, the command asks one `[Y/n]` question for the applicable action if its flag is omitted (`--yes` does not answer it). Without a flag in automation, a stopped workspace is not started and the command warns.
 - `--wait` is enabled by default, with `--wait-timeout` set to `5m`. `--no-wait` skips waiting for the workspace to become available. A restart always waits for the stop before sending the start request.
-- `--open` launches the browser when the workspace is available and any required restart has been performed. `--console-url <url>` overrides the HTTP or HTTPS base. The link includes `?org=<id>` when the CLI has an organization ID.
+- In a terminal with human output, the browser opens when the workspace is available and any required restart has been performed; `--no-open` skips it. `--console-url <url>` overrides the HTTP or HTTPS base. The link includes `?org=<id>` when the CLI has an organization ID.
 - `--json` returns `workspace_id`, `status`, `desktop_enabled`, `pack_id`, `restart_required`, and `url`. `-q` prints the URL alone. When `restart_required` is true, stop and start the workspace to apply the Pack.
 
 ## Execution, file transfers, and tunnels
@@ -236,8 +236,8 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 - `kibo exec [workspace] [flags] [-- command [args...]]` runs explicit argv after `--`. Automation supplies both the workspace and argv. In a terminal, omit the workspace to choose an available one. Omit argv to enter one command interpreted by `/bin/sh -c`.
   - Flags are `--workdir <path>`, repeatable `--env KEY=VALUE`, `--timeout <seconds>`, `--user <user>`, `--stdin <text|->`, and `--stream`. Stdin size is limited to 3 MiB when read with `--stdin -`, and the resulting request must fit the 4 MiB API limit.
   - The default synchronous timeout is 30 seconds and the synchronous maximum is 600 seconds. Use `--stream --timeout <seconds>` for long-running commands. `--stream --json` emits one event per line.
-  - `kibo exec [workspace] -it` opens a Bash or sh login shell on a Unix PTY. Add `-- <command> [args...]` for an explicit PTY command. PTY requires terminal stdin and is incompatible with `--stream`, `--stdin`, and JSON.
-- `kibo shell [workspace] [--workdir <path>] [--user <user>] [--env KEY=VALUE] [--start] [--wait-timeout <dur>]` opens a login shell on a Unix PTY. It offers to start a stopped workspace in a terminal. Use `--start` to authorize the transition explicitly.
+  - `kibo exec [workspace] -it` opens a Bash or sh login shell on a Unix PTY. Pass `--start` to start a stopped workspace and `--wait-timeout <dur>` to bound each wait; `--start` without `-it` is a usage error. Add `-- <command> [args...]` for an explicit PTY command. PTY requires terminal stdin and is incompatible with `--stream`, `--stdin`, and JSON.
+- `kibo shell [workspace] [--workdir <path>] [--user <user>] [--env KEY=VALUE] [--start] [--wait-timeout <dur>]` opens a login shell on a Unix PTY. It asks one `[Y/n]` question before starting a stopped workspace in a terminal; `--yes` does not answer it. Use `--start` to authorize the transition explicitly.
 - `kibo cp <src> <dst> [--user <user>] [--mode 0644] [--create-only]` copies between a local path and a `workspace:path` operand. A destination directory keeps the source filename. Downloads to `-` stream raw bytes. JSON downloads need a local file. Uploads support `--mode`, `--create-only`, and files up to 1 GiB.
 - `kibo files ls [workspace] [path] [--depth <n>]` lists entries under the path. The default `.` resolves to the selected user's home directory.
 - `kibo files stat [workspace] [path]` shows attributes. `kibo files get [workspace] [path] [local-file|-] [--range bytes=0-1023]` writes bytes to stdout by default. With `--json`, supply a local file to receive metadata.

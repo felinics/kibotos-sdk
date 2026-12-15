@@ -197,7 +197,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 		volumeRefs              []string
 		packIDs                 []string
 		enableDesktop           bool
-		openDesktop             bool
+		noOpen                  bool
 		consoleURL              string
 		mountPath               string
 		deleteWithWorkspace     bool
@@ -218,9 +218,6 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			if openDesktop && !enableDesktop {
-				return usageError("--open requires --desktop")
-			}
 			if err := validateDesktopConsoleURL(cmd, consoleURL); err != nil {
 				return err
 			}
@@ -332,7 +329,14 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				}
 			}
 			if enableDesktop {
-				packID, err := resolveDesktopPackID(ctx, client, strings.TrimSpace(zone))
+				// Without --zone the Pack must come from the default zone, never across zones.
+				packZone := strings.TrimSpace(zone)
+				if packZone == "" {
+					if packZone, err = defaultZoneID(ctx, client); err != nil {
+						return err
+					}
+				}
+				packID, err := resolveDesktopPackID(ctx, client, packZone)
 				if err != nil {
 					return err
 				}
@@ -435,7 +439,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 						return err
 					}
 				}
-				if openDesktop && ws.Status == kibotos.WorkspaceStatusAvailable {
+				if a.shouldOpenBrowser(noOpen) && ws.Status == kibotos.WorkspaceStatusAvailable {
 					a.launchBrowser(p, desktopURL, "desktop URL")
 				}
 			}
@@ -459,7 +463,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	f.StringArrayVar(&volumeRefs, "volume", nil, "Volume ID and mount as vol_id:/path (repeatable), or one volume ID or name")
 	f.StringArrayVar(&packIDs, "pack", nil, "Pack selector ID, ID:tag or ID@revision (repeatable, at most four)")
 	f.BoolVar(&enableDesktop, "desktop", false, "Enable remote desktop (attaches the desktop.v1 Pack) and show the browser desktop URL")
-	f.BoolVar(&openDesktop, "open", false, "Open the browser desktop URL after creation (requires --desktop)")
+	f.BoolVar(&noOpen, "no-open", false, "Do not open the desktop URL in your browser (with --desktop)")
 	f.StringVar(&consoleURL, "console-url", "", "Override Kibotos console URL used for desktop links")
 	f.StringVar(&mountPath, "mount", "", "Mount path for the attached volume (e.g. /data)")
 	f.BoolVar(&deleteWithWorkspace, "delete-with-workspace", false, "Delete the attached volume when this workspace is deleted")
@@ -790,11 +794,7 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 					return prompt.ErrCancelled
 				}
 			}
-			stopped, err := a.stopWorkspaceAndWait(ctx, client, ws, force, timeout)
-			if err != nil {
-				return err
-			}
-			ws, err = a.startWorkspace(ctx, client, stopped, params, shouldWait, timeout)
+			ws, err = a.restartWorkspaceAndWait(ctx, client, ws, restartOptions{Params: params, Force: force, Wait: shouldWait, Timeout: timeout})
 			if err != nil {
 				return err
 			}

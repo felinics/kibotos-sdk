@@ -96,7 +96,7 @@ kibo desktop wks_... --start --restart --no-input --json
 kibo desktop wks_... --no-input -q
 ```
 
-`desktop` (also `ws desktop`) looks up the `desktop.v1` Pack and attaches it if missing. Use `--start` or `--restart` when the user wants the corresponding lifecycle action. A restart applies the Pack to a running workspace when it was just attached. Inspect `status` and `restart_required` before using `url`. Use `--open` when the user wants to launch a local browser.
+`desktop` (also `ws desktop`) looks up the `desktop.v1` Pack and attaches it if missing. Use `--start` or `--restart` when the user wants the corresponding lifecycle action. A restart applies the Pack to a running workspace when it was just attached. Inspect `status` and `restart_required` before using `url`. In a terminal the command opens the browser itself; pass `--no-open` to skip that. `-q` and `--json` never open it.
 
 ### Expose a Service Port over Temporary HTTPS
 
@@ -132,7 +132,7 @@ kibo open wks_... 8080 --no-input --json
 kibo tunnel wks_... 8080 --listen 127.0.0.1:18080 --no-input --json
 ```
 
-Pass `--stream --timeout <seconds>` for commands that may run past the default 30 seconds. A user can run `kibo shell` from a Unix terminal to open a login shell. Use `kibo exec` for machine-readable execution. A tunnel emits its listener address at startup and stays open until canceled.
+Pass `--stream --timeout <seconds>` for commands that may run past the default 30 seconds. A user can run `kibo shell` from a Unix terminal to open a login shell; a stopped workspace needs one `[Y/n]` answer or `--start` (also accepted by `exec -it`), and `--yes` does not answer it. Use `kibo exec` for machine-readable execution. A tunnel emits its listener address at startup and stays open until canceled.
 
 ### Configure Packs, resources, and networking
 

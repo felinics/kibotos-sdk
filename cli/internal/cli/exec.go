@@ -38,7 +38,8 @@ func (a *App) newExecCmd() *cobra.Command {
 	var flags kibotos.ExecRequest
 	var env []string
 	var stdin string
-	var stream, interactive, tty bool
+	var stream, interactive, tty, start bool
+	var waitTimeout string
 	cmd := &cobra.Command{
 		Use:   "exec [workspace] [flags] [-- command [args...]]",
 		Short: "Run a command inside a workspace",
@@ -68,6 +69,13 @@ func (a *App) newExecCmd() *cobra.Command {
 			if interactive != tty {
 				return usageError("use -it to open an interactive terminal")
 			}
+			if start && !tty {
+				return usageErrorWithHint("Start the workspace with `kibo ws start <workspace>` before running a command.", "--start requires -it")
+			}
+			timeout, err := transitionTimeout(waitTimeout)
+			if err != nil {
+				return err
+			}
 			prompting := a.isInteractive()
 			if strings.TrimSpace(ref) == "" && !prompting {
 				return missingWorkspaceRef()
@@ -83,6 +91,9 @@ func (a *App) newExecCmd() *cobra.Command {
 			if tty {
 				if stream || cmd.Flags().Changed("stdin") || a.printer().IsJSON() {
 					return usageError("-it requires terminal output and cannot be combined with --stream, --stdin, or --json")
+				}
+				if err := requirePTY("exec -it"); err != nil {
+					return err
 				}
 				file, ok := a.stdin.(*os.File)
 				if !ok || !term.IsTerminal(int(file.Fd())) {
@@ -100,7 +111,16 @@ func (a *App) newExecCmd() *cobra.Command {
 				}
 			}
 			ctx := cmd.Context()
-			client, id, err := a.resolveAvailableWorkspace(ctx, ref)
+			var client *kibotos.Client
+			var id string
+			if tty {
+				if client, _, err = a.requireClient(); err != nil {
+					return err
+				}
+				id, _, err = a.resolveSessionWorkspace(ctx, client, ref, start, timeout)
+			} else {
+				client, id, err = a.resolveAvailableWorkspace(ctx, ref)
+			}
 			if err != nil {
 				return err
 			}
@@ -159,6 +179,8 @@ func (a *App) newExecCmd() *cobra.Command {
 	f.BoolVar(&stream, "stream", false, "Stream output as it arrives (newline-delimited events with --json)")
 	f.BoolVarP(&interactive, "interactive", "i", false, "Forward terminal input (use with -t)")
 	f.BoolVarP(&tty, "tty", "t", false, "Allocate a remote PTY (use with -i)")
+	f.BoolVar(&start, "start", false, "Start the workspace if it is stopped (requires -it)")
+	addTransitionTimeout(cmd, &waitTimeout)
 	return cmd
 }
 

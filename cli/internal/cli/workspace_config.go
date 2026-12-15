@@ -147,7 +147,7 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 			ctx := cmd.Context()
 			client, id, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), func(w kibotos.Workspace) bool {
 				return stoppedOrAvailableWorkspace(w) || w.Status == kibotos.WorkspaceStatusFailed
-			}, "no running, stopped, or failed workspaces found to resize", "Select a workspace to resize:")
+			}, "no available, stopped, or failed workspaces found to resize", "Select a workspace to resize:")
 			if err != nil {
 				return err
 			}

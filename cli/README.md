@@ -112,11 +112,11 @@ kibo ws delete devbox
 ## Remote desktop
 
 ```bash
-kibo ws create -t debian -n desktop-dev --desktop --open
-kibo desktop desktop-dev --open
+kibo ws create -t debian -n desktop-dev --desktop
+kibo desktop desktop-dev --no-open
 ```
 
-`kibo desktop` opens a workspace picker in a terminal. It attaches the `desktop.v1` Pack if needed and offers to start a stopped workspace or restart a running workspace when it has just attached the Pack. For automation, pass the workspace and use `--start` or `--restart` to authorize that lifecycle step.
+`kibo desktop` opens a workspace picker in a terminal. It attaches the `desktop.v1` Pack if needed and asks one `[Y/n]` question before starting a stopped workspace or restarting a running workspace when it has just attached the Pack (`--yes` does not answer it). In a terminal it opens the URL in your browser unless you pass `--no-open`. For automation, pass the workspace and use `--start` or `--restart` to authorize that lifecycle step.
 
 ```bash
 kibo ws create -t debian --desktop --no-input --json
@@ -148,9 +148,9 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 
 | Command | Guided flow |
 | --- | --- |
-| `kibo exec` / `kibo exec -- uname -a` / `kibo exec -it` | Pick an available workspace. Enter a shell command when no argv or PTY is requested. `-it` opens a login shell |
+| `kibo exec` / `kibo exec -- uname -a` / `kibo exec -it` | Pick an available workspace. Enter a shell command when no argv or PTY is requested. `-it` opens a login shell and accepts `--start` and `--wait-timeout` |
 | `kibo files ls` / `stat` / `get` / `put` / `mkdir` / `mv` / `rm` | Pick an available workspace. Supply only missing required paths. `ls` defaults to `.`, `get` defaults to stdout, and `rm` confirms deletion |
-| `kibo shell` | Pick a running or stopped workspace and open a login shell. A start of a stopped workspace requires confirmation or `--start` |
+| `kibo shell` | Pick an available, starting, or stopped workspace and open a login shell. Starting a stopped workspace requires one `[Y/n]` answer or `--start` |
 | `kibo open` | Pick an available workspace, then reuse one of its active exposures or enter a port (default `8080`), and open its temporary HTTPS URL |
 | `kibo tunnel` | Pick an available workspace and enter a guest TCP port. Enter accepts `8080` |
 | `kibo desktop` | Pick a workspace and confirm a start or a restart if needed to activate the Desktop Pack |

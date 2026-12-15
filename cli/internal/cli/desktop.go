@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
@@ -102,7 +101,7 @@ func validateDesktopConsoleURL(cmd *cobra.Command, raw string) error {
 
 func (a *App) newDesktopCmd() *cobra.Command {
 	var (
-		openFlag    bool
+		noOpen      bool
 		startFlag   bool
 		restartFlag bool
 		consoleURL  string
@@ -112,7 +111,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "desktop [workspace]",
-		Short: "Enable and open a workspace's remote desktop URL",
+		Short: "Enable a workspace's remote desktop and open it in your browser",
 		Example: `  kibo desktop
   kibo desktop wks_123 --start --restart --no-input --json`,
 		Args: cobra.MaximumNArgs(1),
@@ -120,17 +119,10 @@ func (a *App) newDesktopCmd() *cobra.Command {
 			if err := validateDesktopConsoleURL(cmd, consoleURL); err != nil {
 				return err
 			}
-			shouldWait, waitDur, err := resolveWait(cmd, wait, noWait, waitTimeout)
+			// Restart still waits for the workspace to stop even with --no-wait.
+			shouldWait, waitDur, err := resolveRestartWait(cmd, wait, noWait, waitTimeout)
 			if err != nil {
 				return err
-			}
-			if !shouldWait {
-				// Restart still needs to wait for the workspace to stop before starting it.
-				seconds, err := parseDurationSeconds(waitTimeout, "wait-timeout")
-				if err != nil {
-					return err
-				}
-				waitDur = time.Duration(seconds) * time.Second
 			}
 			ref := strings.TrimSpace(firstArg(args))
 			if ref == "" && !a.isInteractive() {
@@ -142,15 +134,16 @@ func (a *App) newDesktopCmd() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			wsID, ws, err := a.resolveWorkspace(ctx, client, ref, nil, "no workspaces found", "Select a workspace for desktop:")
+			wsID, ws, err := a.pickSessionWorkspace(ctx, client, ref, "Select a workspace for desktop:")
 			if err != nil {
 				return err
 			}
-			if ws == nil {
-				ws, err = client.Workspaces.Get(ctx, wsID)
-				if err != nil {
-					return err
-				}
+			ws, err = workspaceState(ctx, client, wsID, ws, true)
+			if err != nil {
+				return err
+			}
+			if ws, err = a.awaitSessionWorkspace(ctx, client, ws, "desktop", waitDur); err != nil {
+				return err
 			}
 
 			packID := workspaceDesktopPackID(ws)
@@ -170,16 +163,30 @@ func (a *App) newDesktopCmd() *cobra.Command {
 				}
 			}
 
-			// Ask before changing Pack bindings so cancelling leaves the workspace untouched.
+			// Ask once, before changing Pack bindings, so cancelling leaves the
+			// workspace untouched. --yes never answers this question.
+			label := resourceLabel(wsID, ws.Name)
 			var start, restart bool
 			switch {
-			case ws.Status == kibotos.WorkspaceStatusStopped:
-				start, err = a.confirmDesktopAction(startFlag, "Start workspace now to open desktop?")
-			case ws.Status == kibotos.WorkspaceStatusAvailable && !alreadyEnabled:
-				restart, err = a.confirmDesktopAction(restartFlag, "Restart workspace now to activate desktop?")
-			}
-			if err != nil {
-				return err
+			case ws.Status == kibotos.WorkspaceStatusStopped && startFlag:
+				start = true
+			case ws.Status == kibotos.WorkspaceStatusStopped && a.isInteractive():
+				message := fmt.Sprintf("Workspace %s is stopped. Start it to open the desktop?", label)
+				if !alreadyEnabled {
+					message = fmt.Sprintf("Workspace %s is stopped. Attach the desktop Pack %s and start it?", label, packID)
+				}
+				if err := a.confirmTransition(message, false); err != nil {
+					return err
+				}
+				start = true
+			case ws.Status == kibotos.WorkspaceStatusAvailable && !alreadyEnabled && restartFlag:
+				restart = true
+			case ws.Status == kibotos.WorkspaceStatusAvailable && !alreadyEnabled && a.isInteractive():
+				message := fmt.Sprintf("Attach the desktop Pack %s to %s and restart it? Running processes will stop.", packID, label)
+				if err := a.confirmTransition(message, false); err != nil {
+					return err
+				}
+				restart = true
 			}
 			if !alreadyEnabled {
 				ws, err = client.Workspaces.SetPackSelectors(ctx, wsID, nextPacks)
@@ -190,33 +197,26 @@ func (a *App) newDesktopCmd() *cobra.Command {
 
 			p := a.printer()
 			restartRequired := ws.Status == kibotos.WorkspaceStatusAvailable && !alreadyEnabled
-			if restartRequired && (restartFlag || restart) {
-				ws, err = client.Workspaces.Stop(ctx, wsID, nil)
-				if err != nil {
-					return err
-				}
-				ws, err = a.waitForWorkspaceStatus(ctx, client, ws, kibotos.WorkspaceStatusStopped, waitDur)
+			switch {
+			case restartRequired && restart:
+				ws, err = a.restartWorkspaceAndWait(ctx, client, ws, restartOptions{Applied: true, Wait: shouldWait, Timeout: waitDur})
 				if err != nil {
 					return err
 				}
 				restartRequired = false
-				start = true
-			}
-			if ws.Status == kibotos.WorkspaceStatusStopped && (startFlag || start) {
-				ws, err = client.Workspaces.Start(ctx, wsID, nil)
+			case ws.Status == kibotos.WorkspaceStatusStopped && start:
+				started, err := a.startWorkspace(ctx, client, ws, nil, shouldWait, waitDur)
 				if err != nil {
+					if !alreadyEnabled {
+						return a.transitionFailure(ctx, client, err, ws, "start", true)
+					}
 					return err
 				}
-				if shouldWait {
-					ws, err = a.waitForWorkspaceStatus(ctx, client, ws, kibotos.WorkspaceStatusAvailable, waitDur)
-					if err != nil {
-						return err
-					}
-				}
+				ws = started
 			}
 
 			desktopURL := buildDesktopURL(resolveConsoleURL(consoleURL, res), wsID, res.OrganizationID)
-			if openFlag && !restartRequired && ws.Status == kibotos.WorkspaceStatusAvailable {
+			if a.shouldOpenBrowser(noOpen) && !restartRequired && ws.Status == kibotos.WorkspaceStatusAvailable {
 				a.launchBrowser(p, desktopURL, "desktop URL")
 			}
 			if p.IsJSON() {
@@ -235,6 +235,9 @@ func (a *App) newDesktopCmd() *cobra.Command {
 			if restartRequired {
 				p.Warnf("Desktop Pack attached; restart the workspace (%s) for it to take effect.", wsID)
 			}
+			if ws.Status == kibotos.WorkspaceStatusStopped {
+				p.Warnf("Workspace %s is stopped; run `kibo desktop %s --start` to start it.", wsID, wsID)
+			}
 			return p.Details([]output.KV{
 				{Key: "Workspace", Value: wsID},
 				{Key: "Status", Value: p.FormatStatus(string(ws.Status))},
@@ -245,7 +248,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 	}
 
 	f := cmd.Flags()
-	f.BoolVar(&openFlag, "open", false, "Open the desktop URL in your browser")
+	f.BoolVar(&noOpen, "no-open", false, "Do not open the desktop URL in your browser")
 	f.BoolVar(&startFlag, "start", false, "Start the workspace if it is stopped")
 	f.BoolVar(&restartFlag, "restart", false, "Restart a running workspace if desktop was just enabled")
 	f.StringVar(&consoleURL, "console-url", "", "Override Kibotos console URL used for desktop links")
@@ -260,14 +263,4 @@ type desktopResult struct {
 	PackID          string                  `json:"pack_id"`
 	RestartRequired bool                    `json:"restart_required"`
 	URL             string                  `json:"url"`
-}
-
-func (a *App) confirmDesktopAction(requested bool, message string) (bool, error) {
-	if requested || !a.isInteractive() {
-		return requested, nil
-	}
-	if a.flagYes {
-		return true, nil
-	}
-	return a.prompter().Confirm(message, true)
 }

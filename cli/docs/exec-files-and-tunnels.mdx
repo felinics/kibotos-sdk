@@ -13,7 +13,7 @@ kibo shell devbox --workdir /app --user app --env MODE=dev
 kibo shell wks_123 --start --wait-timeout 2m --no-input
 ```
 
-`kibo shell` picks a running or stopped workspace, showing running workspaces first. It opens a Bash login shell when Bash is installed and falls back to `sh`. On a stopped workspace, a terminal offers to start it and wait for availability. With `--no-input`, pass `--start` to allow that transition. Shell sessions require Unix terminal stdin and terminal output mode.
+`kibo shell` picks an available, starting, or stopped workspace, listing them in that order. It opens a Bash login shell when Bash is installed and falls back to `sh`. A starting workspace is waited on without a question. On a stopped workspace, a terminal asks one `[Y/n]` question before starting it and waiting for availability. `--yes` does not answer that question. With `--no-input`, pass `--start` to allow the start, otherwise the command fails with `invalid_state`. A stopping workspace fails with `invalid_state`. Shell sessions require Unix terminal stdin and terminal output mode.
 
 ## Run a command
 
@@ -24,7 +24,7 @@ kibo exec -it                      # Pick a workspace and open a login shell
 kibo exec devbox -it -- /bin/sh     # Open a PTY for an explicit command
 ```
 
-`kibo exec devbox` asks for a command and runs it with `/bin/sh -c`. Arguments after `--` are sent as argv. A bare `-it` starts Bash if installed and otherwise starts `sh`. The PTY requires a local Unix terminal and forwards size changes. Use `--workdir`, repeatable `--env`, `--timeout` in seconds, or `--user` to tune execution.
+`kibo exec devbox` asks for a command and runs it with `/bin/sh -c`. Arguments after `--` are sent as argv. A bare `-it` starts Bash if installed and otherwise starts `sh`. `-it` accepts `--start` and `--wait-timeout` and treats a stopped workspace the same way as `kibo shell`; `--start` without `-it` is a usage error. The PTY requires a local Unix terminal and forwards size changes. Use `--workdir`, repeatable `--env`, `--timeout` in seconds, or `--user` to tune execution.
 
 ```bash
 kibo exec wks_123 --no-input --json --workdir /app --env MODE=test --timeout 60 -- python3 main.py
@@ -93,8 +93,9 @@ kibo open wks_123 8080 --no-input -q
 ## Open the browser desktop
 
 ```bash
-kibo desktop devbox --open
+kibo desktop devbox
+kibo desktop devbox --no-open
 kibo desktop wks_123 --no-input -q
 ```
 
-`kibo desktop` returns a direct, full-window Dashboard URL. It attaches the Desktop Pack when needed. See the workspace guide for enabling Desktop at creation and activating the Pack on an existing workspace. [Remote desktop](workspaces#remote-desktop)
+`kibo desktop` returns a direct, full-window Dashboard URL. In a terminal with human output it opens the URL in your browser once the workspace is available; pass `--no-open` to skip that. `-q`, `--json`, `--no-input`, and non-terminal runs never launch a browser. It attaches the Desktop Pack when needed. See the workspace guide for enabling Desktop at creation and activating the Pack on an existing workspace. [Remote desktop](workspaces#remote-desktop)

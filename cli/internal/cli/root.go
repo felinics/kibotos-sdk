@@ -130,7 +130,7 @@ func newRootCommand(app *App) *cobra.Command {
 	pf.StringVarP(&app.flagOutput, "output", "o", "", "Output format: table or json (env: KIBO_OUTPUT)")
 	pf.BoolVarP(&app.flagQuiet, "quiet", "q", false, "Output only the primary value (such as an ID or URL) and suppress progress messages")
 	pf.BoolVar(&app.flagNoInput, "no-input", false, "Disable interactive prompts and fail fast on missing inputs (env: KIBO_NO_INPUT)")
-	pf.BoolVarP(&app.flagYes, "yes", "y", false, "Skip destructive confirmation prompts")
+	pf.BoolVarP(&app.flagYes, "yes", "y", false, "Skip destructive confirmation prompts (never starts or restarts workspaces)")
 	pf.BoolVar(&app.flagNoColor, "no-color", false, "Disable colored output (env: NO_COLOR)")
 	pf.StringVar(&app.flagProfile, "profile", "", "Profile name to use")
 	pf.StringVar(&app.flagOrg, "org", "", "Override organization ID for this command (env: KIBO_ORG)")

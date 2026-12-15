@@ -427,9 +427,12 @@ func TestWorkspaceCreateGuidedTemplateAndName(t *testing.T) {
 
 func TestWorkspaceCreateResolvesBeforePrompts(t *testing.T) {
 	t.Run("missing desktop Pack", func(t *testing.T) {
-		h := wave3Harness(t, expectedRequest{"GET", "/v1/packs", "", `{"data":[]}`})
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/zones", "", `{"data":[{"id":"global-1","default":true}]}`},
+			expectedRequest{"GET", "/v1/packs?zone=global-1", "", `{"data":[]}`},
+		)
 		_, stderr := guidedResult(t, h, "", ExitError, "ws", "create", "--desktop")
-		requireText(t, stderr, "desktop.v1")
+		requireText(t, stderr, "desktop.v1", `in zone "global-1"`)
 		rejectText(t, stderr, "Select a template")
 	})
 	t.Run("ambiguous volume name", func(t *testing.T) {

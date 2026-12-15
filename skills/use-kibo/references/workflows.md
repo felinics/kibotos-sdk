@@ -151,7 +151,7 @@ For an existing workspace, request a start or restart if the user wants Desktop 
 kibo desktop "$WS_ID" --start --restart --no-input --json
 ```
 
-Use the `url` field when the workspace is available and `restart_required` is false. If the command attached the Pack while the workspace was running and you deferred the restart, stop and start the workspace when ready. For direct browser launch from a terminal, use `kibo desktop "$WS_ID" --open`.
+Use the `url` field when the workspace is available and `restart_required` is false. If the command attached the Pack while the workspace was running and you deferred the restart, stop and start the workspace when ready. For direct browser launch from a terminal, use `kibo desktop "$WS_ID"` in a terminal (add `--no-open` to skip the browser).
 
 ## Workflow 9. Publish and promote an organization template
 
