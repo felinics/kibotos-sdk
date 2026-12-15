@@ -24,7 +24,7 @@ kibo exec -it                      # Pick a workspace and open a login shell
 kibo exec devbox -it -- /bin/sh     # Open a PTY for an explicit command
 ```
 
-`kibo exec devbox` asks for a command and runs it with `/bin/sh -c`. Arguments after `--` are sent as argv. A bare `-it` starts Bash if installed and otherwise starts `sh`. `-it` accepts `--start` and `--wait-timeout` and treats a stopped workspace the same way as `kibo shell`; `--start` without `-it` is a usage error. The PTY requires a local Unix terminal and forwards size changes. Use `--workdir`, repeatable `--env`, `--timeout` in seconds, or `--user` to tune execution.
+`kibo exec devbox` asks for a command and runs it with `/bin/sh -c`. Arguments after `--` are sent as argv; put the whole remote command there, because `kibo exec devbox ls -la` is a usage error. `--` with no command asks for one in a terminal and fails with exit 2 otherwise. A bare `-it` starts Bash if installed and otherwise starts `sh`. `-it` accepts `--start` and `--wait-timeout` and treats a stopped workspace the same way as `kibo shell`; `--start` without `-it` is a usage error. The PTY requires a local Unix terminal and forwards size changes. Use `--workdir`, repeatable `--env`, `--timeout` in seconds, or `--user` to tune execution.
 
 ```bash
 kibo exec wks_123 --no-input --json --workdir /app --env MODE=test --timeout 60 -- python3 main.py

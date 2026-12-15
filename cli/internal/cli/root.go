@@ -66,6 +66,8 @@ type App struct {
 	colorOverride        *bool
 	build                BuildInfo
 	prompterInst         *prompt.Prompter
+	// rawArgs are the command-line arguments passed to Execute, for hints.
+	rawArgs []string
 
 	// Global persistent flags
 	flagJSON    bool
@@ -299,6 +301,7 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 	}
 
 	app := newApp(opts)
+	app.rawArgs = args
 	root := newRootCommand(app)
 	root.SetArgs(args)
 
@@ -478,6 +481,14 @@ func (a *App) isInteractive() bool {
 		return *a.interactiveOverride
 	}
 	return isTerminalReader(a.stdin) && isTerminalWriter(a.stderr)
+}
+
+// stdinIsTerminal reports whether stdin is a terminal, honoring InteractiveOverride.
+func (a *App) stdinIsTerminal() bool {
+	if a.interactiveOverride != nil {
+		return *a.interactiveOverride
+	}
+	return isTerminalReader(a.stdin)
 }
 
 func (a *App) colorEnabledFor(w io.Writer) bool {

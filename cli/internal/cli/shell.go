@@ -27,13 +27,8 @@ func (a *App) newShellCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			for _, flag := range []struct{ name, value string }{{"workdir", req.WorkingDir}, {"user", req.User}} {
-				if err := validateNonEmptyFlag(cmd, flag.name, flag.value); err != nil {
-					return err
-				}
-				if strings.ContainsRune(flag.value, 0) {
-					return usageError("--%s cannot contain a NUL byte", flag.name)
-				}
+			if err := validateSessionFlags(cmd, req.WorkingDir, req.User); err != nil {
+				return err
 			}
 			timeout, err := transitionTimeout(waitTimeout)
 			if err != nil {

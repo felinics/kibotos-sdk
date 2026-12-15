@@ -75,6 +75,9 @@ func TestWave3GuidedExec(t *testing.T) {
 			}
 			requireText(t, stderr, "Select an available workspace:", "dev (wks_test)")
 			rejectText(t, stderr, "offline", "Workdir", "Environment", "Timeout")
+			if tc.name == "command with stdin" {
+				requireText(t, stderr, "Reading stdin from the terminal; press Ctrl-D to finish.")
+			}
 			if tc.name == "explicit argv" {
 				rejectText(t, stderr, "Command:")
 			} else {
@@ -688,6 +691,8 @@ func TestWave3ValidateExplicitFlagsBeforeAuthAndPrompts(t *testing.T) {
 	for _, args := range [][]string{
 		{"exec", "wks_test", "pwd"}, {"exec", "--env", "invalid", "--", "pwd"}, {"exec", "-i"},
 		{"exec", "-it", "--workdir", "/tmp", "--stream"}, {"exec", "--timeout", "0"},
+		{"exec", "--user=", "--", "pwd"}, {"exec", "--workdir=", "--", "pwd"}, {"exec", "wks_test", "--", ""},
+		{"files", "ls", "--user="},
 		{"files", "ls", "--depth", "0"}, {"files", "get", "--range", "bytes=3-1"},
 		{"files", "get", "wks_test", "file", "-", "--json"}, {"files", "mkdir", "--mode", "0899"},
 		{"tunnel", "65536"}, {"tunnel", "wks_test", "70000"},

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
+	"github.com/spf13/cobra"
 )
 
 // ptySupported lets tests simulate a platform without Unix PTY support.
@@ -110,4 +111,18 @@ func (a *App) resolveSessionWorkspace(ctx context.Context, client *kibotos.Clien
 		return id, ws, nil
 	}
 	return "", nil, &CLIError{ExitCode: ExitError, Code: "invalid_state", Message: fmt.Sprintf("workspace %s must be available to open a terminal (status: %s)", id, ws.Status)}
+}
+
+// validateSessionFlags checks --workdir and --user before any auth or HTTP.
+// A flag the command does not define is never reported as changed.
+func validateSessionFlags(cmd *cobra.Command, workdir, user string) error {
+	for _, flag := range []struct{ name, value string }{{"workdir", workdir}, {"user", user}} {
+		if err := validateNonEmptyFlag(cmd, flag.name, flag.value); err != nil {
+			return err
+		}
+		if strings.ContainsRune(flag.value, 0) {
+			return usageError("--%s cannot contain a NUL byte", flag.name)
+		}
+	}
+	return nil
 }

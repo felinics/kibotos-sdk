@@ -136,6 +136,11 @@ func (a *App) fileCmd(use, short string, maxArgs int, required []fileArgument,
 	validate func([]string) error, run func(context.Context, *kibotos.WorkspacesService, string, []string) error,
 ) *cobra.Command {
 	return &cobra.Command{Use: use, Short: short, Args: cobra.MaximumNArgs(maxArgs), RunE: func(cmd *cobra.Command, args []string) error {
+		if flag := cmd.Flag("user"); flag != nil {
+			if err := validateSessionFlags(cmd, "", flag.Value.String()); err != nil {
+				return err
+			}
+		}
 		if validate != nil {
 			if err := validate(args); err != nil {
 				return err
