@@ -100,8 +100,8 @@ stdin and stderr checks in effect. Ask for explicit machine output in scripts.
 - Auto-paginate lists unless the caller supplies `--limit` or `--page-token`.
   Guard against repeated page tokens. Deduplicate unavailable-zone warnings
   where collecting pages.
-- Accept readable units where supported, such as `4Gi` and `1h`. Preserve
-  existing bare-unit and machine-oriented flags such as `--memory-mib`.
+- Accept readable units where supported, such as `4Gi` and `1h`. Readable
+  units are the flag form (`--memory 4Gi`, `--disk 40Gi`); a bare integer still means MiB.
 
 | Status | Contract |
 | --- | --- |

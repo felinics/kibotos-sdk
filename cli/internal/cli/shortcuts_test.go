@@ -27,7 +27,7 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 		checks        []expectedRequest // read-only validation between the workspace read and the first stop
 	}{
 		{"resize", "resize", []string{"ws", "resize", "wks_test", "--vcpus", "4"},
-			expectedRequest{"PATCH", wave3Workspace, `{"resources":{"vcpus":4}}`, shortcutStopped}, false, nil},
+			expectedRequest{"PATCH", wave3Workspace, `{"resources":{"vcpus":4}}`, shortcutStopped}, true, nil},
 		{"attach", "update volumes", []string{"ws", "volume", "attach", "wks_test", "vol_new", "--mount", "/data"},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped}, true,
 			[]expectedRequest{{"GET", "/v1/volumes/vol_new", "", `{"id":"vol_new","zone":"global-1","status":"available"}`}}},

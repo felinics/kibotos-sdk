@@ -208,7 +208,7 @@ Run `kibo ws resize` to select a running, stopped, or failed workspace and chang
 Run `kibo ws metrics` to pick a workspace and inspect the default metrics interval. Pass the optional interval bounds as RFC3339 timestamps.
 
 ```bash
-kibo ws resize wks_123 --vcpus 4 --memory-mib 8192 --disk-mib 40960 --no-input --json
+kibo ws resize wks_123 --vcpus 4 --memory 8Gi --disk 40Gi --no-input --json
 kibo ws metrics wks_123 --start 2026-11-16T10:00:00Z --end 2026-11-16T11:00:00Z --no-input --json
 ```
 

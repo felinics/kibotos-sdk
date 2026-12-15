@@ -230,7 +230,7 @@ func TestTransitionYesRule(t *testing.T) {
 		}
 	})
 	t.Run("--no-input without --restart lets the API refuse and points at --restart", func(t *testing.T) {
-		h := transitionHarness(t, step{method: "PATCH", uri: trWS, apiError: "invalid_state", details: map[string]any{"current_status": "available"}})
+		h := transitionHarness(t, step{method: "GET", uri: trWS, response: availableWorkspace}, step{method: "PATCH", uri: trWS, apiError: "invalid_state", details: map[string]any{"current_status": "available"}})
 		code, _, stderr := h.run("ws", "resize", "wks_test", "--vcpus", "4", "--no-input", "--json")
 		if code != ExitError {
 			t.Fatalf("exit = %d, stderr = %q", code, stderr)

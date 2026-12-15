@@ -476,12 +476,12 @@ func TestWave3GuidedWorkspaceConfig(t *testing.T) {
 			expectedRequest{"PATCH", wave3Workspace, `{"resources":{"memory_mib":4096,"disk_mib":20480}}`, stopped},
 		)
 		_, stderr := guidedResult(t, h, "2\n\n4096\n8192\n20480\n", ExitOK, "ws", "resize")
-		requireText(t, stderr, "Select a workspace to resize:", "busy (wks_busy)", "vCPUs [2]:", "Memory (MiB) [2048]:", "Root disk (MiB, grow only) [10240]:", "enter an integer between 10240")
+		requireText(t, stderr, "Select a workspace to resize:", "busy (wks_busy)", "vCPUs [2]:", "Memory [2Gi]:", "Root disk (grow only) [10Gi]:", "--disk must be at least the current root disk size (10Gi)")
 	})
 	t.Run("resize with no changes", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", stopped})
-		_, stderr := guidedResult(t, h, "\n\n\n", ExitUsage, "ws", "resize", "wks_test")
-		requireText(t, stderr, "no resource changes specified")
+		_, stderr := guidedResult(t, h, "\n\n\n", ExitOK, "ws", "resize", "wks_test")
+		requireText(t, stderr, "No resource changes for dev (wks_test); nothing to apply.")
 	})
 	t.Run("metrics", func(t *testing.T) {
 		h := wave3Harness(t,
@@ -690,7 +690,7 @@ func TestWave3ValidateExplicitFlagsBeforeAuthAndPrompts(t *testing.T) {
 		{"resolver", "create", "--protocol", "unknown"}, {"resolver", "create", "--url", "http://dns.example"},
 		{"resolver", "create", "--protocol", "https", "--address", "dns.example"},
 		{"resolver", "update", "--protocol", "tcp", "--label", "team=dev"},
-		{"ws", "resize", "--vcpus", "0"}, {"ws", "resize", "--disk-mib", "-1"},
+		{"ws", "resize", "--vcpus", "0"}, {"ws", "resize", "--disk", "-1"},
 		{"ws", "metrics", "--end", "invalid"}, {"ws", "metrics", "--start", "2026-11-28T00:00:00Z", "--end", "2026-11-27T00:00:00Z"},
 		{"ws", "volumes", "set", "wks_test", "bad-binding"}, {"ws", "packs", "set", "wks_test", "node", "node"},
 		{"ws", "volume", "attach", "wks_test", "vol_first", "--mount", "relative"},

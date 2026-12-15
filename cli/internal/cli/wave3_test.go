@@ -198,6 +198,7 @@ func TestWave3CLIWorkspaceConfiguration(t *testing.T) {
 		expectedRequest{"PUT", root + "/volumes", `{"volumes":[]}`, workspace},
 		expectedRequest{"PUT", root + "/packs", `{"packs":["desk","node"]}`, workspace},
 		expectedRequest{"PUT", root + "/packs", `{"packs":[]}`, workspace},
+		expectedRequest{"GET", root, "", `{"id":"wks_test","status":"stopped","resources":{"vcpus":2,"memory_mib":2048,"disk_mib":10240}}`},
 		expectedRequest{"PATCH", root, `{"resources":{"vcpus":4,"memory_mib":4096,"disk_mib":20480}}`, workspace},
 		expectedRequest{"GET", root + "/metrics?end=2026-11-16T11%3A00%3A00Z&start=2026-11-16T10%3A00%3A00Z", "", `{"step_seconds":30,"host":[],"guest":[],"earliest_time":null}`},
 		expectedRequest{"PUT", root + "/network", `{"mode":"public_internet","allow":["203.0.113.10"],"deny":["203.0.113.0/24"],"egresses":[{"egress_id":"egr_1","destinations":["10.0.0.0/8","192.0.2.1"]}],"resolvers":[{"resolver_id":"rsv_1","path":{"type":"egress","egress_id":"egr_1"}}],"drain_seconds":0}`, workspace},
@@ -208,7 +209,7 @@ func TestWave3CLIWorkspaceConfiguration(t *testing.T) {
 	expectSuccess(t, h, "ws", "volumes", "set", "wks_test", "--clear", "--json")
 	expectSuccess(t, h, "ws", "packs", "set", "wks_test", "desk", "node", "--json")
 	expectSuccess(t, h, "ws", "packs", "set", "wks_test", "--clear", "--json")
-	expectSuccess(t, h, "ws", "resize", "wks_test", "--vcpus", "4", "--memory-mib", "4096", "--disk-mib", "20480", "--json")
+	expectSuccess(t, h, "ws", "resize", "wks_test", "--vcpus", "4", "--memory", "4Gi", "--disk", "20Gi", "--json")
 	expectSuccess(t, h, "ws", "metrics", "wks_test", "--start", "2026-11-16T10:00:00Z", "--end", "2026-11-16T11:00:00Z", "--json")
 	expectSuccess(t, h, "ws", "network", "wks_test", "--mode", "public_internet", "--allow", "203.0.113.10", "--deny", "203.0.113.0/24", "--egress", "egr_1=10.0.0.0/8,192.0.2.1", "--resolver", "rsv_1=egr_1", "--drain-seconds", "0", "--json")
 }

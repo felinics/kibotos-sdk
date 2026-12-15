@@ -301,3 +301,54 @@ func TestWorkspaceForceStopPicker(t *testing.T) {
 	_, stderr = guidedResult(t, h, "y\n", ExitOK, "ws", "stop", "wks_123", "--force", "--no-wait")
 	requireText(t, stderr, "Force power-off workspace dev (wks_123) immediately?")
 }
+
+func TestWorkspaceResizeComparesCurrent(t *testing.T) {
+	const root = "/v1/workspaces/wks_123"
+	const stopped = `{"id":"wks_123","name":"dev","status":"stopped","zone":"global-1","resources":{"vcpus":2,"memory_mib":2048,"disk_mib":10240}}`
+	t.Run("no changes sends only the GET", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", root, "", stopped})
+		code, stdout, stderr := h.run("ws", "resize", "wks_123", "--vcpus", "2", "--memory", "2Gi", "--disk", "10Gi", "--no-input")
+		if code != ExitOK {
+			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		requireText(t, stderr, "No resource changes for dev (wks_123); nothing to apply.")
+	})
+	t.Run("disk shrink is rejected before any stop", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", root, "", strings.Replace(stopped, `"stopped"`, `"available"`, 1)})
+		code, stdout, stderr := h.run("ws", "resize", "wks_123", "--disk", "5Gi", "--restart", "--no-input")
+		if code != ExitUsage || stdout != "" {
+			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		requireText(t, stderr, "--disk must be at least the current root disk size (10Gi)", "The root disk can only grow.")
+	})
+	t.Run("only changed fields are sent", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", root, "", stopped},
+			expectedRequest{"PATCH", root, `{"resources":{"vcpus":4}}`, stopped},
+		)
+		expectSuccess(t, h, "ws", "resize", "wks_123", "--vcpus", "4", "--memory", "2048", "--disk", "10Gi", "--no-input", "--json")
+	})
+	t.Run("units are parsed to MiB", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", root, "", stopped},
+			expectedRequest{"PATCH", root, `{"resources":{"memory_mib":4096}}`, stopped},
+		)
+		expectSuccess(t, h, "ws", "resize", "wks_123", "--memory", "4Gi", "--no-input", "--json")
+	})
+	t.Run("removed flags are rejected", func(t *testing.T) {
+		h := wave3Harness(t)
+		for _, flag := range []string{"--memory-mib", "--disk-mib"} {
+			if code, _, _ := h.run("ws", "resize", "wks_123", flag, "4096", "--no-input"); code != ExitUsage {
+				t.Fatalf("%s: code=%d", flag, code)
+			}
+		}
+	})
+}
+
+func TestFormatMiB(t *testing.T) {
+	for in, want := range map[int]string{2048: "2Gi", 1536: "1536Mi", 10240: "10Gi", 512: "512Mi"} {
+		if got := formatMiB(in); got != want {
+			t.Errorf("formatMiB(%d) = %q, want %q", in, got, want)
+		}
+	}
+}

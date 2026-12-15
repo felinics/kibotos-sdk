@@ -196,7 +196,7 @@ kibo pack get node-22 --revision r42 --no-input --json
 kibo workspace create --template "$TEMPLATE_ID" --template-tag stable \
   --pack node-22:lts --pack python-3.12@r2 --no-input --json
 kibo workspace list --guest-condition unresponsive --no-input --json
-kibo ws resize wks_123 --vcpus 4 --memory-mib 8192 --disk-mib 40960 --restart --no-input --json
+kibo ws resize wks_123 --vcpus 4 --memory 8Gi --disk 40Gi --restart --no-input --json
 kibo ws restart wks_123 --timeout 1h --wait-timeout 3m --no-input --json
 kibo ws metrics wks_123 --start 2026-11-16T10:00:00Z --end 2026-11-16T11:00:00Z --no-input --json
 kibo ws volume attach wks_123 vol_1 --mount /data --no-input --json

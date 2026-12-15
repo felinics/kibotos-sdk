@@ -142,7 +142,7 @@ kibo ws create --template "$TEMPLATE_ID" --template-tag stable --pack node-22:lt
 kibo ws packs set wks_... node-22:lts kibotos-desktop-env@r2 --no-input --json
 kibo ws pack add wks_... python-3.12 --no-input --json
 kibo ws pack remove wks_... node-22 --no-input --json
-kibo ws resize wks_... --memory-mib 4096 --restart --no-input --json
+kibo ws resize wks_... --memory 4Gi --restart --no-input --json
 kibo ws metrics wks_... --no-input --json
 kibo ws volume set wks_... vol_...:/data --no-input --json
 kibo egress create --address proxy.example.com:1080 --name proxy --no-input --json
