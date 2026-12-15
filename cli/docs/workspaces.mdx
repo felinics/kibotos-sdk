@@ -148,7 +148,7 @@ kibo ws restart agent-sandbox --timeout 2h --timeout-action stop --no-input --js
 kibo ws delete agent-sandbox -y
 ```
 
-A restart always waits until the workspace is stopped. Use `--no-wait` to skip the final wait for `available`. `--force` powers off immediately and asks for confirmation in a terminal unless you pass `-y`.
+A restart on a stopped or failed workspace skips the stop and the `--force` question and starts it directly. A restart always waits until the workspace is stopped. Use `--no-wait` to skip the final wait for `available`. `--force` powers off immediately and asks for confirmation in a terminal unless you pass `-y`.
 
 ## Apply configuration changes on a running workspace
 

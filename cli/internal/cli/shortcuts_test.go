@@ -213,6 +213,7 @@ func TestShortcutWorkspacePacks(t *testing.T) {
 func TestShortcutWorkspaceRestart(t *testing.T) {
 	t.Run("graceful restart waits for both states", func(t *testing.T) {
 		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", availableWorkspace},
 			expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopping},
 			expectedRequest{"GET", wave3Workspace + "/wait?status=stopped&timeout=4", "", shortcutStopped},
 			expectedRequest{"POST", wave3Workspace + "/start", "", shortcutStarting},
@@ -223,6 +224,7 @@ func TestShortcutWorkspaceRestart(t *testing.T) {
 	})
 	t.Run("restart with --no-timeout", func(t *testing.T) {
 		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", availableWorkspace},
 			expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopping},
 			expectedRequest{"GET", wave3Workspace + "/wait?status=stopped&timeout=4", "", shortcutStopped},
 			expectedRequest{"POST", wave3Workspace + "/start", `{"timeout":{"seconds":0}}`, availableWorkspace},
@@ -238,8 +240,8 @@ func TestShortcutWorkspaceRestart(t *testing.T) {
 		requireText(t, stdout, `"status": "available"`)
 	})
 	t.Run("force confirmation defaults to no", func(t *testing.T) {
-		_, stderr := guidedResult(t, wave3Harness(t), "\n", ExitError, "ws", "restart", "wks_test", "--force")
-		requireText(t, stderr, "Force power-off workspace wks_test before starting it again? [y/N]:", "operation cancelled")
+		_, stderr := guidedResult(t, wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", availableWorkspace}), "\n", ExitError, "ws", "restart", "wks_test", "--force")
+		requireText(t, stderr, "Force power-off workspace dev (wks_test) before starting it again? [y/N]:", "operation cancelled")
 	})
 	for _, confirm := range []bool{true, false} {
 		name, input := "confirm", "y\n"
@@ -250,6 +252,7 @@ func TestShortcutWorkspaceRestart(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			h := wave3Harness(t,
+				expectedRequest{"GET", wave3Workspace, "", availableWorkspace},
 				expectedRequest{"POST", wave3Workspace + "/stop", `{"force":true}`, shortcutStopping},
 				expectedRequest{"GET", wave3Workspace + "/wait?status=stopped&timeout=4", "", shortcutStopped},
 				expectedRequest{"POST", wave3Workspace + "/start", `{"timeout":{"seconds":3600,"action":"stop"}}`, shortcutStarting},

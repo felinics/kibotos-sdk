@@ -614,16 +614,22 @@ func (a *App) newWorkspaceDeleteCmd() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			client, wsID, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), nil, "", "Select a workspace to delete:")
+			client, wsID, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), deletableWorkspace, "", "Select a workspace to delete:")
 			if err != nil {
 				return err
 			}
 
-			targetLabel := wsID
-			if picked != nil && picked.Name != "" {
-				targetLabel = fmt.Sprintf("%q (%s)", picked.Name, picked.ID)
+			// Look the workspace up only when a question will name it and its volumes.
+			if a.isInteractive() && !a.flagYes {
+				picked, err = workspaceState(ctx, client, wsID, picked, true)
+				if err != nil {
+					return err
+				}
 			}
-			ok, err := a.confirmDestructive(fmt.Sprintf("Delete workspace %s?", targetLabel))
+			if picked == nil {
+				picked = &kibotos.Workspace{ID: wsID}
+			}
+			ok, err := a.confirmDestructive(deleteWorkspacePrompt(picked))
 			if err != nil {
 				return err
 			}
@@ -655,6 +661,33 @@ func (a *App) newWorkspaceDeleteCmd() *cobra.Command {
 	return cmd
 }
 
+// deletableWorkspace reports whether the API accepts a delete request.
+func deletableWorkspace(w kibotos.Workspace) bool {
+	return w.Status != kibotos.WorkspaceStatusDeleting
+}
+
+// deleteWorkspacePrompt names the workspace and the volumes that go with it.
+func deleteWorkspacePrompt(ws *kibotos.Workspace) string {
+	label := resourceLabel(ws.ID, ws.Name)
+	var owned []kibotos.WorkspaceVolume
+	for _, v := range ws.Volumes {
+		if v.DeleteWithWorkspace {
+			owned = append(owned, v)
+		}
+	}
+	switch len(owned) {
+	case 0:
+		return fmt.Sprintf("Delete workspace %s?", label)
+	case 1:
+		return fmt.Sprintf("Delete workspace %s and volume %s (%s)? The volume is set to delete with the workspace.", label, owned[0].ID, owned[0].MountPath)
+	}
+	ids := make([]string, len(owned))
+	for i, v := range owned {
+		ids[i] = v.ID
+	}
+	return fmt.Sprintf("Delete workspace %s and %d volumes set to delete with it (%s)?", label, len(owned), strings.Join(ids, ", "))
+}
+
 func (a *App) newWorkspaceStartCmd() *cobra.Command {
 	var (
 		timeoutRaw    string
@@ -667,7 +700,7 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "start [id-or-name]",
-		Short: "Start a stopped workspace",
+		Short: "Start a stopped or failed workspace",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			params, err := parseStartWorkspaceParams(cmd, timeoutRaw, timeoutAction, noTimeout)
@@ -682,9 +715,9 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 			ctx := cmd.Context()
 			client, wsID, _, err := a.resolveCommandWorkspace(
 				ctx, firstArg(args),
-				func(w kibotos.Workspace) bool { return w.Status == kibotos.WorkspaceStatusStopped },
-				"no stopped workspaces found to start",
-				"Select a stopped workspace to start:",
+				startableWorkspace,
+				"no stopped or failed workspaces found to start",
+				"Select a stopped or failed workspace to start:",
 			)
 			if err != nil {
 				return err
@@ -737,6 +770,11 @@ func parseStartWorkspaceParams(cmd *cobra.Command, timeoutRaw, timeoutAction str
 	return &kibotos.StartWorkspaceParams{Timeout: &kibotos.TimeoutSpec{Seconds: seconds, Action: action}}, nil
 }
 
+// startableWorkspace reports whether the API accepts a start request.
+func startableWorkspace(w kibotos.Workspace) bool {
+	return w.Status == kibotos.WorkspaceStatusStopped || w.Status == kibotos.WorkspaceStatusFailed
+}
+
 func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 	var force, noTimeout, wait, noWait bool
 	var timeoutRaw, timeoutAction, waitTimeout string
@@ -760,8 +798,18 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if ws == nil {
-				ws = &kibotos.Workspace{ID: id}
+			ws, err = workspaceState(ctx, client, id, ws, true)
+			if err != nil {
+				return err
+			}
+			if startableWorkspace(*ws) {
+				// Nothing is running, so there is nothing to stop or force.
+				a.printer().Statusf("Workspace %s is %s; starting it.", resourceLabel(ws.ID, ws.Name), ws.Status)
+				ws, err = a.startWorkspace(ctx, client, ws, params, shouldWait, timeout)
+				if err != nil {
+					return err
+				}
+				return a.renderWorkspace(ws)
 			}
 			if force {
 				ok, err := a.confirmDestructive(fmt.Sprintf("Force power-off workspace %s before starting it again?", resourceLabel(ws.ID, ws.Name)))
@@ -792,6 +840,16 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 	return cmd
 }
 
+// forceStoppableWorkspace reports whether a forced stop can still change the
+// workspace: it is running, stuck stopping, or in an unknown or failed state.
+func forceStoppableWorkspace(w kibotos.Workspace) bool {
+	switch w.Status {
+	case kibotos.WorkspaceStatusAvailable, kibotos.WorkspaceStatusStopping, kibotos.WorkspaceStatusUnknown, kibotos.WorkspaceStatusFailed:
+		return true
+	}
+	return false
+}
+
 func (a *App) newWorkspaceStopCmd() *cobra.Command {
 	var (
 		force       bool
@@ -811,17 +869,24 @@ func (a *App) newWorkspaceStopCmd() *cobra.Command {
 			}
 
 			ctx := cmd.Context()
-			client, wsID, picked, err := a.resolveCommandWorkspace(
-				ctx, firstArg(args),
-				func(w kibotos.Workspace) bool { return w.Status == kibotos.WorkspaceStatusAvailable },
-				"no available workspaces found to stop",
-				"Select a workspace to stop:",
-			)
+			filter, empty, title := func(w kibotos.Workspace) bool { return w.Status == kibotos.WorkspaceStatusAvailable },
+				"no available workspaces found to stop", "Select a workspace to stop:"
+			if force {
+				filter, empty, title = forceStoppableWorkspace, "no workspaces found to force stop", "Select a workspace to force stop:"
+			}
+			client, wsID, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), filter, empty, title)
 			if err != nil {
 				return err
 			}
 
 			if force {
+				// Look the workspace up only when the question will name it.
+				if a.isInteractive() && !a.flagYes {
+					picked, err = workspaceState(ctx, client, wsID, picked, true)
+					if err != nil {
+						return err
+					}
+				}
 				targetLabel := wsID
 				if picked != nil && picked.Name != "" {
 					targetLabel = fmt.Sprintf("%q (%s)", picked.Name, picked.ID)
