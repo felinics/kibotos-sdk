@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
@@ -18,57 +19,83 @@ func (a *App) newTunnelCmd(listenTCP func(context.Context, string, string) (net.
 	var target kibotos.TunnelOptions
 	var listen string
 	cmd := &cobra.Command{
-		Use:   "tunnel [workspace] [port]",
-		Short: "Forward a local TCP listener to a workspace TCP port or Unix socket",
-		Args:  cobra.MaximumNArgs(2),
+		Use:     "tunnel [workspace] [port]",
+		Short:   "Forward a local TCP listener to a workspace TCP port or Unix socket",
+		Example: "  kibo tunnel\n  kibo tunnel wks_123 8080\n  kibo tunnel wks_123 --unix-path /run/app.sock",
+		Args:    cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			remote := cmd.Flags().Changed("remote")
+			ref, port, err := parseWorkspacePortArgs(args)
+			if err != nil {
+				return err
+			}
 			unixPath := cmd.Flags().Changed("unix-path")
-			if remote && unixPath || remote && (target.Port < 1 || target.Port > 65535) ||
-				unixPath && (!strings.HasPrefix(target.UnixPath, "/") || strings.ContainsRune(target.UnixPath, 0)) {
-				return usageError("specify either --remote with a port from 1 to 65535 or --unix-path with an absolute guest path")
+			if unixPath && (!strings.HasPrefix(target.UnixPath, "/") || strings.ContainsRune(target.UnixPath, 0)) {
+				return usageError("--unix-path must be an absolute guest path")
 			}
-			if len(args) == 2 {
-				if err := validatePort(args[1]); err != nil {
-					return usageError("invalid guest port %q: %v", args[1], err)
-				}
-				port, _ := strconv.Atoi(args[1])
-				if unixPath || remote && target.Port != port {
-					return usageError("positional port conflicts with --remote or --unix-path")
-				}
-				target.Port = port
+			if unixPath && port != 0 {
+				return usageError("a positional port conflicts with --unix-path")
 			}
+			target.Port = port
 			if target.Family != "" && (unixPath || (target.Family != "ipv4" && target.Family != "ipv6")) {
 				return usageError("--family requires a TCP target and must be ipv4 or ipv6")
 			}
-			_, localPort, err := net.SplitHostPort(listen)
-			if err != nil {
-				return usageError("invalid --listen address %q: expected host:port", listen)
+			if cmd.Flags().Changed("listen") {
+				_, localPort, err := net.SplitHostPort(listen)
+				if err != nil {
+					return usageError("invalid --listen address %q: expected host:port", listen)
+				}
+				if _, err := net.LookupPort("tcp", localPort); err != nil {
+					return usageError("invalid --listen port %q", localPort)
+				}
 			}
-			if _, err := net.LookupPort("tcp", localPort); err != nil {
-				return usageError("invalid --listen port %q", localPort)
-			}
-			if target.Port == 0 && !unixPath && !a.isInteractive() {
-				return usageErrorWithHint("Pass a positional guest port, --remote <port>, or --unix-path </path>.", "tunnel target is required")
+			missingPort := usageErrorWithHint(portHint("kibo tunnel wks_123 8080", ", or pass --unix-path <path>"), "workspace port is required")
+			if err := a.requireWorkspaceAndPort("tunnel", ref, port, !unixPath, missingPort); err != nil {
+				return err
 			}
 			ctx := cmd.Context()
-			client, id, err := a.resolveAvailableWorkspace(ctx, firstArg(args))
+			var listener net.Listener
+			defer func() {
+				if listener != nil {
+					_ = listener.Close()
+				}
+			}()
+			// With the target known up front, bind before any auth or HTTP.
+			if target.Port != 0 || unixPath {
+				if listener, err = listenTunnel(ctx, listenTCP, listen, target); err != nil {
+					return err
+				}
+			}
+			client, id, ws, err := a.resolveCommandWorkspace(ctx, ref, isAvailableWorkspace, "no available workspaces found", "Select an available workspace:")
 			if err != nil {
 				return err
 			}
+			if ws == nil {
+				if ws, err = client.Workspaces.Get(ctx, id); err != nil {
+					return err
+				}
+			}
+			if ws.Status != kibotos.WorkspaceStatusAvailable {
+				return &CLIError{
+					ExitCode: ExitError,
+					Code:     "invalid_state",
+					Message:  fmt.Sprintf("workspace %s must be available to open a tunnel (status: %s)", id, ws.Status),
+					Hint:     fmt.Sprintf("Start it with `kibo ws start %s`.", id),
+				}
+			}
 			if target.Port == 0 && !unixPath {
-				port, err := a.prompter().Input("Guest port to forward (1-65535)", "8080", validatePort)
+				raw, err := a.prompter().Input("Guest port to forward (1-65535)", "8080", validatePort)
 				if err != nil {
 					return err
 				}
-				target.Port, _ = strconv.Atoi(port)
+				target.Port, _ = strconv.Atoi(raw)
+				if listener, err = listenTunnel(ctx, listenTCP, listen, target); err != nil {
+					return err
+				}
 			}
-			listener, err := listenTCP(ctx, "tcp", listen)
-			if err != nil {
-				return err
-			}
-			defer listener.Close()
 			p := a.printer()
+			if fb, ok := listener.(*fallbackListener); ok {
+				p.Warnf("Local port %s is in use; listening on %s instead.", fb.wantedPort, fb.Addr())
+			}
 			if p.IsJSON() {
 				if err := p.JSON(map[string]any{"workspace_id": id, "listen": listener.Addr().String()}); err != nil {
 					return err
@@ -92,11 +119,67 @@ func (a *App) newTunnelCmd(listenTCP func(context.Context, string, string) (net.
 			})
 		},
 	}
-	cmd.Flags().IntVar(&target.Port, "remote", 0, "TCP port on guest loopback")
 	cmd.Flags().StringVar(&target.UnixPath, "unix-path", "", "Absolute path to a guest Unix stream socket")
 	cmd.Flags().StringVar(&target.Family, "family", "", "Guest loopback family (ipv4 or ipv6)")
-	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:18080", "Local TCP address to listen on")
+	cmd.Flags().StringVar(&listen, "listen", "", "Local TCP address to listen on (default 127.0.0.1:<port>, or a free port when taken)")
 	return cmd
+}
+
+// fallbackListener marks a listener bound to a free port because the default
+// local port was taken.
+type fallbackListener struct {
+	net.Listener
+	wantedPort string
+}
+
+// listenTunnel binds the local tunnel listener. An empty explicit address
+// means 127.0.0.1:<remote port>, falling back to a free port only when that
+// default is taken; Unix-socket targets bind a free port directly. An explicit
+// address never falls back.
+func listenTunnel(ctx context.Context, listenTCP func(context.Context, string, string) (net.Listener, error), explicit string, target kibotos.TunnelOptions) (net.Listener, error) {
+	if explicit != "" {
+		l, err := listenTCP(ctx, "tcp", explicit)
+		if err != nil {
+			return nil, listenFailed(explicit, err)
+		}
+		return l, nil
+	}
+	if target.Port == 0 {
+		l, err := listenTCP(ctx, "tcp", "127.0.0.1:0")
+		if err != nil {
+			return nil, listenFailed("127.0.0.1:0", err)
+		}
+		return l, nil
+	}
+	wanted := strconv.Itoa(target.Port)
+	addr := net.JoinHostPort("127.0.0.1", wanted)
+	l, err := listenTCP(ctx, "tcp", addr)
+	if err == nil {
+		return l, nil
+	}
+	if !errors.Is(err, syscall.EADDRINUSE) {
+		return nil, listenFailed(addr, err)
+	}
+	l, err = listenTCP(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, listenFailed("127.0.0.1:0", err)
+	}
+	return &fallbackListener{Listener: l, wantedPort: wanted}, nil
+}
+
+func listenFailed(addr string, err error) error {
+	reason := err.Error()
+	if errors.Is(err, syscall.EADDRINUSE) {
+		reason = "address already in use"
+	} else if opErr := (*net.OpError)(nil); errors.As(err, &opErr) && opErr.Err != nil {
+		reason = opErr.Err.Error()
+	}
+	return &CLIError{
+		ExitCode: ExitError,
+		Code:     "listen_failed",
+		Message:  fmt.Sprintf("cannot listen on %s: %s", addr, reason),
+		Hint:     "Pass --listen 127.0.0.1:0 to use a free local port.",
+	}
 }
 
 func serveTunnel(ctx context.Context, listener net.Listener, dial func(context.Context) (*kibotos.BinarySocket, error), report func(error)) error {

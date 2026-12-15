@@ -159,49 +159,32 @@ func (a *App) newExposureGetCmd() *cobra.Command {
 }
 
 func (a *App) newExposureCreateCmd() *cobra.Command {
-	var (
-		port   int
-		ttlRaw string
-	)
+	var ttlRaw string
 
 	cmd := &cobra.Command{
-		Use:   "create [workspace] [port]",
-		Short: "Expose a workspace port over a temporary HTTPS URL",
-		Args:  cobra.MaximumNArgs(2),
+		Use:     "create [workspace] [port]",
+		Short:   "Expose a workspace port over a temporary HTTPS URL",
+		Example: "  kibo exp create\n  kibo exp create wks_123 8080 --ttl 30m",
+		Args:    cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			portChanged := cmd.Flags().Changed("port")
-			if len(args) == 2 {
-				posPort, err := strconv.Atoi(strings.TrimSpace(args[1]))
-				if err != nil || posPort <= 0 || posPort > 65535 {
-					return usageError("invalid port %q: must be between 1 and 65535", args[1])
-				}
-				if portChanged && port != posPort {
-					return usageError("conflicting port values: %d (positional) vs %d (--port)", posPort, port)
-				}
-				port = posPort
-				portChanged = true
+			ref, port, err := parseWorkspacePortArgs(args)
+			if err != nil {
+				return err
 			}
-
-			if portChanged {
-				if port <= 0 || port > 65535 {
-					return usageError("--port must be between 1 and 65535")
-				}
-			} else if !a.isInteractive() {
-				return missingFlagError("--port", "Pass --port <1-65535> (or positional port, e.g. `kibo exp create <ws> 8080`).")
-			}
-
 			var ttlSec int
 			if cmd.Flags().Changed("ttl") {
-				var err error
 				ttlSec, err = parseExposureTTLSeconds(ttlRaw)
 				if err != nil {
 					return err
 				}
 			}
+			if err := a.requireWorkspaceAndPort("exp create", ref, port, true, missingPortError("kibo exp create wks_123 8080")); err != nil {
+				return err
+			}
 
 			ctx := cmd.Context()
 			client, wsID, _, err := a.resolveCommandWorkspace(
-				ctx, firstArg(args),
+				ctx, ref,
 				func(w kibotos.Workspace) bool { return w.Status == kibotos.WorkspaceStatusAvailable },
 				"no available workspaces found to expose",
 				"Select an available workspace:",
@@ -210,18 +193,12 @@ func (a *App) newExposureCreateCmd() *cobra.Command {
 				return err
 			}
 
-			if !portChanged {
-				portInput, err := a.prompter().Input("Port to expose (1-65535)", "8080", func(v string) error {
-					n, err := strconv.Atoi(strings.TrimSpace(v))
-					if err != nil || n <= 0 || n > 65535 {
-						return fmt.Errorf("enter a port number between 1 and 65535")
-					}
-					return nil
-				})
+			if port == 0 {
+				portInput, err := a.prompter().Input("Port to expose (1-65535)", "8080", validatePort)
 				if err != nil {
 					return err
 				}
-				port, _ = strconv.Atoi(strings.TrimSpace(portInput))
+				port, _ = strconv.Atoi(portInput)
 			}
 
 			exp, err := client.Exposures.Create(ctx, wsID, kibotos.CreateExposureParams{
@@ -235,9 +212,7 @@ func (a *App) newExposureCreateCmd() *cobra.Command {
 		},
 	}
 
-	f := cmd.Flags()
-	f.IntVarP(&port, "port", "p", 0, "Workspace TCP port to expose (1-65535)")
-	f.StringVar(&ttlRaw, "ttl", "", "Exposure lifetime (e.g. 1h, 30m, 3600; API default: 3600s)")
+	cmd.Flags().StringVar(&ttlRaw, "ttl", "", "Exposure lifetime (e.g. 1h, 30m, 3600; API default: 3600s)")
 	return cmd
 }
 

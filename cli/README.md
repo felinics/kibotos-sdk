@@ -151,7 +151,7 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | `kibo exec` / `kibo exec -- uname -a` / `kibo exec -it` | Pick an available workspace. Enter a shell command when no argv or PTY is requested. `-it` opens a login shell |
 | `kibo files ls` / `stat` / `get` / `put` / `mkdir` / `mv` / `rm` | Pick an available workspace. Supply only missing required paths. `ls` defaults to `.`, `get` defaults to stdout, and `rm` confirms deletion |
 | `kibo shell` | Pick a running or stopped workspace and open a login shell. A start of a stopped workspace requires confirmation or `--start` |
-| `kibo open` | Pick an available workspace, enter a port (default `8080`), and open its temporary HTTPS URL |
+| `kibo open` | Pick an available workspace, then reuse one of its active exposures or enter a port (default `8080`), and open its temporary HTTPS URL |
 | `kibo tunnel` | Pick an available workspace and enter a guest TCP port. Enter accepts `8080` |
 | `kibo desktop` | Pick a workspace and confirm a start or a restart if needed to activate the Desktop Pack |
 | `kibo template register` / `revision register` | Enter the missing image registration inputs. Revision registration can pick an organization template |

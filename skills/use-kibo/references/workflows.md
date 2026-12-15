@@ -108,7 +108,7 @@ kibo ws metrics "$WS_ID" --no-input --json
 Check the remote process status before downloading its artifacts. Use a local file for JSON download metadata. For a service that needs a local connection, start the tunnel in a separate process, read its JSON startup line, and cancel it when finished.
 
 ```bash
-kibo tunnel "$WS_ID" --remote 8080 --listen 127.0.0.1:18080 --no-input --json
+kibo tunnel "$WS_ID" 8080 --listen 127.0.0.1:18080 --no-input --json
 ```
 
 ## Workflow 6. Prepare the next workspace start

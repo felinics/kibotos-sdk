@@ -244,7 +244,7 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 - `kibo files put [workspace] [local-file|-] [path] [--mode 0644] [--create-only]` uploads from a local file or stdin. The guided destination defaults to `./<local-filename>` for local files.
 - `kibo files mkdir [workspace] [path] [--mode 0755]`, `kibo files mv [workspace] [source] [destination]`, and `kibo files rm [workspace] [path]` manage workspace files. Terminal deletion asks for confirmation.
 - All file commands accept `--user <user>`. They prompt only for the available workspace and missing required paths. Supply those explicitly in automation.
-- `kibo tunnel [workspace] [port]` forwards a local TCP listener to guest loopback. Supply a positional port, `--remote <port>`, or `--unix-path <absolute-path>` in automation. A terminal asks for the guest port if the target is omitted, with `8080` as the default. Optional flags are `--family ipv4|ipv6` for TCP and `--listen <host:port>` (default `127.0.0.1:18080`). JSON startup output includes `workspace_id` and `listen`.
+- `kibo tunnel [workspace] [port]` forwards a local TCP listener to guest loopback. Supply a positional port or `--unix-path <absolute-path>` in automation; a single integer argument is the port, and a port-only call in automation exits 2 asking for the workspace first. A terminal asks for the guest port if the target is omitted, with `8080` as the default. Optional flags are `--family ipv4|ipv6` for TCP and `--listen <host:port>` (default `127.0.0.1:<port>`, falling back to a free local port with a notice when taken; an explicit `--listen` that is taken fails with `listen_failed`). A workspace that is not available returns `invalid_state`. JSON startup output includes `workspace_id` and `listen`.
 
 ## Packs, Egresses, and Resolvers
 
@@ -278,15 +278,15 @@ All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a u
 
 ## Exposure Commands
 
-`kibo open [workspace] [port] [--ttl <dur>] [--no-open]` reuses an active exposure for the port or creates one. Human output prints and opens the URL unless `--no-open` is set. Quiet output prints the URL alone. JSON returns the exposure object. Both machine modes skip the browser.
+`kibo open [workspace] [port] [--ttl <dur>] [--no-open]` reuses an active exposure for the port or creates one. A single integer argument is the port. In a terminal with no port, it offers the workspace's active exposures plus `Other port…`. `--ttl` is ignored with a warning when an exposure is reused. Human output in a terminal prints and opens the URL unless `--no-open` is set. Quiet, JSON, `--no-input`, and non-terminal runs never open the browser; quiet prints the URL alone and JSON returns the exposure object.
 
 ### `kibo exposure` (aliases: `exp`, `exposures`)
 
 - `kibo exposure list [workspace] [--include-revoked] [--limit <n>] [--page-token <tok>]`
   - Status values: `active`, `revoked`, `expired`.
 - `kibo exposure get [workspace] [exposure_id]`
-- `kibo exposure create [workspace] [port] [-p|--port <1-65535>] [--ttl <dur>]`
-  - Port can be passed via `-p`/`--port` or as a second positional argument. `--ttl` accepts durations (`1h`, `30m`) or seconds (API default: `3600`).
+- `kibo exposure create [workspace] [port] [--ttl <dur>]`
+  - The port is the second positional argument (1-65535); a single integer argument is the port. `--ttl` accepts durations (`1h`, `30m`) or seconds (API default: `3600`).
 - `kibo exposure revoke [workspace] [exposure_id] [-y]`
 
 ## Common API Error Codes

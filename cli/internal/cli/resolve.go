@@ -123,10 +123,17 @@ func (a *App) pickWorkspace(ctx context.Context, client *kibotos.Client, filter 
 		if emptyFilterMsg == "" {
 			emptyFilterMsg = "no workspaces found"
 		}
+		hint := ""
+		if len(page.Data) == 0 {
+			hint = "Create one with `kibo ws create`."
+		} else if slices.ContainsFunc(page.Data, func(ws kibotos.Workspace) bool { return ws.Status == kibotos.WorkspaceStatusStopped }) {
+			hint = "Start one with `kibo ws start <workspace>`, then try again."
+		}
 		return "", nil, &CLIError{
 			ExitCode: ExitError,
 			Code:     "no_matching_workspace",
 			Message:  emptyFilterMsg,
+			Hint:     hint,
 		}
 	}
 	if compare != nil {

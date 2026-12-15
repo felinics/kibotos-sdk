@@ -436,7 +436,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 					}
 				}
 				if openDesktop && ws.Status == kibotos.WorkspaceStatusAvailable {
-					a.openDesktopURL(p, desktopURL)
+					a.launchBrowser(p, desktopURL, "desktop URL")
 				}
 			}
 			if ws.Status == kibotos.WorkspaceStatusAvailable {

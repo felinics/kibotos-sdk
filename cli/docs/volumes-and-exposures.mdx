@@ -81,12 +81,12 @@ Expose any TCP port (`1`–`65535`) inside an `available` workspace on a tempora
 
 ### Create an Exposure
 
-Pass workspace (ID or name) and port via `-p`/`--port` or as the second positional argument (both prompted interactively in a TTY if omitted). `--ttl` accepts durations (`1h`, `30m`) or seconds (API default: `3600` seconds):
+Pass workspace (ID or name) and port as positional arguments (`[workspace] [port]`; both are prompted interactively in a TTY if omitted, and a single integer is the port). `--ttl` accepts durations (`1h`, `30m`) or seconds (API default: `3600` seconds):
 
 ```bash
 kibo exp create wks_01j9... 8080 --ttl 1h --json
 # Equivalent:
-kibo exp create wks_01j9... --port 8080 --ttl 3600 --json
+kibo exp create wks_01j9... 8080 --ttl 3600 --json
 ```
 
 ### List, Get, and Revoke Exposures

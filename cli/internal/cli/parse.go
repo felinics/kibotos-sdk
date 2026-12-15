@@ -505,3 +505,81 @@ func validatePort(raw string) error {
 	}
 	return nil
 }
+
+// parseWorkspacePortArgs splits the shared `[workspace] [port]` positional
+// arguments. A lone pure-integer argument is the port; with two arguments the
+// first is always the workspace. The port is validated here so usage errors
+// surface before any auth or HTTP.
+func parseWorkspacePortArgs(args []string) (ref string, port int, err error) {
+	switch len(args) {
+	case 0:
+		return "", 0, nil
+	case 1:
+		raw := strings.TrimSpace(args[0])
+		if !isPureInteger(raw) {
+			return raw, 0, nil
+		}
+		port, err = parsePortArg(raw)
+		return "", port, err
+	default:
+		port, err = parsePortArg(strings.TrimSpace(args[1]))
+		return strings.TrimSpace(args[0]), port, err
+	}
+}
+
+func isPureInteger(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func parsePortArg(raw string) (int, error) {
+	if err := validatePort(raw); err != nil {
+		return 0, usageError("invalid port %q: %v", raw, err)
+	}
+	port, _ := strconv.Atoi(raw)
+	return port, nil
+}
+
+// missingPortError reports a missing workspace port with the given example command.
+func missingPortError(example string) error {
+	return usageErrorWithHint(portHint(example, ""), "workspace port is required")
+}
+
+func portHint(example, suffix string) string {
+	return fmt.Sprintf("Pass the port after the workspace, for example `%s`%s.", example, suffix)
+}
+
+// missingWorkspaceForPortError reports that only a port was given in a
+// non-interactive run, so the workspace cannot be chosen.
+func missingWorkspaceForPortError(command string) error {
+	return usageErrorWithHint(
+		fmt.Sprintf("Pass the workspace before the port, for example `kibo %s wks_123 8080`.", command),
+		"workspace ID or name is required",
+	)
+}
+
+// requireWorkspaceAndPort enforces the non-interactive contract shared by
+// open, tunnel and exposure create: the workspace is reported first, then the
+// port. It does nothing in interactive mode.
+func (a *App) requireWorkspaceAndPort(command, ref string, port int, needPort bool, portErr error) error {
+	if a.isInteractive() {
+		return nil
+	}
+	if ref == "" {
+		if port != 0 {
+			return missingWorkspaceForPortError(command)
+		}
+		return missingWorkspaceRef()
+	}
+	if needPort && port == 0 {
+		return portErr
+	}
+	return nil
+}

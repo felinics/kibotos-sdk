@@ -217,7 +217,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 
 			desktopURL := buildDesktopURL(resolveConsoleURL(consoleURL, res), wsID, res.OrganizationID)
 			if openFlag && !restartRequired && ws.Status == kibotos.WorkspaceStatusAvailable {
-				a.openDesktopURL(p, desktopURL)
+				a.launchBrowser(p, desktopURL, "desktop URL")
 			}
 			if p.IsJSON() {
 				return p.JSON(desktopResult{
@@ -270,10 +270,4 @@ func (a *App) confirmDesktopAction(requested bool, message string) (bool, error)
 		return true, nil
 	}
 	return a.prompter().Confirm(message, true)
-}
-
-func (a *App) openDesktopURL(p *output.Printer, desktopURL string) {
-	if err := a.openBrowser(desktopURL); err != nil {
-		p.Warnf("Could not open the desktop URL in your browser: %v", err)
-	}
 }

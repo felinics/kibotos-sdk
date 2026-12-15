@@ -69,15 +69,15 @@ Specify one local path and one `workspace:path` operand. Uploads to `.` or a pat
 
 ## Forward a local port
 
-Run `kibo tunnel` to choose an available workspace and enter a guest TCP port. Enter accepts `8080`. The default local listener is `127.0.0.1:18080`.
+Run `kibo tunnel` to choose an available workspace and enter a guest TCP port. Enter accepts `8080`. Pass `[workspace] [port]` as positional arguments; a single integer is treated as the port. The local listener defaults to `127.0.0.1:<port>` and falls back to a free local port, with a notice, if that port is in use. An explicit `--listen` never falls back and fails with `listen_failed` if the address is taken.
 
 ```bash
 kibo tunnel devbox 8080
-kibo tunnel wks_123 --remote 8080 --family ipv4 --listen 127.0.0.1:18080 --no-input --json
+kibo tunnel wks_123 8080 --family ipv4 --listen 127.0.0.1:18080 --no-input --json
 kibo tunnel wks_123 --unix-path /run/app.sock --listen 127.0.0.1:18081 --no-input --json
 ```
 
-Use a positional port or `--remote` for guest loopback TCP. Use `--unix-path` for a guest Unix socket. Each local connection opens an authenticated WebSocket. The tunnel stays open until cancelled. Startup prints `Listening on <addr>`, writes the address alone with `-q`, or emits `{"workspace_id":"...","listen":"..."}` with `--json`.
+Use a positional port for guest loopback TCP. Use `--unix-path` for a guest Unix socket. Each local connection opens an authenticated WebSocket. The tunnel stays open until cancelled. Startup prints `Listening on <addr>`, writes the address alone with `-q`, or emits `{"workspace_id":"...","listen":"..."}` with `--json`.
 
 ## Open a temporary HTTPS URL
 
@@ -88,7 +88,7 @@ kibo open wks_123 8080 --no-input --no-open
 kibo open wks_123 8080 --no-input -q
 ```
 
-`kibo open` picks an available workspace and defaults the prompted port to `8080`. It reuses an active exposure for that port or creates one if needed. `--ttl` sets the lifetime of a new exposure. Human output prints the URL and opens the browser unless you pass `--no-open`. `-q` prints the bare URL and `--json` returns the exposure object. Both skip browser launch.
+`kibo open [workspace] [port]` picks an available workspace. When the port is omitted and the workspace has active exposures, it offers them (sorted by port) plus `Other port…`. Otherwise it asks for a port, defaulting to `8080`. A single integer argument is the port. It reuses an active exposure for the port or creates one if needed. `--ttl` sets the lifetime of a new exposure and prints a warning when an existing exposure is reused. In a terminal, human output prints the URL and opens the browser unless you pass `--no-open`. `-q`, `--json`, `--no-input`, and non-terminal runs never launch a browser; `-q` prints the bare URL and `--json` returns the exposure object.
 
 ## Open the browser desktop
 

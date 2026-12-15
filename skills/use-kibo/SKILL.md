@@ -101,7 +101,7 @@ kibo desktop wks_... --no-input -q
 ### Expose a Service Port over Temporary HTTPS
 
 ```bash
-kibo exposure create wks_... --port 8080 --ttl 1h --json
+kibo exposure create wks_... 8080 --ttl 1h --json
 # Returns the active HTTPS exposure URL
 ```
 

@@ -697,7 +697,7 @@ func TestVolumeExposureTemplateZoneAndVersionCommands(t *testing.T) {
 	}
 
 	// Exposures (using alias `exp`)
-	if code, out, errOut := h.run("exp", "create", "wks_123", "--port", "8080", "--ttl", "1800", "--json"); code != ExitOK || !strings.Contains(out, "https://abc123.kibo.run") {
+	if code, out, errOut := h.run("exp", "create", "wks_123", "8080", "--ttl", "1800", "--json"); code != ExitOK || !strings.Contains(out, "https://abc123.kibo.run") {
 		t.Fatalf("exp create failed: code=%d out=%q err=%q", code, out, errOut)
 	}
 	if code, out, errOut := h.run("exp", "list", "wks_123", "--include-revoked"); code != ExitOK || !strings.Contains(out, "exp_100") {
@@ -762,7 +762,7 @@ func TestExitCodes(t *testing.T) {
 		{"workspace", "update", "wks_1"},
 		{"volume", "list", "--attached", "maybe"},
 		{"volume", "create", "--size", "0"},
-		{"exposure", "create", "wks_1", "--port", "70000"},
+		{"exposure", "create", "wks_1", "70000"},
 		{"zone", "list", "-o", "yaml"},
 		{"zone", "list", "--unknown-flag"},
 	}

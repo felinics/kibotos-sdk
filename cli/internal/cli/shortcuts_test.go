@@ -710,9 +710,53 @@ func TestShortcutOpen(t *testing.T) {
 			expectedRequest{"GET", endpoint, "", activeList},
 		)
 		stdout, stderr := guidedResult(t, h, "\n\n", ExitOK, "open")
-		requireText(t, stderr, "Select an available workspace:", "Port (1-65535) [8080]:")
+		requireText(t, stderr, "Select an available workspace:", "Select a port to open:", "8080", "Other port…", "active · "+url)
 		rejectText(t, stderr, "wks_other")
 		if stdout != url+"\n" || !slices.Equal(h.openedURLs, []string{url}) {
+			t.Fatalf("stdout = %q, opened = %v", stdout, h.openedURLs)
+		}
+	})
+	t.Run("guided open defaults the port when nothing is active", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", availableWorkspaceList},
+			expectedRequest{"GET", endpoint, "", `{"data":[]}`},
+			expectedRequest{"POST", endpoint, `{"port":8080}`, active},
+		)
+		stdout, stderr := guidedResult(t, h, "\n\n", ExitOK, "open")
+		requireText(t, stderr, "Port (1-65535) [8080]:")
+		rejectText(t, stderr, "Select a port to open:")
+		if stdout != url+"\n" || !slices.Equal(h.openedURLs, []string{url}) {
+			t.Fatalf("stdout = %q, opened = %v", stdout, h.openedURLs)
+		}
+	})
+	t.Run("Other port creates a new exposure", func(t *testing.T) {
+		const created = `{"id":"exp_new","port":9090,"url":"https://new.example.test","status":"active"}`
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", availableWorkspaceList},
+			expectedRequest{"GET", endpoint, "", `{"data":[{"id":"exp_b","port":9000,"url":"https://b.example.test","status":"active"},` + active + `]}`},
+			expectedRequest{"POST", endpoint, `{"port":9090}`, created},
+		)
+		stdout, stderr := guidedResult(t, h, "\n3\n9090\n", ExitOK, "open")
+		requireText(t, stderr, "Select a port to open:", "Port (1-65535) [8080]:")
+		if strings.Index(stderr, "8080") > strings.Index(stderr, "9000") {
+			t.Errorf("options are not sorted by port: %q", stderr)
+		}
+		if stdout != "https://new.example.test\n" || !slices.Equal(h.openedURLs, []string{"https://new.example.test"}) {
+			t.Fatalf("stdout = %q, opened = %v", stdout, h.openedURLs)
+		}
+	})
+	t.Run("reusing with --ttl warns", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", endpoint, "", activeList})
+		code, stdout, stderr := h.run("open", "wks_test", "8080", "--ttl", "30m")
+		if code != ExitOK || stdout != url+"\n" {
+			t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		requireText(t, stderr, "Reusing exposure exp_active for port 8080", "--ttl applies only to new exposures. Run `kibo exp create wks_test 8080 --ttl 30m` for a new URL.")
+	})
+	t.Run("no-input never opens the browser", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", endpoint, "", activeList})
+		stdout, _ := guidedResult(t, h, "", ExitOK, "open", "wks_test", "8080", "--no-input")
+		if stdout != url+"\n" || len(h.openedURLs) != 0 {
 			t.Fatalf("stdout = %q, opened = %v", stdout, h.openedURLs)
 		}
 	})
@@ -765,7 +809,7 @@ func TestShortcutValidationBeforeAuth(t *testing.T) {
 		{[]string{"ws", "network", "use-resolver", "wks_test"}, "resolver ID or name"},
 		{[]string{"ws", "network", "use-resolver", "wks_test", "--clear", "--via-egress"}, "--clear cannot be combined"},
 		{[]string{"open"}, "Pass a workspace ID or name"},
-		{[]string{"open", "wks_test"}, "Pass a port"},
+		{[]string{"open", "wks_test"}, "Pass the port after the workspace"},
 		{[]string{"open", "wks_test", "65536"}, "invalid port"},
 		{[]string{"open", "wks_test", "8080", "--ttl", "25h"}, "--ttl must be at most 24h"},
 		{[]string{"shell"}, "Pass a workspace ID or name"},

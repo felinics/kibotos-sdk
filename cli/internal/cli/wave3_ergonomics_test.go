@@ -221,7 +221,7 @@ func TestWave3GuidedTunnel(t *testing.T) {
 			})
 			listener := &guidedTunnelListener{conn: make(chan net.Conn), closed: make(chan struct{})}
 			cmd := app.newTunnelCmd(func(_ context.Context, network, address string) (net.Listener, error) {
-				if network != "tcp" || address != "127.0.0.1:18080" {
+				if network != "tcp" || address != "127.0.0.1:"+expectedPort {
 					t.Errorf("listen = %s %s", network, address)
 				}
 				return listener, nil
@@ -640,7 +640,7 @@ func TestWave3NonInteractiveMissingInputs(t *testing.T) {
 		{"files", "ls"}, {"files", "stat", "wks_test"}, {"files", "get", "wks_test"},
 		{"files", "put", "wks_test"}, {"files", "put", "wks_test", "-"}, {"files", "mkdir", "wks_test"},
 		{"files", "mv", "wks_test", "/source"}, {"files", "rm", "wks_test"}, {"files", "stat"},
-		{"tunnel", "--remote", "8080"}, {"tunnel", "wks_test"},
+		{"tunnel", "8080"}, {"tunnel", "wks_test"},
 		{"pack", "get"},
 		{"egress", "create"}, {"egress", "get"}, {"egress", "update", "egr_test"}, {"egress", "update", "--name", "new"},
 		{"egress", "update", "egr_test", "--tls"}, {"egress", "delete"},
@@ -650,7 +650,7 @@ func TestWave3NonInteractiveMissingInputs(t *testing.T) {
 		{"ws", "start"}, {"ws", "stop"}, {"ws", "timeout", "--timeout", "2h"}, {"ws", "wait", "--status", "available"},
 		{"vol", "get"}, {"vol", "update"}, {"vol", "update", "--name", "new"}, {"vol", "resize", "--size", "20Gi"},
 		{"vol", "delete"}, {"vol", "wait", "--status", "available"},
-		{"exp", "list"}, {"exp", "get"}, {"exp", "get", "workspace-name"}, {"exp", "create", "--port", "8080"},
+		{"exp", "list"}, {"exp", "get"}, {"exp", "get", "workspace-name"}, {"exp", "create", "8080"},
 		{"exp", "revoke"}, {"exp", "revoke", "workspace-name"},
 		{"ws", "resize", "--vcpus", "4"}, {"ws", "resize", "wks_test"}, {"ws", "metrics"},
 		{"ws", "volumes", "set"}, {"ws", "packs", "set"}, {"ws", "volume", "attach"}, {"ws", "volume", "attach", "wks_test"},
@@ -690,7 +690,7 @@ func TestWave3ValidateExplicitFlagsBeforeAuthAndPrompts(t *testing.T) {
 		{"exec", "-it", "--workdir", "/tmp", "--stream"}, {"exec", "--timeout", "0"},
 		{"files", "ls", "--depth", "0"}, {"files", "get", "--range", "bytes=3-1"},
 		{"files", "get", "wks_test", "file", "-", "--json"}, {"files", "mkdir", "--mode", "0899"},
-		{"tunnel", "--remote", "65536"}, {"tunnel", "wks_test", "8080", "--remote", "8081"},
+		{"tunnel", "65536"}, {"tunnel", "wks_test", "70000"},
 		{"tunnel", "wks_test", "8080", "--unix-path", "/tmp/sock"}, {"tunnel", "--family", "xyz"},
 		{"tunnel", "--unix-path", "relative.sock"}, {"tunnel", "--listen", "missing-port"},
 		{"egress", "create", "--address", "proxy:0"}, {"egress", "create", "--password", "a", "--password-env", "TEST"},
