@@ -140,7 +140,7 @@ kibo template revision get "$TEMPLATE_ID" "$REVISION" --no-input --json
 kibo template tag set "$TEMPLATE_ID" candidate "$REVISION" --expect-absent --no-input --json
 ```
 
-In a terminal, `template register` asks only for the image (`repository@sha256:digest`); the display name and description default to the repository name, so `--image ... --no-input` is enough. Tag set and tag delete pick the template, tag and revision and read the precondition for you; scripts pass `--expected-revision` or `--expect-absent`. Move an existing tag with `--expected-revision`. When retiring resources, use `kibo template tag delete` with the expected revision, `kibo template revision delete` for an unused revision, and `kibo template delete` for an empty template. Deletions prompt in a terminal and accept `--yes`; revision deletion skips revisions that a tag references. All template writes accept `--idempotency-key`.
+In a terminal, `template register` asks for the image (`repository@sha256:digest`) and then confirms the display name and description, which default to the repository name, so `--image ... --no-input` is enough. Tag set and tag delete pick the template, tag and revision and read the precondition for you; scripts pass `--expected-revision` or `--expect-absent`. Move an existing tag with `--expected-revision`. When retiring resources, use `kibo template tag delete` with the expected revision, `kibo template revision delete` for an unused revision, and `kibo template delete` for an empty template. Deletions prompt in a terminal and accept `--yes`; revision deletion skips revisions that a tag references. All template writes accept `--idempotency-key`.
 
 ## Guided commands
 
