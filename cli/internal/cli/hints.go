@@ -114,10 +114,12 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 		}
 	}
 	if d.Retryable {
-		return "This error is retryable. Retry the command in a few seconds."
+		return retryableHint
 	}
 	return ""
 }
+
+const retryableHint = "This error is retryable. Retry the command in a few seconds."
 
 func failedResourceHint(res *kibotos.ResourceSnapshot, hc hintContext) string {
 	if res.Kind == kibotos.ResourceKindVolume {

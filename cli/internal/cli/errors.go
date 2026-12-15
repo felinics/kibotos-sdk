@@ -284,6 +284,10 @@ func classifyErrorInner(err error, hc hintContext) (int, jsonErrorDetail) {
 			}
 		}
 		d.Hint = hintFor(code, d, res, hc)
+		// Status-based predicates cover responses whose code is empty or unknown.
+		if pc := predicateCode(apiErr); pc != "" && pc != code && (apiErr.Code == "" || d.Hint == "" || d.Hint == retryableHint) {
+			d.Hint = hintFor(pc, d, res, hc)
+		}
 		return exitCode, d
 	}
 
@@ -326,6 +330,22 @@ func classifyErrorInner(err error, hc hintContext) (int, jsonErrorDetail) {
 		Message:  err.Error(),
 		ExitCode: ExitError,
 	}
+}
+
+// predicateCode maps an API error to the hint code implied by the SDK's
+// status-aware predicates, or "" when none matches.
+func predicateCode(e *kibotos.APIError) string {
+	switch {
+	case kibotos.IsUnauthenticated(e):
+		return "unauthenticated"
+	case kibotos.IsRateLimited(e):
+		return "rate_limited"
+	case kibotos.IsStorageFull(e):
+		return "storage_full"
+	case kibotos.IsCapabilityUnavailable(e):
+		return "capability_unavailable"
+	}
+	return ""
 }
 
 // formatWaitDuration renders d like time.Duration.String with zero units trimmed.
