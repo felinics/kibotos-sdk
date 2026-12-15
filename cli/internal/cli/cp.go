@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"strings"
 
 	"github.com/felinics/kibotos-sdk/cli/internal/prompt"
@@ -93,7 +95,7 @@ func (a *App) newCopyCmd() *cobra.Command {
 }
 
 // copyWorkspace resolves the workspace of a cp operand. A missing reference
-// opens an unfiltered picker in a terminal and a hint otherwise.
+// opens a picker of available workspaces in a terminal and a hint otherwise.
 func (a *App) copyWorkspace(ctx context.Context, ref string, lone bool) (*kibotos.Client, string, error) {
 	if strings.TrimSpace(ref) == "" && !a.isInteractive() {
 		if lone {
@@ -132,7 +134,7 @@ func (a *App) copyDownload(cmd *cobra.Command, plan copyPlan, user string) error
 		if !a.isInteractive() {
 			return usageErrorWithHint(copyExample, "remote path is required")
 		}
-	} else if err := a.checkDownloadTarget(&local, remote); err != nil {
+	} else if err := a.checkDownloadTarget(&local, plan.Ref, remote); err != nil {
 		return err
 	}
 	client, id, err := a.copyWorkspace(cmd.Context(), plan.Ref, false)
@@ -143,16 +145,19 @@ func (a *App) copyDownload(cmd *cobra.Command, plan copyPlan, user string) error
 		if remote, err = a.prompter().Input("Remote path", "", validateNonEmpty); err != nil {
 			return err
 		}
-		if err := a.checkDownloadTarget(&local, remote); err != nil {
+		if err := a.checkDownloadTarget(&local, plan.Ref, remote); err != nil {
 			return err
 		}
 	}
 	return a.downloadFile(cmd.Context(), client.Workspaces, id, remote, local, kibotos.ReadFileOptions{User: user})
 }
 
-// checkDownloadTarget fills in the default local target and resolves it.
-func (a *App) checkDownloadTarget(local *string, remote string) error {
-	if *local == "" {
+// checkDownloadTarget fills in the default local target and resolves it. A
+// defaulted target that already exists needs confirmation; an explicit one
+// overwrites without a question.
+func (a *App) checkDownloadTarget(local *string, ref, remote string) error {
+	defaulted := *local == ""
+	if defaulted {
 		name := remoteBaseName(remote)
 		if name == "" {
 			return usageError("cannot derive a file name from remote path %q", remote)
@@ -164,6 +169,40 @@ func (a *App) checkDownloadTarget(local *string, remote string) error {
 		return err
 	}
 	*local = resolved
+	if defaulted {
+		return a.confirmDefaultOverwrite(resolved, ref, remote)
+	}
+	return nil
+}
+
+// confirmDefaultOverwrite guards a download whose local path was defaulted
+// rather than typed: an existing file is replaced only after a terminal
+// answer or --yes. Non-interactive runs without --yes fail before any HTTP.
+func (a *App) confirmDefaultOverwrite(local, ref, remote string) error {
+	if local == "-" {
+		return nil
+	}
+	if info, err := os.Lstat(local); err != nil || info.IsDir() {
+		return nil
+	}
+	if a.flagYes {
+		return nil
+	}
+	if !a.isInteractive() {
+		if ref == "" {
+			ref = "<workspace>"
+		}
+		return usageErrorWithHint(
+			fmt.Sprintf("Pass a destination, for example `kibo cp %s:%s %s.new`, or pass --yes to overwrite.", ref, remote, local),
+			"local file %q already exists", local)
+	}
+	ok, err := a.confirmDestructive(fmt.Sprintf("Overwrite local file %q?", local))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return prompt.ErrCancelled
+	}
 	return nil
 }
 
@@ -184,7 +223,7 @@ func (a *App) copyGuided(cmd *cobra.Command, write *kibotos.WriteFileOptions) er
 	if cmd.Flags().Changed("mode") || cmd.Flags().Changed("create-only") {
 		return usageErrorWithHint("Use --mode or --create-only when copying to a workspace.", "--mode and --create-only are upload options")
 	}
-	return a.runFileCommand(cmd.Context(), "get", "", nil, getFileArguments(), func(ctx context.Context, service *kibotos.WorkspacesService, id string, paths []string) error {
+	return a.runFileCommand(cmd.Context(), "get", "", nil, a.getFileArguments(), func(ctx context.Context, service *kibotos.WorkspacesService, id string, paths []string) error {
 		return a.downloadFile(ctx, service, id, paths[0], paths[1], kibotos.ReadFileOptions{User: write.User})
 	})
 }

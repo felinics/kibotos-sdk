@@ -68,7 +68,7 @@ func (a *App) newFilesCmd() *cobra.Command {
 	})
 
 	var byteRange string
-	get := a.fileCmd("get [workspace] [path] [local-file|-]", "Download a file (defaults to stdout)", 3, getFileArguments(), func(args []string) error {
+	get := a.fileCmd("get [workspace] [path] [local-file|-]", "Download a file (defaults to stdout)", 3, a.getFileArguments(), func(args []string) error {
 		if a.printer().IsJSON() && (len(args) < 3 || args[2] == "-" || args[2] == "") {
 			return usageErrorWithHint("Pass a local destination file after the remote path.", "files get --json requires a local destination file")
 		}
@@ -143,9 +143,12 @@ type fileArgument struct {
 	guidedOnly bool
 	// optional fields with a non-empty default are filled silently.
 	optional bool
+	// onDefault runs with the normalized value when a prompted answer equals
+	// the default, for example to confirm overwriting an existing file.
+	onDefault func(ref string, paths []string, value string) error
 }
 
-func getFileArguments() []fileArgument {
+func (a *App) getFileArguments() []fileArgument {
 	return []fileArgument{
 		{label: "Remote path"},
 		{label: "Local file (- for stdout)", guidedOnly: true,
@@ -155,7 +158,10 @@ func getFileArguments() []fileArgument {
 				}
 				return ""
 			},
-			normalize: func(paths []string, v string) (string, error) { return localDownloadPath(v, paths[0]) }},
+			normalize: func(paths []string, v string) (string, error) { return localDownloadPath(v, paths[0]) },
+			onDefault: func(ref string, paths []string, resolved string) error {
+				return a.confirmDefaultOverwrite(resolved, ref, paths[0])
+			}},
 	}
 }
 
@@ -267,8 +273,14 @@ func (a *App) runFileCommand(ctx context.Context, name, ref string, paths []stri
 		if err != nil {
 			return err
 		}
+		accepted := value == defaultValue
 		if field.normalize != nil {
 			if value, err = field.normalize(prefix, value); err != nil {
+				return err
+			}
+		}
+		if accepted && field.onDefault != nil {
+			if err := field.onDefault(ref, prefix, value); err != nil {
 				return err
 			}
 		}
