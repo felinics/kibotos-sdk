@@ -510,7 +510,7 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 	}
 
 	// Wait command with comma-separated statuses.
-	code, stdout, stderr = h.run("ws", "wait", "wks_123", "--status", "available,failed", "--timeout", "10", "--json")
+	code, stdout, stderr = h.run("ws", "wait", "wks_123", "--status", "available,failed", "--wait-timeout", "10", "--json")
 	if code != ExitOK || !strings.Contains(stdout, `"status": "available"`) {
 		t.Fatalf("ws wait exit=%d stdout=%s stderr=%s", code, stdout, stderr)
 	}
@@ -686,7 +686,7 @@ func TestVolumeExposureTemplateZoneAndVersionCommands(t *testing.T) {
 	if code, out, errOut := h.run("vol", "resize", "vol_100", "--size", "100", "--wait", "--json"); code != ExitOK || !strings.Contains(out, `"size_gib": 100`) {
 		t.Fatalf("vol resize failed: code=%d out=%q err=%q", code, out, errOut)
 	}
-	if code, _, errOut := h.run("vol", "wait", "vol_100", "--status", "available,failed", "--timeout", "10"); code != ExitOK {
+	if code, _, errOut := h.run("vol", "wait", "vol_100", "--status", "available,failed", "--wait-timeout", "10"); code != ExitOK {
 		t.Fatalf("vol wait failed: code=%d err=%q", code, errOut)
 	}
 	if code, out, errOut := h.run("vol", "delete", "vol_100", "--wait", "--json"); code != ExitOK || !strings.Contains(out, `"status": "deleted"`) {

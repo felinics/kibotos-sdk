@@ -195,7 +195,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				ws, err = waitForWorkspaceStatus(ctx, client, p, ws, kibotos.WorkspaceStatusStopped, waitDur)
+				ws, err = a.waitForWorkspaceStatus(ctx, client, ws, kibotos.WorkspaceStatusStopped, waitDur)
 				if err != nil {
 					return err
 				}
@@ -208,7 +208,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 					return err
 				}
 				if shouldWait {
-					ws, err = waitForWorkspaceStatus(ctx, client, p, ws, kibotos.WorkspaceStatusAvailable, waitDur)
+					ws, err = a.waitForWorkspaceStatus(ctx, client, ws, kibotos.WorkspaceStatusAvailable, waitDur)
 					if err != nil {
 						return err
 					}

@@ -241,6 +241,9 @@ func TestCancelledError(t *testing.T) {
 	if code != ExitError || !strings.Contains(stderr.String(), `"code": "cancelled"`) {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())
 	}
+	if !strings.Contains(stderr.String(), "Check it with `kibo workspace get wks_1`.") {
+		t.Fatalf("missing get hint: %q", stderr.String())
+	}
 }
 
 func TestHintTable(t *testing.T) {
@@ -414,5 +417,56 @@ func TestDetailsScalarOnly(t *testing.T) {
 	}
 	if strings.Contains(stderr, "Usage:") {
 		t.Fatalf("ambiguous_name must not print usage: %q", stderr)
+	}
+}
+
+func TestWaitCommandTimeoutHints(t *testing.T) {
+	t.Parallel()
+	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/wait"):
+			time.Sleep(1100 * time.Millisecond)
+			id := strings.Split(r.URL.Path, "/")[3]
+			kind := "workspace"
+			if strings.HasPrefix(id, "vol_") {
+				kind = "volume"
+			}
+			writeAPIErrorDetails(w, http.StatusRequestTimeout, "wait_timeout", "still going", true, map[string]any{
+				kind: map[string]any{"id": id, "zone": "global-1", "status": "creating"},
+			})
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/workspaces/wks_del":
+			writeJSON(w, http.StatusAccepted, kibotos.Workspace{ID: "wks_del", Zone: "global-1", Status: kibotos.WorkspaceStatusDeleting})
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_del":
+			writeJSON(w, http.StatusOK, kibotos.Workspace{ID: "wks_del", Zone: "global-1", Status: kibotos.WorkspaceStatusDeleting})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	h := newTestHarness(t, srv.Client())
+	h.env["KIBOTOS_API_KEY"] = "kb_test_wait_cmd_timeout_1"
+	h.env["KIBOTOS_API_URL"] = srv.URL
+
+	cases := []struct {
+		args []string
+		msg  string
+		hint string
+	}{
+		{[]string{"workspace", "wait", "wks_9", "--wait-timeout", "1"},
+			"Timed out after 1s waiting for workspace wks_9 to reach available (last status: creating).",
+			"Kibotos is still working on it. Keep waiting with `kibo workspace wait wks_9 --status available --wait-timeout 10m`, or re-run with a longer `--wait-timeout`."},
+		{[]string{"volume", "wait", "vol_9", "--wait-timeout", "1"},
+			"Timed out after 1s waiting for volume vol_9 to reach available (last status: creating).",
+			"Kibotos is still working on it. Keep waiting with `kibo volume wait vol_9 --status available --wait-timeout 10m`, or re-run with a longer `--wait-timeout`."},
+		{[]string{"workspace", "delete", "wks_del", "--yes", "--wait-timeout", "1"},
+			"Timed out after 1s waiting for workspace wks_del to reach deleted (last status: deleting).",
+			"Kibotos is still working on it. Check progress with `kibo workspace get wks_del`."},
+	}
+	for _, tc := range cases {
+		code, stdout, stderr := h.run(tc.args...)
+		l := errLines(stderr)
+		if code != ExitError || stdout != "" || l["Error:"] != tc.msg || l["Hint:"] != tc.hint {
+			t.Fatalf("%v: code=%d stdout=%q stderr=%q", tc.args, code, stdout, stderr)
+		}
 	}
 }

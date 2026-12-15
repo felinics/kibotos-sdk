@@ -24,7 +24,6 @@ import (
 
 const (
 	defaultWaitTimeoutSeconds     = 300
-	defaultWaitCmdTimeoutSeconds  = 30
 	defaultPollIntervalForPolling = 1 * time.Second
 )
 

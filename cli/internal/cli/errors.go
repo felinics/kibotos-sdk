@@ -144,10 +144,9 @@ type waitTarget struct {
 
 // hintContext carries the invocation facts hints depend on.
 type hintContext struct {
-	Cmd         *cobra.Command
-	AuthSource  string
-	Wait        *waitTarget
-	AfterCreate bool
+	Cmd        *cobra.Command
+	AuthSource string
+	Wait       *waitTarget
 }
 
 // transitionInfo records how far an implicit stop/apply/start sequence got.

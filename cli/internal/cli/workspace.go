@@ -444,22 +444,23 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 			}
 
 			p := a.printer()
-			if shouldWait && ws.Status != kibotos.WorkspaceStatusAvailable {
-				wsID := ws.ID
-				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for workspace %s to reach available...", wsID))
-				ws, err = client.Workspaces.Wait(ctx, wsID, kibotos.WaitWorkspaceParams{
-					Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable},
-					Timeout:  waitDur,
-				})
-				if err != nil {
-					stopSpin(fmt.Sprintf("Workspace %s did not reach available", wsID), false)
+			quietID := p.IsQuiet() && !p.IsJSON()
+			if quietID {
+				if err := p.ID(ws.ID); err != nil {
 					return err
 				}
-				stopSpin(fmt.Sprintf("Workspace %s is available", wsID), true)
+			}
+			if shouldWait && ws.Status != kibotos.WorkspaceStatusAvailable {
+				ws, err = a.waitWorkspace(ctx, client, ws.ID, []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable}, waitDur)
+				if err != nil {
+					return err
+				}
 			}
 
-			if err := a.renderWorkspace(ws); err != nil {
-				return err
+			if !quietID {
+				if err := a.renderWorkspace(ws); err != nil {
+					return err
+				}
 			}
 			if enableDesktop || hasDesktopCapability(ws) {
 				desktopURL := buildDesktopURL(resolveConsoleURL(consoleURL, res), ws.ID, res.OrganizationID)
@@ -695,18 +696,10 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 			}
 
 			if shouldWait && ws.Status != kibotos.WorkspaceStatusAvailable {
-				p := a.printer()
-				startedID := ws.ID
-				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for workspace %s to reach available...", startedID))
-				ws, err = client.Workspaces.Wait(ctx, startedID, kibotos.WaitWorkspaceParams{
-					Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable},
-					Timeout:  waitDur,
-				})
+				ws, err = a.waitWorkspace(ctx, client, ws.ID, []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable}, waitDur)
 				if err != nil {
-					stopSpin(fmt.Sprintf("Failed starting workspace %s", startedID), false)
 					return err
 				}
-				stopSpin(fmt.Sprintf("Workspace %s is available", startedID), true)
 			}
 			return a.renderWorkspace(ws)
 		},
@@ -853,18 +846,10 @@ func (a *App) newWorkspaceStopCmd() *cobra.Command {
 			}
 
 			if shouldWait && ws.Status != kibotos.WorkspaceStatusStopped {
-				p := a.printer()
-				stoppedID := ws.ID
-				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for workspace %s to reach stopped...", stoppedID))
-				ws, err = client.Workspaces.Wait(ctx, stoppedID, kibotos.WaitWorkspaceParams{
-					Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusStopped},
-					Timeout:  waitDur,
-				})
+				ws, err = a.waitWorkspace(ctx, client, ws.ID, []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusStopped}, waitDur)
 				if err != nil {
-					stopSpin(fmt.Sprintf("Failed stopping workspace %s", stoppedID), false)
 					return err
 				}
-				stopSpin(fmt.Sprintf("Workspace %s is stopped", stoppedID), true)
 			}
 			return a.renderWorkspace(ws)
 		},
@@ -1155,28 +1140,22 @@ func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
 
 func (a *App) newWorkspaceWaitCmd() *cobra.Command {
 	var (
-		statuses   []string
-		timeoutRaw string
+		statuses    []string
+		waitTimeout string
 	)
 
 	cmd := &cobra.Command{
 		Use:   "wait [id-or-name]",
-		Short: "Wait until a workspace reaches one of the target statuses",
+		Short: "Wait until a workspace reaches a status (default available)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			timeoutSec, err := parseDurationSeconds(timeoutRaw, "timeout")
+			parsed, err := parseWorkspaceStatuses(statuses)
 			if err != nil {
 				return err
 			}
-			for _, raw := range statuses {
-				if s := strings.TrimSpace(raw); s != "" {
-					if _, err := validateWorkspaceStatus(s); err != nil {
-						return err
-					}
-				}
-			}
-			if len(statuses) == 0 && !a.isInteractive() {
-				return missingFlagError("--status", "Pass --status <s1,s2> (e.g. --status available,failed).")
+			waitDur, err := transitionTimeout(waitTimeout)
+			if err != nil {
+				return err
 			}
 
 			ctx := cmd.Context()
@@ -1185,45 +1164,40 @@ func (a *App) newWorkspaceWaitCmd() *cobra.Command {
 				return err
 			}
 
-			if len(statuses) == 0 {
-				statuses = []string{"available", "failed"}
-			}
-
-			parsed := make([]kibotos.WorkspaceStatus, 0, len(statuses))
-			for _, raw := range statuses {
-				s := strings.TrimSpace(raw)
-				if s == "" {
-					continue
-				}
-				wsStatus, err := validateWorkspaceStatus(s)
-				if err != nil {
-					return err
-				}
-				parsed = append(parsed, wsStatus)
-			}
-			if len(parsed) == 0 {
-				return usageError("--status must include at least one non-empty status")
-			}
-
-			p := a.printer()
-			stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for workspace %s (%s)...", wsID, strings.Join(statuses, ",")))
-			ws, err := client.Workspaces.Wait(ctx, wsID, kibotos.WaitWorkspaceParams{
-				Statuses: parsed,
-				Timeout:  time.Duration(timeoutSec) * time.Second,
-			})
+			ws, err := a.waitWorkspace(ctx, client, wsID, parsed, waitDur)
 			if err != nil {
-				stopSpin(fmt.Sprintf("Wait failed for workspace %s", wsID), false)
 				return err
 			}
-			stopSpin(fmt.Sprintf("Workspace %s reached %s", ws.ID, ws.Status), true)
+			if ws.Status == kibotos.WorkspaceStatusFailed {
+				if p := a.printer(); !p.IsJSON() && !p.IsQuiet() {
+					p.Warnf("workspace %s failed: %s", ws.ID, failureSummary(ws.Failure, "kibo ws start", "kibo ws delete", ws.ID))
+				}
+			}
 			return a.renderWorkspace(ws)
 		},
 	}
 
 	f := cmd.Flags()
-	f.StringSliceVarP(&statuses, "status", "s", nil, "Target status(es), comma-separated or repeatable")
-	f.StringVar(&timeoutRaw, "timeout", fmt.Sprintf("%ds", defaultWaitCmdTimeoutSeconds), "Maximum duration to wait (e.g. 30s, 3m, 30)")
+	f.StringSliceVarP(&statuses, "status", "s", []string{string(kibotos.WorkspaceStatusAvailable)}, "Target status(es), comma-separated or repeatable")
+	f.StringVar(&waitTimeout, "wait-timeout", fmt.Sprintf("%ds", defaultWaitTimeoutSeconds), "Maximum duration to wait (e.g. 30s, 5m, 300)")
 	return cmd
+}
+
+// failureSummary renders a failed resource's reason and next steps.
+func failureSummary(f *kibotos.FailureInfo, startCmd, deleteCmd, id string) string {
+	msg := "no failure details were reported"
+	next := fmt.Sprintf("Delete it with `%s %s`.", deleteCmd, id)
+	if f != nil {
+		if f.Message != "" {
+			msg = fmt.Sprintf("%s (%s)", f.Message, f.Code)
+		} else if f.Code != "" {
+			msg = f.Code
+		}
+		if f.Retryable {
+			next = fmt.Sprintf("Retry with `%s %s`, or delete it with `%s %s`.", startCmd, id, deleteCmd, id)
+		}
+	}
+	return msg + ". " + next
 }
 
 func (a *App) renderWorkspace(ws *kibotos.Workspace) error {
@@ -1317,6 +1291,7 @@ func (a *App) waitWorkspaceDeleted(ctx context.Context, client *kibotos.Client, 
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	a.activeWait = &waitTarget{Kind: kibotos.ResourceKindWorkspace, ID: initial.ID, Statuses: []string{"deleted"}}
 	last := initial
 	for {
 		ws, err := client.Workspaces.Get(waitCtx, initial.ID)
@@ -1324,9 +1299,10 @@ func (a *App) waitWorkspaceDeleted(ctx context.Context, client *kibotos.Client, 
 			if kibotos.IsNotFound(err) {
 				deleted := *last
 				deleted.Status = kibotos.WorkspaceStatus("deleted")
+				a.activeWait = nil
 				return &deleted, nil
 			}
-			return nil, err
+			return nil, a.pollTimeout(waitCtx, err, kibotos.ResourceKindWorkspace, initial.ID, "deleted", string(last.Status), timeout)
 		}
 		last = ws
 		if ws.Status == kibotos.WorkspaceStatusFailed {
@@ -1337,7 +1313,7 @@ func (a *App) waitWorkspaceDeleted(ctx context.Context, client *kibotos.Client, 
 			return nil, &CLIError{ExitCode: ExitError, Code: "delete_failed", Message: msg}
 		}
 		if err := sleepWithContext(waitCtx, a.pollDelay()); err != nil {
-			return nil, err
+			return nil, a.pollTimeout(waitCtx, err, kibotos.ResourceKindWorkspace, initial.ID, "deleted", string(last.Status), timeout)
 		}
 	}
 }
@@ -1346,15 +1322,19 @@ func (a *App) waitWorkspaceNetworkApplied(ctx context.Context, client *kibotos.C
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	a.activeWait = &waitTarget{Kind: kibotos.ResourceKindWorkspace, ID: id, Statuses: []string{"network_applied"}}
+	last := ""
 	for {
 		if err := sleepWithContext(waitCtx, a.pollDelay()); err != nil {
-			return nil, err
+			return nil, a.pollTimeout(waitCtx, err, kibotos.ResourceKindWorkspace, id, "network_applied", last, timeout)
 		}
 		ws, err := client.Workspaces.Get(waitCtx, id)
 		if err != nil {
-			return nil, err
+			return nil, a.pollTimeout(waitCtx, err, kibotos.ResourceKindWorkspace, id, "network_applied", last, timeout)
 		}
+		last = string(ws.Status)
 		if networkApplied(ws) && sameNetworkPolicy(ws.Network, policy) {
+			a.activeWait = nil
 			return ws, nil
 		}
 		if ws.Status == kibotos.WorkspaceStatusFailed {

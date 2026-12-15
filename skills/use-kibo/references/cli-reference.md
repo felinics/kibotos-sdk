@@ -193,7 +193,7 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 - `kibo ws pack add [workspace] [pack_id]` appends a bare, tagged or pinned selector if missing. Other bindings retain their tags or pins. `kibo ws pack remove [workspace] [pack_id]` removes one existing binding. In a terminal, the Pack picker uses the workspace zone for add and the bound list for remove.
 - Resize and volume commands ask once before stopping, applying the change, and starting a running workspace in a terminal. Pack mutations ask once before saving and restarting a running workspace. Declining cancels before mutation. In automation, pass `--restart` to opt in. `--wait-timeout` applies to each transition. Pack commands also accept `--no-wait` to skip the final wait for `available`.
 - `kibo workspace metrics [id-or-name] [--start <RFC3339>] [--end <RFC3339>]` reads host and guest time series. If both bounds are given, start must precede end. Only the workspace is prompted.
-- `kibo workspace wait [id-or-name] -s|--status <s1,s2> [--timeout <dur>]`
+- `kibo workspace wait [id-or-name] [-s|--status <s1,s2>] [--wait-timeout <dur>]` (default `--status`: `available`; default `--wait-timeout`: `5m`)
   - `--status` accepts comma-separated values or repeated flags (default `--timeout`: `30s`).
 
 ### `kibo desktop [workspace]` (also `kibo ws desktop`)
@@ -246,7 +246,7 @@ All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a u
 - `kibo volume resize [id-or-name] -s|--size <size> [--no-wait] [--wait-timeout <dur>]`
   - Grows an `available` volume to a larger size. Waits for `available` by default.
 - `kibo volume delete [id-or-name] [--no-wait] [--wait-timeout <dur>] [-y]`
-- `kibo volume wait [id-or-name] -s|--status <s1,s2> [--timeout <dur>]` (default `--timeout`: `30s`)
+- `kibo volume wait [id-or-name] [-s|--status <s1,s2>] [--wait-timeout <dur>]` (default `--status`: `available`; default `--wait-timeout`: `5m`)
 
 ## Exposure Commands
 

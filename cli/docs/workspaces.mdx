@@ -207,8 +207,8 @@ kibo ws pack remove wks_123 node-22 --no-input --json
 
 ## Explicit Wait (`kibo workspace wait`)
 
-Block until a workspace reaches any of the given statuses (`--status` accepts comma-separated values or repeated flags; `--timeout` defaults to `30` seconds and auto-chunks waits longer than `60` seconds):
+Block until a workspace reaches any of the given statuses (`--status` accepts comma-separated values or repeated flags and defaults to `available`; `--wait-timeout` defaults to `5m` and auto-chunks long waits). Add `failed` to `--status` to treat a failed workspace as a normal result instead of an error:
 
 ```bash
-kibo ws wait wks_01j9... --status available,failed --timeout 180 --json
+kibo ws wait wks_01j9... --status available,failed --wait-timeout 3m --json
 ```
