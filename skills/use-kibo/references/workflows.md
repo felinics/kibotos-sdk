@@ -249,7 +249,8 @@ kibo volume resize "$VOL_ID" --size "$NEW_VOLUME_SIZE" --no-input --json
 | `cancelled` (exit `1`) | The command was interrupted while waiting | The change continues in Kibotos. Check it with `kibo workspace get <id>` |
 | `request_timeout` (retryable) | One request timed out, not a wait window | Check network connectivity and retry |
 | `resource_in_use` (`409`) | A workspace network policy still references the resource | Remove the reference (`kibo workspace network <workspace>`), then retry |
-| `resource_exhausted` (retryable) | The zone is out of capacity | Retry `kibo ws start <id>` later, or recreate with another `--zone` |
-| `resource_exhausted` (not retryable) | The request exceeds a Kibotos resource limit | Request fewer resources or delete workspaces and volumes you no longer need |
+| `resource_exhausted` inside `unexpected_status` (`error.resource.failure.code`) | The zone is out of capacity | Hint: "Zone <zone> is out of capacity. Retry with `kibo ws start <id>` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete <id>`." |
+| `resource_exhausted` (standalone, retryable) | Transient capacity or limit condition | Hint: "This error is retryable. Retry the command in a few seconds." Advice (not emitted): if it persists, try another `--zone` |
+| `resource_exhausted` (standalone, not retryable, `409`) | The request exceeds a Kibotos resource limit | Hint: "The request exceeds a Kibotos resource limit. Request fewer resources, or delete workspaces and volumes you no longer need." |
 | `unexpected_status` (`409`) | Resource transitioned to `failed` (or `lost` for volumes) during `--wait` | Read `error.resource.failure` from the JSON error. If `retryable` is true, `kibo ws start <id>` or recreate with another `--zone`; otherwise delete it. Or run `kibo workspace get <id> --json` (or `volume get`) and inspect `.status`, `.failure.code`, and `.failure.message` |
 | Non-empty `unavailable_zones` in list | One or more zones were temporarily unreachable during fan-out | Inform the user which zones were unavailable; retry or query a specific `--zone` |

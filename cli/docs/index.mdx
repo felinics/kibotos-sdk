@@ -226,7 +226,9 @@ An unknown subcommand exits with code 2 and suggests the closest match, for exam
 | `invalid_state` | Re-run with `--restart` or `--start` when the command supports it, otherwise check the resource with `get`. |
 | `operation_in_progress` | Wait for the running change with `kibo workspace wait` or `kibo volume wait`, then retry. |
 | `resource_in_use` | Remove the network policy reference first (`kibo workspace network <workspace>`). |
-| `resource_exhausted` | Retryable: capacity is short, retry later or use another zone. Not retryable: request fewer resources or delete unused workspaces and volumes. |
+| `resource_exhausted` (failed resource under `unexpected_status`) | Zone <zone> is out of capacity. Retry with `kibo ws start <id>` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete <id>`. (the `--zone` part appears for commands that have a `--zone` flag.) |
+| `resource_exhausted` (standalone, retryable) | This error is retryable. Retry the command in a few seconds. |
+| `resource_exhausted` (standalone, not retryable, HTTP 409) | The request exceeds a Kibotos resource limit. Request fewer resources, or delete workspaces and volumes you no longer need. |
 | `rate_limited` | Wait a few seconds and avoid running many `kibo` commands in parallel. |
 | `unauthenticated` | Run `kibo login` or set `KIBOTOS_API_KEY`. The hint names the source of a rejected key. |
 | `*_not_found` | Run the matching list command, such as `kibo workspace list`. |

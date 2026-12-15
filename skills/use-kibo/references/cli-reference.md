@@ -83,8 +83,9 @@ Credential & URL precedence (highest to lowest):
 | `cancelled` | The command was interrupted (Ctrl-C) or its context cancelled. Exit `1`. | No | The change continues in Kibotos. Check it with `kibo <kind> get <id>`. |
 | `request_timeout` | A single request to Kibotos timed out (not a wait window). Exit `1`. | Yes | Check network connectivity and retry. |
 | `unexpected_status` | A waited-on resource entered `failed` (or `lost`). `error.resource.failure` has the cause. | Depends on `error.resource.failure.retryable` | Retryable: `kibo ws start <id>` later or recreate in another `--zone`. Not retryable: inspect with `get`, then delete. |
-| `resource_exhausted` | Retryable: the zone is out of capacity. | Yes | Retry later or choose another `--zone` (`kibo zone list`). |
-| `resource_exhausted` | Not retryable: the request exceeds a Kibotos resource limit. | No | Request fewer resources, or delete workspaces and volumes you no longer need. |
+| `resource_exhausted` | Inside `unexpected_status`: `error.resource.failure.code` is `resource_exhausted` (zone out of capacity). | Per `failure.retryable` | Hint: "Zone <zone> is out of capacity. Retry with `kibo ws start <id>` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete <id>`." |
+| `resource_exhausted` | Standalone error, retryable. | Yes | Hint: "This error is retryable. Retry the command in a few seconds." Advice (not emitted): if it keeps failing, try another `--zone` (`kibo zone list`). |
+| `resource_exhausted` | Standalone error, not retryable (409). | No | Hint: "The request exceeds a Kibotos resource limit. Request fewer resources, or delete workspaces and volumes you no longer need." |
 | `resource_in_use` | A workspace network policy still references the resource. | No | Remove the reference first (`kibo workspace network <workspace>`), then retry. |
 
 ## Authentication & Profile Commands
