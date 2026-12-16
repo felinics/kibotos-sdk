@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Kibotos,
   KibotosAPIError,
@@ -33,6 +33,27 @@ import {
   sampleWorkspace,
 } from './helpers';
 
+/**
+ * Fake only `Date` and make each 408 consume the chunk the server was asked to wait, so
+ * wall-clock budget accounting is deterministic without real sleeping.
+ */
+function useWallClock(): void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+}
+
+function advanceClock(seconds: number): void {
+  vi.setSystemTime(Date.now() + seconds * 1000);
+}
+
+function chunkSeconds(req: { parsedUrl: URL }): number {
+  return Number(req.parsedUrl.searchParams.get('timeout'));
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('workspaces.wait() and volumes.wait()', () => {
   it('sends repeatable status query params and default 30s timeout', async () => {
     const { fetch, requests } = createMockFetch(() => jsonResponse(sampleWorkspace));
@@ -51,8 +72,10 @@ describe('workspaces.wait() and volumes.wait()', () => {
   });
 
   it('automatically loops in <=60s chunks when timeoutSeconds > 60 until target status is reached', async () => {
-    const { fetch, requests } = createMockFetch((_req, idx) => {
+    useWallClock();
+    const { fetch, requests } = createMockFetch((req, idx) => {
       if (idx < 2) {
+        advanceClock(chunkSeconds(req));
         return errorResponse(408, 'wait_timeout', 'Still creating', {
           retryable: true,
           details: { workspace: { ...sampleWorkspace, status: 'creating' } },
@@ -76,12 +99,14 @@ describe('workspaces.wait() and volumes.wait()', () => {
   });
 
   it('throws WaitTimeoutError with details once total timeoutSeconds budget is exhausted', async () => {
-    const { fetch, requests } = createMockFetch(() =>
-      errorResponse(408, 'wait_timeout', 'Timed out waiting', {
+    useWallClock();
+    const { fetch, requests } = createMockFetch((req) => {
+      advanceClock(chunkSeconds(req));
+      return errorResponse(408, 'wait_timeout', 'Timed out waiting', {
         retryable: true,
         details: { volume: { ...sampleVolume, status: 'creating' } },
-      }),
-    );
+      });
+    });
 
     const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
 
@@ -184,13 +209,15 @@ function apiError(status: number, code: string, details?: Record<string, unknown
 
 describe('wait() timeout typing', () => {
   it('throws WaitTimeoutError with resource fields when budget exhausted', async () => {
-    const { fetch } = createMockFetch(() =>
-      errorResponse(408, 'wait_timeout', 'Still creating', {
+    useWallClock();
+    const { fetch } = createMockFetch((req) => {
+      advanceClock(chunkSeconds(req));
+      return errorResponse(408, 'wait_timeout', 'Still creating', {
         retryable: true,
         requestId: 'req_last',
         details: { workspace: { ...sampleWorkspace, status: 'creating' } },
-      }),
-    );
+      });
+    });
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
 
     const err = (await client.workspaces
@@ -216,7 +243,11 @@ describe('wait() timeout typing', () => {
   });
 
   it('omits the last status clause when no resource was seen', async () => {
-    const { fetch } = createMockFetch(() => errorResponse(408, 'wait_timeout', 'x', { retryable: true }));
+    useWallClock();
+    const { fetch } = createMockFetch((req) => {
+      advanceClock(chunkSeconds(req));
+      return errorResponse(408, 'wait_timeout', 'x', { retryable: true });
+    });
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
     const err = (await client.volumes
       .wait('vol_9', { status: ['available', 'lost'], timeoutSeconds: 3 })
@@ -227,12 +258,14 @@ describe('wait() timeout typing', () => {
   });
 
   it('fills volume fields on volume wait timeout', async () => {
-    const { fetch } = createMockFetch(() =>
-      errorResponse(408, 'wait_timeout', 'x', {
+    useWallClock();
+    const { fetch } = createMockFetch((req) => {
+      advanceClock(chunkSeconds(req));
+      return errorResponse(408, 'wait_timeout', 'x', {
         retryable: true,
         details: { volume: { ...sampleVolume, status: 'creating' } },
-      }),
-    );
+      });
+    });
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
     const err = (await client.volumes
       .wait('vol_123', { status: 'available', timeoutSeconds: 2 })
@@ -320,6 +353,70 @@ describe('wait() timeout typing', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('wait() budget parity with the Go SDK', () => {
+  it('keeps waiting the full wall-clock budget when the server 408s early', async () => {
+    useWallClock();
+    // The server answers every 60s chunk with a 408 after only 5s.
+    const { fetch, requests } = createMockFetch(() => {
+      advanceClock(5);
+      return errorResponse(408, 'wait_timeout', 'early', { retryable: true });
+    });
+    const client = new Kibotos({ apiKey: 'kb_test', fetch });
+
+    const err = await client.workspaces
+      .wait('wks_123', { status: 'available', timeoutSeconds: 30 })
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(WaitTimeoutError);
+    expect(requests).toHaveLength(6);
+    expect(requests.map((r) => r.parsedUrl.searchParams.get('timeout'))).toEqual([
+      '30',
+      '25',
+      '20',
+      '15',
+      '10',
+      '5',
+    ]);
+  });
+
+  it('fails with WaitTimeoutError instead of retrying 5xx past the budget', async () => {
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    const { fetch, requests } = createMockFetch(() =>
+      errorResponse(503, 'unavailable', 'try later', { retryable: true }),
+    );
+    const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 20 });
+    const sleeps: number[] = [];
+    let failedAt = Infinity;
+    const realSetTimeout = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      sleeps.push(ms ?? 0);
+      return realSetTimeout(fn, ms);
+    }) as typeof setTimeout);
+
+    const p = client.workspaces
+      .wait('wks_123', { status: 'available', timeoutSeconds: 2 })
+      .catch((e: unknown) => {
+        failedAt = Date.now();
+        return e;
+      });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const err = await p;
+    spy.mockRestore();
+
+    expect(err).toBeInstanceOf(WaitTimeoutError);
+    const waitErr = err as WaitTimeoutError;
+    expect(waitErr.timeoutSeconds).toBe(2);
+    expect(waitErr.code).toBe('wait_timeout');
+    // Total elapsed (fake) time stays within budget + one grace period.
+    expect(failedAt - startedAt).toBeLessThanOrEqual(2000 + 15_000);
+    // More than one attempt happened, but no retry sleep ends past the deadline.
+    expect(requests.length).toBeGreaterThan(1);
+    expect(failedAt - startedAt).toBeLessThanOrEqual(2000);
+    expect(sleeps.reduce((a, b) => a + b, 0)).toBeLessThan(2000);
   });
 });
 

@@ -35,6 +35,20 @@ export interface InternalRequestConfig {
    * so that higher-level `wait()` chunk looping controls the timeout budget directly.
    */
   disableWaitTimeoutRetry?: boolean;
+  /**
+   * Wall-clock deadline (epoch ms) for retry backoff. When a retry's sleep would end at or after
+   * it, the retry is abandoned and {@link RetryDeadlineError} is thrown carrying the last error.
+   * Used by `wait()` so retried 5xx / network failures cannot outlast the wait budget.
+   */
+  retryDeadlineMs?: number;
+}
+
+/** Internal: a retry was abandoned because its backoff would pass `retryDeadlineMs`. */
+export class RetryDeadlineError extends Error {
+  constructor(readonly lastError: unknown) {
+    super('Retry abandoned: the wait budget would be exceeded');
+    this.name = 'RetryDeadlineError';
+  }
 }
 
 /**
@@ -274,6 +288,12 @@ export class HttpClient {
 
   private async perform(config: InternalRequestConfig, rawResponse: boolean): Promise<unknown> {
     const { method, path, query, body, rawBody, opts, disableWaitTimeoutRetry } = config;
+    const sleepBeforeRetry = async (delayMs: number, lastError: unknown): Promise<void> => {
+      if (config.retryDeadlineMs !== undefined && Date.now() + delayMs >= config.retryDeadlineMs) {
+        throw new RetryDeadlineError(lastError);
+      }
+      await sleep(delayMs, userSignal);
+    };
     const url = this.buildUrl(path, query);
     const effectiveTimeoutMs = opts?.timeoutMs ?? this.timeoutMs;
     const userSignal = opts?.signal;
@@ -346,7 +366,7 @@ export class HttpClient {
         if (!skipRetry && attempt < maxRetries) {
           const delayMs = calculateBackoffMs(attempt);
           attempt += 1;
-          await sleep(delayMs, userSignal);
+          await sleepBeforeRetry(delayMs, connectionError);
           continue;
         }
         throw connectionError;
@@ -380,7 +400,7 @@ export class HttpClient {
         if (attempt < maxRetries) {
           const delayMs = calculateBackoffMs(attempt);
           attempt += 1;
-          await sleep(delayMs, userSignal);
+          await sleepBeforeRetry(delayMs, readError);
           continue;
         }
         throw readError;
@@ -406,7 +426,7 @@ export class HttpClient {
             : parseRetryAfterMs(response.headers.get('Retry-After'));
         const delayMs = calculateBackoffMs(attempt, retryAfterMs);
         attempt += 1;
-        await sleep(delayMs, userSignal);
+        await sleepBeforeRetry(delayMs, apiError);
         continue;
       }
 
