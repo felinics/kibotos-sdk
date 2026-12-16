@@ -95,7 +95,12 @@ class RetryBudgetExceeded(Exception):
     """A retry was abandoned because its backoff would outlast the caller's time budget.
 
     The last failure (an `APIError` or `APIConnectionError`) is chained as ``__cause__``.
+    ``chunk_only`` means just the chunk's own limit ran out, not the wait budget.
     """
+
+    def __init__(self, *, chunk_only: bool = False) -> None:
+        super().__init__()
+        self.chunk_only = chunk_only
 
 
 def _check_retry_budget(
@@ -124,8 +129,11 @@ def _retry_attempt(
     elapsed = _monotonic() - started
     remaining = budget - elapsed
     chunk_left = (chunk_limit if chunk_limit is not None else budget) - elapsed
-    if remaining <= 0 or chunk_left <= 0:
+    if remaining <= 0:
         raise RetryBudgetExceeded() from last_error
+    if chunk_left <= 0:
+        # Only this chunk's limit ran out; the wait loop polls again while budget remains.
+        raise RetryBudgetExceeded(chunk_only=True) from last_error
     if params is not None:
         server = min(60, max(1, math.ceil(remaining)))
         params = [(k, str(server) if k == "timeout" else v) for k, v in params]

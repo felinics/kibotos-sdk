@@ -241,6 +241,36 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen[0], ("30", 45.0))
         self.assertEqual(seen[1], ("10", 25.0))
 
+    async def test_async_wait_repolls_when_only_the_chunk_limit_ran_out(self) -> None:
+        clock = FakeClock()
+        chunks: list[str] = []
+
+        async def fake_sleep(delay: float) -> None:
+            clock.advance(delay)
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            chunks.append(request.url.params["timeout"])
+            if len(chunks) == 1:
+                return httpx.Response(
+                    503,
+                    headers={"Retry-After": "80"},
+                    json=make_error(status=503, code="unavailable", retryable=True),
+                )
+            return httpx.Response(200, json=make_workspace(status="available"))
+
+        with (
+            patch("kibotos._wait.monotonic", clock),
+            patch("kibotos._transport._monotonic", clock),
+            patch("kibotos._transport.asyncio.sleep", fake_sleep),
+        ):
+            async with AsyncKibotos(
+                "kb_test", max_retries=3, transport=httpx.MockTransport(handler)
+            ) as client:
+                wks = await client.workspaces.wait("wks_01", status="available", timeout=300)
+
+        self.assertEqual(wks.status, "available")
+        self.assertEqual(chunks, ["60", "60"])
+
     async def test_async_set_network_always_sends_a_stable_idempotency_key(self) -> None:
         keys: list[str | None] = []
 

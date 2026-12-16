@@ -120,6 +120,11 @@ export async function executeWaitLoop<TResource, TStatus extends string>(
         throw timedOut();
       }
       if (err instanceof RetryDeadlineError) {
+        if (err.reason === 'chunk') {
+          // Only this chunk's limit ran out; the loop head reports a spent budget, otherwise
+          // the next chunk is sized from the remaining wall-clock time (as in Go).
+          continue;
+        }
         // A retry (5xx, network failure, body-read timeout) would sleep past the budget.
         throw timedOut();
       }

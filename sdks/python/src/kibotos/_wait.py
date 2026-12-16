@@ -63,6 +63,10 @@ class _WaitState:
             # A retry (5xx, network failure) would sleep past the budget.
             cause = exc.__cause__
             self.last_error = cause if isinstance(cause, Exception) else None
+            if exc.chunk_only:
+                # The chunk's limit ran out with budget left: poll again (next_request
+                # reports exhaustion), sizing the next chunk from the remaining time.
+                return
             self._raise_timed_out()
         if isinstance(exc, APIConnectionError) and exc.timed_out:
             # Re-poll while budget remains; next_request reports exhaustion.

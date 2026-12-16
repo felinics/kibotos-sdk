@@ -417,6 +417,28 @@ describe('wait() budget parity with the Go SDK', () => {
     expect(failedAt - startedAt).toBeLessThanOrEqual(2000);
     expect(sleeps.reduce((a, b) => a + b, 0)).toBeLessThan(2000);
   });
+  it('re-polls instead of timing out when only the chunk limit ran out and budget remains', async () => {
+    vi.useFakeTimers();
+    const { fetch, requests } = createMockFetch((_req, idx) =>
+      idx === 0
+        ? errorResponse(503, 'unavailable', 'try later', {
+            retryable: true,
+            headers: { 'Retry-After': '80' },
+          })
+        : jsonResponse(sampleWorkspace),
+    );
+    const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
+
+    const p = client.workspaces.wait('wks_123', { status: 'available', timeoutSeconds: 300 });
+    await vi.advanceTimersByTimeAsync(100_000);
+    const ws = await p;
+
+    expect(ws.status).toBe('available');
+    expect(requests).toHaveLength(2);
+    // The next chunk is sized from the remaining wall-clock budget (~220s, capped at 60).
+    expect(requests[1]?.parsedUrl.searchParams.get('timeout')).toBe('60');
+  });
+
   it('bounds a retry inside a chunk by what is left of the chunk and the budget', async () => {
     vi.useFakeTimers();
     const startedAt = Date.now();

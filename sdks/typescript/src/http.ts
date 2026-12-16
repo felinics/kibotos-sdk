@@ -51,7 +51,14 @@ export interface InternalRequestConfig {
 
 /** Internal: a retry was abandoned because its backoff would pass `retryDeadlineMs`. */
 export class RetryDeadlineError extends Error {
-  constructor(readonly lastError: unknown) {
+  /**
+   * `budget`: the wait budget is spent or the next sleep would pass it. `chunk`: only this
+   * chunk's own limit ran out; budget remains, so the wait loop polls again.
+   */
+  constructor(
+    readonly lastError: unknown,
+    readonly reason: 'budget' | 'chunk' = 'budget',
+  ) {
     super('Retry abandoned: the wait budget would be exceeded');
     this.name = 'RetryDeadlineError';
   }
@@ -342,8 +349,11 @@ export class HttpClient {
         const now = Date.now();
         const remainingMs = config.retryDeadlineMs - now;
         const chunkLeftMs = startedAt + (config.chunkLimitMs ?? effectiveTimeoutMs) - now;
-        if (remainingMs <= 0 || chunkLeftMs <= 0) {
-          throw new RetryDeadlineError(lastError);
+        if (remainingMs <= 0) {
+          throw new RetryDeadlineError(lastError, 'budget');
+        }
+        if (chunkLeftMs <= 0) {
+          throw new RetryDeadlineError(lastError, 'chunk');
         }
         attemptTimeoutMs = Math.min(effectiveTimeoutMs, chunkLeftMs);
         if (query?.has('timeout')) {

@@ -528,6 +528,34 @@ class TestSyncResources(unittest.TestCase):
         self.assertEqual(seen[0], ("30", 45.0))
         self.assertEqual(seen[1], ("10", 25.0))
 
+    def test_wait_repolls_when_only_the_chunk_limit_ran_out(self) -> None:
+        clock = FakeClock()
+        chunks: list[str] = []
+
+        def fake_sleep(delay: float) -> None:
+            clock.advance(delay)
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            chunks.append(request.url.params["timeout"])
+            if len(chunks) == 1:
+                return httpx.Response(
+                    503,
+                    headers={"Retry-After": "80"},
+                    json=make_error(status=503, code="unavailable", retryable=True),
+                )
+            return httpx.Response(200, json=make_workspace(status="available"))
+
+        with (
+            patch("kibotos._wait.monotonic", clock),
+            patch("kibotos._transport._monotonic", clock),
+            patch("kibotos._transport.time.sleep", fake_sleep),
+            Kibotos("kb_test", max_retries=3, transport=httpx.MockTransport(handler)) as client,
+        ):
+            wks = client.workspaces.wait("wks_01", status="available", timeout=300)
+
+        self.assertEqual(wks.status, "available")
+        self.assertEqual(chunks, ["60", "60"])
+
     def test_set_network_always_sends_a_stable_idempotency_key(self) -> None:
         keys: list[str | None] = []
 
