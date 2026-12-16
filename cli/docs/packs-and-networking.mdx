@@ -5,7 +5,7 @@ description: Browse Kibotos Packs and configure SOCKS5, WireGuard, and Shadowsoc
 
 ## Packs
 
-Run `kibo pack list` to browse Packs. Run `kibo pack get` to pick a Pack by ID, with its version and available zones shown. Pack details include tags and supported architectures. Use `kibo pack revision get [pack] [revision]` to inspect selection and delivery states and reasons. In a terminal it asks for the Pack and then the revision, offering the Pack's default revision.
+Run `kibo pack list` to browse Packs. Run `kibo pack get` to pick a Pack by ID, with its version and available zones shown. Pack details include tags and supported architectures. Use `kibo pack revision get [pack] [revision]` to inspect selection and delivery states and reasons. In a terminal it asks for the Pack and then offers the revisions named by the Pack's tags (for example `r3 · latest, beta`), with the default revision first and preselected, plus `Enter another revision…` to type one. A Pack without tags asks for the revision directly.
 
 ```bash
 kibo pack list --zone global-1 --no-input --json
