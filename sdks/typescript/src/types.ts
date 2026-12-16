@@ -308,6 +308,11 @@ export interface WorkspaceNetworkInput {
 export interface WorkspaceNetwork extends WorkspaceNetworkInput {
   /** Null while the workspace is stopped. */
   applied: boolean | null;
+  /**
+   * Changes on every policy update; pass it as `expected_revision` to update only if nobody
+   * changed the policy since you read it. Absent on servers that do not report it yet.
+   */
+  revision?: number | null;
 }
 
 export interface WorkspaceVolumeAttachment {
@@ -464,6 +469,8 @@ export interface SetWorkspaceTimeoutRequest {
 
 export interface SetWorkspaceNetworkRequest extends WorkspaceNetworkInput {
   drain_seconds?: number;
+  /** Integer >= 1. A mismatch fails with 409 `conflict` and nothing changes. */
+  expected_revision?: number;
 }
 
 export interface SetWorkspaceVolumesRequest {

@@ -309,3 +309,28 @@ describe('Resource namespaces', () => {
     expect(requests[3]?.parsedUrl.pathname).toBe('/v1/workspaces/wks_123/exposures/exp_123');
   });
 });
+
+describe('network policy revision fields', () => {
+  it('decodes responses with and without revision and serializes expected_revision only when set', async () => {
+    const { fetch, requests } = createMockFetch((_req, idx) =>
+      jsonResponse(
+        idx === 0
+          ? { ...sampleWorkspace, network: { mode: 'deny_all', applied: true, revision: 7 } }
+          : sampleWorkspace,
+      ),
+    );
+    const client = new Kibotos({ apiKey: 'kb_test', fetch });
+
+    const withRevision = await client.workspaces.setNetwork('wks_123', {
+      mode: 'deny_all',
+      expected_revision: 6,
+    });
+    expect(withRevision.network.revision).toBe(7);
+    expect(requests[0]?.body).toEqual({ mode: 'deny_all', expected_revision: 6 });
+
+    const without = await client.workspaces.setNetwork('wks_123', { mode: 'deny_all' });
+    expect(without.network.revision).toBeUndefined();
+    expect(requests[1]?.body).toEqual({ mode: 'deny_all' });
+    expect(requests[1]?.rawBody).not.toContain('expected_revision');
+  });
+});
