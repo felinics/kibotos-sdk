@@ -246,6 +246,8 @@ if ws.Network.Applied != nil {
 }
 ```
 
+When the API reports a policy revision, `ws.Network.Revision` (`*int64`) holds it and changes on every policy update. Set `ExpectedRevision` (`*int64`) on `WorkspaceNetworkInput` to update only if the current revision equals that value; a mismatch fails with 409 `conflict` and changes nothing. Leave it nil to replace the policy unconditionally. Like `DrainSeconds`, it is only valid on `SetNetwork`.
+
 Allow and deny lists, egresses, resolvers, and `DrainSeconds` are covered in [Packs & Networking](./packs-and-networking#outbound-network-policy).
 
 ## Attach and Detach Volumes

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -111,6 +112,7 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 					if cur.Network.Mode == parsedMode {
 						return a.networkNoop(cur, parsedMode)
 					}
+					params.ExpectedRevision = cur.Network.Revision
 					if a.isInteractive() {
 						if err := a.confirmDropNetworkRules(cur); err != nil {
 							return err
@@ -125,6 +127,7 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 					if cur.Network.Mode == parsedMode {
 						return a.networkNoop(cur, parsedMode)
 					}
+					params.ExpectedRevision = cur.Network.Revision
 					params.Allow, params.Deny = cur.Network.Allow, cur.Network.Deny
 					params.Egresses, params.Resolvers = cur.Network.Egresses, cur.Network.Resolvers
 				}
@@ -145,6 +148,7 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 					}
 				}
 				flagged := params
+				params.ExpectedRevision = cur.Network.Revision
 				params.Mode = kibotos.NetworkModePublicInternet
 				params.Allow = editNetworkAddresses(cur.Network.Allow, flagged.Allow, false)
 				params.Deny = editNetworkAddresses(cur.Network.Deny, flagged.Deny, false)
@@ -171,6 +175,7 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 					return a.networkNoop(cur, chosen)
 				}
 				params.Mode = chosen
+				params.ExpectedRevision = cur.Network.Revision
 				if chosen == kibotos.NetworkModeDenyAll {
 					if err := a.confirmDropNetworkRules(cur); err != nil {
 						return err
@@ -180,7 +185,7 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 					params.Egresses, params.Resolvers = cur.Network.Egresses, cur.Network.Resolvers
 				}
 			}
-			if err := a.setWorkspaceNetwork(ctx, client, wsID, params, shouldWait, waitDur); err != nil {
+			if err := a.setWorkspaceNetwork(ctx, client, wsID, ws, params, shouldWait, waitDur); err != nil {
 				return err
 			}
 			if note != "" {
@@ -287,11 +292,12 @@ func (a *App) configureNetworkEdit(cmd *cobra.Command, parse func([]string) (wor
 		params := kibotos.WorkspaceNetworkInput{
 			Mode: policy.Mode, Allow: policy.Allow, Deny: policy.Deny,
 			Egresses: policy.Egresses, Resolvers: policy.Resolvers,
+			ExpectedRevision: policy.Revision,
 		}
 		if err := edit.apply(ctx, client, ws, &params); err != nil {
 			return err
 		}
-		if err := a.setWorkspaceNetwork(ctx, client, id, params, shouldWait, timeout); err != nil {
+		if err := a.setWorkspaceNetwork(ctx, client, id, ws, params, shouldWait, timeout); err != nil {
 			return err
 		}
 		if edit.after != nil {
@@ -442,9 +448,19 @@ func (a *App) pickNetworkAddress(list string, current []string) (string, error) 
 	return choice.Value, nil
 }
 
-func (a *App) setWorkspaceNetwork(ctx context.Context, client *kibotos.Client, id string, params kibotos.WorkspaceNetworkInput, shouldWait bool, timeout time.Duration) error {
+// setWorkspaceNetwork saves the policy. read is the workspace the policy was
+// computed from, if any; it names the workspace in the conflict hint.
+func (a *App) setWorkspaceNetwork(ctx context.Context, client *kibotos.Client, id string, read *kibotos.Workspace, params kibotos.WorkspaceNetworkInput, shouldWait bool, timeout time.Duration) error {
 	ws, err := client.Workspaces.SetNetwork(ctx, id, params)
 	if err != nil {
+		var apiErr *kibotos.APIError
+		if params.ExpectedRevision != nil && errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict && apiErr.Code == "conflict" {
+			label := id
+			if read != nil {
+				label = resourceLabel(read.ID, read.Name)
+			}
+			return &errorWithHint{Err: err, Hint: fmt.Sprintf("The network policy of %s changed after kibo read it. Run the command again to apply your change on top of the new policy.", label)}
+		}
 		return err
 	}
 	if shouldWait && ws.Status != kibotos.WorkspaceStatusStopped && !networkApplied(ws) {

@@ -62,6 +62,10 @@ type WorkspaceNetwork struct {
 	Egresses  []NetworkEgressRule   `json:"egresses"`
 	Resolvers []NetworkResolverRule `json:"resolvers"`
 	Applied   *bool                 `json:"applied"` // nil when the workspace is not running
+	// Revision changes on every policy update. Pass it as ExpectedRevision to
+	// update the policy only if nobody changed it since it was read. Nil when
+	// the API does not report a revision.
+	Revision *int64 `json:"revision,omitempty"`
 }
 
 // NetworkEgressRule routes the listed IP addresses or CIDRs through an egress.
@@ -199,7 +203,7 @@ type WorkspaceResourcesInput struct {
 
 type WorkspaceResourcesSpec = WorkspaceResourcesInput
 
-// WorkspaceNetworkInput replaces the policy. DrainSeconds is only valid on SetNetwork.
+// WorkspaceNetworkInput replaces the policy. DrainSeconds and ExpectedRevision are only valid on SetNetwork.
 type WorkspaceNetworkInput struct {
 	Mode         NetworkMode           `json:"mode"`
 	Allow        []string              `json:"allow,omitempty"`
@@ -207,6 +211,10 @@ type WorkspaceNetworkInput struct {
 	Egresses     []NetworkEgressRule   `json:"egresses,omitempty"`
 	Resolvers    []NetworkResolverRule `json:"resolvers,omitempty"`
 	DrainSeconds *int                  `json:"drain_seconds,omitempty"`
+	// ExpectedRevision updates the policy only if the current revision equals
+	// this value; a mismatch fails with 409 conflict and changes nothing.
+	// Nil replaces the policy unconditionally.
+	ExpectedRevision *int64 `json:"expected_revision,omitempty"`
 }
 
 type WorkspaceNetworkSpec = WorkspaceNetworkInput
