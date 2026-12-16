@@ -237,6 +237,10 @@ func TestInvalidTagExitsBeforeAuth(t *testing.T) {
 		if code != ExitUsage || stdout != "" || !strings.Contains(stderr, "lowercase letters") {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
+		code, stdout, stderr = h.run(append(args, "--no-input", "--json")...)
+		if code != ExitUsage || stdout != "" || !strings.Contains(stderr, `"hint"`) || !strings.Contains(stderr, "lowercase letters") {
+			t.Errorf("%v --json: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
 	}
 }
 

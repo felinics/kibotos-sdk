@@ -17,6 +17,18 @@ func TestPackRevisionPicker(t *testing.T) {
 		h := wave3Harness(t, get, expectedRequest{"GET", "/v1/packs/tools/revisions/r2", "", rev})
 		guidedResult(t, h, "2\n", ExitOK, "pack", "revision", "get", "tools")
 	})
+	t.Run("default is not the latest revision", func(t *testing.T) {
+		const p = `{"id":"tools","default_revision":"r2","tags":{"stable":"r2","latest":"r3"}}`
+		h := wave3Harness(t, expectedRequest{"GET", "/v1/packs/tools", "", p}, expectedRequest{"GET", "/v1/packs/tools/revisions/r2", "", rev})
+		_, stderr := guidedResult(t, h, "\n", ExitOK, "pack", "revision", "get", "tools")
+		requireText(t, stderr, "1) r2 · stable\n  2) r3 · latest\n  3) Enter another revision…")
+	})
+	t.Run("untagged default is offered first", func(t *testing.T) {
+		const p = `{"id":"tools","default_revision":"r1","tags":{"latest":"r3"}}`
+		h := wave3Harness(t, expectedRequest{"GET", "/v1/packs/tools", "", p}, expectedRequest{"GET", "/v1/packs/tools/revisions/r1", "", rev})
+		_, stderr := guidedResult(t, h, "\n", ExitOK, "pack", "revision", "get", "tools")
+		requireText(t, stderr, "1) r1 · default\n  2) r3 · latest")
+	})
 	t.Run("enter another", func(t *testing.T) {
 		h := wave3Harness(t, get, expectedRequest{"GET", "/v1/packs/tools/revisions/r9", "", rev})
 		_, stderr := guidedResult(t, h, "3\nr9\n", ExitOK, "pack", "revision", "get", "tools")

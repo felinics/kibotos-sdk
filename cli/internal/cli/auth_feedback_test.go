@@ -864,6 +864,17 @@ func TestDesktopOrgFlagWithSavedAPIKeyOrg(t *testing.T) {
 	}
 }
 
+func TestEnvOrgPrecedenceNamesKiboOrg(t *testing.T) {
+	t.Parallel()
+	h := newTestHarness(t, nil)
+	seedConfig(t, h, "default", map[string]*config.Profile{"default": {AccessToken: "tok_123456789", OrganizationID: "org_real"}})
+	h.env["KIBO_ORG"], h.env["KIBOTOS_ORG"] = "org_a", "org_b"
+	code, stdout, stderr := h.run("whoami", "--offline")
+	if code != ExitOK || !strings.Contains(stdout, "org_a (from KIBO_ORG)") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+}
+
 func TestEnvSourceUsesTheVariableThatWasSet(t *testing.T) {
 	t.Parallel()
 	for _, names := range [][2]string{{"KIBO_PROFILE", "KIBO_ORG"}, {"KIBOTOS_PROFILE", "KIBOTOS_ORG"}} {

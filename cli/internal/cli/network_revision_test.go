@@ -71,6 +71,28 @@ func TestNetworkExpectedRevision(t *testing.T) {
 		}
 	})
 
+	t.Run("interactive mode picker", func(t *testing.T) {
+		h, puts := revisionHarness(t, `{"mode":"deny_all","revision":3}`, http.StatusOK, done)
+		guidedResult(t, h, "1\n", ExitOK, "ws", "network", "wks_test")
+		if len(*puts) != 1 || !strings.Contains((*puts)[0], `"expected_revision":3`) {
+			t.Fatalf("PUT bodies = %q", *puts)
+		}
+	})
+	t.Run("deny_all after confirmation", func(t *testing.T) {
+		h, puts := revisionHarness(t, withRev, http.StatusOK, done)
+		_, stderr := guidedResult(t, h, "y\n", ExitOK, "ws", "network", "wks_test", "--mode", "deny_all")
+		requireText(t, stderr, "remove")
+		if len(*puts) != 1 || !strings.Contains((*puts)[0], `"expected_revision":7`) {
+			t.Fatalf("PUT bodies = %q", *puts)
+		}
+	})
+	t.Run("egress rule flag", func(t *testing.T) {
+		h, puts := revisionHarness(t, `{"mode":"public_internet","egresses":[{"egress_id":"egr_old","destinations":["10.0.0.0/8"]}],"resolvers":[{"resolver_id":"rsv_1","path":{"type":"egress","egress_id":"egr_old"}}],"revision":5}`, http.StatusOK, done)
+		expectSuccess(t, h, "ws", "network", "wks_test", "--egress", "egr_new=0.0.0.0/0", "--no-wait", "--json")
+		if len(*puts) != 1 || !strings.Contains((*puts)[0], `"expected_revision":5`) || !strings.Contains((*puts)[0], `"egress_id":"egr_new"`) {
+			t.Fatalf("PUT bodies = %q", *puts)
+		}
+	})
 	t.Run("pure replacement sends none", func(t *testing.T) {
 		h, puts := revisionHarness(t, withRev, http.StatusOK, done)
 		expectSuccess(t, h, "ws", "network", "wks_test", "--mode", "public_internet", "--allow", "192.0.2.1", "--no-wait", "--json")
