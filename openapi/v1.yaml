@@ -266,7 +266,7 @@ components:
           example: agent-runner
           type: string
         network:
-          $ref: '#/components/schemas/openapi.WorkspaceNetworkInput'
+          $ref: '#/components/schemas/openapi.WorkspaceNetworkCreateInput'
         packs:
           items:
             $ref: '#/components/schemas/WorkspacePackSelectorInput'
@@ -1776,6 +1776,56 @@ components:
             $ref: '#/components/schemas/openapi.NetworkResolverRule'
           type: array
           uniqueItems: false
+        revision:
+          description: Revision of the network policy. It changes on every policy update. Pass it as `expected_revision` to update the policy only if nobody changed it since you read it. It is null when the workspace has no stored policy yet; omit `expected_revision` then.
+          example: 3
+          minimum: 1
+          type:
+            - integer
+            - "null"
+      type: object
+    openapi.WorkspaceNetworkCreateInput:
+      properties:
+        allow:
+          description: Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+          example:
+            - 203.0.113.0/24
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        deny:
+          description: Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+          example:
+            - 198.51.100.0/24
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        drain_seconds:
+          description: DrainSeconds Seconds connections moved by this change keep their old path (default 600). Only accepted by PUT /v1/workspaces/{id}/network.
+          example: 60
+          maximum: 3600
+          minimum: 0
+          type: integer
+        egresses:
+          description: Egresses At most one rule sending the listed destinations through an egress.
+          items:
+            $ref: '#/components/schemas/openapi.NetworkEgressRule'
+          type: array
+          uniqueItems: false
+        mode:
+          enum:
+            - public_internet
+            - deny_all
+          example: public_internet
+          type: string
+        resolvers:
+          description: Resolvers At most one rule replacing the default DNS upstream.
+          items:
+            $ref: '#/components/schemas/openapi.NetworkResolverRule'
+          type: array
+          uniqueItems: false
       type: object
     openapi.WorkspaceNetworkInput:
       properties:
@@ -1807,6 +1857,11 @@ components:
             $ref: '#/components/schemas/openapi.NetworkEgressRule'
           type: array
           uniqueItems: false
+        expected_revision:
+          description: Update the policy only when its current revision equals this value; otherwise the request fails with `409 conflict` and nothing changes. Omit it to replace the policy unconditionally. Send an `Idempotency-Key` with it so automatic retries are safe.
+          example: 3
+          minimum: 1
+          type: integer
         mode:
           enum:
             - public_internet
@@ -5809,6 +5864,11 @@ paths:
           in: path
           name: id
           required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
           schema:
             type: string
       requestBody:
