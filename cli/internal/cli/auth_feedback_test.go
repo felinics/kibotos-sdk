@@ -515,12 +515,15 @@ func TestLogoutRevokeFailureWarns(t *testing.T) {
 		t.Fatalf("revoke_error = %v", out["revoke_error"])
 	}
 	for _, want := range []string{
-		"Warning: Kibotos could not revoke the session on the server:",
+		"Warning: Kibotos could not revoke the session on the server: server returned HTTP 500. Local",
 		"Local credentials were removed; revoke the session in Account → Sessions if it is still listed.",
 	} {
 		if !strings.Contains(stderr, want) {
 			t.Fatalf("stderr missing %q:\n%s", want, stderr)
 		}
+	}
+	if strings.Contains(stderr, "device authorization") {
+		t.Fatalf("logout warning uses device-authorization wording:\n%s", stderr)
 	}
 	if loadConfig(t, h).Profiles["default"].AccessToken != "" {
 		t.Fatalf("local credentials must be removed even when revoke fails")
@@ -858,5 +861,47 @@ func TestDesktopOrgFlagWithSavedAPIKeyOrg(t *testing.T) {
 	_, _, stderr = h.run("desktop", "wks_1", "--no-input", "--json", "--org", "org_known")
 	if strings.Contains(stderr, "--org applies only") || f.apiHits.Load() == before {
 		t.Fatalf("matching --org should pass the check: hits=%d stderr=%s", f.apiHits.Load()-before, stderr)
+	}
+}
+
+func TestEnvOrgPrecedenceNamesKiboOrg(t *testing.T) {
+	t.Parallel()
+	h := newTestHarness(t, nil)
+	seedConfig(t, h, "default", map[string]*config.Profile{"default": {AccessToken: "tok_123456789", OrganizationID: "org_real"}})
+	h.env["KIBO_ORG"], h.env["KIBOTOS_ORG"] = "org_a", "org_b"
+	code, stdout, stderr := h.run("whoami", "--offline")
+	if code != ExitOK || !strings.Contains(stdout, "org_a (from KIBO_ORG)") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+}
+
+func TestEnvSourceUsesTheVariableThatWasSet(t *testing.T) {
+	t.Parallel()
+	for _, names := range [][2]string{{"KIBO_PROFILE", "KIBO_ORG"}, {"KIBOTOS_PROFILE", "KIBOTOS_ORG"}} {
+		profileVar, orgVar := names[0], names[1]
+		t.Run(profileVar, func(t *testing.T) {
+			t.Parallel()
+			h := newTestHarness(t, nil)
+			h.env["KIBOTOS_API_KEY"] = "kb_test_key_123456789"
+			seedConfig(t, h, "default", map[string]*config.Profile{"work": {APIKey: "kb_test_key_123456789", OrganizationID: "org_real", OrganizationName: "Real Org"}})
+			h.env[profileVar] = "work"
+			code, stdout, stderr := h.run("whoami", "--offline")
+			if code != ExitOK || !strings.Contains(stdout, "work (from "+profileVar+")") {
+				t.Fatalf("profile: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+			}
+			h.env[orgVar] = "org_x"
+			code, stdout, stderr = h.run("whoami", "--offline")
+			if code != ExitOK || !strings.Contains(stderr, orgVar+" is ignored for API keys") {
+				t.Fatalf("org warning: code=%d stderr=%q", code, stderr)
+			}
+			// A session credential shows the organization source.
+			h2 := newTestHarness(t, nil)
+			seedConfig(t, h2, "default", map[string]*config.Profile{"default": {AccessToken: "tok_123456789", OrganizationID: "org_real"}})
+			h2.env[orgVar] = "org_x"
+			code, stdout, stderr = h2.run("whoami", "--offline")
+			if code != ExitOK || !strings.Contains(stdout, "org_x (from "+orgVar+")") {
+				t.Fatalf("org: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+			}
+		})
 	}
 }

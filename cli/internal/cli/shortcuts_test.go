@@ -519,7 +519,41 @@ func TestShortcutNetworkEdits(t *testing.T) {
 			expectedRequest{"PUT", endpoint, mode + allow + deny + `,"egresses":[{"egress_id":"egr_new","destinations":["0.0.0.0/0"]}]` + resolver + "}", shortcutStopped},
 		)
 		_, stderr := guidedResult(t, h, "\n\n", ExitOK, "ws", "network", "use-egress", "wks_test")
-		requireText(t, stderr, "Select an egress:", "Destination CIDRs (comma-separated, e.g. 0.0.0.0/0) [0.0.0.0/0]:")
+		requireText(t, stderr, "Select an egress:", "Destination CIDRs (comma-separated) [0.0.0.0/0]:")
+	})
+	t.Run("guided egress default follows the egress IPv6 support", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, egress, dests string
+			note                bool
+		}{
+			{"socks5", `{"id":"egr_new","name":"office","protocol":"socks5"}`, `"0.0.0.0/0","::/0"`, false},
+			{"shadowsocks", `{"id":"egr_new","name":"office","protocol":"shadowsocks"}`, `"0.0.0.0/0","::/0"`, false},
+			{"wireguard with IPv6", `{"id":"egr_new","name":"office","protocol":"wireguard","wireguard":{"addresses":["10.0.0.2/32","fd00::2/128"]}}`, `"0.0.0.0/0","::/0"`, false},
+			{"wireguard IPv4 only", `{"id":"egr_new","name":"office","protocol":"wireguard","wireguard":{"addresses":["10.0.0.2/32"]}}`, `"0.0.0.0/0"`, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				h := wave3Harness(t,
+					expectedRequest{"GET", wave3Workspace, "", current},
+					expectedRequest{"GET", "/v1/egresses", "", `{"data":[` + tc.egress + `]}`},
+					expectedRequest{"PUT", endpoint, mode + allow + deny + `,"egresses":[{"egress_id":"egr_new","destinations":[` + tc.dests + `]}]` + resolver + "}", shortcutStopped},
+				)
+				_, stderr := guidedResult(t, h, "\n\n", ExitOK, "ws", "network", "use-egress", "wks_test")
+				const note = "office (egr_new) has no IPv6 tunnel address, so IPv6 destinations stay on the direct path."
+				if tc.note {
+					requireText(t, stderr, note)
+				} else {
+					rejectText(t, stderr, "no IPv6 tunnel address")
+				}
+			})
+		}
+	})
+	t.Run("guided egress default reads an explicit egress", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", current},
+			expectedRequest{"GET", "/v1/egresses/egr_new", "", `{"id":"egr_new","protocol":"socks5"}`},
+			expectedRequest{"PUT", endpoint, mode + allow + deny + `,"egresses":[{"egress_id":"egr_new","destinations":["0.0.0.0/0","::/0"]}]` + resolver + "}", shortcutStopped},
+		)
+		guidedResult(t, h, "\n", ExitOK, "ws", "network", "use-egress", "wks_test", "egr_new")
 	})
 	t.Run("guided allow can omit workspace", func(t *testing.T) {
 		h := wave3Harness(t,

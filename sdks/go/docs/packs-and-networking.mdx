@@ -119,6 +119,7 @@ ws, err = client.Workspaces.SetVolumes(ctx, ws.ID, []kibotos.WorkspaceVolumeInpu
 | `Egresses` | `[]NetworkEgressRule` | At most one rule sending `Destinations` through an egress. |
 | `Resolvers` | `[]NetworkResolverRule` | At most one rule replacing the default DNS upstream. |
 | `DrainSeconds` | `*int` | `SetNetwork` only. Seconds (`0`–`3600`, default `600`) that connections moved by the change keep their old path. `kibotos.Ptr(0)` requests zero drain time. |
+| `ExpectedRevision` | `*int64` | `SetNetwork` only; the API rejects it on `Create` with 400. When the API reports a policy revision (`Network.Revision`), set this to update only if the current revision equals it; a mismatch fails with 409 `conflict` and changes nothing. Nil (omitted) replaces unconditionally. |
 
 ```go
 ws, err := client.Workspaces.SetNetwork(ctx, "wks_01j9...", kibotos.WorkspaceNetworkInput{
@@ -148,8 +149,14 @@ _, err = client.Workspaces.SetNetwork(ctx, current.ID, kibotos.WorkspaceNetworkI
 	Deny:      append(net.Deny, "198.51.100.0/24"),
 	Egresses:  net.Egresses,
 	Resolvers: net.Resolvers,
+	// When the API reports a policy revision, net.Revision is non-nil. Passing
+	// it makes the update fail with 409 `conflict` if someone changed the policy
+	// since the read. It is nil (and omitted) when the API reports none.
+	ExpectedRevision: net.Revision,
 })
 ```
+
+`SetNetwork` always sends an `Idempotency-Key`, generated once per call and reused by its automatic retries (a key you pass with `WithIdempotencyKey` wins), so a retry of a write that already landed returns the original result instead of a conflict.
 
 `Network.Applied` (`*bool`) is `nil` while the workspace is not running. On a running workspace, poll `Get` until it points to `true` to confirm the policy is in effect.
 

@@ -3,9 +3,12 @@ package cli
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/felinics/kibotos-sdk/cli/internal/output"
+	"github.com/felinics/kibotos-sdk/cli/internal/prompt"
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
 )
@@ -192,11 +195,74 @@ func (a *App) newPackRevisionGetCmd() *cobra.Command {
 				}
 			}
 			if revision == "" {
-				if revision, err = a.prompter().Input("Revision", pack.DefaultRevision, validateNonEmpty); err != nil {
+				if revision, err = a.pickPackRevision(id, pack); err != nil {
 					return err
 				}
 			}
 			return a.getPackRevision(cmd, client, id, revision)
 		},
 	}
+}
+
+// otherRevisionOption is the picker value that falls back to typing a revision.
+const otherRevisionOption = "\x00other"
+
+// pickPackRevision offers the revisions named by the Pack's tags (there is no
+// API to list Pack revisions) and falls back to typing one.
+func (a *App) pickPackRevision(id string, pack *kibotos.Pack) (string, error) {
+	typed := func() (string, error) {
+		return a.prompter().Input("Revision", pack.DefaultRevision, validateNonEmpty)
+	}
+	if len(pack.Tags) == 0 {
+		return typed()
+	}
+	byRevision := map[string][]string{}
+	for tag, rev := range pack.Tags {
+		byRevision[rev] = append(byRevision[rev], tag)
+	}
+	revisions := slices.Sorted(maps.Keys(byRevision))
+	rank := func(rev string) int {
+		switch {
+		case rev == pack.DefaultRevision:
+			return 0
+		case slices.Contains(byRevision[rev], "latest"):
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(revisions, func(x, y string) int { return rank(x) - rank(y) })
+	if pack.DefaultRevision != "" && byRevision[pack.DefaultRevision] == nil {
+		revisions = slices.Insert(revisions, 0, pack.DefaultRevision)
+	}
+	options := make([]prompt.Option, 0, len(revisions)+1)
+	for _, rev := range revisions {
+		tags := byRevision[rev]
+		slices.SortFunc(tags, func(x, y string) int {
+			switch {
+			case x == y:
+				return 0
+			case x == "latest":
+				return -1
+			case y == "latest":
+				return 1
+			}
+			return strings.Compare(x, y)
+		})
+		label := rev
+		if len(tags) > 0 {
+			label += " · " + strings.Join(tags, ", ")
+		} else {
+			label += " · default"
+		}
+		options = append(options, prompt.Option{Value: rev, Label: label})
+	}
+	options = append(options, prompt.Option{Value: otherRevisionOption, Label: "Enter another revision…"})
+	chosen, err := a.prompter().Select("Select a revision of "+id+":", "Revision", options, 0)
+	if err != nil {
+		return "", err
+	}
+	if chosen.Value == otherRevisionOption {
+		return typed()
+	}
+	return chosen.Value, nil
 }

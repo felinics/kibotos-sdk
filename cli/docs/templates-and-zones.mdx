@@ -44,7 +44,7 @@ TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools \
 kibo template get "$TEMPLATE_ID" --no-input --json
 ```
 
-After pushing another image, set `NEXT_DIGEST` to its digest. Register it as a revision of the same template; in a terminal, `kibo template revision register` asks for the template first and then the image. Optional metadata includes `--display-name`, `--description`, `--user`, and `--shell`. Repeat `--tag` to assign multiple names during registration. The aliases for `revision register` are `revision add` and `revision create`. Every template write accepts `--idempotency-key` to retry the same request.
+After pushing another image, set `NEXT_DIGEST` to its digest. Register it as a revision of the same template; in a terminal, `kibo template revision register` asks for the template first and then the image. Optional metadata includes `--display-name`, `--description`, `--user`, and `--shell`. Repeat `--tag` to assign multiple names during registration. The aliases for `revision register` are `revision add` and `revision create`. A tag (here, in `kibo template tag set/delete`, `--template-tag`, and Pack selectors such as `<id>:<tag>`) is 1 to 63 lowercase letters, digits, `.`, `_` or `-`, starting with a letter or digit; kibo rejects anything else with exit 2 before contacting the API, and a prompt asks again. Every template write accepts `--idempotency-key` to retry the same request.
 
 ```bash
 REVISION=$(kibo template revision register "$TEMPLATE_ID" \

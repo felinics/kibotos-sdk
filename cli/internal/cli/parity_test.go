@@ -201,14 +201,45 @@ func TestParseImageReference(t *testing.T) {
 }
 
 func TestValidateTemplateTag(t *testing.T) {
-	for _, ok := range []string{"stable", "v1.2", "latest-1"} {
+	for _, ok := range []string{"latest", "v1.2", "a", "latest-1", "0_x", strings.Repeat("a", 63)} {
 		if err := validateTemplateTag(ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"", "  ", "a b", "a/b"} {
-		if err := validateTemplateTag(bad); err == nil {
-			t.Errorf("%q: expected error", bad)
+	const want = "tag must be 1 to 63 lowercase letters, digits, '.', '_' or '-', starting with a letter or digit"
+	for _, bad := range []string{"Stable", "v1+beta", "-x", ".x", strings.Repeat("a", 64), "my tag", "a/b", ""} {
+		err := validateTemplateTag(bad)
+		if err == nil || err.Error() != want {
+			t.Errorf("%q: error = %v", bad, err)
+		}
+	}
+}
+
+func TestPackSelectorTagRule(t *testing.T) {
+	if got, err := parsePackSelectors([]string{"pk_1:v1.2", "pk_2@Rev_1"}); err != nil || got[0].Tag != "v1.2" || got[1].Revision != "Rev_1" {
+		t.Fatalf("%v %v", got, err)
+	}
+	if _, err := parsePackSelectors([]string{"pk_1:Stable"}); err == nil || !strings.Contains(err.Error(), "lowercase letters") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestInvalidTagExitsBeforeAuth(t *testing.T) {
+	for _, args := range [][]string{
+		{"template", "tag", "set", "base", "Stable", "r1", "--expect-absent"},
+		{"template", "tag", "delete", "base", "v1+beta", "--expected-revision", "r1"},
+		{"template", "register", "--image", "org/base@sha256:" + manifestDigest[7:], "--tag", "Stable"},
+		{"ws", "create", "--template", "base", "--template-tag", "Stable"},
+		{"ws", "pack", "set", "ws", "pk_1:Stable"},
+	} {
+		h := wave3Harness(t)
+		code, stdout, stderr := h.run(append(args, "--no-input")...)
+		if code != ExitUsage || stdout != "" || !strings.Contains(stderr, "lowercase letters") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
+		code, stdout, stderr = h.run(append(args, "--no-input", "--json")...)
+		if code != ExitUsage || stdout != "" || !strings.Contains(stderr, `"hint"`) || !strings.Contains(stderr, "lowercase letters") {
+			t.Errorf("%v --json: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
 	}
 }

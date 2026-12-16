@@ -80,7 +80,7 @@ Pass `--offline` to inspect local configuration without making a network request
 kibo whoami --offline --json
 ```
 
-Values that come from `KIBO_PROFILE` or `KIBO_ORG` are annotated with `(from KIBO_PROFILE)` and `(from KIBO_ORG)`; values you typed as flags are not. `kibo whoami -q` prints only the profile name.
+Values that come from `KIBO_PROFILE` or `KIBO_ORG` are annotated with the variable that was actually set, such as `(from KIBO_PROFILE)` or `(from KIBOTOS_ORG)`; values you typed as flags are not. `kibo whoami -q` prints only the profile name.
 
 If no credentials are configured or the API returns HTTP `401`, `kibo whoami` exits with code `3`.
 
