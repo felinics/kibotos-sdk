@@ -7,7 +7,7 @@ Manage microVM workspaces using `kibo workspace` (aliases: `ws`, `workspaces`).
 
 ## Create a Workspace
 
-Run `kibo ws create` with no flags in an interactive terminal to choose a template and optionally name the workspace. Supply flags for resource overrides and other settings. Async lifecycle commands (`create`, `start`, `stop`, `restart`, `delete`, `network`) **wait until completion by default** (pass `--no-wait` to return immediately):
+Run `kibo ws create` with no flags in an interactive terminal to choose a template (filtered by the effective zone) and optionally name the workspace. It does not ask about resources; vCPUs, memory, and disk are omitted unless you pass `--vcpus`, `--memory`, or `--disk`. Supply flags for resource overrides and other settings. Async lifecycle commands (`create`, `start`, `stop`, `restart`, `delete`, `network`) **wait until completion by default** (pass `--no-wait` to return immediately):
 
 ```bash
 kibo workspace create \
@@ -25,9 +25,9 @@ kibo workspace create \
 
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
-| `-t`, `--template <id>` | Yes (prompted in TTY) | — | Template ID (also accepts `template@revision`). |
+| `-t`, `--template <id>` | Yes (prompted in TTY) | — | Template ID (also accepts `template@revision`). In a terminal, the prompt lists templates with a usable revision in the zone (`--zone`, else the default zone); with `--template-tag`, only templates that have that tag. Resources are not prompted; pass `--vcpus`, `--memory`, and `--disk` to override the template. |
 | `--template-tag <tag>` | No | template default | Select the revision bound to this tag at creation. Mutually exclusive with any revision selector. |
-| `--template-revision <rev>`, `--revision <rev>` | No | template default | Specific template revision ID. |
+| `--revision <rev>` | No | template default | Specific template revision ID. |
 | `-n`, `--name <name>` | No | — | Human-readable workspace name. |
 | `-z`, `--zone <zone>` | No | org default zone | Target zone ID. |
 | `--vcpus <n>` | No | template default | vCPU count override. |
@@ -37,12 +37,13 @@ kibo workspace create \
 | `--volume <vol_id:/path>` | No | — | Repeat for multiple bindings. A single volume ID or name can be paired with `--mount`. |
 | `--pack <pack_id>` | No | — | Use `id` to follow latest, `id:tag` to follow a named tag, or `id@revision` to pin. Repeat for up to four unique IDs. |
 | `--desktop` | No | `false` | Attach a Pack that provides `desktop.v1` and show the Desktop URL in human output. The Pack counts toward the four-Pack limit. |
-| `--open` | No | `false` | Open the Desktop URL when the new workspace is available. Requires `--desktop`. |
+| `--no-open` | No | `false` | With `--desktop`, do not open the Desktop URL in your browser. In a terminal the browser opens by default once the workspace is available. Without `--desktop`, create never opens a browser, even for a template that already provides a desktop. |
 | `--console-url <url>` | No | resolved console URL | Override the HTTP or HTTPS base URL for the Desktop link. |
 | `--mount <path>` | No | — | Mount path inside the workspace (e.g. `/data`; requires `--volume`). |
 | `--delete-with-workspace` | No | `false` | Delete the attached volume when this workspace is deleted (requires `--volume`). |
 | `--timeout <dur>` | No | — | Auto-timeout duration (`1h`, `30m`, `3600`; bare integer is seconds). |
 | `--timeout-action <action>` | No | — | Action on timeout expiration: `stop` or `delete` (requires `--timeout`). |
+| `--no-timeout` | No | `false` | Disable automatic expiration so the workspace does not auto-stop. Cannot be combined with `--timeout` or `--timeout-action`. |
 | `-l`, `--label <key=value>` | No | — | Workspace label (repeatable). |
 | `--wait` | No | `true` | Block until workspace status reaches `available` (default `true`). |
 | `--no-wait` | No | `false` | Return immediately without waiting for completion. |
@@ -70,16 +71,16 @@ If the wait runs out of time instead, the error code is `wait_timeout` (exit 1, 
 ## Remote desktop
 
 ```bash
-kibo ws create -t debian -n desktop-dev --desktop --open
+kibo ws create -t debian -n desktop-dev --desktop
 kibo desktop                        # Pick a workspace
-kibo desktop desktop-dev --open     # Use a workspace name or ID
+kibo desktop desktop-dev --no-open  # Use a workspace name or ID; print the URL only
 kibo ws desktop wks_123 --start --restart --no-input --json
 kibo desktop wks_123 --no-input -q
 ```
 
-`kibo desktop` and `kibo ws desktop` attach a Pack that provides `desktop.v1` when the workspace needs one. The Pack takes effect on the next start. In a terminal, the command offers to start a stopped workspace or restart an available workspace that needs the Pack. In automation, use `--start` for a stopped workspace and `--restart` to activate a newly attached Pack on a running workspace. In a terminal, `-y` accepts either prompt. If you defer a restart, stop and start the workspace when ready.
+`kibo desktop` and `kibo ws desktop` attach a Pack that provides `desktop.v1` when the workspace needs one. The Pack takes effect on the next start. In a terminal, the command asks one `[Y/n]` question before starting a stopped workspace (attaching the Pack first when it is missing) or restarting an available workspace that needs the Pack; declining cancels before any change. `--yes` does not answer these questions. In automation, use `--start` for a stopped workspace and `--restart` to activate a newly attached Pack on a running workspace. Without them, a stopped workspace is not started and the command warns how to start it; the warning, like the restart-required warning, goes to stderr and also appears with `-q` and `--json`. A starting or creating workspace is waited on without a question, and a stopping workspace fails with `invalid_state`. If you defer a restart, stop and start the workspace when ready.
 
-Desktop waits for a requested start or restart to reach `available` by default. Use `--wait-timeout` to set the wait limit. With `--no-wait`, a restart still waits for the stop before sending the start request. `--open` launches the browser once the command has an available workspace and any required restart has been performed.
+Desktop waits for a requested start or restart to reach `available` by default. Use `--wait-timeout` to set the wait limit. With `--no-wait`, a restart still waits for the stop before sending the start request. In a terminal with human output, the browser opens once the command has an available workspace and any required restart has been performed; `--no-open` skips it, and `-q`, `--json`, `--no-input`, and non-terminal runs never open it. With `ws create --desktop` and no `--zone`, the desktop Pack is looked up only in the default zone.
 
 The browser URL uses `<console-url>/desktop/<workspace-id>` and includes `?org=<organization-id>` when the organization is known from the active profile or an override. The console base resolves from `--console-url`, `KIBOTOS_CONSOLE_URL`, `KIBO_CONSOLE_URL`, the profile's `console_url`, or the default `https://dash.kibo.to`, in that order.
 
@@ -114,7 +115,7 @@ Use `--guest-condition responding` or `unresponsive` to filter by guest health i
 
 ## Update Name and Labels
 
-Specify at least one of `--name`, `--clear-name`, `--label`, or `--unset-label`. `--name` and `--clear-name` are mutually exclusive; `--label` and `--unset-label` are repeatable:
+In a terminal, `kibo ws update` with no change flags asks for a new name, with the current name as the default; entering the same name or an empty one is rejected (use `--clear-name` to remove the name). With `--no-input` or in a script, specify at least one of `--name`, `--clear-name`, `--label`, or `--unset-label`, otherwise the command exits 2 before authentication. `--name` and `--clear-name` are mutually exclusive; `--label` and `--unset-label` are repeatable:
 
 ```bash
 # Rename and update/remove labels
@@ -160,14 +161,14 @@ For scripts, pass `--restart` to opt in explicitly. Without it, these commands l
 
 ## Update Timeout Policy
 
-Extend, change, or disable the auto-timeout on a workspace (`--seconds` accepts durations like `2h` or bare seconds like `7200`; prompted in TTY if omitted):
+Extend, change, or disable the auto-timeout on a workspace. Pass `[workspace] [duration]` positionally or the duration with `--timeout` (`2h`, or bare seconds like `7200`), not both. A terminal prompts for the duration (default `1h`) when omitted, and `--timeout-action` given alone applies to that prompted duration. Without a terminal, pass a duration or `--no-timeout`. The workspace picker lists available workspaces:
 
 ```bash
-kibo ws timeout agent-sandbox --seconds 2h --action stop
+kibo ws timeout agent-sandbox 2h --timeout-action stop
 kibo ws timeout agent-sandbox --no-timeout
 ```
 
-Pass `--no-timeout` on `kibo ws create`, `kibo ws start`, `kibo ws restart`, or `kibo ws timeout` to keep a workspace running without automatic expiration. `--no-timeout` cannot be combined with `--timeout` / `--timeout-action` (or `--seconds` / `--action`).
+Pass `--no-timeout` on `kibo ws create`, `kibo ws start`, `kibo ws restart`, or `kibo ws timeout` to keep a workspace running without automatic expiration. `--no-timeout` cannot be combined with `--timeout` / `--timeout-action` or a duration argument.
 
 ## Configure Outbound Network
 

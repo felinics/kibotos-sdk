@@ -28,9 +28,8 @@ func (a *App) resolveCommandWorkspace(ctx context.Context, ref string, filter fu
 }
 
 func (a *App) resolveAvailableWorkspace(ctx context.Context, ref string) (*kibotos.Client, string, error) {
-	client, id, _, err := a.resolveCommandWorkspace(ctx, ref, func(w kibotos.Workspace) bool {
-		return w.Status == kibotos.WorkspaceStatusAvailable
-	}, "no available workspaces found", "Select an available workspace:")
+	client, id, _, err := a.resolveCommandWorkspace(withStartHint(ctx), ref, isAvailableWorkspace,
+		"no available workspaces found", "Select an available workspace:")
 	return client, id, err
 }
 
@@ -147,7 +146,7 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 			ctx := cmd.Context()
 			client, id, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), func(w kibotos.Workspace) bool {
 				return stoppedOrAvailableWorkspace(w) || w.Status == kibotos.WorkspaceStatusFailed
-			}, "no running, stopped, or failed workspaces found to resize", "Select a workspace to resize:")
+			}, "no available, stopped, or failed workspaces found to resize", "Select a workspace to resize:")
 			if err != nil {
 				return err
 			}

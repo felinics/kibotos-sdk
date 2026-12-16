@@ -155,7 +155,7 @@ func TestWorkspacePackSelectorRequestsAndObservations(t *testing.T) {
 		expectedRequest{"GET", "/v1/workspaces?guest_condition=unresponsive", "", `{"data":[],"next_page_token":"n"}`},
 		expectedRequest{"GET", "/v1/workspaces?guest_condition=unresponsive&page_token=n", "", `{"data":[]}`}, get)
 	expectSuccess(t, h, "ws", "create", "-t", "base", "--template-tag", "stable", "--pack", "base", "--pack", "tools:beta", "--pack", "node@r1", "--no-wait", "--json")
-	expectSuccess(t, h, "ws", "create", "-t", "base", "--template-revision", "r2", "--no-wait", "-q")
+	expectSuccess(t, h, "ws", "create", "-t", "base", "--revision", "r2", "--no-wait", "-q")
 	expectSuccess(t, h, "ws", "packs", "set", "wks_test", "base", "tools:beta", "node@r1", "--json")
 	expectSuccess(t, h, "ws", "pack", "add", "wks_test", "extra:stable", "--json")
 	expectSuccess(t, h, "ws", "pack", "remove", "wks_test", "node", "--json")
@@ -217,7 +217,7 @@ func TestParityUsageBeforeAuth(t *testing.T) {
 		"template revision register base", "template revision register base --repository org/base", "template revision register --repository org/base --digest " + manifestDigest,
 		"template delete", "template revision delete base", "template tag set base stable r1", "template tag set base stable r1 --expected-revision r2 --expect-absent",
 		"template tag set base stable r1 --expect-absent=false", "template tag set base stable --expect-absent", "template tag delete base stable", "template tag delete --expected-revision r1",
-		"template register --idempotency-key=", "pack revision base", "ws create -t base --template-tag=", "ws create -t base --template-tag x --template-revision r1", "ws create -t base@r1 --template-tag x", "ws create -t base --revision r1 --template-tag x",
+		"template register --idempotency-key=", "pack revision base", "ws create -t base --template-tag=", "ws create -t base --template-tag x --revision r1", "ws create -t base@r1 --template-tag x", "ws create -t base --revision r1 --template-tag x",
 		"ws create -t base --pack :beta", "ws create -t base --pack node@", "ws create -t base --pack node:beta --pack node@r1", "ws packs set wks_test a b c d e", "ws packs set wks_test node:beta@r1", "ws pack add wks_test node:", "ws list --guest-condition unknown",
 		"egress create --protocol other", "egress create --icmp-enabled=false", "egress create --protocol shadowsocks --icmp-enabled", "egress create --protocol shadowsocks --method unknown",
 		"egress create --protocol shadowsocks --password x", "egress create --protocol shadowsocks --method 2022-blake3-aes-128-gcm", "egress create --protocol shadowsocks --method 2022-blake3-aes-128-gcm --password-env MISSING",

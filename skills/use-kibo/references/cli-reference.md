@@ -176,8 +176,8 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
   - Status values: `creating`, `available`, `stopping`, `stopped`, `starting`, `deleting`, `failed`, `unknown`.
 - `kibo workspace get [id-or-name]` shows Pack tags and resolved revisions, plus `last_stop`, `storage_observations` and `guest_observation` when reported.
 - `kibo workspace create [-t|--template <id>] [flags]`
-  - `-t, --template <id>` *(prompted in TTY; required non-interactively)*: Template ID (supports `template@revision`)
-  - `--template-revision <rev>` (alias `--revision`) pins a revision. Alternatively, use `--template-tag <tag>` to select the revision bound to a tag.
+  - `-t, --template <id>` *(prompted in TTY; required non-interactively)*: Template ID (supports `template@revision`). The prompt lists templates with a usable revision in the effective zone and never asks for resources
+  - `--revision <rev>` pins a revision. Alternatively, use `--template-tag <tag>` to select the revision bound to a tag.
   - `-n, --name <name>`: Human-readable workspace name
   - `-z, --zone <zone>`: Target zone ID (defaults to org default zone)
   - `--vcpus <n>`: vCPU count override
@@ -187,24 +187,26 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
   - `--volume <vol_id:/path>` binds an existing volume at creation. Repeat it for each mount or pass one volume ID or name with `--mount`.
   - `--pack <pack_id>` accepts a bare ID (follow latest), `id:tag` (follow a named tag), or `id@revision` (pin). Pass up to four unique IDs.
   - `--desktop` attaches a Pack that provides `desktop.v1`, counts it toward the four-Pack limit, and shows the Desktop URL in human output.
-  - `--open` launches the desktop when the workspace is available and requires `--desktop`.
+  - With `--desktop`, the browser opens in a terminal once the workspace is available; `--no-open` skips it. Without `--desktop`, create never opens a browser. With no `--zone`, the desktop Pack is looked up only in the default zone.
   - `--console-url <url>` overrides the HTTP or HTTPS base for desktop links. JSON and quiet mode produce the workspace object and workspace ID, respectively.
   - `--mount <path>`: Mount path for `--volume` (e.g. `/data`)
   - `--delete-with-workspace`: Delete the attached volume when the workspace is deleted (requires `--volume`)
   - `--timeout <dur>`: Auto-timeout duration (`1h`, `30m`, `3600`; bare integer is seconds)
   - `--timeout-action <action>`: `stop` or `delete` (requires `--timeout`)
+  - `--no-timeout`: Disable automatic expiration. Cannot be combined with `--timeout` or `--timeout-action`
   - `-l, --label k=v`: Workspace label (repeatable)
   - `--wait` *(default `true`)* / `--no-wait`: Block until status reaches `available` (default) or return immediately
   - `--wait-timeout <dur>`: Max wait duration (default `300s` / `5m`)
 - `kibo workspace update [id-or-name] [-n|--name <n>] [--clear-name] [-l|--label k=v] [--unset-label k]`
-  - `--name` and `--clear-name` are mutually exclusive. `--label` and `--unset-label` are repeatable.
+  - `--name` and `--clear-name` are mutually exclusive. `--label` and `--unset-label` are repeatable. In a terminal with no change flag, it asks for a new name with the current name as the default. Non-interactive runs need at least one change flag and otherwise exit 2.
 - `kibo workspace delete [id-or-name] [--no-wait] [--wait-timeout <dur>] [-y]`
   - Waits by default until deletion completes (`404`) and returns `"status": "deleted"`. Confirms in TTY unless `-y`, and the confirmation lists volumes that are deleted with the workspace. The picker lists every workspace that is not deleting.
 - `kibo workspace start [id-or-name] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-wait] [--wait-timeout <dur>]`
 - `kibo workspace stop [id-or-name] [--force] [--no-wait] [--wait-timeout <dur>] [-y]`
 - `kibo workspace restart [id-or-name] [--force] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-wait] [--wait-timeout <dur>]`
   - Pickers list workspaces in states the API accepts: `start` lists stopped or failed, and `stop` and `restart` list available. Restarting a stopped or failed workspace starts it without a stop. Always waits for `stopped` before starting again. `--no-wait` skips the final wait for `available`. In a terminal, `--force` asks a default-no confirmation unless `-y` is set.
-- `kibo workspace timeout [id-or-name] --seconds <dur> [--action <stop|delete>]`
+- `kibo workspace timeout [workspace] [duration] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-timeout]`
+  - Pass the duration as an argument or with `--timeout`, not both. `--no-timeout` cannot be combined with a duration. Automation requires a duration or `--no-timeout`. In a terminal the duration prompt defaults to `1h`. The flags are `--timeout`, `--timeout-action`, and `--no-timeout`.
 - `kibo workspace network [id-or-name] --mode <public_internet|deny_all> [--no-wait] [--wait-timeout <dur>]`
   - Add repeatable `--allow <IP_OR_CIDR>` and `--deny <IP_OR_CIDR>`, up to one `--egress <egress_id=IP_OR_CIDR[,IP_OR_CIDR...]>`, and up to one `--resolver <resolver_id[=egress_id]>`. The resolver uses a direct path when the egress ID is omitted. Use `--drain-seconds <0..3600>` to control egress connection draining.
   - `--mode` with rule flags replaces the complete policy; `--mode` alone changes only the mode and keeps the rules (nothing is sent when the mode is already set). Without `--mode`, a terminal asks for the mode (the current one is the default and changes nothing) and keeps the existing rules; rules passed without `--mode` are merged into the current policy when it is `public_internet`, and fail with `invalid_state` (exit 1, before any request that changes it) on `deny_all`. A no-op still prints the workspace. Switching to `deny_all` removes every rule; a terminal confirms (default No) and `-y` skips it. Running workspaces wait by default until `network.applied` is true. Stopped workspaces apply the policy on the next start.
@@ -225,25 +227,25 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 ### `kibo desktop [workspace]` (also `kibo ws desktop`)
 
 - Choose a workspace in a terminal or pass an ID or unique name. Attaches a Pack that provides `desktop.v1` if needed, preserving existing Pack bindings.
-- `--start` starts a stopped workspace. `--restart` restarts an available workspace when the command just attached the Pack. In a terminal, the command offers the applicable action if its flag is omitted.
+- `--start` starts a stopped workspace. A starting or creating workspace is waited on without a question; a stopping workspace fails with `invalid_state`. `--restart` restarts an available workspace when the command just attached the Pack. In a terminal, the command asks one `[Y/n]` question for the applicable action if its flag is omitted (`--yes` does not answer it). Without a flag in automation, a stopped workspace is not started and the command warns on stderr (also under `-q` and `--json`).
 - `--wait` is enabled by default, with `--wait-timeout` set to `5m`. `--no-wait` skips waiting for the workspace to become available. A restart always waits for the stop before sending the start request.
-- `--open` launches the browser when the workspace is available and any required restart has been performed. `--console-url <url>` overrides the HTTP or HTTPS base. The link includes `?org=<id>` when the CLI has an organization ID.
+- In a terminal with human output, the browser opens when the workspace is available and any required restart has been performed; `--no-open` skips it. `--console-url <url>` overrides the HTTP or HTTPS base. The link includes `?org=<id>` when the CLI has an organization ID.
 - `--json` returns `workspace_id`, `status`, `desktop_enabled`, `pack_id`, `restart_required`, and `url`. `-q` prints the URL alone. When `restart_required` is true, stop and start the workspace to apply the Pack.
 
 ## Execution, file transfers, and tunnels
 
-- `kibo exec [workspace] [flags] [-- command [args...]]` runs explicit argv after `--`. Automation supplies both the workspace and argv. In a terminal, omit the workspace to choose an available one. Omit argv to enter one command interpreted by `/bin/sh -c`.
+- `kibo exec [workspace] [flags] [-- command [args...]]` runs explicit argv after `--`. Automation supplies both the workspace and argv. In a terminal, omit the workspace to choose an available one. Omit argv to enter one command interpreted by `/bin/sh -c`. Put the whole remote command after `--`: extra arguments without `--` and unknown flags exit 2 with a hint to do so. A lone `--` asks `Command:` in a terminal.
   - Flags are `--workdir <path>`, repeatable `--env KEY=VALUE`, `--timeout <seconds>`, `--user <user>`, `--stdin <text|->`, and `--stream`. Stdin size is limited to 3 MiB when read with `--stdin -`, and the resulting request must fit the 4 MiB API limit.
   - The default synchronous timeout is 30 seconds and the synchronous maximum is 600 seconds. Use `--stream --timeout <seconds>` for long-running commands. `--stream --json` emits one event per line.
-  - `kibo exec [workspace] -it` opens a Bash or sh login shell on a Unix PTY. Add `-- <command> [args...]` for an explicit PTY command. PTY requires terminal stdin and is incompatible with `--stream`, `--stdin`, and JSON.
-- `kibo shell [workspace] [--workdir <path>] [--user <user>] [--env KEY=VALUE] [--start] [--wait-timeout <dur>]` opens a login shell on a Unix PTY. It offers to start a stopped workspace in a terminal. Use `--start` to authorize the transition explicitly.
-- `kibo cp <src> <dst> [--user <user>] [--mode 0644] [--create-only]` copies between a local path and a `workspace:path` operand. A destination directory keeps the source filename. Downloads to `-` stream raw bytes. JSON downloads need a local file. Uploads support `--mode`, `--create-only`, and files up to 1 GiB.
+  - `kibo exec [workspace] -it` opens a Bash or sh login shell on a Unix PTY. Pass `--start` to start a stopped workspace and `--wait-timeout <dur>` to bound each wait; `--start` requires `-it` and is otherwise a usage error. A stopped or failed workspace is handled as `kibo shell` does, with `exec -it` wording in the prompt and hints. Add `-- <command> [args...]` for an explicit PTY command. PTY requires terminal stdin and is incompatible with `--stream`, `--stdin`, and JSON.
+- `kibo shell [workspace] [--workdir <path>] [--user <user>] [--env KEY=VALUE] [--start] [--wait-timeout <dur>]` opens a login shell on a Unix PTY. It asks one `[Y/n]` question before starting a stopped or failed workspace in a terminal; `--yes` does not answer it. Use `--start` to authorize the transition explicitly; non-interactive runs on a stopped workspace need it and otherwise fail with `invalid_state`. A starting workspace is waited on, and a stopping one fails with `invalid_state`.
+- `kibo cp [src] [dst] [--user <user>] [--mode 0644] [--create-only]` copies between a local path and a `workspace:path` operand. A destination directory keeps the source filename. In a terminal `kibo cp` with no arguments asks "What do you want to copy?"; a lone local path asks for a workspace and uploads to `./<filename>`; a lone `workspace:/path` downloads to `./<filename>`. A defaulted `./<filename>` that already exists is never overwritten silently: a terminal asks (default No; `--yes` answers), and non-interactive runs without `--yes` exit 2 before any request with a hint to pass a destination. An explicit destination overwrites. Non-interactive calls need both operands and exit 2 otherwise. Downloads to `-` stream raw bytes. JSON downloads need a local file. Uploads support `--mode` and `--create-only`. One file is the limit: a directory or an upload over 1 GiB is rejected, and these local checks run before authentication.
 - `kibo files ls [workspace] [path] [--depth <n>]` lists entries under the path. The default `.` resolves to the selected user's home directory.
-- `kibo files stat [workspace] [path]` shows attributes. `kibo files get [workspace] [path] [local-file|-] [--range bytes=0-1023]` writes bytes to stdout by default. With `--json`, supply a local file to receive metadata.
-- `kibo files put [workspace] [local-file|-] [path] [--mode 0644] [--create-only]` uploads from a local file or stdin. The guided destination defaults to `./<local-filename>` for local files.
+- `kibo files stat [workspace] [path]` shows attributes. `kibo files get [workspace] [path] [local-file|-] [--range bytes=0-1023]` writes bytes to stdout when the remote path is an argument; the local-file question appears only when the remote path was prompted (default `./<filename>`, `-` for stdout; an existing default file asks before it is overwritten). A local directory target keeps the remote filename and its parent must exist. With `--json`, supply a local file to receive metadata.
+- `kibo files put [workspace] [local-file|-] [path] [--mode 0644] [--create-only]` uploads from a local file or stdin. The remote path is optional for local files and defaults to `./<local-filename>`; a path ending in `/` gets the local filename. Uploading from stdin needs a remote file path.
 - `kibo files mkdir [workspace] [path] [--mode 0755]`, `kibo files mv [workspace] [source] [destination]`, and `kibo files rm [workspace] [path]` manage workspace files. Terminal deletion asks for confirmation.
 - All file commands accept `--user <user>`. They prompt only for the available workspace and missing required paths. Supply those explicitly in automation.
-- `kibo tunnel [workspace] [port]` forwards a local TCP listener to guest loopback. Supply a positional port, `--remote <port>`, or `--unix-path <absolute-path>` in automation. A terminal asks for the guest port if the target is omitted, with `8080` as the default. Optional flags are `--family ipv4|ipv6` for TCP and `--listen <host:port>` (default `127.0.0.1:18080`). JSON startup output includes `workspace_id` and `listen`.
+- `kibo tunnel [workspace] [port]` forwards a local TCP listener to guest loopback. Supply a positional port or `--unix-path <absolute-path>` in automation; a single integer argument is the port, and a port-only call in automation exits 2 asking for the workspace first. A terminal asks for the guest port if the target is omitted, with `8080` as the default. Optional flags are `--family ipv4|ipv6` for TCP and `--listen <host:port>` (default `127.0.0.1:<port>`, falling back to a free local port with a notice when taken; an explicit `--listen` that is taken fails with `listen_failed`). A workspace that is not available returns `invalid_state`. JSON startup output includes `workspace_id` and `listen`.
 
 ## Packs, Egresses, and Resolvers
 
@@ -277,16 +279,17 @@ All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a u
 
 ## Exposure Commands
 
-`kibo open [workspace] [port] [--ttl <dur>] [--no-open]` reuses an active exposure for the port or creates one. Human output prints and opens the URL unless `--no-open` is set. Quiet output prints the URL alone. JSON returns the exposure object. Both machine modes skip the browser.
+`kibo open [workspace] [port] [--ttl <dur>] [--no-open]` reuses an active exposure for the port or creates one. The workspace must be available (a named one is checked too); otherwise it fails with `invalid_state` before any exposure request. A single integer argument is the port. In a terminal with no port, it offers the workspace's active exposures plus `Other port…`. `--ttl` is ignored with a warning when an exposure is reused. Human output in a terminal prints and opens the URL unless `--no-open` is set. Quiet, JSON, `--no-input`, and non-terminal runs never open the browser; quiet prints the URL alone and JSON returns the exposure object.
 
 ### `kibo exposure` (aliases: `exp`, `exposures`)
 
 - `kibo exposure list [workspace] [--include-revoked] [--limit <n>] [--page-token <tok>]`
   - Status values: `active`, `revoked`, `expired`.
-- `kibo exposure get [workspace] [exposure_id]`
-- `kibo exposure create [workspace] [port] [-p|--port <1-65535>] [--ttl <dur>]`
-  - Port can be passed via `-p`/`--port` or as a second positional argument. `--ttl` accepts durations (`1h`, `30m`) or seconds (API default: `3600`).
-- `kibo exposure revoke [workspace] [exposure_id] [-y]`
+- `kibo exposure get [workspace] [exposure_id|port]`
+  - A lone `exp_...` is the exposure (workspace picked in a terminal; pass the workspace first non-interactively). A port matches active, unexpired exposures only; several matches are `ambiguous_name` (exit 2) when non-interactive.
+- `kibo exposure create [workspace] [port] [--ttl <dur>]`
+  - The port is the second positional argument (1-65535); a single integer argument is the port. `--ttl` accepts durations (`1h`, `30m`) or seconds (API default: `3600`).
+- `kibo exposure revoke [workspace] [exposure_id|port] [-y]`
 
 ## Common API Error Codes
 

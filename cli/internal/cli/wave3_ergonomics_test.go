@@ -75,6 +75,9 @@ func TestWave3GuidedExec(t *testing.T) {
 			}
 			requireText(t, stderr, "Select an available workspace:", "dev (wks_test)")
 			rejectText(t, stderr, "offline", "Workdir", "Environment", "Timeout")
+			if tc.name == "command with stdin" {
+				requireText(t, stderr, "Reading stdin from the terminal; press Ctrl-D to finish.")
+			}
 			if tc.name == "explicit argv" {
 				rejectText(t, stderr, "Command:")
 			} else {
@@ -109,14 +112,21 @@ func TestWave3GuidedFiles(t *testing.T) {
 			[]expectedRequest{{"GET", files + "?depth=1&path=.", "", `{"path":".","entries":[]}`}}, nil},
 		{"stat", "\n/app/file\n", []string{"stat"}, ExitOK,
 			[]expectedRequest{{"GET", files + "/stat?path=%2Fapp%2Ffile", "", entry}}, []string{"Remote path:"}},
-		{"get", "\n/app/file\n", []string{"get"}, ExitOK,
-			[]expectedRequest{{"GET", files + "/content?path=%2Fapp%2Ffile", "", "file bytes"}}, []string{"Remote path:"}},
-		{"put", "\n" + source + "\n\n", []string{"put"}, ExitOK,
+		{"get", "\n/app/file\n\n", []string{"get"}, ExitOK,
+			[]expectedRequest{{"GET", files + "/content?path=%2Fapp%2Ffile", "", "file bytes"}},
+			[]string{"Remote path:", "Local file (- for stdout) [./file]:"}},
+		{"get stdout", "\n/app/file\n-\n", []string{"get"}, ExitOK,
+			[]expectedRequest{{"GET", files + "/content?path=%2Fapp%2Ffile", "", "file bytes"}},
+			[]string{"Remote path:", "Local file (- for stdout)"}},
+		{"put", "\n" + source + "\n", []string{"put"}, ExitOK,
 			[]expectedRequest{{"PUT", files + "/content?path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}},
-			[]string{"Local file path:", "Remote destination path [./upload.txt]:"}},
+			[]string{"Local file path:"}},
+		{"put retry", "\n./missing.txt\n" + source + "\n", []string{"put"}, ExitOK,
+			[]expectedRequest{{"PUT", files + "/content?path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}},
+			[]string{"Local file path:", `local file "./missing.txt" does not exist`}},
 		{"put stdin", "\n-\n/app/file\nupload body", []string{"put"}, ExitOK,
 			[]expectedRequest{{"PUT", files + "/content?path=%2Fapp%2Ffile", "upload body", entry}},
-			[]string{"Local file path:", "Remote destination path:"}},
+			[]string{"Local file path:", "Remote destination path:", "Reading stdin from the terminal; press Ctrl-D to finish."}},
 		{"mkdir", "\n/app/dir\n", []string{"mkdir"}, ExitOK,
 			[]expectedRequest{{"POST", files + "/mkdir", `{"path":"/app/dir"}`, `{"path":"/app/dir","type":"directory"}`}},
 			[]string{"Directory path:"}},
@@ -130,6 +140,7 @@ func TestWave3GuidedFiles(t *testing.T) {
 			[]expectedRequest{{"DELETE", files + "?path=%2Fapp%2Ffile", "", ""}}, []string{"Remote path to delete:"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
 			h := wave3Harness(t, append([]expectedRequest{{"GET", workspaceListPath, "", availableWorkspaceList}}, tc.requests...)...)
 			out, errOut := guidedResult(t, h, tc.input, tc.status, append([]string{"files"}, tc.args...)...)
 			requireText(t, errOut, "Select an available workspace:", "dev (wks_test)")
@@ -138,8 +149,18 @@ func TestWave3GuidedFiles(t *testing.T) {
 			if tc.name == "rm confirmed by flag" {
 				rejectText(t, errOut, "[y/N]")
 			}
-			if tc.name == "get" && out != "file bytes" {
-				t.Errorf("get stdout = %q", out)
+			switch tc.name {
+			case "get":
+				if got, err := os.ReadFile("file"); err != nil || string(got) != "file bytes" || out != "./file\n" {
+					t.Errorf("get wrote %q, %v; stdout = %q", got, err, out)
+				}
+			case "get stdout":
+				if out != "file bytes" {
+					t.Errorf("get stdout = %q", out)
+				}
+				if _, err := os.Stat("file"); err == nil {
+					t.Error("get - created a local file")
+				}
 			}
 		})
 	}
@@ -221,7 +242,7 @@ func TestWave3GuidedTunnel(t *testing.T) {
 			})
 			listener := &guidedTunnelListener{conn: make(chan net.Conn), closed: make(chan struct{})}
 			cmd := app.newTunnelCmd(func(_ context.Context, network, address string) (net.Listener, error) {
-				if network != "tcp" || address != "127.0.0.1:18080" {
+				if network != "tcp" || address != "127.0.0.1:"+expectedPort {
 					t.Errorf("listen = %s %s", network, address)
 				}
 				return listener, nil
@@ -640,17 +661,17 @@ func TestWave3NonInteractiveMissingInputs(t *testing.T) {
 		{"files", "ls"}, {"files", "stat", "wks_test"}, {"files", "get", "wks_test"},
 		{"files", "put", "wks_test"}, {"files", "put", "wks_test", "-"}, {"files", "mkdir", "wks_test"},
 		{"files", "mv", "wks_test", "/source"}, {"files", "rm", "wks_test"}, {"files", "stat"},
-		{"tunnel", "--remote", "8080"}, {"tunnel", "wks_test"},
+		{"tunnel", "8080"}, {"tunnel", "wks_test"},
 		{"pack", "get"},
 		{"egress", "create"}, {"egress", "get"}, {"egress", "update", "egr_test"}, {"egress", "update", "--name", "new"},
 		{"egress", "update", "egr_test", "--tls"}, {"egress", "delete"},
 		{"resolver", "create"}, {"resolver", "create", "--protocol", "https"}, {"resolver", "create", "--protocol", "tls"},
 		{"resolver", "get"}, {"resolver", "update", "rsv_test"}, {"resolver", "update", "--name", "new"}, {"resolver", "delete"},
 		{"ws", "get"}, {"ws", "update"}, {"ws", "update", "--name", "new"}, {"ws", "delete"},
-		{"ws", "start"}, {"ws", "stop"}, {"ws", "timeout", "--seconds", "2h"}, {"ws", "wait", "--status", "available"},
+		{"ws", "start"}, {"ws", "stop"}, {"ws", "timeout", "--timeout", "2h"}, {"ws", "wait", "--status", "available"},
 		{"vol", "get"}, {"vol", "update"}, {"vol", "update", "--name", "new"}, {"vol", "resize", "--size", "20Gi"},
 		{"vol", "delete"}, {"vol", "wait", "--status", "available"},
-		{"exp", "list"}, {"exp", "get"}, {"exp", "get", "workspace-name"}, {"exp", "create", "--port", "8080"},
+		{"exp", "list"}, {"exp", "get"}, {"exp", "get", "workspace-name"}, {"exp", "create", "8080"},
 		{"exp", "revoke"}, {"exp", "revoke", "workspace-name"},
 		{"ws", "resize", "--vcpus", "4"}, {"ws", "resize", "wks_test"}, {"ws", "metrics"},
 		{"ws", "volumes", "set"}, {"ws", "packs", "set"}, {"ws", "volume", "attach"}, {"ws", "volume", "attach", "wks_test"},
@@ -688,9 +709,11 @@ func TestWave3ValidateExplicitFlagsBeforeAuthAndPrompts(t *testing.T) {
 	for _, args := range [][]string{
 		{"exec", "wks_test", "pwd"}, {"exec", "--env", "invalid", "--", "pwd"}, {"exec", "-i"},
 		{"exec", "-it", "--workdir", "/tmp", "--stream"}, {"exec", "--timeout", "0"},
+		{"exec", "--user=", "--", "pwd"}, {"exec", "--workdir=", "--", "pwd"}, {"exec", "wks_test", "--", ""},
+		{"files", "ls", "--user="},
 		{"files", "ls", "--depth", "0"}, {"files", "get", "--range", "bytes=3-1"},
 		{"files", "get", "wks_test", "file", "-", "--json"}, {"files", "mkdir", "--mode", "0899"},
-		{"tunnel", "--remote", "65536"}, {"tunnel", "wks_test", "8080", "--remote", "8081"},
+		{"tunnel", "65536"}, {"tunnel", "wks_test", "70000"},
 		{"tunnel", "wks_test", "8080", "--unix-path", "/tmp/sock"}, {"tunnel", "--family", "xyz"},
 		{"tunnel", "--unix-path", "relative.sock"}, {"tunnel", "--listen", "missing-port"},
 		{"egress", "create", "--address", "proxy:0"}, {"egress", "create", "--password", "a", "--password-env", "TEST"},

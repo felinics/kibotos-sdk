@@ -2,8 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
@@ -185,28 +186,28 @@ func (a *App) newWorkspaceGetCmd() *cobra.Command {
 
 func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	var (
-		templateID, templateTag, templateRevision string
-		revision                                  string
-		name                                      string
-		zone                                      string
-		vcpus                                     int
-		memoryRaw                                 string
-		diskRaw                                   string
-		networkMode                               string
-		volumeRefs                                []string
-		packIDs                                   []string
-		enableDesktop                             bool
-		openDesktop                               bool
-		consoleURL                                string
-		mountPath                                 string
-		deleteWithWorkspace                       bool
-		timeoutRaw                                string
-		timeoutAction                             string
-		noTimeout                                 bool
-		labels                                    []string
-		wait                                      bool
-		noWait                                    bool
-		waitTimeout                               string
+		templateID, templateTag string
+		revision                string
+		name                    string
+		zone                    string
+		vcpus                   int
+		memoryRaw               string
+		diskRaw                 string
+		networkMode             string
+		volumeRefs              []string
+		packIDs                 []string
+		enableDesktop           bool
+		noOpen                  bool
+		consoleURL              string
+		mountPath               string
+		deleteWithWorkspace     bool
+		timeoutRaw              string
+		timeoutAction           string
+		noTimeout               bool
+		labels                  []string
+		wait                    bool
+		noWait                  bool
+		waitTimeout             string
 	)
 
 	cmd := &cobra.Command{
@@ -217,9 +218,6 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			if openDesktop && !enableDesktop {
-				return usageError("--open requires --desktop")
-			}
 			if err := validateDesktopConsoleURL(cmd, consoleURL); err != nil {
 				return err
 			}
@@ -234,15 +232,6 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 			}
 			if err := validateNonEmptyFlag(cmd, "template-tag", templateTag); err != nil {
 				return err
-			}
-			if err := validateNonEmptyFlag(cmd, "template-revision", templateRevision); err != nil {
-				return err
-			}
-			if templateRevision != "" {
-				if revision != "" && revision != templateRevision {
-					return usageError("pass the same revision to --revision and --template-revision")
-				}
-				revision = templateRevision
 			}
 			tplID, tplRev, err := parseTemplateSpec(templateID, revision)
 			if err != nil {
@@ -259,9 +248,8 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 
 			// Validate all flags up front before making any network calls.
 			var (
-				memMiB     int
-				diskMiB    int
-				timeoutSec int
+				memMiB  int
+				diskMiB int
 			)
 			if cmd.Flags().Changed("name") {
 				name, err = validateResourceName(name, true)
@@ -308,20 +296,9 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				}
 				mountPath = cleanMountPath(mountPath)
 			}
-			if noTimeout && (cmd.Flags().Changed("timeout") || cmd.Flags().Changed("timeout-action")) {
-				return usageError("--no-timeout cannot be combined with --timeout or --timeout-action")
-			}
-			if cmd.Flags().Changed("timeout") || cmd.Flags().Changed("timeout-action") {
-				if !cmd.Flags().Changed("timeout") {
-					return usageError("--timeout is required when --timeout-action is set")
-				}
-				timeoutSec, err = parseDurationSeconds(timeoutRaw, "timeout")
-				if err != nil {
-					return err
-				}
-				if _, err := parseTimeoutAction(timeoutAction); err != nil {
-					return err
-				}
+			timeoutSpec, err := parseTimeoutFlags(cmd, timeoutRaw, timeoutAction, noTimeout)
+			if err != nil {
+				return err
 			}
 			parsedLabels, err := parseLabels(labels)
 			if err != nil {
@@ -338,22 +315,47 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				return err
 			}
 
+			// Resolve and check everything the request needs before the first question.
+			var volumeSpec *kibotos.WorkspaceVolumeSpec
+			if legacyVolume != "" {
+				volID, _, err := a.resolveVolume(ctx, client, legacyVolume, nil, "", "")
+				if err != nil {
+					return err
+				}
+				volumeSpec = &kibotos.WorkspaceVolumeSpec{
+					ID:                  volID,
+					MountPath:           strings.TrimSpace(mountPath),
+					DeleteWithWorkspace: deleteWithWorkspace,
+				}
+			}
+			if enableDesktop {
+				// Without --zone the Pack must come from the default zone, never across zones.
+				packZone := strings.TrimSpace(zone)
+				if packZone == "" {
+					if packZone, err = defaultZoneID(ctx, client); err != nil {
+						return err
+					}
+				}
+				packID, err := resolveDesktopPackID(ctx, client, packZone)
+				if err != nil {
+					return err
+				}
+				if packIndex(packs, packID) < 0 {
+					if len(packs) >= 4 {
+						return packLimitError()
+					}
+					packs = append(packs, kibotos.WorkspacePackSelectorInput{ID: packID})
+				}
+			}
+
 			// Minimal interactive flow when --template was omitted in a TTY:
-			// ask for template, compute preset, and optional name; advanced options stay on flags.
+			// ask for the template and an optional name; advanced options stay on flags.
 			if tplID == "" {
-				tpl, err := a.resolveTemplate(ctx, client, strings.TrimSpace(zone))
+				tpl, err := a.pickCreateTemplate(ctx, client, zone, templateTag)
 				if err != nil {
 					return err
 				}
 				tplID = tpl.ID
-
-				if !cmd.Flags().Changed("vcpus") && !cmd.Flags().Changed("memory") && !cmd.Flags().Changed("disk") {
-					pickedVCPUs, pickedMem, pickedDisk, err := a.promptWorkspaceResources()
-					if err != nil {
-						return err
-					}
-					vcpus, memMiB, diskMiB = pickedVCPUs, pickedMem, pickedDisk
-				}
 
 				if !cmd.Flags().Changed("name") {
 					enteredName, err := a.prompter().Input("Name (optional)", "", func(v string) error {
@@ -364,19 +366,6 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 						return err
 					}
 					name = enteredName
-				}
-			}
-
-			if enableDesktop {
-				packID, err := resolveDesktopPackID(ctx, client, strings.TrimSpace(zone))
-				if err != nil {
-					return err
-				}
-				if packIndex(packs, packID) < 0 {
-					if len(packs) >= 4 {
-						return packLimitError()
-					}
-					packs = append(packs, kibotos.WorkspacePackSelectorInput{ID: packID})
 				}
 			}
 
@@ -407,29 +396,12 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				params.Network = &kibotos.WorkspaceNetworkSpec{Mode: mode}
 			}
 
-			if legacyVolume != "" {
-				volID, _, err := a.resolveVolume(ctx, client, legacyVolume, nil, "", "")
-				if err != nil {
-					return err
-				}
-				params.Volume = &kibotos.WorkspaceVolumeSpec{
-					ID:                  volID,
-					MountPath:           strings.TrimSpace(mountPath),
-					DeleteWithWorkspace: deleteWithWorkspace,
-				}
-			}
+			params.Volume = volumeSpec
 
 			if noTimeout {
 				params.NoTimeout = true
-			} else if timeoutSec > 0 {
-				act, err := parseTimeoutAction(timeoutAction)
-				if err != nil {
-					return err
-				}
-				params.Timeout = &kibotos.TimeoutSpec{
-					Seconds: timeoutSec,
-					Action:  act,
-				}
+			} else {
+				params.Timeout = timeoutSpec
 			}
 
 			if len(parsedLabels) > 0 {
@@ -467,12 +439,12 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 						return err
 					}
 				}
-				if openDesktop && ws.Status == kibotos.WorkspaceStatusAvailable {
-					a.openDesktopURL(p, desktopURL)
+				if enableDesktop && a.shouldOpenBrowser(noOpen) && ws.Status == kibotos.WorkspaceStatusAvailable {
+					a.launchBrowser(p, desktopURL, "desktop URL")
 				}
 			}
 			if ws.Status == kibotos.WorkspaceStatusAvailable {
-				p.Hintf("Expose a port with: kibo exp create %s -p 8080", ws.ID)
+				p.Hintf("Expose a port with: kibo exp create %s 8080", ws.ID)
 			}
 			return nil
 		},
@@ -481,7 +453,6 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVarP(&templateID, "template", "t", "", "Template ID (supports template@revision; prompted interactively if omitted)")
 	f.StringVar(&templateTag, "template-tag", "", "Select the revision assigned to this tag")
-	f.StringVar(&templateRevision, "template-revision", "", "Specific template revision ID (alias of --revision)")
 	f.StringVar(&revision, "revision", "", "Specific template revision ID")
 	f.StringVarP(&name, "name", "n", "", "Human-readable workspace name")
 	f.StringVarP(&zone, "zone", "z", "", "Target zone ID (defaults to organization default zone)")
@@ -492,7 +463,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	f.StringArrayVar(&volumeRefs, "volume", nil, "Volume ID and mount as vol_id:/path (repeatable), or one volume ID or name")
 	f.StringArrayVar(&packIDs, "pack", nil, "Pack selector ID, ID:tag or ID@revision (repeatable, at most four)")
 	f.BoolVar(&enableDesktop, "desktop", false, "Enable remote desktop (attaches the desktop.v1 Pack) and show the browser desktop URL")
-	f.BoolVar(&openDesktop, "open", false, "Open the browser desktop URL after creation (requires --desktop)")
+	f.BoolVar(&noOpen, "no-open", false, "Do not open the desktop URL in your browser (with --desktop)")
 	f.StringVar(&consoleURL, "console-url", "", "Override Kibotos console URL used for desktop links")
 	f.StringVar(&mountPath, "mount", "", "Mount path for the attached volume (e.g. /data)")
 	f.BoolVar(&deleteWithWorkspace, "delete-with-workspace", false, "Delete the attached volume when this workspace is deleted")
@@ -538,7 +509,7 @@ func (a *App) newWorkspaceUpdateCmd() *cobra.Command {
 					return missingWorkspaceRef()
 				}
 				if !nameChanged && !clearName && len(parsedLabels) == 0 {
-					return usageError("specify at least one of --name, --clear-name, --label, or --unset-label")
+					return usageErrorWithHint("Pass --name <name>, --clear-name, --label key=value, or --unset-label key.", "specify at least one of --name, --clear-name, --label, or --unset-label")
 				}
 			}
 
@@ -552,19 +523,24 @@ func (a *App) newWorkspaceUpdateCmd() *cobra.Command {
 			}
 
 			if !nameChanged && !clearName && len(parsedLabels) == 0 {
-				curName := ""
-				if existing != nil {
-					curName = existing.Name
+				existing, err = workspaceState(cmd.Context(), client, wsID, existing, true)
+				if err != nil {
+					return err
 				}
+				curName := existing.Name
 				newName, err := a.prompter().Input("New workspace name", curName, func(v string) error {
-					_, err := validateResourceName(v, true)
+					v = strings.TrimSpace(v)
+					if v == "" {
+						return errors.New("enter a name, or use --clear-name to remove it")
+					}
+					if v == curName {
+						return fmt.Errorf("enter a name different from %q", curName)
+					}
+					_, err := validateResourceName(v, false)
 					return err
 				})
 				if err != nil {
 					return err
-				}
-				if newName == "" || newName == curName {
-					return usageError("no changes specified; pass --name, --clear-name, --label, or --unset-label")
 				}
 				name = newName
 				nameChanged = true
@@ -818,11 +794,7 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 					return prompt.ErrCancelled
 				}
 			}
-			stopped, err := a.stopWorkspaceAndWait(ctx, client, ws, force, timeout)
-			if err != nil {
-				return err
-			}
-			ws, err = a.startWorkspace(ctx, client, stopped, params, shouldWait, timeout)
+			ws, err = a.restartWorkspaceAndWait(ctx, client, ws, restartOptions{Params: params, Force: force, Wait: shouldWait, Timeout: timeout})
 			if err != nil {
 				return err
 			}
@@ -926,45 +898,50 @@ func (a *App) newWorkspaceStopCmd() *cobra.Command {
 
 func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 	var (
-		secondsRaw string
-		action     string
-		noTimeout  bool
+		timeoutRaw    string
+		timeoutAction string
+		noTimeout     bool
 	)
 
 	cmd := &cobra.Command{
-		Use:   "timeout [id-or-name]",
+		Use:   "timeout [workspace] [duration]",
 		Short: "Set, extend, or disable a workspace's auto-timeout",
-		Args:  cobra.MaximumNArgs(1),
+		Example: `  kibo ws timeout
+  kibo ws timeout agent-sandbox 2h --timeout-action stop
+  kibo ws timeout agent-sandbox --no-timeout`,
+		Args: cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if noTimeout && (cmd.Flags().Changed("seconds") || cmd.Flags().Changed("action")) {
-				return usageError("--no-timeout cannot be combined with --seconds or --action")
+			if len(args) == 2 {
+				if cmd.Flags().Changed("timeout") {
+					return usageError("pass the duration as an argument or with --timeout, not both")
+				}
+				if err := cmd.Flags().Set("timeout", args[1]); err != nil {
+					return err
+				}
+				timeoutRaw = args[1]
 			}
-			var (
-				seconds int
-				err     error
-			)
-			if !noTimeout {
-				if cmd.Flags().Changed("seconds") {
-					seconds, err = parseDurationSeconds(secondsRaw, "seconds")
-					if err != nil {
-						return err
-					}
-				} else if !a.isInteractive() {
-					return missingFlagError("--seconds", "Pass --seconds <duration> (e.g. --seconds 2h or --seconds 7200), or --no-timeout to disable expiration.")
+			var spec *kibotos.TimeoutSpec
+			if noTimeout || cmd.Flags().Changed("timeout") {
+				var err error
+				if spec, err = parseTimeoutFlags(cmd, timeoutRaw, timeoutAction, noTimeout); err != nil {
+					return err
 				}
 			}
-
-			act, err := parseTimeoutAction(action)
+			// A prompted duration takes the action given on its own.
+			act, err := parseTimeoutAction(timeoutAction)
 			if err != nil {
 				return err
+			}
+			if spec == nil && !noTimeout && !a.isInteractive() {
+				return missingFlagError("--timeout", "Pass a duration such as `kibo ws timeout <workspace> 2h`, or --no-timeout to disable expiration.")
 			}
 
 			ctx := cmd.Context()
 			client, wsID, _, err := a.resolveCommandWorkspace(
 				ctx, firstArg(args),
-				func(w kibotos.Workspace) bool { return w.Status == kibotos.WorkspaceStatusAvailable },
+				isAvailableWorkspace,
 				"no available workspaces found",
-				"Select a workspace to update timeout:",
+				"Select an available workspace to change its timeout:",
 			)
 			if err != nil {
 				return err
@@ -978,20 +955,21 @@ func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 				return a.renderWorkspace(ws)
 			}
 
-			if seconds == 0 {
-				durInput, err := a.prompter().Input("Timeout duration (e.g. 1h, 30m)", "1h", func(v string) error {
-					_, err := parseDurationSeconds(v, "seconds")
-					return err
-				})
+			if spec == nil {
+				durInput, err := a.prompter().Input("Timeout from now (e.g. 1h, 30m)", "1h", validateDurationInput)
 				if err != nil {
 					return err
 				}
-				seconds, _ = parseDurationSeconds(durInput, "seconds")
+				seconds, err := parseDurationSeconds(durInput, "timeout")
+				if err != nil {
+					return err
+				}
+				spec = &kibotos.TimeoutSpec{Seconds: seconds, Action: act}
 			}
 
 			ws, err := client.Workspaces.SetTimeout(ctx, wsID, kibotos.SetWorkspaceTimeoutParams{
-				Seconds: seconds,
-				Action:  act,
+				Seconds: spec.Seconds,
+				Action:  spec.Action,
 			})
 			if err != nil {
 				return err
@@ -1001,8 +979,8 @@ func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 	}
 
 	f := cmd.Flags()
-	f.StringVar(&secondsRaw, "seconds", "", "New timeout duration from now (e.g. 2h, 30m, 7200; bare integer is seconds)")
-	f.StringVar(&action, "action", "", "Timeout action: stop or delete")
+	f.StringVar(&timeoutRaw, "timeout", "", "New timeout duration from now (e.g. 2h, 30m, 7200; bare integer is seconds)")
+	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop or delete")
 	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration so the workspace does not auto-stop")
 	return cmd
 }
@@ -1231,66 +1209,68 @@ func collectAllWorkspaces(ctx context.Context, client *kibotos.Client, base *kib
 	}, nil
 }
 
-func (a *App) promptWorkspaceResources() (int, int, int, error) {
-	options := []prompt.Option{
-		{Value: "2c2g", Label: "2c2g", Description: "2 vCPU, 2 GiB RAM"},
-		{Value: "2c4g", Label: "2c4g", Description: "2 vCPU, 4 GiB RAM"},
-		{Value: "4c4g", Label: "4c4g", Description: "4 vCPU, 4 GiB RAM"},
-		{Value: "4c8g", Label: "4c8g", Description: "4 vCPU, 8 GiB RAM"},
-		{Value: "8c16g", Label: "8c16g", Description: "8 vCPU, 16 GiB RAM"},
-		{Value: "custom", Label: "custom", Description: "Enter vCPUs, memory, and disk"},
+// defaultZoneID returns the zone marked default, or "" when none is.
+func defaultZoneID(ctx context.Context, client *kibotos.Client) (string, error) {
+	for z, err := range client.Zones.Iter(ctx, nil) {
+		if err != nil {
+			return "", err
+		}
+		if z.Default {
+			return z.ID, nil
+		}
 	}
-	choice, err := a.prompter().Select("Select resources:", "Resources", options, 0)
+	return "", nil
+}
+
+// pickCreateTemplate asks for a template that can be created in the effective zone
+// (zone, else the default zone). With tag set, a template must carry that tag.
+func (a *App) pickCreateTemplate(ctx context.Context, client *kibotos.Client, zone, tag string) (*kibotos.Template, error) {
+	zone = strings.TrimSpace(zone)
+	if zone == "" {
+		var err error
+		if zone, err = defaultZoneID(ctx, client); err != nil {
+			return nil, err
+		}
+	}
+	page, err := collectAllTemplates(ctx, client, &kibotos.TemplateListParams{Zone: zone})
 	if err != nil {
-		return 0, 0, 0, err
+		return nil, err
 	}
-	switch choice.Value {
-	case "2c2g":
-		return 2, 2048, 0, nil
-	case "2c4g":
-		return 2, 4096, 0, nil
-	case "4c4g":
-		return 4, 4096, 0, nil
-	case "4c8g":
-		return 4, 8192, 0, nil
-	case "8c16g":
-		return 8, 16384, 0, nil
-	default:
-		vcpuStr, err := a.prompter().Input("vCPUs", "2", func(v string) error {
-			n, err := strconv.Atoi(strings.TrimSpace(v))
-			if err != nil {
-				return fmt.Errorf("vCPUs must be a positive integer")
-			}
-			return validateVCPUs(n)
-		})
-		if err != nil {
-			return 0, 0, 0, err
+	usable := make([]kibotos.Template, 0, len(page.Data))
+	for _, t := range page.Data {
+		if zone != "" && len(t.Zones) > 0 && !slices.Contains(t.Zones, zone) {
+			continue
 		}
-		vcpus, _ := strconv.Atoi(strings.TrimSpace(vcpuStr))
-
-		memStr, err := a.prompter().Input("Memory (e.g. 2G, 4096M)", "2G", func(v string) error {
-			_, err := parseWorkspaceMemoryMiB(v)
-			return err
-		})
-		if err != nil {
-			return 0, 0, 0, err
+		if (tag == "" && t.DefaultRevision == "") || (tag != "" && t.Tags[tag] == "") {
+			continue
 		}
-		memMiB, _ := parseWorkspaceMemoryMiB(memStr)
-
-		diskStr, err := a.prompter().Input("Disk (optional, e.g. 10G)", "", func(v string) error {
-			if strings.TrimSpace(v) == "" {
-				return nil
-			}
-			_, err := parseWorkspaceDiskMiB(v)
-			return err
-		})
-		if err != nil {
-			return 0, 0, 0, err
-		}
-		var diskMiB int
-		if strings.TrimSpace(diskStr) != "" {
-			diskMiB, _ = parseWorkspaceDiskMiB(diskStr)
-		}
-		return vcpus, memMiB, diskMiB, nil
+		usable = append(usable, t)
 	}
+	title, list := "Select a template:", "kibo template list"
+	if zone != "" {
+		title, list = fmt.Sprintf("Select a template for zone %s:", zone), "kibo template list --zone "+zone
+	}
+	if len(usable) == 0 {
+		return nil, &CLIError{
+			ExitCode: ExitError,
+			Code:     "no_templates",
+			Message:  "no templates available",
+			Hint:     fmt.Sprintf("Run `%s` to inspect templates, or pass --zone to choose another zone.", list),
+		}
+	}
+	_, tpl, err := pickResource(a, title, "Template", usable, func(t kibotos.Template) prompt.Option {
+		name := t.DisplayName
+		if name == t.ID {
+			name = ""
+		}
+		desc := "default " + t.DefaultRevision
+		if tag != "" {
+			desc = fmt.Sprintf("%s → %s", tag, t.Tags[tag])
+		}
+		if t.Owner != "" {
+			desc += " · " + string(t.Owner)
+		}
+		return prompt.Option{Value: t.ID, Label: resourceLabel(t.ID, name), Description: desc}
+	})
+	return tpl, err
 }

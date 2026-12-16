@@ -25,7 +25,7 @@ WS_ID=$(kibo workspace create \
 kibo open "$WS_ID" 8080 --ttl 30m --no-input --json
 
 # 5. Revoke exposure and delete workspace when finished (confirm with user first)
-kibo exposure revoke "$WS_ID" exp_... --json
+kibo exposure revoke "$WS_ID" 8080 --json
 kibo workspace delete "$WS_ID" --json
 ```
 
@@ -105,10 +105,10 @@ kibo cp "$WS_ID:/app/output.log" ./output.log --no-input --json
 kibo ws metrics "$WS_ID" --no-input --json
 ```
 
-Check the remote process status before downloading its artifacts. Use a local file for JSON download metadata. For a service that needs a local connection, start the tunnel in a separate process, read its JSON startup line, and cancel it when finished.
+Check the remote process status before downloading its artifacts. Use a local file for JSON download metadata. For a service that needs a local connection, start the tunnel in a separate process, read its JSON startup line, and cancel it when finished. The local listener defaults to `127.0.0.1:<port>`; without `--listen` it falls back to a free port when that one is busy or cannot be bound, so read the `listen` field instead of assuming the port.
 
 ```bash
-kibo tunnel "$WS_ID" --remote 8080 --listen 127.0.0.1:18080 --no-input --json
+kibo tunnel "$WS_ID" 8080 --listen 127.0.0.1:18080 --no-input --json
 ```
 
 ## Workflow 6. Prepare the next workspace start
@@ -151,7 +151,7 @@ For an existing workspace, request a start or restart if the user wants Desktop 
 kibo desktop "$WS_ID" --start --restart --no-input --json
 ```
 
-Use the `url` field when the workspace is available and `restart_required` is false. If the command attached the Pack while the workspace was running and you deferred the restart, stop and start the workspace when ready. For direct browser launch from a terminal, use `kibo desktop "$WS_ID" --open`.
+Use the `url` field when the workspace is available and `restart_required` is false. If the command attached the Pack while the workspace was running and you deferred the restart, stop and start the workspace when ready. For direct browser launch from a terminal, use `kibo desktop "$WS_ID"` in a terminal (add `--no-open` to skip the browser). A stopped workspace needs `--start` in automation; `--yes` never starts it.
 
 ## Workflow 9. Publish and promote an organization template
 

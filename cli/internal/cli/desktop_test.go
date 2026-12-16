@@ -25,13 +25,14 @@ func TestDesktopWorkspaceCreate(t *testing.T) {
 		name, request string
 		args          []string
 		browserError  error
+		opens         bool
 	}{
 		{"human with browser warning", `{"template":{"id":"debian"},"zone":"global-1","packs":["node-22","kibotos-desktop-env"]}`,
-			[]string{"--pack", "node-22", "--open", "--console-url", "https://dash.example.test/", "--org", "org_create"}, errors.New("browser unavailable")},
+			[]string{"--pack", "node-22", "--console-url", "https://dash.example.test/", "--org", "org_create"}, errors.New("browser unavailable"), true},
 		{"json with explicit Pack", `{"template":{"id":"debian"},"zone":"global-1","packs":["kibotos-desktop-env"]}`,
-			[]string{"--pack", "kibotos-desktop-env", "--json"}, nil},
+			[]string{"--pack", "kibotos-desktop-env", "--json"}, nil, false},
 		{"quiet", `{"template":{"id":"debian"},"zone":"global-1","packs":["kibotos-desktop-env"]}`,
-			[]string{"-q"}, nil},
+			[]string{"-q"}, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := wave3Harness(t,
@@ -42,9 +43,12 @@ func TestDesktopWorkspaceCreate(t *testing.T) {
 			)
 			h.openBrowserErr = tc.browserError
 			args := append([]string{"ws", "create", "-t", "debian", "-z", " global-1 ", "--desktop"}, tc.args...)
-			code, stdout, stderr := h.run(args...)
+			code, stdout, stderr := h.runInteractive("", args...)
 			if code != ExitOK {
 				t.Fatalf("exit = %d, stderr = %q", code, stderr)
+			}
+			if !tc.opens && len(h.openedURLs) != 0 {
+				t.Fatalf("opened URLs = %v", h.openedURLs)
 			}
 			switch {
 			case slices.Contains(tc.args, "--json"):
@@ -70,10 +74,38 @@ func TestDesktopWorkspaceCreate(t *testing.T) {
 
 	t.Run("no wait does not open a creating workspace", func(t *testing.T) {
 		h := wave3Harness(t,
-			expectedRequest{"GET", "/v1/packs", "", `{"data":[{"id":"custom-desktop","provided_capabilities":["desktop.v1"]},{"id":"other","provided_capabilities":["desktop.v1"]}]}`},
+			expectedRequest{"GET", "/v1/zones", "", `{"data":[{"id":"eu-1"},{"id":"global-1","default":true}]}`},
+			expectedRequest{"GET", "/v1/packs?zone=global-1", "", `{"data":[{"id":"custom-desktop","provided_capabilities":["desktop.v1"]},{"id":"other","provided_capabilities":["desktop.v1"]}]}`},
 			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"},"packs":["custom-desktop"]}`, creating},
 		)
-		requireText(t, expectSuccess(t, h, "ws", "create", "-t", "debian", "--desktop", "--open", "--no-wait"), "Desktop URL: "+desktopTestURL)
+		stdout, _ := guidedResult(t, h, "", ExitOK, "ws", "create", "-t", "debian", "--desktop", "--no-wait")
+		requireText(t, stdout, "Desktop URL: "+desktopTestURL)
+		if len(h.openedURLs) != 0 {
+			t.Errorf("opened URLs = %v", h.openedURLs)
+		}
+	})
+
+	t.Run("no default zone keeps the unscoped lookup", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/zones", "", `{"data":[{"id":"eu-1"},{"id":"global-1"}]}`},
+			expectedRequest{"GET", "/v1/packs", "", desktopCatalog},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"},"packs":["kibotos-desktop-env"]}`, creating},
+			expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", availableWorkspace},
+		)
+		guidedResult(t, h, "", ExitOK, "ws", "create", "-t", "debian", "--desktop")
+		if !slices.Equal(h.openedURLs, []string{desktopTestURL}) {
+			t.Errorf("opened URLs = %v", h.openedURLs)
+		}
+	})
+
+	t.Run("no-open skips the browser", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/packs?zone=global-1", "", desktopCatalog},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"},"zone":"global-1","packs":["kibotos-desktop-env"]}`, creating},
+			expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", availableWorkspace},
+		)
+		stdout, _ := guidedResult(t, h, "", ExitOK, "ws", "create", "-t", "debian", "-z", "global-1", "--desktop", "--no-open")
+		requireText(t, stdout, "Desktop URL: "+desktopTestURL)
 		if len(h.openedURLs) != 0 {
 			t.Errorf("opened URLs = %v", h.openedURLs)
 		}
@@ -87,7 +119,6 @@ func TestDesktopLocalValidation(t *testing.T) {
 		want string
 		hint string
 	}{
-		{"open requires desktop", []string{"ws", "create", "-t", "debian", "--open"}, "--open requires --desktop", ""},
 		{"empty console URL", []string{"ws", "create", "-t", "debian", "--console-url="}, "--console-url", ""},
 		{"invalid console URL", []string{"desktop", "wks_test", "--console-url", "ftp://dash.example.test"}, "--console-url", ""},
 		{"missing workspace", []string{"desktop"}, "workspace ID or name is required", "Pass a workspace ID or name. Run `kibo workspace list --json` to see available workspaces."},
@@ -122,7 +153,10 @@ func TestDesktopPackErrors(t *testing.T) {
 		requireText(t, got.Error.Hint, "Run `kibo pack list` to inspect available Packs.")
 	})
 	t.Run("creation Pack limit", func(t *testing.T) {
-		h := wave3Harness(t, expectedRequest{"GET", "/v1/packs", "", desktopCatalog})
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/zones", "", `{"data":[{"id":"global-1","default":true}]}`},
+			expectedRequest{"GET", "/v1/packs?zone=global-1", "", desktopCatalog},
+		)
 		_, stderr := guidedResult(t, h, "", ExitUsage, "ws", "create", "-t", "debian", "--desktop", "--pack", "a", "--pack", "b", "--pack", "c", "--pack", "d")
 		requireText(t, stderr, "at most four Packs")
 	})
@@ -133,7 +167,7 @@ func TestDesktopPackErrors(t *testing.T) {
 		)
 		_, stderr := guidedResult(t, h, "", ExitUsage, "desktop", "wks_test")
 		requireText(t, stderr, "at most four Packs")
-		rejectText(t, stderr, "Restart workspace now")
+		rejectText(t, stderr, "restart it?")
 	})
 }
 
@@ -142,9 +176,9 @@ func TestDesktopPickerAlreadyEnabled(t *testing.T) {
 	h := wave3Harness(t,
 		expectedRequest{"GET", workspaceListPath, "", `{"data":[` + stoppedWorkspaceJSON + `,` + legacy + `]}`},
 	)
-	stdout, stderr := guidedResult(t, h, "2\n", ExitOK, "desktop", "--open")
+	stdout, stderr := guidedResult(t, h, "\n", ExitOK, "desktop")
 	requireText(t, stderr, "Select a workspace for desktop:", "offline (wks_other)", "dev (wks_test)")
-	rejectText(t, stderr, "Start workspace now", "Restart workspace now")
+	rejectText(t, stderr, "Start it", "restart it?")
 	requireText(t, stdout, "Desktop Pack:", defaultDesktopPackID, "Desktop URL:", desktopTestURL)
 	if !slices.Equal(h.openedURLs, []string{desktopTestURL}) {
 		t.Fatalf("opened URLs = %v", h.openedURLs)
@@ -153,47 +187,122 @@ func TestDesktopPickerAlreadyEnabled(t *testing.T) {
 
 func TestDesktopStartStoppedWorkspace(t *testing.T) {
 	const stoppedWithPack = `{"id":"wks_test","status":"stopped"` + desktopBinding
+	const question = "Workspace dev (wks_test) is stopped. Attach the desktop Pack kibotos-desktop-env and start it? [Y/n]"
 	for _, tc := range []struct {
-		name, input          string
-		args                 []string
-		prompt, attach, boot bool
-		exit                 int
+		name, input string
+		args        []string
+		prompt, run bool
+		exit        int
 	}{
-		{"accept", "\n", nil, true, true, true, ExitOK},
-		{"decline start", "n\n", nil, true, true, false, ExitOK},
-		{"cancel", "", nil, true, false, false, ExitError},
-		{"yes", "", []string{"--yes"}, false, true, true, ExitOK},
-		{"explicit start", "", []string{"--start", "--no-input"}, false, true, true, ExitOK},
+		{"accept", "\n", nil, true, true, ExitOK},
+		{"decline start", "n\n", nil, true, false, ExitError},
+		{"cancel", "", nil, true, false, ExitError},
+		{"yes still asks", "\n", []string{"--yes"}, true, true, ExitOK},
+		{"explicit start", "", []string{"--start", "--no-input"}, false, true, ExitOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requests := []expectedRequest{
 				{"GET", wave3Workspace, "", desktopStopped},
 				{"GET", "/v1/packs?zone=global-1", "", desktopCatalog},
 			}
-			if tc.attach {
-				requests = append(requests, expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node-22","kibotos-desktop-env"]}`, stoppedWithPack})
-			}
-			if tc.boot {
+			if tc.run {
 				requests = append(requests,
+					expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node-22","kibotos-desktop-env"]}`, stoppedWithPack},
 					expectedRequest{"POST", wave3Workspace + "/start", "", `{"id":"wks_test","status":"starting"}`},
 					expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", desktopReady},
 				)
 			}
 			h := wave3Harness(t, requests...)
-			stdout, stderr := guidedResult(t, h, tc.input, tc.exit, append([]string{"desktop", "wks_test", "--open"}, tc.args...)...)
-			promptCount := strings.Count(stderr, "Start workspace now to open desktop? [Y/n]")
-			if (tc.prompt && promptCount != 1) || (!tc.prompt && promptCount != 0) {
+			stdout, stderr := guidedResult(t, h, tc.input, tc.exit, append([]string{"desktop", "wks_test"}, tc.args...)...)
+			if promptCount := strings.Count(stderr, question); (tc.prompt && promptCount != 1) || (!tc.prompt && promptCount != 0) {
 				t.Errorf("unexpected prompt output %q", stderr)
 			}
-			if tc.attach {
+			if tc.run {
 				requireText(t, stdout, desktopTestURL)
 			} else if stdout != "" {
 				t.Errorf("stdout after cancellation = %q", stdout)
 			}
-			if tc.boot && !slices.Equal(h.openedURLs, []string{desktopTestURL}) || !tc.boot && len(h.openedURLs) != 0 {
+			// --no-input is not a terminal run, so it never opens the browser.
+			if opens := tc.run && !slices.Contains(tc.args, "--no-input"); opens && !slices.Equal(h.openedURLs, []string{desktopTestURL}) || !opens && len(h.openedURLs) != 0 {
 				t.Errorf("opened URLs = %v", h.openedURLs)
 			}
 		})
+	}
+}
+
+func TestDesktopStoppedWithPack(t *testing.T) {
+	const stoppedWithPack = `{"id":"wks_test","name":"dev","status":"stopped"` + desktopBinding
+	const question = "Workspace dev (wks_test) is stopped. Start it to open the desktop? [Y/n]"
+	t.Run("guided accept", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", stoppedWithPack},
+			expectedRequest{"POST", wave3Workspace + "/start", "", `{"id":"wks_test","status":"starting"}`},
+			expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", desktopReady},
+		)
+		_, stderr := guidedResult(t, h, "\n", ExitOK, "desktop", "wks_test")
+		if strings.Count(stderr, question) != 1 {
+			t.Errorf("stderr = %q", stderr)
+		}
+		if !slices.Equal(h.openedURLs, []string{desktopTestURL}) {
+			t.Errorf("opened URLs = %v", h.openedURLs)
+		}
+	})
+	t.Run("guided decline", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", stoppedWithPack})
+		guidedResult(t, h, "n\n", ExitError, "desktop", "wks_test")
+	})
+	t.Run("non-interactive warns and does not start", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", stoppedWithPack})
+		code, stdout, stderr := h.run("desktop", "wks_test", "--no-input")
+		if code != ExitOK {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, stdout, "Desktop URL:", desktopTestURL)
+		requireText(t, stderr, "Workspace wks_test is stopped; run `kibo desktop wks_test --start` to start it.")
+		if len(h.openedURLs) != 0 {
+			t.Errorf("opened URLs = %v", h.openedURLs)
+		}
+	})
+}
+
+func TestDesktopStartingWaits(t *testing.T) {
+	const starting = `{"id":"wks_test","name":"dev","status":"starting","zone":"global-1"` + desktopBinding
+	h := wave3Harness(t,
+		expectedRequest{"GET", wave3Workspace, "", starting},
+		expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", desktopReady},
+	)
+	stdout, stderr := guidedResult(t, h, "", ExitOK, "desktop", "wks_test")
+	requireText(t, stdout, desktopTestURL)
+	rejectText(t, stderr, "[Y/n]")
+	if !slices.Equal(h.openedURLs, []string{desktopTestURL}) {
+		t.Errorf("opened URLs = %v", h.openedURLs)
+	}
+}
+
+func TestDesktopStoppedMissingPackDecline(t *testing.T) {
+	h := wave3Harness(t,
+		expectedRequest{"GET", wave3Workspace, "", desktopStopped},
+		expectedRequest{"GET", "/v1/packs?zone=global-1", "", desktopCatalog},
+	)
+	stdout, stderr := guidedResult(t, h, "n\n", ExitError, "desktop", "wks_test")
+	requireText(t, stderr, "Attach the desktop Pack kibotos-desktop-env and start it? [Y/n]")
+	if stdout != "" || len(h.openedURLs) != 0 {
+		t.Errorf("stdout = %q, opened = %v", stdout, h.openedURLs)
+	}
+}
+
+func TestDesktopStoppingFails(t *testing.T) {
+	h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","status":"stopping"}`})
+	_, stderr := guidedResult(t, h, "", ExitError, "desktop", "wks_test")
+	requireText(t, stderr, "is stopping", "Wait for it to stop, then run `kibo desktop <workspace> --start`.")
+}
+
+func TestDesktopNoOpen(t *testing.T) {
+	h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", desktopReady})
+	stdout, _ := guidedResult(t, h, "", ExitOK, "desktop", "wks_test", "--no-open")
+	requireText(t, stdout, "Desktop URL:", desktopTestURL)
+	if len(h.openedURLs) != 0 {
+		t.Errorf("opened URLs = %v", h.openedURLs)
 	}
 }
 
@@ -204,18 +313,22 @@ func TestDesktopRestartAvailableWorkspace(t *testing.T) {
 		restart     bool
 		noWait      bool
 		prompt      bool
+		exit        int
 	}{
-		{"explicit restart", "", []string{"--restart", "--json"}, true, false, false},
-		{"restart without waiting for start", "", []string{"--restart", "--no-wait", "--wait-timeout", "15s", "--json"}, true, true, false},
-		{"non-interactive pending", "", []string{"--json"}, false, false, false},
-		{"guided restart", "y\n", nil, true, false, true},
-		{"guided decline", "n\n", nil, false, false, true},
+		{"explicit restart", "", []string{"--restart", "--json"}, true, false, false, ExitOK},
+		{"restart without waiting for start", "", []string{"--restart", "--no-wait", "--wait-timeout", "15s", "--json"}, true, true, false, ExitOK},
+		{"non-interactive pending", "", []string{"--json"}, false, false, false, ExitOK},
+		{"guided restart", "y\n", nil, true, false, true, ExitOK},
+		{"guided yes still asks", "y\n", []string{"--yes"}, true, false, true, ExitOK},
+		{"guided decline", "n\n", nil, false, false, true, ExitError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requests := []expectedRequest{
 				{"GET", wave3Workspace, "", availableWorkspace},
 				{"GET", "/v1/packs?zone=global-1", "", desktopCatalog},
-				{"PUT", wave3Workspace + "/packs", `{"packs":["kibotos-desktop-env"]}`, desktopReady},
+			}
+			if tc.exit == ExitOK {
+				requests = append(requests, expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["kibotos-desktop-env"]}`, desktopReady})
 			}
 			status := kibotos.WorkspaceStatusAvailable
 			if tc.restart {
@@ -235,8 +348,12 @@ func TestDesktopRestartAvailableWorkspace(t *testing.T) {
 				}
 			}
 			h := wave3Harness(t, requests...)
-			stdout, stderr := guidedResult(t, h, tc.input, ExitOK, append([]string{"ws", "desktop", "wks_test", "--open"}, tc.args...)...)
-			if slices.Contains(tc.args, "--json") {
+			stdout, stderr := guidedResult(t, h, tc.input, tc.exit, append([]string{"ws", "desktop", "wks_test"}, tc.args...)...)
+			if tc.exit != ExitOK {
+				if stdout != "" || len(h.openedURLs) != 0 {
+					t.Errorf("stdout = %q, opened URLs = %v", stdout, h.openedURLs)
+				}
+			} else if slices.Contains(tc.args, "--json") {
 				var got desktopResult
 				want := desktopResult{"wks_test", status, true, defaultDesktopPackID, !tc.restart, desktopTestURL}
 				if err := json.Unmarshal([]byte(stdout), &got); err != nil || got != want {
@@ -249,11 +366,14 @@ func TestDesktopRestartAvailableWorkspace(t *testing.T) {
 					requireText(t, stderr, "Desktop Pack attached; restart the workspace (wks_test) for it to take effect.")
 				}
 			}
-			promptCount := strings.Count(stderr, "Restart workspace now to activate desktop? [Y/n]")
+			promptCount := strings.Count(stderr, "Attach the desktop Pack kibotos-desktop-env to dev (wks_test) and restart it? Running processes will stop. [Y/n]")
 			if (tc.prompt && promptCount != 1) || (!tc.prompt && promptCount != 0) {
 				t.Errorf("unexpected prompt output %q", stderr)
 			}
-			if tc.restart && !tc.noWait {
+			if tc.exit != ExitOK {
+				return
+			}
+			if tc.prompt && tc.restart {
 				if !slices.Equal(h.openedURLs, []string{desktopTestURL}) {
 					t.Errorf("opened URLs = %v", h.openedURLs)
 				}
@@ -307,5 +427,43 @@ func TestDesktopNameResolution(t *testing.T) {
 	h = wave3Harness(t, expectedRequest{"GET", workspaceListPath, "", `{"data":[` + exact + `]}`})
 	if stdout := expectSuccess(t, h, "desktop", "DEV", "-q"); stdout != "https://dash.kibo.to/desktop/wks_exact\n" {
 		t.Fatalf("folded name URL = %q", stdout)
+	}
+}
+
+func TestDesktopWarningsSurviveQuietAndJSON(t *testing.T) {
+	const stoppedWithPack = `{"id":"wks_test","name":"dev","status":"stopped"` + desktopBinding
+	stopped := []expectedRequest{{"GET", wave3Workspace, "", stoppedWithPack}}
+	pending := []expectedRequest{
+		{"GET", wave3Workspace, "", availableWorkspace},
+		{"GET", "/v1/packs?zone=global-1", "", desktopCatalog},
+		{"PUT", wave3Workspace + "/packs", `{"packs":["kibotos-desktop-env"]}`, desktopReady},
+	}
+	for _, tc := range []struct {
+		name     string
+		requests []expectedRequest
+		flag     string
+		warning  string
+	}{
+		{"stopped quiet", stopped, "-q", "Workspace wks_test is stopped; run `kibo desktop wks_test --start` to start it."},
+		{"stopped json", stopped, "--json", "Workspace wks_test is stopped; run `kibo desktop wks_test --start` to start it."},
+		{"restart required quiet", pending, "-q", "Desktop Pack attached; restart the workspace (wks_test) for it to take effect."},
+		{"restart required json", pending, "--json", "Desktop Pack attached; restart the workspace (wks_test) for it to take effect."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := wave3Harness(t, tc.requests...)
+			code, stdout, stderr := h.run("desktop", "wks_test", "--no-input", tc.flag)
+			if code != ExitOK {
+				t.Fatalf("exit = %d, stderr = %q", code, stderr)
+			}
+			requireText(t, stderr, tc.warning)
+			rejectText(t, stdout, "Warning", "stopped;", "restart the workspace")
+			if tc.flag == "-q" {
+				if stdout != desktopTestURL+"\n" {
+					t.Fatalf("stdout = %q", stdout)
+				}
+			} else if !json.Valid([]byte(stdout)) {
+				t.Fatalf("stdout is not JSON: %q", stdout)
+			}
+		})
 	}
 }

@@ -398,7 +398,7 @@ func TestShortcutCopy(t *testing.T) {
 	}
 	h := wave3Harness(t,
 		expectedRequest{"PUT", endpoint + "?create_only=true&mode=0640&path=%2Fdata%2Freport.txt&user=app", "upload", `{"path":"/data/report.txt","size_bytes":6}`},
-		expectedRequest{"PUT", endpoint + "?path=report.txt", "upload", `{"path":"report.txt","size_bytes":6}`},
+		expectedRequest{"PUT", endpoint + "?path=.%2Freport.txt", "upload", `{"path":"./report.txt","size_bytes":6}`},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Ftarget.txt&user=app", "", "from workspace"},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Fother.txt", "", "other"},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Ftarget.txt", "", "stream"},
@@ -685,6 +685,7 @@ func TestShortcutOpen(t *testing.T) {
 	const activeList = `{"data":[` + active + `]}`
 	t.Run("reuse matching active exposure across pages", func(t *testing.T) {
 		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", availableWorkspace},
 			expectedRequest{"GET", endpoint, "", `{"data":[{"port":8080,"url":"https://expired.example.test","status":"active","expires_at":"2000-01-01T00:00:00Z"}],"next_page_token":"second"}`},
 			expectedRequest{"GET", endpoint + "?page_token=second", "", activeList},
 		)
@@ -695,6 +696,7 @@ func TestShortcutOpen(t *testing.T) {
 	})
 	t.Run("create with TTL and return JSON without opening browser", func(t *testing.T) {
 		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", availableWorkspace},
 			expectedRequest{"GET", endpoint, "", `{"data":[{"port":8080,"status":"revoked"},{"port":9090,"status":"active"}]}`},
 			expectedRequest{"POST", endpoint, `{"port":8080,"ttl_seconds":1800}`, active},
 		)
@@ -710,18 +712,85 @@ func TestShortcutOpen(t *testing.T) {
 			expectedRequest{"GET", endpoint, "", activeList},
 		)
 		stdout, stderr := guidedResult(t, h, "\n\n", ExitOK, "open")
-		requireText(t, stderr, "Select an available workspace:", "Port (1-65535) [8080]:")
+		requireText(t, stderr, "Select an available workspace:", "Select a port to open:", "8080", "Other port…", "active · "+url)
 		rejectText(t, stderr, "wks_other")
 		if stdout != url+"\n" || !slices.Equal(h.openedURLs, []string{url}) {
 			t.Fatalf("stdout = %q, opened = %v", stdout, h.openedURLs)
 		}
 	})
+	t.Run("guided open defaults the port when nothing is active", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", availableWorkspaceList},
+			expectedRequest{"GET", endpoint, "", `{"data":[]}`},
+			expectedRequest{"POST", endpoint, `{"port":8080}`, active},
+		)
+		stdout, stderr := guidedResult(t, h, "\n\n", ExitOK, "open")
+		requireText(t, stderr, "Port (1-65535) [8080]:")
+		rejectText(t, stderr, "Select a port to open:")
+		if stdout != url+"\n" || !slices.Equal(h.openedURLs, []string{url}) {
+			t.Fatalf("stdout = %q, opened = %v", stdout, h.openedURLs)
+		}
+	})
+	t.Run("Other port creates a new exposure", func(t *testing.T) {
+		const created = `{"id":"exp_new","port":9090,"url":"https://new.example.test","status":"active"}`
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", availableWorkspaceList},
+			expectedRequest{"GET", endpoint, "", `{"data":[{"id":"exp_b","port":9000,"url":"https://b.example.test","status":"active"},` + active + `]}`},
+			expectedRequest{"POST", endpoint, `{"port":9090}`, created},
+		)
+		stdout, stderr := guidedResult(t, h, "\n3\n9090\n", ExitOK, "open")
+		requireText(t, stderr, "Select a port to open:", "Port (1-65535) [8080]:")
+		var labels []string
+		_, portMenu, _ := strings.Cut(stderr, "Select a port to open:")
+		for _, line := range strings.Split(portMenu, "\n") {
+			if f := strings.Fields(line); len(f) >= 2 && strings.HasSuffix(f[0], ")") {
+				labels = append(labels, f[0]+" "+f[1])
+			}
+		}
+		if got := strings.Join(labels, ","); got != "1) 8080,2) 9000,3) Other" {
+			t.Errorf("option lines = %q in %q", got, stderr)
+		}
+		if stdout != "https://new.example.test\n" || !slices.Equal(h.openedURLs, []string{"https://new.example.test"}) {
+			t.Fatalf("stdout = %q, opened = %v", stdout, h.openedURLs)
+		}
+	})
+	t.Run("reusing with --ttl warns", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", availableWorkspace}, expectedRequest{"GET", endpoint, "", activeList})
+		code, stdout, stderr := h.run("open", "wks_test", "8080", "--ttl", "30m")
+		if code != ExitOK || stdout != url+"\n" {
+			t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		requireText(t, stderr, "Reusing exposure exp_active for port 8080", "--ttl applies only to new exposures. Run `kibo exp create wks_test 8080 --ttl 30m` for a new URL.")
+	})
+	t.Run("no-input never opens the browser", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", availableWorkspace}, expectedRequest{"GET", endpoint, "", activeList})
+		stdout, _ := guidedResult(t, h, "", ExitOK, "open", "wks_test", "8080", "--no-input")
+		if stdout != url+"\n" || len(h.openedURLs) != 0 {
+			t.Fatalf("stdout = %q, opened = %v", stdout, h.openedURLs)
+		}
+	})
 	t.Run("no-open prints the URL without opening browser", func(t *testing.T) {
-		h := wave3Harness(t, expectedRequest{"GET", endpoint, "", activeList})
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", availableWorkspace}, expectedRequest{"GET", endpoint, "", activeList})
 		stdout := expectSuccess(t, h, "open", "wks_test", "8080", "--no-open")
 		if stdout != url+"\n" || len(h.openedURLs) != 0 {
 			t.Fatalf("stdout = %q, opened = %v", stdout, h.openedURLs)
 		}
+	})
+	t.Run("stopped workspace with an active exposure is rejected before any exposure request", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","status":"stopped"}`})
+		code, stdout, stderr := h.run("open", "wks_test", "8080")
+		if code != ExitError || stdout != "" || len(h.openedURLs) != 0 {
+			t.Fatalf("code = %d, stdout = %q, opened = %v, stderr = %q", code, stdout, h.openedURLs, stderr)
+		}
+		requireText(t, stderr, "workspace wks_test must be available to open a port (status: stopped)", "Start it with `kibo ws start wks_test`.")
+	})
+	t.Run("stopped workspace is rejected in JSON mode", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","status":"stopped"}`})
+		code, _, stderr := h.run("open", "wks_test", "8080", "--json")
+		if code != ExitError {
+			t.Fatalf("code = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, stderr, `"code": "invalid_state"`)
 	})
 }
 
@@ -739,7 +808,14 @@ func TestShortcutValidationBeforeAuth(t *testing.T) {
 		{[]string{"ws", "restart", "wks_test", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined"},
 		{[]string{"ws", "start", "wks_test", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined"},
 		{[]string{"ws", "create", "-t", "debian", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined"},
-		{[]string{"ws", "timeout", "wks_test", "--no-timeout", "--seconds", "1h"}, "--no-timeout cannot be combined"},
+		{[]string{"ws", "timeout", "wks_test", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined with a duration, --timeout, or --timeout-action"},
+		{[]string{"ws", "timeout", "wks_test", "1h", "--no-timeout"}, "--no-timeout cannot be combined with a duration, --timeout, or --timeout-action"},
+		{[]string{"ws", "timeout", "wks_test", "--no-timeout", "--timeout-action", "stop"}, "--no-timeout cannot be combined with a duration, --timeout, or --timeout-action"},
+		{[]string{"ws", "timeout", "wks_test", "1h", "--timeout", "2h"}, "pass the duration as an argument or with --timeout, not both"},
+		{[]string{"ws", "timeout", "wks_test"}, "Pass a duration such as `kibo ws timeout <workspace> 2h`, or --no-timeout to disable expiration."},
+		{[]string{"ws", "timeout", "wks_test", "--timeout-action", "stop"}, "Pass a duration such as `kibo ws timeout <workspace> 2h`"},
+		{[]string{"ws", "timeout", "wks_test", "1h", "--timeout-action", "pause"}, "invalid timeout action"},
+		{[]string{"ws", "timeout", "wks_test", "--seconds", "1h"}, "unknown flag: --seconds"},
 		{[]string{"ws", "restart", "wks_test", "--no-wait", "--wait-timeout", "bogus"}, "--wait-timeout"},
 		{[]string{"ws", "network", "allow", "192.0.2.1"}, "Pass a workspace ID or name"},
 		{[]string{"ws", "pack", "add"}, "Pass a workspace ID or name"},
@@ -747,7 +823,7 @@ func TestShortcutValidationBeforeAuth(t *testing.T) {
 		{[]string{"ws", "packs", "remove", "wks_test"}, "Pass a Pack ID"},
 		{[]string{"cp", `C:\local.txt`, "d:/out.txt"}, "Use exactly one workspace:path"},
 		{[]string{"cp", "wks_one:/file", "wks_two:/file"}, "Use exactly one workspace:path"},
-		{[]string{"cp", "wks_one:", "./file"}, "nonempty paths"},
+		{[]string{"cp", "wks_one:", "./file"}, "remote path is required"},
 		{[]string{"cp", "wks_one:/file", "out", "--create-only"}, "upload options"},
 		{[]string{"ws", "network", "allow"}, "Pass a workspace ID or name"},
 		{[]string{"ws", "network", "deny", "wks_test"}, "Pass one or more IP addresses"},
@@ -758,7 +834,7 @@ func TestShortcutValidationBeforeAuth(t *testing.T) {
 		{[]string{"ws", "network", "use-resolver", "wks_test"}, "resolver ID or name"},
 		{[]string{"ws", "network", "use-resolver", "wks_test", "--clear", "--via-egress"}, "--clear cannot be combined"},
 		{[]string{"open"}, "Pass a workspace ID or name"},
-		{[]string{"open", "wks_test"}, "Pass a port"},
+		{[]string{"open", "wks_test"}, "Pass the port after the workspace"},
 		{[]string{"open", "wks_test", "65536"}, "invalid port"},
 		{[]string{"open", "wks_test", "8080", "--ttl", "25h"}, "--ttl must be at most 24h"},
 		{[]string{"shell"}, "Pass a workspace ID or name"},
@@ -777,11 +853,13 @@ func TestShortcutValidationBeforeAuth(t *testing.T) {
 			})
 		}
 	}
+	_, stderr := guidedResult(t, h, "", ExitUsage, "ws", "create", "-t", "debian", "--timeout-action", "stop", "--json")
+	requireText(t, stderr, `"missing_flags"`, `"--timeout"`, "Pass --timeout with --timeout-action, for example --timeout 1h.")
 	for _, args := range [][]string{{"shell"}, {"shell", "wks_test", "--start"}, {"shell", "wks_test", "--no-input"}} {
 		_, stderr := guidedResult(t, h, "", ExitUsage, args...)
 		requireText(t, stderr, "shell requires a terminal on stdin")
 	}
-	_, stderr := guidedResult(t, h, "", ExitUsage, "shell", "wks_test", "--json")
+	_, stderr = guidedResult(t, h, "", ExitUsage, "shell", "wks_test", "--json")
 	requireText(t, stderr, "shell cannot be combined with JSON output")
 }
 

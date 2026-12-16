@@ -363,3 +363,125 @@ func TestFormatMiB(t *testing.T) {
 		}
 	}
 }
+
+const guidedTemplates = `{"data":[
+{"id":"python-3.12","display_name":"Python 3.12","owner":"platform","default_revision":"r42","zones":["global-1","eu-1"]},
+{"id":"org-tool","display_name":"Org Tool","owner":"organization","default_revision":"r1","tags":{"stable":"r7"},"zones":["global-1"]},
+{"id":"draft","display_name":"Draft","owner":"platform","zones":["global-1"]},
+{"id":"eu-only","display_name":"EU Only","owner":"platform","default_revision":"r3","zones":["eu-1"]}
+]}`
+
+func TestWorkspaceCreateGuidedTemplateAndName(t *testing.T) {
+	const zones = `{"data":[{"id":"eu-1"},{"id":"global-1","default":true}]}`
+	const creating = `{"id":"wks_test","status":"creating"}`
+	wait := expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", availableWorkspace}
+
+	t.Run("default zone and no resource prompt", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/zones", "", zones},
+			expectedRequest{"GET", "/v1/templates?zone=global-1", "", guidedTemplates},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"python-3.12"},"name":"quickbox"}`, creating},
+			wait,
+		)
+		_, stderr := guidedResult(t, h, "1\nquickbox\n", ExitOK, "ws", "create")
+		requireText(t, stderr, "Select a template for zone global-1:", "Python 3.12 (python-3.12)", "default r42 · platform", "Name (optional):")
+		rejectText(t, stderr, "Select resources", "2c2g", "EU Only", "Draft")
+	})
+	t.Run("template tag", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/zones", "", zones},
+			expectedRequest{"GET", "/v1/templates?zone=global-1", "", guidedTemplates},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"org-tool","tag":"stable"}}`, creating},
+			wait,
+		)
+		_, stderr := guidedResult(t, h, "1\n\n", ExitOK, "ws", "create", "--template-tag", "stable")
+		requireText(t, stderr, "Org Tool (org-tool)", "stable → r7 · organization")
+		rejectText(t, stderr, "python-3.12", "Draft")
+	})
+	t.Run("explicit zone skips the zone lookup", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/templates?zone=eu-1", "", guidedTemplates},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"python-3.12"},"zone":"eu-1"}`, creating},
+			wait,
+		)
+		_, stderr := guidedResult(t, h, "1\n\n", ExitOK, "ws", "create", "-z", "eu-1")
+		requireText(t, stderr, "Select a template for zone eu-1:", "Python 3.12 (python-3.12)", "EU Only (eu-only)")
+	})
+	t.Run("no usable template", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/zones", "", zones},
+			expectedRequest{"GET", "/v1/templates?zone=global-1", "", `{"data":[{"id":"draft","zones":["global-1"]}]}`},
+		)
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "create")
+		requireText(t, stderr, "no templates", "Run `kibo template list --zone global-1` to inspect templates, or pass --zone to choose another zone.")
+	})
+	t.Run("no default zone lists every zone", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/zones", "", `{"data":[{"id":"eu-1"}]}`},
+			expectedRequest{"GET", "/v1/templates", "", `{"data":[]}`},
+		)
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "create")
+		requireText(t, stderr, "Run `kibo template list` to inspect templates, or pass --zone to choose another zone.")
+	})
+}
+
+func TestWorkspaceCreateResolvesBeforePrompts(t *testing.T) {
+	t.Run("missing desktop Pack", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/zones", "", `{"data":[{"id":"global-1","default":true}]}`},
+			expectedRequest{"GET", "/v1/packs?zone=global-1", "", `{"data":[]}`},
+		)
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "create", "--desktop")
+		requireText(t, stderr, "desktop.v1", `in zone "global-1"`)
+		rejectText(t, stderr, "Select a template")
+	})
+	t.Run("ambiguous volume name", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", "/v1/volumes", "", `{"data":[{"id":"vol_a","name":"data"},{"id":"vol_b","name":"data"}]}`})
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "create", "--volume", "data")
+		requireText(t, stderr, `Multiple volumes named "data"`)
+		rejectText(t, stderr, "Select a template")
+	})
+}
+
+func TestWorkspaceTimeoutArguments(t *testing.T) {
+	const endpoint = wave3Workspace + "/timeout"
+	for _, args := range [][]string{
+		{"ws", "timeout", "wks_test", "2h", "--timeout-action", "stop", "--json"},
+		{"ws", "timeout", "wks_test", "--timeout", "2h", "--timeout-action", "stop", "--json"},
+	} {
+		h := wave3Harness(t, expectedRequest{"POST", endpoint, `{"seconds":7200,"action":"stop"}`, availableWorkspace})
+		expectSuccess(t, h, args...)
+	}
+	t.Run("prompt revalidates", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", `{"data":[` + availableWorkspace + `]}`},
+			expectedRequest{"POST", endpoint, `{"seconds":5400}`, availableWorkspace},
+		)
+		_, stderr := guidedResult(t, h, "\nbogus\n90m\n", ExitOK, "ws", "timeout")
+		requireText(t, stderr, "Select an available workspace to change its timeout:", "Timeout from now (e.g. 1h, 30m) [1h]:", "enter a duration such as 30m, 1h, or 3600")
+	})
+}
+
+func TestWorkspaceGuidedRename(t *testing.T) {
+	t.Run("renames", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", availableWorkspace},
+			expectedRequest{"PATCH", wave3Workspace, `{"name":"new-name"}`, availableWorkspace},
+		)
+		_, stderr := guidedResult(t, h, "\nnew-name\n", ExitOK, "ws", "update", "wks_test")
+		requireText(t, stderr, "New workspace name [dev]:", `enter a name different from "dev"`)
+	})
+	t.Run("cancels", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", availableWorkspace})
+		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "update", "wks_test")
+		requireText(t, stderr, "operation cancelled")
+	})
+	t.Run("non-interactive without changes", func(t *testing.T) {
+		h := wave3Harness(t)
+		code, _, stderr := h.run("ws", "update", "wks_test", "--no-input")
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, stderr, "specify at least one of --name, --clear-name, --label, or --unset-label", "Pass --name <name>, --clear-name, --label key=value, or --unset-label key.")
+	})
+}

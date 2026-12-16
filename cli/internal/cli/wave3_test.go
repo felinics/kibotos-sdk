@@ -315,7 +315,7 @@ func TestWave3CLIUsageErrors(t *testing.T) {
 		{"ws", "network", "wks_test", "--mode", "public_internet", "--resolver", "rsv_1=other"},
 		{"egress", "update", "egr_1", "--name", "name", "--address", "proxy:1080"},
 		{"resolver", "create", "--protocol", "https", "--url", "http://dns.example"},
-		{"tunnel", "wks_test", "--remote", "8080", "--unix-path", "/run/app.sock"},
+		{"tunnel", "wks_test", "8080", "--unix-path", "/run/app.sock"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			code, stdout, stderr := h.run(append([]string{"--json"}, args...)...)

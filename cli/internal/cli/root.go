@@ -36,13 +36,15 @@ type BuildInfo struct {
 
 // Options configures a CLI application instance (primarily for testing and embedding).
 type Options struct {
-	Stdin                io.Reader
-	Stdout               io.Writer
-	Stderr               io.Writer
-	Store                *config.Store
-	EnvLookup            func(string) string
-	HTTPClient           *http.Client
-	OpenBrowser          func(string) error
+	Stdin       io.Reader
+	Stdout      io.Writer
+	Stderr      io.Writer
+	Store       *config.Store
+	EnvLookup   func(string) string
+	HTTPClient  *http.Client
+	OpenBrowser func(string) error
+	// ListenTCP replaces the tunnel listener factory (tests).
+	ListenTCP            func(context.Context, string, string) (net.Listener, error)
 	PollIntervalOverride time.Duration
 	InteractiveOverride  *bool
 	ColorOverride        *bool
@@ -58,11 +60,14 @@ type App struct {
 	envLookup            func(string) string
 	httpClient           *http.Client
 	openBrowser          func(string) error
+	listenTCP            func(context.Context, string, string) (net.Listener, error)
 	pollIntervalOverride time.Duration
 	interactiveOverride  *bool
 	colorOverride        *bool
 	build                BuildInfo
 	prompterInst         *prompt.Prompter
+	// rawArgs are the command-line arguments passed to Execute, for hints.
+	rawArgs []string
 
 	// Global persistent flags
 	flagJSON    bool
@@ -127,7 +132,7 @@ func newRootCommand(app *App) *cobra.Command {
 	pf.StringVarP(&app.flagOutput, "output", "o", "", "Output format: table or json (env: KIBO_OUTPUT)")
 	pf.BoolVarP(&app.flagQuiet, "quiet", "q", false, "Output only the primary value (such as an ID or URL) and suppress progress messages")
 	pf.BoolVar(&app.flagNoInput, "no-input", false, "Disable interactive prompts and fail fast on missing inputs (env: KIBO_NO_INPUT)")
-	pf.BoolVarP(&app.flagYes, "yes", "y", false, "Skip destructive confirmation prompts")
+	pf.BoolVarP(&app.flagYes, "yes", "y", false, "Skip destructive confirmation prompts (never starts or restarts workspaces)")
 	pf.BoolVar(&app.flagNoColor, "no-color", false, "Disable colored output (env: NO_COLOR)")
 	pf.StringVar(&app.flagProfile, "profile", "", "Profile name to use")
 	pf.StringVar(&app.flagOrg, "org", "", "Override organization ID for this command (env: KIBO_ORG)")
@@ -152,7 +157,7 @@ func newRootCommand(app *App) *cobra.Command {
 		app.newCopyCmd(),
 		app.newOpenCmd(),
 		app.newFilesCmd(),
-		app.newTunnelCmd((&net.ListenConfig{}).Listen),
+		app.newTunnelCmd(app.listenTCP),
 		app.newPackCmd(),
 		app.newEgressCmd(),
 		app.newResolverCmd(),
@@ -296,6 +301,7 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 	}
 
 	app := newApp(opts)
+	app.rawArgs = args
 	root := newRootCommand(app)
 	root.SetArgs(args)
 
@@ -398,6 +404,10 @@ func newApp(opts Options) *App {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
+	listenTCP := opts.ListenTCP
+	if listenTCP == nil {
+		listenTCP = (&net.ListenConfig{}).Listen
+	}
 	openBrowser := opts.OpenBrowser
 	if openBrowser == nil {
 		openBrowser = auth.OpenBrowser
@@ -414,6 +424,7 @@ func newApp(opts Options) *App {
 		envLookup:            envLookup,
 		httpClient:           opts.HTTPClient,
 		openBrowser:          openBrowser,
+		listenTCP:            listenTCP,
 		pollIntervalOverride: opts.PollIntervalOverride,
 		interactiveOverride:  opts.InteractiveOverride,
 		colorOverride:        opts.ColorOverride,
@@ -470,6 +481,14 @@ func (a *App) isInteractive() bool {
 		return *a.interactiveOverride
 	}
 	return isTerminalReader(a.stdin) && isTerminalWriter(a.stderr)
+}
+
+// stdinIsTerminal reports whether stdin is a terminal, honoring InteractiveOverride.
+func (a *App) stdinIsTerminal() bool {
+	if a.interactiveOverride != nil {
+		return *a.interactiveOverride
+	}
+	return isTerminalReader(a.stdin)
 }
 
 func (a *App) colorEnabledFor(w io.Writer) bool {
