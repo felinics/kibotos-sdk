@@ -481,7 +481,7 @@ class TestSyncResources(unittest.TestCase):
 
         with (
             patch("kibotos._wait.monotonic", clock),
-            patch("kibotos._transport.time.monotonic", clock),
+            patch("kibotos._transport._monotonic", clock),
             patch("kibotos._transport.time.sleep", fake_sleep),
             Kibotos("kb_test", max_retries=20, transport=httpx.MockTransport(handler)) as client,
             self.assertRaises(WaitTimeoutError) as ctx,
@@ -493,6 +493,40 @@ class TestSyncResources(unittest.TestCase):
         # Elapsed fake time never passes the 2s budget, so no sleep was scheduled beyond it.
         self.assertLess(clock.now - 1000.0, 2.0)
         self.assertLess(sum(sleeps), 2.0)
+
+    def test_wait_retry_then_hang_stays_within_budget_plus_grace(self) -> None:
+        clock = FakeClock()
+        seen: list[tuple[str, float]] = []
+
+        def fake_sleep(delay: float) -> None:
+            clock.advance(delay)
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            read = request.extensions["timeout"]["read"]
+            seen.append((request.url.params["timeout"], read))
+            if len(seen) == 1:
+                return httpx.Response(
+                    503,
+                    headers={"Retry-After": "20"},
+                    json=make_error(status=503, code="unavailable", retryable=True),
+                )
+            clock.advance(read)  # the server hangs until the client limit
+            raise httpx.ReadTimeout("hang", request=request)
+
+        with (
+            patch("kibotos._wait.monotonic", clock),
+            patch("kibotos._transport._monotonic", clock),
+            patch("kibotos._transport.time.sleep", fake_sleep),
+            Kibotos("kb_test", max_retries=3, transport=httpx.MockTransport(handler)) as client,
+            self.assertRaises(WaitTimeoutError),
+        ):
+            client.workspaces.wait("wks_01", status="available", timeout=30)
+
+        # 30s budget + 15s grace = 45s, even though the retry started 20s into the chunk.
+        self.assertLessEqual(clock.now - 1000.0, 45.0)
+        # The retry asks the server for the remaining 10s and is limited to what is left of the chunk.
+        self.assertEqual(seen[0], ("30", 45.0))
+        self.assertEqual(seen[1], ("10", 25.0))
 
     def test_network_revision_round_trip(self) -> None:
         bodies: list[dict[str, object]] = []

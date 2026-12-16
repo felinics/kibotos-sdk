@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import random
+import math
 import time
+from time import monotonic as _monotonic
 import urllib.parse
 import uuid
 from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator, Mapping
@@ -99,8 +101,37 @@ class RetryBudgetExceeded(Exception):
 def _check_retry_budget(
     started: float, delay: float, budget: float | None, last_error: BaseException
 ) -> None:
-    if budget is not None and time.monotonic() - started + delay >= budget:
+    if budget is not None and _monotonic() - started + delay >= budget:
         raise RetryBudgetExceeded() from last_error
+
+
+def _retry_attempt(
+    attempt: int,
+    started: float,
+    budget: float | None,
+    chunk_limit: float | None,
+    params: list[tuple[str, str]] | None,
+    timeout: float | httpx.Timeout | None,
+    last_error: BaseException | None,
+) -> tuple[list[tuple[str, str]] | None, float | httpx.Timeout | None]:
+    """Re-derive a retried wait attempt's server `timeout=` and client limit from what is left.
+
+    Mirrors Go's per-chunk context: the whole chunk, retries included, ends at its original
+    limit, and a retry never starts once the wait budget is spent.
+    """
+    if budget is None or attempt == 0:
+        return params, timeout
+    elapsed = _monotonic() - started
+    remaining = budget - elapsed
+    chunk_left = (chunk_limit if chunk_limit is not None else budget) - elapsed
+    if remaining <= 0 or chunk_left <= 0:
+        raise RetryBudgetExceeded() from last_error
+    if params is not None:
+        server = min(60, max(1, math.ceil(remaining)))
+        params = [(k, str(server) if k == "timeout" else v) for k, v in params]
+    if isinstance(timeout, (int, float)):
+        timeout = min(float(timeout), chunk_left)
+    return params, timeout
 
 
 def _should_retry_error(error: APIError) -> bool:
@@ -203,6 +234,7 @@ class SyncTransport:
         use_idempotency: bool | None = None,
         retry_timeouts: bool = True,
         retry_budget: float | None = None,
+        chunk_limit: float | None = None,
     ) -> Any:
         url = f"{self.base_url}{path}"
         headers = _build_headers(
@@ -215,18 +247,22 @@ class SyncTransport:
         if content is not None:
             headers["Content-Type"] = "application/octet-stream"
         max_retries = self.max_retries if replayable else 0
-        started = time.monotonic()
+        started = _monotonic()
+        last_error: BaseException | None = None
 
         for attempt in range(max_retries + 1):
             response: httpx.Response | None = None
             try:
+                attempt_params, attempt_timeout = _retry_attempt(
+                    attempt, started, retry_budget, chunk_limit, params, timeout, last_error
+                )
                 kwargs: dict[str, Any] = {
                     "headers": headers,
-                    "params": params,
+                    "params": attempt_params,
                     "json": json_body,
                 }
-                if timeout is not None:
-                    kwargs["timeout"] = timeout
+                if attempt_timeout is not None:
+                    kwargs["timeout"] = attempt_timeout
                 if content is not None:
                     kwargs["content"] = content
                 request = self._client.build_request(method, url, **kwargs)
@@ -239,18 +275,20 @@ class SyncTransport:
                 if response is not None and response.status_code in (501, 507):
                     raise error_from_response(response) from exc
                 timed_out = isinstance(exc, httpx.TimeoutException)
+                conn_error = APIConnectionError(
+                    f"Request to {method} {url} failed: {exc}",
+                    original_error=exc,
+                    timed_out=timed_out,
+                )
                 if attempt >= max_retries or (timed_out and not retry_timeouts):
-                    raise APIConnectionError(
-                        f"Request to {method} {url} failed: {exc}",
-                        original_error=exc,
-                        timed_out=timed_out,
-                    ) from exc
+                    raise conn_error from exc
+                last_error = conn_error
                 delay = _compute_backoff(
                     attempt,
                     initial_backoff=self._initial_backoff,
                     max_backoff=self._max_backoff,
                 )
-                _check_retry_budget(started, delay, retry_budget, exc)
+                _check_retry_budget(started, delay, retry_budget, conn_error)
                 time.sleep(delay)
                 continue
 
@@ -270,6 +308,7 @@ class SyncTransport:
                     initial_backoff=self._initial_backoff,
                     max_backoff=self._max_backoff,
                 )
+                last_error = error
                 _check_retry_budget(started, delay, retry_budget, error)
                 time.sleep(delay)
                 continue
@@ -354,6 +393,7 @@ class AsyncTransport:
         use_idempotency: bool | None = None,
         retry_timeouts: bool = True,
         retry_budget: float | None = None,
+        chunk_limit: float | None = None,
     ) -> Any:
         url = f"{self.base_url}{path}"
         headers = _build_headers(
@@ -366,18 +406,22 @@ class AsyncTransport:
         if content is not None:
             headers["Content-Type"] = "application/octet-stream"
         max_retries = self.max_retries if replayable else 0
-        started = time.monotonic()
+        started = _monotonic()
+        last_error: BaseException | None = None
 
         for attempt in range(max_retries + 1):
             response: httpx.Response | None = None
             try:
+                attempt_params, attempt_timeout = _retry_attempt(
+                    attempt, started, retry_budget, chunk_limit, params, timeout, last_error
+                )
                 kwargs: dict[str, Any] = {
                     "headers": headers,
-                    "params": params,
+                    "params": attempt_params,
                     "json": json_body,
                 }
-                if timeout is not None:
-                    kwargs["timeout"] = timeout
+                if attempt_timeout is not None:
+                    kwargs["timeout"] = attempt_timeout
                 if content is not None:
                     kwargs["content"] = content
                 request = self._client.build_request(method, url, **kwargs)
@@ -390,18 +434,20 @@ class AsyncTransport:
                 if response is not None and response.status_code in (501, 507):
                     raise error_from_response(response) from exc
                 timed_out = isinstance(exc, httpx.TimeoutException)
+                conn_error = APIConnectionError(
+                    f"Request to {method} {url} failed: {exc}",
+                    original_error=exc,
+                    timed_out=timed_out,
+                )
                 if attempt >= max_retries or (timed_out and not retry_timeouts):
-                    raise APIConnectionError(
-                        f"Request to {method} {url} failed: {exc}",
-                        original_error=exc,
-                        timed_out=timed_out,
-                    ) from exc
+                    raise conn_error from exc
+                last_error = conn_error
                 delay = _compute_backoff(
                     attempt,
                     initial_backoff=self._initial_backoff,
                     max_backoff=self._max_backoff,
                 )
-                _check_retry_budget(started, delay, retry_budget, exc)
+                _check_retry_budget(started, delay, retry_budget, conn_error)
                 await asyncio.sleep(delay)
                 continue
 
@@ -421,6 +467,7 @@ class AsyncTransport:
                     initial_backoff=self._initial_backoff,
                     max_backoff=self._max_backoff,
                 )
+                last_error = error
                 _check_retry_budget(started, delay, retry_budget, error)
                 await asyncio.sleep(delay)
                 continue

@@ -40,8 +40,8 @@ class _WaitState:
         self.last_timeout: WaitTimeoutError | None = None
         self.request_remaining = float(timeout)
 
-    def next_request(self) -> tuple[list[tuple[str, str]], float, int]:
-        """Return (params, client limit, chunk); raise `WaitTimeoutError` once the budget is spent."""
+    def next_request(self) -> tuple[list[tuple[str, str]], float]:
+        """Return (params, client limit); raise `WaitTimeoutError` once the budget is spent."""
         # The budget is wall-clock: a 408 does not deduct the requested chunk.
         remaining = self.deadline - monotonic()
         if remaining <= 0:
@@ -52,16 +52,17 @@ class _WaitState:
         params.append(("timeout", str(chunk)))
         # The limit is bound to this chunk (not the overall deadline) plus a grace period.
         limit = min(chunk, remaining) + HTTP_TIMEOUT_BUFFER_SECONDS
-        return params, limit, chunk
+        return params, limit
 
-    def handle_error(self, exc: Exception, chunk: int) -> None:
+    def handle_error(self, exc: Exception) -> None:
         """Classify a failed wait request: return to poll again, or raise."""
         if isinstance(exc, WaitTimeoutError):
             self.last_error = self.last_timeout = exc
             return
         if isinstance(exc, RetryBudgetExceeded):
             # A retry (5xx, network failure) would sleep past the budget.
-            self.last_error = exc.__cause__
+            cause = exc.__cause__
+            self.last_error = cause if isinstance(cause, Exception) else None
             self._raise_timed_out()
         if isinstance(exc, APIConnectionError) and exc.timed_out:
             # Re-poll while budget remains; next_request reports exhaustion.
@@ -113,14 +114,14 @@ def wait_for(
     """
     state = _WaitState(kind=kind, resource_id=resource_id, statuses=statuses, timeout=timeout)
     while True:
-        params, limit, chunk = state.next_request()
+        params, limit = state.next_request()
         try:
             data = transport.request(
                 "GET", path, params=params, timeout=limit, retry_timeouts=False,
-                retry_budget=state.request_remaining,
+                retry_budget=state.request_remaining, chunk_limit=limit,
             )
         except (WaitTimeoutError, APIConnectionError, RetryBudgetExceeded) as exc:
-            state.handle_error(exc, chunk)
+            state.handle_error(exc)
             continue
         return model.model_validate(data)
 
@@ -138,13 +139,13 @@ async def async_wait_for(
     """Async counterpart of `wait_for`."""
     state = _WaitState(kind=kind, resource_id=resource_id, statuses=statuses, timeout=timeout)
     while True:
-        params, limit, chunk = state.next_request()
+        params, limit = state.next_request()
         try:
             data = await transport.request(
                 "GET", path, params=params, timeout=limit, retry_timeouts=False,
-                retry_budget=state.request_remaining,
+                retry_budget=state.request_remaining, chunk_limit=limit,
             )
         except (WaitTimeoutError, APIConnectionError, RetryBudgetExceeded) as exc:
-            state.handle_error(exc, chunk)
+            state.handle_error(exc)
             continue
         return model.model_validate(data)

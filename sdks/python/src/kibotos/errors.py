@@ -184,7 +184,8 @@ class RateLimitError(APIError):
 class WaitTimeoutError(APIError):
     """Raised on HTTP 408, or by `wait()` when its time budget is exhausted.
 
-    In the latter case `__cause__` is the last 408 (or client-side timeout).
+    In the latter case `__cause__` is the last 408, client-side timeout, or (when a retry would
+    pass the budget) the last 5xx / connection error.
     """
 
     def __init__(

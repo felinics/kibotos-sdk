@@ -193,7 +193,7 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch("kibotos._wait.monotonic", clock),
-            patch("kibotos._transport.time.monotonic", clock),
+            patch("kibotos._transport._monotonic", clock),
             patch("kibotos._transport.asyncio.sleep", fake_sleep),
         ):
             async with AsyncKibotos(
@@ -206,6 +206,40 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(calls, 1)
         self.assertLess(clock.now - 1000.0, 2.0)
         self.assertLess(sum(sleeps), 2.0)
+
+    async def test_async_wait_retry_then_hang_stays_within_budget_plus_grace(self) -> None:
+        clock = FakeClock()
+        seen: list[tuple[str, float]] = []
+
+        async def fake_sleep(delay: float) -> None:
+            clock.advance(delay)
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            read = request.extensions["timeout"]["read"]
+            seen.append((request.url.params["timeout"], read))
+            if len(seen) == 1:
+                return httpx.Response(
+                    503,
+                    headers={"Retry-After": "20"},
+                    json=make_error(status=503, code="unavailable", retryable=True),
+                )
+            clock.advance(read)
+            raise httpx.ReadTimeout("hang", request=request)
+
+        with (
+            patch("kibotos._wait.monotonic", clock),
+            patch("kibotos._transport._monotonic", clock),
+            patch("kibotos._transport.asyncio.sleep", fake_sleep),
+        ):
+            async with AsyncKibotos(
+                "kb_test", max_retries=3, transport=httpx.MockTransport(handler)
+            ) as client:
+                with self.assertRaises(WaitTimeoutError):
+                    await client.workspaces.wait("wks_01", status="available", timeout=30)
+
+        self.assertLessEqual(clock.now - 1000.0, 45.0)
+        self.assertEqual(seen[0], ("30", 45.0))
+        self.assertEqual(seen[1], ("10", 25.0))
 
     async def test_async_network_revision_round_trip(self) -> None:
         bodies: list[dict[str, object]] = []
