@@ -11,7 +11,6 @@ import (
 	"unicode"
 
 	"github.com/felinics/kibotos-sdk/cli/internal/output"
-	"github.com/felinics/kibotos-sdk/cli/internal/prompt"
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
 )
@@ -85,10 +84,10 @@ func parseVolumeBindings(values []string) ([]kibotos.WorkspaceVolumeInput, error
 		if !ok || id == "" {
 			return nil, usageError("invalid volume binding %q: expected vol_id:/path", value)
 		}
-		mount, err := validateMountPath(rawMount)
-		if err != nil {
+		if err := validateMountPath(rawMount, "mount path"); err != nil {
 			return nil, err
 		}
+		mount := cleanMountPath(rawMount)
 		if ids[id] || paths[mount] {
 			return nil, usageError("duplicate volume ID or mount path in %q", value)
 		}
@@ -96,110 +95,6 @@ func parseVolumeBindings(values []string) ([]kibotos.WorkspaceVolumeInput, error
 		volumes = append(volumes, kibotos.WorkspaceVolumeInput{ID: id, MountPath: mount})
 	}
 	return volumes, nil
-}
-
-func (a *App) updateWorkspaceVolumeBindings(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, volumeID, mount string, deleteWithWorkspace, restart bool, timeout time.Duration) error {
-	volumes := workspaceVolumes(ws)
-	bindings := make([]kibotos.WorkspaceVolumeInput, 0, len(volumes)+1)
-	found := false
-	for _, volume := range volumes {
-		if volume.ID == volumeID {
-			found = true
-			if mount == "" {
-				continue
-			}
-			if mount == volume.MountPath && deleteWithWorkspace == volume.DeleteWithWorkspace {
-				return a.renderWorkspace(ws)
-			}
-			return usageError("volume %s is already attached at %s", volumeID, volume.MountPath)
-		}
-		if mount != "" && volume.MountPath == mount {
-			return usageError("mount path %s is already in use", mount)
-		}
-		bindings = append(bindings, kibotos.WorkspaceVolumeInput(volume))
-	}
-	if mount != "" {
-		bindings = append(bindings, kibotos.WorkspaceVolumeInput{ID: volumeID, MountPath: mount, DeleteWithWorkspace: deleteWithWorkspace})
-	} else if !found {
-		return a.renderWorkspace(ws)
-	}
-	ws, err := a.withStoppedWorkspace(ctx, client, ws, "update volumes", restart, timeout, func() (*kibotos.Workspace, error) {
-		return client.Workspaces.SetVolumes(ctx, ws.ID, bindings)
-	})
-	if err != nil {
-		return err
-	}
-	return a.renderWorkspace(ws)
-}
-
-func (a *App) newWorkspaceVolumesCmd() *cobra.Command {
-	root := &cobra.Command{Use: "volumes", Short: "Manage a workspace's full volume binding list"}
-	var restart bool
-	var waitTimeout string
-	set := &cobra.Command{
-		Use:     "set [workspace] [vol_id:/path...]",
-		Short:   "Replace all volume bindings (omit bindings to detach all)",
-		Example: "  kibo ws volumes set\n  kibo ws volumes set wks_123 vol_123:/data --restart --no-input --json",
-		Args:    cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			volumes, err := parseVolumeBindings(args[min(len(args), 1):])
-			if err != nil {
-				return err
-			}
-			timeout, err := transitionTimeout(waitTimeout)
-			if err != nil {
-				return err
-			}
-			ctx := cmd.Context()
-			client, id, ws, err := a.resolveCommandWorkspace(ctx, firstArg(args), stoppedOrAvailableWorkspace,
-				"no running or stopped workspaces found", "Select a running or stopped workspace:")
-			if err != nil {
-				return err
-			}
-			ws, err = workspaceState(ctx, client, id, ws, restart || a.isInteractive())
-			if err != nil {
-				return err
-			}
-			action := "update volumes"
-			if len(volumes) == 0 {
-				action = "detach all volumes"
-				question := fmt.Sprintf("Detach all volumes from %s?", resourceLabel(id, ws.Name))
-				if err := a.confirmVolumeRemoval(ws, restart, question); err != nil {
-					return err
-				}
-			}
-			ws, err = a.withStoppedWorkspace(ctx, client, ws, action, restart, timeout, func() (*kibotos.Workspace, error) {
-				return client.Workspaces.SetVolumes(ctx, id, volumes)
-			})
-			if err != nil {
-				return err
-			}
-			return a.renderWorkspace(ws)
-		},
-	}
-	addVolumeRestartFlags(set, &restart, &waitTimeout)
-	root.AddCommand(set)
-	return root
-}
-
-func addVolumeRestartFlags(cmd *cobra.Command, restart *bool, waitTimeout *string) {
-	cmd.Flags().BoolVar(restart, "restart", false, "If the workspace is running, stop it, update volumes, and start it again")
-	addTransitionTimeout(cmd, waitTimeout)
-}
-
-func (a *App) confirmVolumeRemoval(ws *kibotos.Workspace, restart bool, question string) error {
-	// The transition confirmation includes the removal when both need consent.
-	if isAvailableWorkspace(*ws) && !restart && a.isInteractive() {
-		return nil
-	}
-	ok, err := a.confirmDestructive(question)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return prompt.ErrCancelled
-	}
-	return nil
 }
 
 func splitPackCSV(value string) []string {
@@ -212,34 +107,43 @@ func validatePackCSV(value string) error {
 }
 
 func (a *App) newWorkspaceResizeCmd() *cobra.Command {
-	var resources kibotos.WorkspaceResourcesInput
-	var restart bool
+	var vcpus int
+	var memoryRaw, diskRaw string
+	var restart, wait, noWait bool
 	var waitTimeout string
 	cmd := &cobra.Command{
 		Use:     "resize [id-or-name]",
 		Short:   "Change CPU or memory or grow the root disk of a workspace",
-		Example: "  kibo ws resize\n  kibo ws resize wks_123 --vcpus 4 --restart --no-input --json",
+		Example: "  kibo ws resize\n  kibo ws resize wks_123 --vcpus 4 --memory 8Gi --disk 40Gi --restart --no-input --json",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			hasResources := cmd.Flags().Changed("vcpus") || cmd.Flags().Changed("memory-mib") || cmd.Flags().Changed("disk-mib")
+			hasResources := cmd.Flags().Changed("vcpus") || cmd.Flags().Changed("memory") || cmd.Flags().Changed("disk")
 			if !hasResources && !a.isInteractive() {
-				return usageErrorWithHint("Pass at least one of --vcpus, --memory-mib or --disk-mib.", "no resources specified")
+				return usageErrorWithHint("Pass at least one of --vcpus, --memory or --disk.", "no resources specified")
 			}
+			var resources kibotos.WorkspaceResourcesInput
+			var err error
 			if cmd.Flags().Changed("vcpus") {
-				if err := validateVCPUs(resources.VCPUs); err != nil {
+				if err := validateVCPUs(vcpus); err != nil {
+					return err
+				}
+				resources.VCPUs = vcpus
+			}
+			if cmd.Flags().Changed("memory") {
+				if resources.MemoryMiB, err = parseWorkspaceMemoryMiB(memoryRaw); err != nil {
 					return err
 				}
 			}
-			if _, err := optionalIntFlag(cmd, "memory-mib", resources.MemoryMiB, minMemoryMiB, maxMemoryMiB); err != nil {
-				return err
+			if cmd.Flags().Changed("disk") {
+				if resources.DiskMiB, err = parseWorkspaceDiskMiB(diskRaw); err != nil {
+					return err
+				}
 			}
-			if _, err := optionalIntFlag(cmd, "disk-mib", resources.DiskMiB, minDiskMiB, maxDiskMiB); err != nil {
-				return err
-			}
-			timeout, err := transitionTimeout(waitTimeout)
+			shouldWait, timeout, err := resolveRestartWait(cmd, wait, noWait, waitTimeout)
 			if err != nil {
 				return err
 			}
+			opts := transitionOptions{Restart: restart, Wait: shouldWait, Timeout: timeout}
 			ctx := cmd.Context()
 			client, id, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), func(w kibotos.Workspace) bool {
 				return stoppedOrAvailableWorkspace(w) || w.Status == kibotos.WorkspaceStatusFailed
@@ -247,7 +151,8 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			picked, err = workspaceState(ctx, client, id, picked, restart || a.isInteractive())
+			// The comparison with the current configuration needs the workspace.
+			picked, err = workspaceState(ctx, client, id, picked, true)
 			if err != nil {
 				return err
 			}
@@ -258,7 +163,15 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 					return err
 				}
 			}
-			ws, err := a.withStoppedWorkspace(ctx, client, picked, "resize", restart, timeout, func() (*kibotos.Workspace, error) {
+			request, err = resizeChanges(picked.Resources, request)
+			if err != nil {
+				return err
+			}
+			if request == (kibotos.WorkspaceResourcesInput{}) {
+				_, _ = fmt.Fprintf(a.stderr, "No resource changes for %s; nothing to apply.\n", resourceLabel(picked.ID, picked.Name))
+				return a.renderWorkspace(picked)
+			}
+			ws, err := a.withStoppedWorkspace(ctx, client, picked, workspaceChange{Action: "resize"}, opts, func() (*kibotos.Workspace, error) {
 				return client.Workspaces.Update(ctx, id, kibotos.UpdateWorkspaceRequest{Resources: &request})
 			})
 			if err != nil {
@@ -267,54 +180,85 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 			return a.renderWorkspace(ws)
 		},
 	}
-	cmd.Flags().IntVar(&resources.VCPUs, "vcpus", 0, "New vCPU count")
-	cmd.Flags().IntVar(&resources.MemoryMiB, "memory-mib", 0, "New memory size in MiB")
-	cmd.Flags().IntVar(&resources.DiskMiB, "disk-mib", 0, "New root disk size in MiB")
+	cmd.Flags().IntVar(&vcpus, "vcpus", 0, "New vCPU count")
+	cmd.Flags().StringVar(&memoryRaw, "memory", "", "New memory size (e.g. 4Gi, 4096; bare integer is MiB)")
+	cmd.Flags().StringVar(&diskRaw, "disk", "", "New root disk size, grow only (e.g. 40Gi, 40960; bare integer is MiB)")
 	cmd.Flags().BoolVar(&restart, "restart", false, "If the workspace is running, stop it, apply the resize, and start it again")
-	addTransitionTimeout(cmd, &waitTimeout)
+	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the restarted workspace reaches available")
 	return cmd
 }
 
-func (a *App) promptResize(current kibotos.WorkspaceResources) (kibotos.WorkspaceResourcesInput, error) {
-	var changes kibotos.WorkspaceResourcesInput
-	var err error
-	changes.VCPUs, err = a.promptResourceChange("vCPUs", current.VCPUs, minVCPUs, maxVCPUs)
-	if err != nil {
-		return changes, err
+// resizeChanges drops the fields that already match the current configuration
+// and rejects a root disk smaller than the current one.
+func resizeChanges(current kibotos.WorkspaceResources, req kibotos.WorkspaceResourcesInput) (kibotos.WorkspaceResourcesInput, error) {
+	if req.DiskMiB != 0 && current.DiskMiB != 0 && req.DiskMiB < current.DiskMiB {
+		return req, usageErrorWithHint("The root disk can only grow.", "--disk must be at least the current root disk size (%s)", formatMiB(current.DiskMiB))
 	}
-	changes.MemoryMiB, err = a.promptResourceChange("Memory (MiB)", current.MemoryMiB, minMemoryMiB, maxMemoryMiB)
-	if err != nil {
-		return changes, err
+	if req.VCPUs == current.VCPUs {
+		req.VCPUs = 0
 	}
-	changes.DiskMiB, err = a.promptResourceChange("Root disk (MiB, grow only)", current.DiskMiB, max(minDiskMiB, current.DiskMiB), maxDiskMiB)
-	if err != nil {
-		return changes, err
+	if req.MemoryMiB == current.MemoryMiB {
+		req.MemoryMiB = 0
 	}
-	if changes == (kibotos.WorkspaceResourcesInput{}) {
-		return changes, usageError("no resource changes specified")
+	if req.DiskMiB == current.DiskMiB {
+		req.DiskMiB = 0
 	}
-	return changes, nil
+	return req, nil
 }
 
-func (a *App) promptResourceChange(label string, current, minimum, maximum int) (int, error) {
-	input, err := a.prompter().Input(label, strconv.Itoa(current), func(raw string) error {
-		value, err := strconv.Atoi(raw)
-		if err == nil && value == current {
-			return nil
-		}
-		if err != nil || value < minimum || value > maximum {
-			return fmt.Errorf("enter an integer between %d and %d", minimum, maximum)
+// formatMiB renders whole GiB as NGi and anything else as NMi.
+func formatMiB(mib int) string {
+	if mib > 0 && mib%1024 == 0 {
+		return fmt.Sprintf("%dGi", mib/1024)
+	}
+	return fmt.Sprintf("%dMi", mib)
+}
+
+// promptResize asks for the three resource values with the current ones as
+// defaults and returns the requested values; the caller drops unchanged fields.
+func (a *App) promptResize(current kibotos.WorkspaceResources) (kibotos.WorkspaceResourcesInput, error) {
+	var req kibotos.WorkspaceResourcesInput
+	input, err := a.prompter().Input("vCPUs", strconv.Itoa(current.VCPUs), func(raw string) error {
+		value, err := strconv.Atoi(strings.TrimSpace(raw))
+		if err != nil || value < minVCPUs || value > maxVCPUs {
+			return fmt.Errorf("enter an integer between %d and %d", minVCPUs, maxVCPUs)
 		}
 		return nil
 	})
 	if err != nil {
+		return req, err
+	}
+	req.VCPUs, _ = strconv.Atoi(strings.TrimSpace(input))
+	if req.MemoryMiB, err = a.promptSize("Memory", current.MemoryMiB, parseWorkspaceMemoryMiB); err != nil {
+		return req, err
+	}
+	validateDisk := func(raw string) (int, error) {
+		mib, err := parseWorkspaceDiskMiB(raw)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := resizeChanges(current, kibotos.WorkspaceResourcesInput{DiskMiB: mib}); err != nil {
+			return 0, err
+		}
+		return mib, nil
+	}
+	req.DiskMiB, err = a.promptSize("Root disk (grow only)", current.DiskMiB, validateDisk)
+	return req, err
+}
+
+func (a *App) promptSize(label string, current int, parse func(string) (int, error)) (int, error) {
+	def := ""
+	if current > 0 {
+		def = formatMiB(current)
+	}
+	input, err := a.prompter().Input(label, def, func(raw string) error {
+		_, err := parse(raw)
+		return err
+	})
+	if err != nil {
 		return 0, err
 	}
-	value, _ := strconv.Atoi(input)
-	if value == current {
-		return 0, nil
-	}
-	return value, nil
+	return parse(input)
 }
 
 func (a *App) newWorkspaceMetricsCmd() *cobra.Command {

@@ -214,7 +214,10 @@ func classifyErrorInner(err error, hc hintContext) (int, jsonErrorDetail) {
 
 	var hinted *errorWithHint
 	if errors.As(err, &hinted) {
-		code, d := classifyError(hinted.Err, hc)
+		code, d := ExitError, jsonErrorDetail{Code: "error", Message: "error", ExitCode: ExitError}
+		if hinted.Err != nil {
+			code, d = classifyError(hinted.Err, hc)
+		}
 		if hinted.Hint != "" {
 			d.Hint = hinted.Hint
 		}

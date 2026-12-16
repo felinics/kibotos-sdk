@@ -196,3 +196,170 @@ func TestWaitValidationBeforeAuth(t *testing.T) {
 		}
 	}
 }
+
+const (
+	lifecycleBase    = "/v1/workspaces/wks_123"
+	lifecycleDev     = `{"id":"wks_123","name":"dev","status":"available","zone":"global-1"}`
+	lifecycleDevOne  = `{"id":"wks_123","name":"dev","status":"available","zone":"global-1","volumes":[{"id":"vol_1","mount_path":"/data","delete_with_workspace":true},{"id":"vol_keep","mount_path":"/keep","delete_with_workspace":false}]}`
+	lifecycleDevTwo  = `{"id":"wks_123","name":"dev","status":"available","zone":"global-1","volumes":[{"id":"vol_1","mount_path":"/data","delete_with_workspace":true},{"id":"vol_2","mount_path":"/more","delete_with_workspace":true}]}`
+	lifecycleDeleted = `{"id":"wks_123","name":"dev","status":"deleting","zone":"global-1"}`
+)
+
+func TestWorkspaceStartPicksStoppedOrFailed(t *testing.T) {
+	list := `{"data":[` +
+		`{"id":"wks_up","name":"up","status":"available","zone":"global-1"},` +
+		`{"id":"wks_stopped","name":"off","status":"stopped","zone":"global-1"},` +
+		`{"id":"wks_failed","name":"bad","status":"failed","zone":"global-1"}]}`
+	h := wave3Harness(t,
+		expectedRequest{"GET", "/v1/workspaces", "", list},
+		expectedRequest{"POST", "/v1/workspaces/wks_failed/start", "", `{"id":"wks_failed","status":"starting"}`},
+	)
+	_, stderr := guidedResult(t, h, "2\n", ExitOK, "ws", "start", "--no-wait")
+	requireText(t, stderr, "Select a stopped or failed workspace to start:", "off (wks_stopped)", "bad (wks_failed)")
+	rejectText(t, stderr, "wks_up")
+
+	empty := wave3Harness(t, expectedRequest{"GET", "/v1/workspaces", "", `{"data":[{"id":"wks_up","status":"available","zone":"global-1"}]}`})
+	_, stderr = guidedResult(t, empty, "", ExitError, "ws", "start")
+	requireText(t, stderr, "no stopped or failed workspaces found to start")
+}
+
+func TestWorkspaceRestartStoppedStartsDirectly(t *testing.T) {
+	for _, status := range []string{"stopped", "failed"} {
+		body := `{"id":"wks_123","name":"dev","status":"` + status + `","zone":"global-1"}`
+		h := wave3Harness(t,
+			expectedRequest{"GET", lifecycleBase, "", body},
+			expectedRequest{"POST", lifecycleBase + "/start", "", `{"id":"wks_123","status":"starting"}`},
+		)
+		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "restart", "wks_123", "--force", "--no-wait")
+		requireText(t, stderr, "Workspace dev (wks_123) is "+status+"; starting it.")
+		rejectText(t, stderr, "Force power-off", "[y/N]")
+	}
+}
+
+func TestWorkspaceRestartByNameStartsStopped(t *testing.T) {
+	h := wave3Harness(t,
+		expectedRequest{"GET", "/v1/workspaces", "", `{"data":[{"id":"wks_123","name":"dev","status":"stopped","zone":"global-1"}]}`},
+		expectedRequest{"POST", lifecycleBase + "/start", "", `{"id":"wks_123","status":"starting"}`},
+	)
+	_, stderr := guidedResult(t, h, "", ExitOK, "ws", "restart", "dev", "--no-wait")
+	requireText(t, stderr, "Workspace dev (wks_123) is stopped; starting it.")
+	rejectText(t, stderr, "no available workspaces")
+}
+
+func TestWorkspaceDeleteConfirmation(t *testing.T) {
+	cases := []struct{ name, body, question string }{
+		{"no volumes", lifecycleDev, "Delete workspace dev (wks_123)? [y/N]:"},
+		{"one volume", lifecycleDevOne, "Delete workspace dev (wks_123) and volume vol_1 (/data)? The volume is set to delete with the workspace. [y/N]:"},
+		{"two volumes", lifecycleDevTwo, "Delete workspace dev (wks_123) and 2 volumes set to delete with it (vol_1, vol_2)? [y/N]:"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name+" cancelled", func(t *testing.T) {
+			h := wave3Harness(t, expectedRequest{"GET", lifecycleBase, "", tc.body})
+			_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "delete", "wks_123")
+			requireText(t, stderr, tc.question, "operation cancelled")
+		})
+	}
+	t.Run("legacy single volume", func(t *testing.T) {
+		body := `{"id":"wks_123","name":"dev","status":"available","zone":"global-1","volume":{"id":"vol_1","mount_path":"/data","delete_with_workspace":true}}`
+		h := wave3Harness(t, expectedRequest{"GET", lifecycleBase, "", body})
+		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "delete", "wks_123")
+		requireText(t, stderr, "Delete workspace dev (wks_123) and volume vol_1 (/data)? The volume is set to delete with the workspace. [y/N]:")
+	})
+	t.Run("accepted", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", lifecycleBase, "", lifecycleDev},
+			expectedRequest{"DELETE", lifecycleBase, "", lifecycleDeleted},
+		)
+		guidedResult(t, h, "y\n", ExitOK, "ws", "delete", "wks_123", "--no-wait")
+	})
+	t.Run("yes and non-interactive skip the lookup", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"DELETE", lifecycleBase, "", lifecycleDeleted})
+		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "delete", "wks_123", "-y", "--no-wait")
+		rejectText(t, stderr, "[y/N]")
+		h = wave3Harness(t, expectedRequest{"DELETE", lifecycleBase, "", lifecycleDeleted})
+		expectSuccess(t, h, "ws", "delete", "wks_123", "--no-input", "--json", "--no-wait")
+	})
+	t.Run("picker hides deleting workspaces", func(t *testing.T) {
+		list := `{"data":[{"id":"wks_gone","name":"gone","status":"deleting","zone":"global-1"},` + lifecycleDev + `]}`
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/workspaces", "", list},
+			expectedRequest{"DELETE", lifecycleBase, "", lifecycleDeleted},
+		)
+		_, stderr := guidedResult(t, h, "1\ny\n", ExitOK, "ws", "delete", "--no-wait")
+		requireText(t, stderr, "Select a workspace to delete:", "dev (wks_123)", "Delete workspace dev (wks_123)? [y/N]:")
+		rejectText(t, stderr, "wks_gone")
+	})
+}
+
+func TestWorkspaceForceStopPicker(t *testing.T) {
+	list := `{"data":[` +
+		`{"id":"wks_s","name":"stopped","status":"stopped","zone":"global-1"},` +
+		`{"id":"wks_b","name":"busy","status":"stopping","zone":"global-1"},` +
+		`{"id":"wks_f","name":"bad","status":"failed","zone":"global-1"}]}`
+	h := wave3Harness(t,
+		expectedRequest{"GET", "/v1/workspaces", "", list},
+		expectedRequest{"POST", "/v1/workspaces/wks_b/stop", `{"force":true}`, `{"id":"wks_b","status":"stopping"}`},
+	)
+	_, stderr := guidedResult(t, h, "1\ny\n", ExitOK, "ws", "stop", "--force", "--no-wait")
+	requireText(t, stderr, "Select a workspace to force stop:", "busy (wks_b)", "bad (wks_f)", "Force power-off workspace busy (wks_b) immediately?")
+	rejectText(t, stderr, "wks_s")
+
+	h = wave3Harness(t,
+		expectedRequest{"GET", lifecycleBase, "", lifecycleDev},
+		expectedRequest{"POST", lifecycleBase + "/stop", `{"force":true}`, `{"id":"wks_123","status":"stopping"}`},
+	)
+	_, stderr = guidedResult(t, h, "y\n", ExitOK, "ws", "stop", "wks_123", "--force", "--no-wait")
+	requireText(t, stderr, "Force power-off workspace dev (wks_123) immediately?")
+}
+
+func TestWorkspaceResizeComparesCurrent(t *testing.T) {
+	const root = "/v1/workspaces/wks_123"
+	const stopped = `{"id":"wks_123","name":"dev","status":"stopped","zone":"global-1","resources":{"vcpus":2,"memory_mib":2048,"disk_mib":10240}}`
+	t.Run("no changes sends only the GET", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", root, "", stopped})
+		code, stdout, stderr := h.run("ws", "resize", "wks_123", "--vcpus", "2", "--memory", "2Gi", "--disk", "10Gi", "--no-input")
+		if code != ExitOK {
+			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		requireText(t, stderr, "No resource changes for dev (wks_123); nothing to apply.")
+		requireText(t, stdout, "wks_123", "dev")
+	})
+	t.Run("disk shrink is rejected before any stop", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", root, "", strings.Replace(stopped, `"stopped"`, `"available"`, 1)})
+		code, stdout, stderr := h.run("ws", "resize", "wks_123", "--disk", "5Gi", "--restart", "--no-input")
+		if code != ExitUsage || stdout != "" {
+			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+		requireText(t, stderr, "--disk must be at least the current root disk size (10Gi)", "The root disk can only grow.")
+	})
+	t.Run("only changed fields are sent", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", root, "", stopped},
+			expectedRequest{"PATCH", root, `{"resources":{"vcpus":4}}`, stopped},
+		)
+		expectSuccess(t, h, "ws", "resize", "wks_123", "--vcpus", "4", "--memory", "2048", "--disk", "10Gi", "--no-input", "--json")
+	})
+	t.Run("units are parsed to MiB", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", root, "", stopped},
+			expectedRequest{"PATCH", root, `{"resources":{"memory_mib":4096}}`, stopped},
+		)
+		expectSuccess(t, h, "ws", "resize", "wks_123", "--memory", "4Gi", "--no-input", "--json")
+	})
+	t.Run("removed flags are rejected", func(t *testing.T) {
+		h := wave3Harness(t)
+		for _, flag := range []string{"--memory-mib", "--disk-mib"} {
+			if code, _, _ := h.run("ws", "resize", "wks_123", flag, "4096", "--no-input"); code != ExitUsage {
+				t.Fatalf("%s: code=%d", flag, code)
+			}
+		}
+	})
+}
+
+func TestFormatMiB(t *testing.T) {
+	for in, want := range map[int]string{2048: "2Gi", 1536: "1536Mi", 10240: "10Gi", 512: "512Mi"} {
+		if got := formatMiB(in); got != want {
+			t.Errorf("formatMiB(%d) = %q, want %q", in, got, want)
+		}
+	}
+}

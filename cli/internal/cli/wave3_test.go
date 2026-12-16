@@ -190,13 +190,15 @@ func TestWave3CLIWorkspaceConfiguration(t *testing.T) {
 	const second = `{"id":"vol_2","mount_path":"/cache","delete_with_workspace":true}`
 	h := wave3Harness(t,
 		expectedRequest{"POST", "/v1/workspaces", `{"template":{"id":"base"},"volumes":[{"id":"vol_1","mount_path":"/data"},{"id":"vol_2","mount_path":"/cache"}],"packs":["desk","node"]}`, workspace},
-		expectedRequest{"GET", root, "", `{"id":"wks_test","volume":` + first + `}`},
+		expectedRequest{"GET", root, "", `{"id":"wks_test","zone":"global-1","volume":` + first + `}`},
+		expectedRequest{"GET", "/v1/volumes/vol_2", "", `{"id":"vol_2","zone":"global-1","status":"available"}`},
 		expectedRequest{"PUT", root + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, workspace},
 		expectedRequest{"GET", root, "", `{"id":"wks_test","volumes":[` + first + `,` + second + `]}`},
 		expectedRequest{"PUT", root + "/volumes", `{"volumes":[` + second + `]}`, workspace},
 		expectedRequest{"PUT", root + "/volumes", `{"volumes":[]}`, workspace},
 		expectedRequest{"PUT", root + "/packs", `{"packs":["desk","node"]}`, workspace},
 		expectedRequest{"PUT", root + "/packs", `{"packs":[]}`, workspace},
+		expectedRequest{"GET", root, "", `{"id":"wks_test","status":"stopped","resources":{"vcpus":2,"memory_mib":2048,"disk_mib":10240}}`},
 		expectedRequest{"PATCH", root, `{"resources":{"vcpus":4,"memory_mib":4096,"disk_mib":20480}}`, workspace},
 		expectedRequest{"GET", root + "/metrics?end=2026-11-16T11%3A00%3A00Z&start=2026-11-16T10%3A00%3A00Z", "", `{"step_seconds":30,"host":[],"guest":[],"earliest_time":null}`},
 		expectedRequest{"PUT", root + "/network", `{"mode":"public_internet","allow":["203.0.113.10"],"deny":["203.0.113.0/24"],"egresses":[{"egress_id":"egr_1","destinations":["10.0.0.0/8","192.0.2.1"]}],"resolvers":[{"resolver_id":"rsv_1","path":{"type":"egress","egress_id":"egr_1"}}],"drain_seconds":0}`, workspace},
@@ -204,22 +206,23 @@ func TestWave3CLIWorkspaceConfiguration(t *testing.T) {
 	expectSuccess(t, h, "ws", "create", "-t", "base", "--volume", "vol_1:/data", "--volume", "vol_2:/cache", "--pack", "desk", "--pack", "node", "--no-wait", "--json")
 	expectSuccess(t, h, "ws", "volume", "attach", "wks_test", "vol_2", "--mount", "/cache", "--delete-with-workspace", "--json")
 	expectSuccess(t, h, "ws", "volume", "detach", "wks_test", "vol_1", "--json")
-	expectSuccess(t, h, "ws", "volumes", "set", "wks_test", "--json")
+	expectSuccess(t, h, "ws", "volumes", "set", "wks_test", "--clear", "--json")
 	expectSuccess(t, h, "ws", "packs", "set", "wks_test", "desk", "node", "--json")
-	expectSuccess(t, h, "ws", "packs", "set", "wks_test", "--json")
-	expectSuccess(t, h, "ws", "resize", "wks_test", "--vcpus", "4", "--memory-mib", "4096", "--disk-mib", "20480", "--json")
+	expectSuccess(t, h, "ws", "packs", "set", "wks_test", "--clear", "--json")
+	expectSuccess(t, h, "ws", "resize", "wks_test", "--vcpus", "4", "--memory", "4Gi", "--disk", "20Gi", "--json")
 	expectSuccess(t, h, "ws", "metrics", "wks_test", "--start", "2026-11-16T10:00:00Z", "--end", "2026-11-16T11:00:00Z", "--json")
 	expectSuccess(t, h, "ws", "network", "wks_test", "--mode", "public_internet", "--allow", "203.0.113.10", "--deny", "203.0.113.0/24", "--egress", "egr_1=10.0.0.0/8,192.0.2.1", "--resolver", "rsv_1=egr_1", "--drain-seconds", "0", "--json")
 }
 
 func TestWave3CLILegacyVolumeAttach(t *testing.T) {
 	const root = "/v1/workspaces/wks_test"
-	const empty = `{"id":"wks_test","status":"stopped","volumes":[]}`
+	const empty = `{"id":"wks_test","status":"stopped","zone":"global-1","volumes":[]}`
 	const first = `{"id":"vol_1","mount_path":"/data","delete_with_workspace":true}`
 	const second = `{"id":"vol_2","mount_path":"/cache"}`
-	const attached = `{"id":"wks_test","status":"stopped","volumes":[` + first + `]}`
-	const legacy = `{"id":"wks_test","status":"stopped","volume":` + first + `}`
+	const attached = `{"id":"wks_test","status":"stopped","zone":"global-1","volumes":[` + first + `]}`
+	const legacy = `{"id":"wks_test","status":"stopped","zone":"global-1","volume":` + first + `}`
 	const both = `{"id":"wks_test","status":"stopped","volumes":[` + first + `,` + second + `]}`
+	const vol2 = `{"id":"vol_2","zone":"global-1","status":"available"}`
 
 	for _, tc := range []struct{ name, workspace string }{
 		{"volumes array", attached},
@@ -228,24 +231,26 @@ func TestWave3CLILegacyVolumeAttach(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := wave3Harness(t,
 				expectedRequest{"GET", root, "", tc.workspace},
+				expectedRequest{"GET", "/v1/volumes/vol_2", "", vol2},
 				expectedRequest{"PUT", root + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
 			)
-			expectSuccess(t, h, "ws", "volume", "attach", "wks_test", "--volume", "vol_2", "--mount-path", "/cache")
+			expectSuccess(t, h, "ws", "volume", "attach", "wks_test", "vol_2", "--mount", "/cache")
 		})
 	}
 	t.Run("mount required with an existing volume", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", root, "", attached})
-		code, _, stderr := h.run("ws", "volume", "attach", "wks_test", "--volume", "vol_2")
-		if code != ExitUsage || !strings.Contains(stderr, "--mount-path") {
+		code, _, stderr := h.run("ws", "volume", "attach", "wks_test", "vol_2")
+		if code != ExitUsage || !strings.Contains(stderr, "--mount") {
 			t.Fatalf("attach without mount = %d, %q", code, stderr)
 		}
 	})
-	t.Run("first volume may use the default mount", func(t *testing.T) {
+	t.Run("first volume uses the API default path", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", root, "", empty},
+			expectedRequest{"GET", "/v1/volumes/vol_1", "", `{"id":"vol_1","zone":"global-1","status":"available"}`},
 			expectedRequest{"PUT", root + "/volume", `{"id":"vol_1"}`, attached},
 		)
-		expectSuccess(t, h, "ws", "volume", "attach", "wks_test", "--volume", "vol_1")
+		expectSuccess(t, h, "ws", "volume", "attach", "wks_test", "vol_1")
 	})
 }
 
@@ -303,7 +308,6 @@ func TestWave3CLIUsageErrors(t *testing.T) {
 		{"exec", "wks_test", "--env", "invalid", "--", "pwd"},
 		{"files", "get", "wks_test", "/app/file"},
 		{"files", "ls", "wks_test", "--depth", "0"},
-		{"ws", "volume", "attach", "wks_test", "vol_1"},
 		{"ws", "volumes", "set", "wks_test", "vol_1:/data", "vol_2:/data"},
 		{"ws", "packs", "set", "wks_test", "pack", "pack"},
 		{"ws", "resize", "wks_test"},

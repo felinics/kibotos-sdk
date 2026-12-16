@@ -17,7 +17,7 @@ kibo ws pack add wks_123 python-3.12@r2 --restart --no-input --json
 kibo ws pack remove wks_123 node-22 --no-input --json
 ```
 
-A workspace can bind up to four unique Pack IDs. A bare ID follows latest, `id:tag` follows a named tag, and `id@revision` pins a revision. Use `ws pack add` and `ws pack remove` to change one binding or `ws packs set` to replace the ordered list. Both `pack` and `packs` work under `ws`. Use `--restart` in automation when the new list should take effect immediately on a running workspace. [Workspace configuration](workspaces#apply-configuration-changes-on-a-running-workspace)
+A workspace can bind up to four unique Pack IDs. A bare ID follows latest, `id:tag` follows a named tag, and `id@revision` pins a revision. Use `ws pack add` and `ws pack remove` to change one binding or `ws packs set` to replace the ordered list. Both `pack` and `packs` work under `ws`. `ws packs set` keeps the current list as the default in a terminal and compares the new list in order, so setting the same list prints a notice and changes nothing. Clearing every Pack defaults to No in a terminal and needs `--clear` in automation. Use `--restart` in automation when the new list should take effect immediately on a running workspace. [Workspace configuration](workspaces#apply-configuration-changes-on-a-running-workspace)
 
 ## SOCKS5 egresses
 
@@ -97,5 +97,7 @@ kibo ws network use-egress wks_123 --clear --no-input --json
 ```
 
 Incremental edits preserve the network mode and the other rule lists. Switch to `public_internet` before adding rules to a workspace in `deny_all` mode. `allow` and `deny` deduplicate addresses and accept `--remove`. `use-egress` and `use-resolver` accept IDs or unique names and replace or clear the selected rule. Provide destination CIDRs explicitly in automation. In a terminal, omitting them opens a prompt with `0.0.0.0/0` as the default. `--via-egress` uses the configured egress for DNS. Clear or reroute a resolver that depends on an egress before removing that egress.
+
+In a terminal, `kibo ws network [workspace]` without flags asks for the mode, keeps every existing rule, and does nothing when you pick the current mode. `--mode` alone keeps the existing rules too. Switching to `deny_all` removes all rules, so it asks first (default No; `-y` skips it). Rule flags without `--mode` merge into the current policy and need `public_internet` (a `deny_all` workspace exits 1 with `invalid_state` instead of being opened implicitly). Passing `--mode` together with rule flags replaces the whole policy instead. Choosing the mode a workspace already has prints the workspace and changes nothing. Egress and resolver pickers list only the workspace's zone, and naming one from another zone exits 2. Clearing an egress fails while a resolver still routes DNS through it; switching to a different egress moves that resolver along.
 
 Running workspaces wait for `network.applied` by default. Pass `--no-wait` to return after sending the change. A stopped workspace applies its policy on the next start.

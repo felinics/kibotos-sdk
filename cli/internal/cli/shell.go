@@ -82,11 +82,11 @@ func (a *App) newShellCmd() *cobra.Command {
 						return &CLIError{ExitCode: ExitError, Code: "invalid_state", Message: "workspace is stopped", Hint: "Pass --start to start the workspace and open a shell."}
 					}
 					message := fmt.Sprintf("Workspace %s is stopped. Start it and open shell?", resourceLabel(id, ws.Name))
-					if err := a.confirmTransition(message); err != nil {
+					if err := a.confirmTransition(message, false); err != nil {
 						return err
 					}
 				}
-				if _, err := a.startWorkspaceAndWait(ctx, client, ws, timeout); err != nil {
+				if _, err := a.startWorkspace(ctx, client, ws, nil, true, timeout); err != nil {
 					return err
 				}
 			case kibotos.WorkspaceStatusAvailable:

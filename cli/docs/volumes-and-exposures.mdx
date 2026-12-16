@@ -49,7 +49,7 @@ kibo vol update vol_01j9... --clear-name
 
 ### Resize a Volume
 
-Grows an `available` volume to a larger size (accepts bare GiB or `100Gi`/`1Ti`). Waits until status returns to `available` by default (`--no-wait` to skip):
+Grows an `available` volume to a larger size (accepts bare GiB or `100Gi`/`1Ti`). In a terminal, the size prompt shows the current size, for example `New size (current 50 GiB):`. Waits until status returns to `available` by default (`--no-wait` to skip):
 
 ```bash
 kibo vol resize datasets-cache -s 100Gi
@@ -67,9 +67,11 @@ kibo vol wait vol_01j9... --status available,failed --wait-timeout 2m
 kibo vol delete vol_01j9...
 ```
 
+Without an argument, `kibo vol delete` lists only volumes that are not attached and not already deleting. Naming a volume that is still attached fails before any confirmation with `volume_attached` and the hint `kibo ws volume detach <workspace> <volume>`. Detach it first, then delete it.
+
 `kibo vol wait` follows the same rules as `kibo ws wait`: `--status` defaults to `available`, `--wait-timeout` defaults to `5m`, and `--timeout` is not accepted. A volume that enters `failed` produces an error with the volume's details and a hint to inspect or delete it. A wait that runs out of time exits 1 with `wait_timeout`. If the volume has settled in another status, for example `attached` while you wait for `available`, the hint suggests `kibo ws volume detach` or waiting with `--status attached`.
 
-Bind volumes to a workspace with `kibo ws create --volume`, `kibo ws volume attach`, or `kibo ws volumes set`. [Attach and detach persistent volumes](workspaces#attach-and-detach-persistent-volumes)
+Bind volumes to a workspace with `kibo ws create --volume`, `kibo ws volume attach`, or `kibo ws volume set` (`ws volumes` is an alias of `ws volume`). The mount path flag is `--mount`. [Attach and detach persistent volumes](workspaces#attach-and-detach-persistent-volumes)
 
 ## HTTPS Port Exposures (`kibo exposure`)
 

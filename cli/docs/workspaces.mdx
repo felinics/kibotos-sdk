@@ -34,13 +34,13 @@ kibo workspace create \
 | `--memory <size>` | No | template default | Memory allocation (`4Gi`, `4096`; bare integer is MiB). |
 | `--disk <size>` | No | template default | Root disk size (`20Gi`, `20480`; bare integer is MiB). |
 | `--network <mode>` | No | API default | Outbound network mode: `public_internet` or `deny_all`. Add allow, deny, egress, and resolver rules after creation with [`kibo ws network`](packs-and-networking#referencing-networking-resources). |
-| `--volume <vol_id:/path>` | No | — | Repeat for multiple bindings. A single legacy volume ID or name can be paired with `--mount-path`. |
+| `--volume <vol_id:/path>` | No | — | Repeat for multiple bindings. A single volume ID or name can be paired with `--mount`. |
 | `--pack <pack_id>` | No | — | Use `id` to follow latest, `id:tag` to follow a named tag, or `id@revision` to pin. Repeat for up to four unique IDs. |
 | `--desktop` | No | `false` | Attach a Pack that provides `desktop.v1` and show the Desktop URL in human output. The Pack counts toward the four-Pack limit. |
 | `--open` | No | `false` | Open the Desktop URL when the new workspace is available. Requires `--desktop`. |
 | `--console-url <url>` | No | resolved console URL | Override the HTTP or HTTPS base URL for the Desktop link. |
-| `--mount-path <path>` | No | — | Mount path inside the workspace (e.g. `/data`; requires `--volume`). |
-| `--delete-volume` | No | `false` | Delete the attached volume when this workspace is deleted (requires `--volume`). |
+| `--mount <path>` | No | — | Mount path inside the workspace (e.g. `/data`; requires `--volume`). |
+| `--delete-with-workspace` | No | `false` | Delete the attached volume when this workspace is deleted (requires `--volume`). |
 | `--timeout <dur>` | No | — | Auto-timeout duration (`1h`, `30m`, `3600`; bare integer is seconds). |
 | `--timeout-action <action>` | No | — | Action on timeout expiration: `stop` or `delete` (requires `--timeout`). |
 | `-l`, `--label <key=value>` | No | — | Workspace label (repeatable). |
@@ -148,13 +148,15 @@ kibo ws restart agent-sandbox --timeout 2h --timeout-action stop --no-input --js
 kibo ws delete agent-sandbox -y
 ```
 
-A restart always waits until the workspace is stopped. Use `--no-wait` to skip the final wait for `available`. `--force` powers off immediately and asks for confirmation in a terminal unless you pass `-y`.
+Without an argument in a terminal, each command lists only the workspaces whose status the API accepts: `start` lists stopped or failed workspaces, `stop` and `restart` list available ones (`stop --force` also lists stopping, unknown, and failed ones), and `delete` lists every workspace that is not already deleting. The delete confirmation names the volumes that are set to delete with the workspace. `-y` answers the delete, revoke, clear, and force-stop confirmations only. It never starts or restarts a workspace.
+
+A restart on a stopped or failed workspace skips the stop and the `--force` question and starts it directly. A restart always waits until the workspace is stopped. Use `--no-wait` to skip the final wait for `available`. `--force` powers off immediately and asks for confirmation in a terminal unless you pass `-y`.
 
 ## Apply configuration changes on a running workspace
 
-Resize and volume changes require an offline workspace. On a running workspace, the terminal asks once before stopping, applying the change, starting again, and waiting for availability. Pack changes can be saved while running and take effect on the next start. The terminal asks once before saving and restarting. The default answer is yes, and declining cancels before any change.
+Resize and volume changes require an offline workspace. On a running workspace, the terminal asks once before stopping, applying the change, starting again, and waiting for availability. Pack changes can be saved while running and take effect on the next start. The terminal asks once before saving and restarting. The default answer is yes, except when the change clears data (detaching the last volume or clearing all Packs), where it is no and the one question covers both the clear and the restart. `--yes` never answers this question, and declining cancels before any change. Every check, such as volume zone, volume state, and mount paths, finishes before the question and before the stop.
 
-For scripts, pass `--restart` to opt in explicitly. Without it, these commands leave the power state alone. The API rejects running resize and volume changes with `invalid_state`, and the next start activates saved Pack changes. `--wait-timeout` sets the limit for each transition and defaults to five minutes. If an offline mutation fails after stopping the workspace, the command returns the API error and leaves the workspace stopped.
+For scripts, pass `--restart` to opt in explicitly. Without it, these commands leave the power state alone. The API rejects running resize and volume changes with `invalid_state`, and the next start activates saved Pack changes. `--wait-timeout` sets the limit for each transition and defaults to five minutes. Resize and volume commands accept `--no-wait` to skip the final wait for `available`; the wait for `stopped` always happens. `--restart --yes` skips the question for a clearing change. If a step fails after stopping the workspace, the command returns the API error with a hint that states the current status and the recovery command (`kibo ws start` or `kibo ws restart`), and does not start the workspace after a failed change.
 
 ## Update Timeout Policy
 
@@ -176,7 +178,7 @@ kibo ws network agent-sandbox --mode deny_all
 kibo ws network agent-sandbox --mode public_internet
 ```
 
-The `--mode` form replaces the whole policy. Combine it with repeatable `--allow` and `--deny` (an IP address or CIDR each), one `--egress egress_id=IP_OR_CIDR[,IP_OR_CIDR...]`, one `--resolver resolver_id[=egress_id]`, and `--drain-seconds` (`0`–`3600`). `deny_all` requires all four rule lists to be empty.
+Passing `--mode` with rule flags replaces the whole policy. `--mode` alone changes only the mode and keeps the existing rules (`deny_all` removes them, after a confirmation in a terminal). Rule flags alone merge into the current policy and need `public_internet`; on a `deny_all` workspace the command exits 1 with `invalid_state` and a hint to pass `--mode public_internet` explicitly. Without flags in a terminal the command asks for the mode. Combine it with repeatable `--allow` and `--deny` (an IP address or CIDR each), one `--egress egress_id=IP_OR_CIDR[,IP_OR_CIDR...]`, one `--resolver resolver_id[=egress_id]`, and `--drain-seconds` (`0`–`3600`). `deny_all` requires all four rule lists to be empty.
 
 ```bash
 kibo ws network agent-sandbox --mode public_internet \
@@ -187,39 +189,39 @@ To edit one rule and keep the rest, use `kibo ws network allow`, `deny`, `use-eg
 
 ## Attach and detach persistent volumes
 
-Run `kibo ws volume attach` to choose a running or stopped workspace and an available, unbound volume in its zone. The legacy attach form can use the default mount for the first volume. The positional form asks for a mount path when `--mount` is omitted in a terminal. Provide a mount path when adding another binding.
+Run `kibo ws volume attach` to choose a running, stopped or failed workspace and an available, unbound volume in its zone. The first volume on a workspace uses the API default mount path when `--mount` is omitted. A terminal asks for a mount path when the workspace already has a volume, and automation must pass `--mount` with an absolute path that no other binding uses. `--mount` is the only mount path flag.
 
-Run `kibo ws volume detach` to choose a workspace with attached volumes. With multiple bindings, choose one volume by its mount path or choose **All volumes**. Detaching the sole binding or all bindings asks for confirmation.
+Run `kibo ws volume detach` to choose a workspace with attached volumes. With multiple bindings, choose one volume by its mount path or choose **All volumes**. Detaching the sole binding or all bindings asks for confirmation, which defaults to No. A non-interactive `detach <workspace> <volume>` that names the volume proceeds without it.
 
 ```bash
 kibo ws volume attach wks_123 vol_123 --mount /data --restart --no-input --json
 kibo ws volume detach wks_123 vol_123 --no-input --json
-kibo ws volumes set wks_123 vol_123:/data vol_456:/cache --no-input --json
+kibo ws volume set wks_123 vol_123:/data vol_456:/cache --no-input --json
 ```
 
-`attach` flags: `--mount` (absolute path, used with the positional volume), `--delete-with-workspace` to delete the volume along with the workspace, `--restart` to authorize the stop-and-start on a running workspace, and `--wait-timeout` for each transition (default `5m`). The legacy flag form `--volume` plus `--mount-path` still works. `detach` and `volumes set` accept `--restart` and `--wait-timeout` too.
+`attach` flags: `--mount` (absolute path, used with the positional volume), `--delete-with-workspace` to delete the volume along with the workspace, `--restart` to authorize the stop-and-start on a running workspace, and `--wait-timeout` for each transition (default `5m`). `detach` and `set` accept `--restart` and `--wait-timeout` too.
 
-The script form `kibo ws volume detach wks_123 --no-input --json` detaches all volumes. `ws volumes set` replaces the full list. With no arguments in a terminal, it picks a running or stopped workspace and confirms detaching all volumes. In automation, a workspace with zero bindings in the command sends an empty list immediately.
+The script form `kibo ws volume detach wks_123 --all --no-input --json` detaches all volumes, and `kibo ws volume set wks_123 --clear --no-input --json` replaces the list with an empty one. `ws volume set` replaces the full list (`ws volumes` is an alias). With no bindings in a terminal, it picks a workspace that has volumes and asks for the new list, confirming before detaching all.
 
 ## Resize and read metrics
 
-Run `kibo ws resize` to select a running, stopped, or failed workspace and change its vCPUs, memory, or root disk. Enter keeps the current value and only changed values are sent. The root disk can only grow. Supplying any resource flag skips the resource questions.
+Run `kibo ws resize` to select a running, stopped, or failed workspace and change its vCPUs, memory, or root disk. Enter keeps the current value and only values that differ from the current configuration are sent. If nothing differs, the command prints a notice and changes nothing. The root disk can only grow; a smaller `--disk` is a usage error. `--memory` and `--disk` accept units such as `4Gi` and `512Mi`, and a bare integer means MiB. Supplying any resource flag skips the resource questions.
 
 Run `kibo ws metrics` to pick a workspace and inspect the default metrics interval. Pass the optional interval bounds as RFC3339 timestamps.
 
 ```bash
-kibo ws resize wks_123 --vcpus 4 --memory-mib 8192 --disk-mib 40960 --no-input --json
+kibo ws resize wks_123 --vcpus 4 --memory 8Gi --disk 40Gi --no-input --json
 kibo ws metrics wks_123 --start 2026-11-16T10:00:00Z --end 2026-11-16T11:00:00Z --no-input --json
 ```
 
 ## Manage Pack bindings
 
-Run `kibo ws packs set` without arguments to choose a workspace, see the available Pack IDs, and enter up to four unique IDs separated by commas or spaces. Leave the field blank or pass only a workspace to clear the list. Add or remove one binding with `kibo ws pack add` and `kibo ws pack remove`. A terminal can pick a Pack available in the workspace zone for add or choose among bound Packs for remove. An add or remove preserves the other bindings and their tag or revision. To change the selector for an already-bound ID, use `packs set`. Workspace details show a tagged binding as `id:tag (resolved_revision)` and a pin as `id@revision`.
+Run `kibo ws packs set` in a terminal to choose a workspace (or pass one), see the Packs available in its zone, and edit the list. The prompt shows the current selectors as the default, so Enter keeps them and prints `Packs unchanged`. Enter up to four unique selectors separated by commas or spaces, or `none` to clear the list, which asks for confirmation and defaults to No. The order of the list matters, so reordering the same Packs is a change, while setting the same ordered list prints a notice and changes nothing. Scripts pass the selectors, or `--clear` to remove every Pack. Without `--clear`, a non-interactive call with no selectors is a usage error. Add or remove one binding with `kibo ws pack add` and `kibo ws pack remove`. A terminal lists only workspaces with fewer than four Packs for add and hides Packs that are already bound; it lists only workspaces with Packs for remove and labels each choice like `node-22:lts (r42)`. An add or remove preserves the other bindings and their tag or revision. To change the selector for an already-bound ID, use `packs set`. Workspace details show a tagged binding as `id:tag (resolved_revision)` and a pin as `id@revision`.
 
 ```bash
 kibo ws create --template "$TEMPLATE_ID" --template-tag stable --pack node-22:lts --no-input --json
 kibo ws packs set wks_123 node-22:lts python-3.12@r2 kibotos-desktop-env --no-input --json
-kibo ws packs set wks_123 --no-input --json # Clear the list
+kibo ws packs set wks_123 --clear --no-input --json # Clear the list
 kibo ws pack add wks_123 node-22 --restart --no-input --json
 kibo ws pack remove wks_123 node-22 --no-input --json
 ```

@@ -23,6 +23,8 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
 - Some operations need multiple essential values. File move and upload can ask for
   two paths. Resolver creation may ask for protocol, upstream, and optional name.
   Guided resize asks for three current resource values after choosing the workspace.
+  Resource flags and prompts accept units such as `4Gi` and `512Mi`, and a bare
+  integer means MiB; the volume size flag keeps GiB.
   These flows stay inline and use defaults where the command has them.
 - Keep optional tuning on flags. Examples include `--zone`, `--label`, `--workdir`,
   `--env`, `--timeout`, `--user`, `--tls`, `--ca-cert`, `--udp-enabled`,
@@ -36,18 +38,30 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
   Give the question a clear label, add a safe default where useful, and allow
   cancellation without applying a mutation.
 - Filter resource picker options by the operation's eligible states, zones, or
-  bindings. For example, exec uses available workspaces and attach uses
-  same-zone, available, unbound volumes. Give an empty picker a clear message.
+  bindings. For example, exec uses available workspaces, attach uses
+  same-zone, available, unbound volumes, volume delete uses unattached volumes,
+  lifecycle commands use the states the API accepts, and network egress and
+  resolver pickers use the workspace zone (an explicit one from another zone
+  returns `zone_mismatch`). Give an empty picker a clear message.
+- The mount path flag is `--mount` everywhere. Do not add `--mount-path` or a
+  `--volume` flag to `ws volume attach`; the volume is a positional argument.
 - Use `confirmDestructive` for destructive actions such as delete, revoke,
-  file removal, force-stop, or clearing all bindings. Default to no.
-  `--yes` skips confirmation. Non-interactive commands skip it automatically.
+  file removal, force-stop, clearing all volume bindings, clearing every Pack,
+  and dropping network rules when switching to `deny_all`. Default to no.
+  `--yes` skips these confirmations only. Non-interactive commands skip them
+  automatically, except that clearing Packs needs an explicit `--clear`. A
+  non-interactive `ws volume detach <workspace> <volume>` names its target and
+  proceeds. Clearing every volume needs `--all` or `--clear`.
 - Use the prompt reader for subsequent stdin data if a prompt has buffered
   bytes. Finish picker interaction before starting a remote PTY.
 
 ## Auto-orchestration & state transitions
 
-- For resize and volume changes on a running workspace, ask one `Confirm(..., true)` with a `[Y/n]` default and name the stop, change, and start. With consent, stop, wait for `stopped`, apply the change, start, and wait for `available`. Pack changes on a running workspace ask before saving the new list and restarting. Opening a shell on a stopped workspace asks before starting it.
-- Ask at most one transition confirmation. Include destructive clears in that question when applicable. Declining returns `prompt.ErrCancelled` before any mutation. Keep optional tuning on flags and report transition progress on stderr.
+- For resize and volume changes on a running workspace, ask one confirmation that names the stop, change, and start. Route the sequence through `withStoppedWorkspace`, and wrap mid-sequence failures with `transitionFailure`. With consent, stop, wait for `stopped`, apply the change, start, and wait for `available`. Pack changes on a running workspace ask before saving the new list and restarting. Opening a shell on a stopped workspace asks before starting it, and restarting a stopped or failed workspace starts it without a stop.
+- The transition question defaults to `[Y/n]`. A change that also clears data (detaching the last volume or clearing Packs) defaults to No, and that one question covers the clear and the restart. Switching a workspace to `deny_all` has no restart; it uses its own default-No `confirmDestructive` question about the dropped rules. Ask at most one question. Declining returns `prompt.ErrCancelled` before any mutation.
+- `--yes` answers destructive confirmations only (delete, revoke, clear, force-stop). It never answers a transition question and never starts or restarts a workspace on its own. Only `--restart --yes` skips the clearing question.
+- Finish every check before the first question or stop. This includes volume zone, volume state, mount path, and no-op detection (`checkVolumeEligibility` and similar). A change that equals the current state prints a notice and returns without a transition.
+- When a step fails after the stop, `transitionFailure` prints the current status and a recovery command (`kibo ws start` or `kibo ws restart`) and does not start the workspace after a failed change. JSON errors carry `transition.phase`.
 - When `a.isInteractive()` is false, implicit transitions require explicit `--restart` or `--start` where supported. `--yes` alone does not authorize a transition. Without opt-in, offline mutations let the API enforce state and Pack changes take effect on the next start. Explicit opt-in runs without a transition prompt. Required inputs still fail with exit 2 before auth.
 - A restart always waits for `stopped` before starting. For commands that support `--no-wait`, it skips only the final wait for `available`. Keep destructive `--force` confirmation default-no in a terminal unless `--yes` is set.
 
@@ -76,12 +90,13 @@ stdin and stderr checks in effect. Ask for explicit machine output in scripts.
    `resolve*` and pagination helpers. Canonical `wks_`, `vol_`, `egr_`,
    and `rsv_` IDs bypass lookup. Pack references are IDs and go directly
    to the requested API endpoint.
-4. Prefer an exact name match, then case-insensitive matches. Interactive
+4. Picker state filters apply only when the reference is omitted. An explicit name resolves exactly like its ID, and the command or the API judges the state. Prefer an exact name match, then case-insensitive matches. Interactive
    ambiguity uses a picker. Non-interactive ambiguity returns `ambiguous_name`
    and candidate IDs with exit 2. A reference with zero matches goes to the API.
-5. Fetch resource state when the operation needs it. The legacy volume attach
-   form can use the API default mount for a first volume, so an omitted
-   `--mount-path` can only be rejected after reading the current bindings.
+5. Fetch resource state when the operation needs it. `ws volume attach` can
+   use the API default mount for a first volume, so an omitted `--mount` can
+   only be rejected after reading the current bindings. Run every remote
+   eligibility check (`checkVolumeEligibility`) before the first stop.
 
 ### Output and status
 
@@ -99,8 +114,8 @@ stdin and stderr checks in effect. Ask for explicit machine output in scripts.
 - Auto-paginate lists unless the caller supplies `--limit` or `--page-token`.
   Guard against repeated page tokens. Deduplicate unavailable-zone warnings
   where collecting pages.
-- Accept readable units where supported, such as `4Gi` and `1h`. Preserve
-  existing bare-unit and machine-oriented flags such as `--memory-mib`.
+- Accept readable units where supported, such as `4Gi` and `1h`. Readable
+  units are the flag form (`--memory 4Gi`, `--disk 40Gi`); a bare integer still means MiB.
 
 | Status | Contract |
 | --- | --- |

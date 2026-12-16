@@ -85,7 +85,7 @@ kibo ws delete devbox
 | `kibo whoami` | — | Show active profile, auth type (`user_session` / `api_key`), and live zone check |
 | `kibo org` | `orgs`, `organization`, `organizations` | `list`, `use [id-or-name]` (switch organization for CLI user session) |
 | `kibo profile` | `profiles` | `list`, `use [name]`, `delete [name]` |
-| `kibo workspace` | `ws`, `workspaces` | `list`, `get`, `create`, `desktop`, `update`, `delete`, `start`, `stop`, `restart`, `timeout`, `network allow/deny/use-egress/use-resolver`, `volume attach`, `volume detach`, `volumes set`, `resize`, `packs set/add/remove`, `metrics`, `wait` |
+| `kibo workspace` | `ws`, `workspaces` | `list`, `get`, `create`, `desktop`, `update`, `delete`, `start`, `stop`, `restart`, `timeout`, `network allow/deny/use-egress/use-resolver`, `volume attach`, `volume detach`, `volume set` (alias `volumes`), `resize`, `packs set/add/remove`, `metrics`, `wait` |
 | `kibo desktop` | `kibo ws desktop` | Enable a [workspace's remote desktop](workspaces#remote-desktop) and print its browser URL. Use `--open` to launch it |
 | `kibo volume` | `vol`, `volumes` | `list`, `get`, `create`, `update`, `resize`, `delete`, `wait` |
 | `kibo exposure` | `exp`, `exposures` | `list`, `get`, `create`, `revoke` |
@@ -115,7 +115,7 @@ Available on every `kibo` command:
 | `-o`, `--output <format>` | `table` | Output format: `table` or `json` (env: `KIBO_OUTPUT` / `KIBOTOS_OUTPUT`). |
 | `-q`, `--quiet` | `false` | Output only the primary value, such as a resource ID or Desktop URL, and suppress progress messages. |
 | `--no-input` | `false` | Disable interactive prompts and fail fast on missing inputs (env: `KIBO_NO_INPUT` / `KIBOTOS_NO_INPUT`). |
-| `-y`, `--yes` | `false` | Skip interactive confirmation prompts on destructive actions. |
+| `-y`, `--yes` | `false` | Skip the confirmation for destructive actions (delete, revoke, clear, force-stop). It never starts or restarts a workspace. |
 | `--no-color` | `false` | Disable colored output (also respects `NO_COLOR`). |
 | `--profile <name>` | active profile | Named profile from `config.json` to use for this command. |
 | `--org <id>` | active profile org | Override the target organization ID (`X-Kibotos-Organization`, env: `KIBO_ORG` / `KIBOTOS_ORG`). |
@@ -126,11 +126,11 @@ Available on every `kibo` command:
 
 ## Interactive vs. Non-Interactive Mode
 
-In a terminal, `kibo` asks for essential missing inputs on stderr. Pick resources with the arrow keys and Enter. Use `--yes` to skip destructive confirmations and supply any known inputs to skip their questions.
+In a terminal, `kibo` asks for essential missing inputs on stderr. Pick resources with the arrow keys and Enter. Use `--yes` to skip destructive confirmations (delete, revoke, clear, and force-stop only) and supply any known inputs to skip their questions.
 
 For scripts and AI agents, supply required arguments and flags with `--no-input --json` or use `-q` to capture IDs. Prompts are disabled when stdin or stderr is a non-TTY, the output format is JSON, or `--no-input`, `-q`, `TERM=dumb`, `CI`, `KIBO_NO_INPUT`, or `KIBOTOS_NO_INPUT` disables them. Missing required inputs fail with exit 2 and a hint before authentication.
 
-A running workspace can be stopped and restarted for a resize, volume update, or Pack change after one `[Y/n]` confirmation (yes by default). A shell or desktop on a stopped workspace offers to start it. Declining cancels before applying changes. Automation must pass `--restart` or `--start` to authorize these transitions. See [Apply configuration changes on a running workspace](workspaces#apply-configuration-changes-on-a-running-workspace).
+A running workspace can be stopped and restarted for a resize, volume update, or Pack change after one confirmation (`[Y/n]`, or `[y/N]` when the change also clears the last volume or all Packs; `--yes` does not answer it, and only `--restart --yes` skips the clearing question). Every check runs before the question or the stop, and a failure after the stop reports the current status and a recovery command. A shell or desktop on a stopped workspace offers to start it. Declining cancels before applying changes. Automation must pass `--restart` or `--start` to authorize these transitions. See [Apply configuration changes on a running workspace](workspaces#apply-configuration-changes-on-a-running-workspace).
 
 ## Scripting & JSON Mode
 

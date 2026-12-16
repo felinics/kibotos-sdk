@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,7 +34,6 @@ func (a *App) newWorkspaceCmd() *cobra.Command {
 		a.newWorkspaceTimeoutCmd(),
 		a.newWorkspaceNetworkCmd(),
 		a.newWorkspaceVolumeCmd(),
-		a.newWorkspaceVolumesCmd(),
 		a.newWorkspacePacksCmd(),
 		a.newWorkspaceResizeCmd(),
 		a.newWorkspaceMetricsCmd(),
@@ -201,7 +199,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 		openDesktop                               bool
 		consoleURL                                string
 		mountPath                                 string
-		deleteVolume                              bool
+		deleteWithWorkspace                       bool
 		timeoutRaw                                string
 		timeoutAction                             string
 		noTimeout                                 bool
@@ -301,14 +299,14 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if legacyVolume == "" && (cmd.Flags().Changed("mount-path") || cmd.Flags().Changed("delete-volume")) {
-				return usageError("--mount-path and --delete-volume require a single --volume without an embedded mount path")
+			if legacyVolume == "" && (cmd.Flags().Changed("mount") || cmd.Flags().Changed("delete-with-workspace")) {
+				return usageError("--mount and --delete-with-workspace require a single --volume without an embedded mount path")
 			}
-			if cmd.Flags().Changed("mount-path") {
-				mountPath, err = validateMountPath(mountPath)
-				if err != nil {
+			if cmd.Flags().Changed("mount") {
+				if err := validateMountPath(mountPath, "--mount"); err != nil {
 					return err
 				}
+				mountPath = cleanMountPath(mountPath)
 			}
 			if noTimeout && (cmd.Flags().Changed("timeout") || cmd.Flags().Changed("timeout-action")) {
 				return usageError("--no-timeout cannot be combined with --timeout or --timeout-action")
@@ -417,7 +415,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				params.Volume = &kibotos.WorkspaceVolumeSpec{
 					ID:                  volID,
 					MountPath:           strings.TrimSpace(mountPath),
-					DeleteWithWorkspace: deleteVolume,
+					DeleteWithWorkspace: deleteWithWorkspace,
 				}
 			}
 
@@ -496,8 +494,8 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	f.BoolVar(&enableDesktop, "desktop", false, "Enable remote desktop (attaches the desktop.v1 Pack) and show the browser desktop URL")
 	f.BoolVar(&openDesktop, "open", false, "Open the browser desktop URL after creation (requires --desktop)")
 	f.StringVar(&consoleURL, "console-url", "", "Override Kibotos console URL used for desktop links")
-	f.StringVar(&mountPath, "mount-path", "", "Mount path for the attached volume (e.g. /data)")
-	f.BoolVar(&deleteVolume, "delete-volume", false, "Delete the attached volume when this workspace is deleted")
+	f.StringVar(&mountPath, "mount", "", "Mount path for the attached volume (e.g. /data)")
+	f.BoolVar(&deleteWithWorkspace, "delete-with-workspace", false, "Delete the attached volume when this workspace is deleted")
 	f.StringVar(&timeoutRaw, "timeout", "", "Auto-timeout duration (e.g. 1h, 30m, 3600; bare integer is seconds)")
 	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop or delete")
 	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration so the workspace does not auto-stop")
@@ -614,16 +612,22 @@ func (a *App) newWorkspaceDeleteCmd() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			client, wsID, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), nil, "", "Select a workspace to delete:")
+			client, wsID, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), deletableWorkspace, "", "Select a workspace to delete:")
 			if err != nil {
 				return err
 			}
 
-			targetLabel := wsID
-			if picked != nil && picked.Name != "" {
-				targetLabel = fmt.Sprintf("%q (%s)", picked.Name, picked.ID)
+			// Look the workspace up only when a question will name it and its volumes.
+			if a.isInteractive() && !a.flagYes {
+				picked, err = workspaceState(ctx, client, wsID, picked, true)
+				if err != nil {
+					return err
+				}
 			}
-			ok, err := a.confirmDestructive(fmt.Sprintf("Delete workspace %s?", targetLabel))
+			if picked == nil {
+				picked = &kibotos.Workspace{ID: wsID}
+			}
+			ok, err := a.confirmDestructive(deleteWorkspacePrompt(picked))
 			if err != nil {
 				return err
 			}
@@ -655,6 +659,33 @@ func (a *App) newWorkspaceDeleteCmd() *cobra.Command {
 	return cmd
 }
 
+// deletableWorkspace reports whether the API accepts a delete request.
+func deletableWorkspace(w kibotos.Workspace) bool {
+	return w.Status != kibotos.WorkspaceStatusDeleting
+}
+
+// deleteWorkspacePrompt names the workspace and the volumes that go with it.
+func deleteWorkspacePrompt(ws *kibotos.Workspace) string {
+	label := resourceLabel(ws.ID, ws.Name)
+	var owned []kibotos.WorkspaceVolume
+	for _, v := range workspaceVolumes(ws) {
+		if v.DeleteWithWorkspace {
+			owned = append(owned, v)
+		}
+	}
+	switch len(owned) {
+	case 0:
+		return fmt.Sprintf("Delete workspace %s?", label)
+	case 1:
+		return fmt.Sprintf("Delete workspace %s and volume %s (%s)? The volume is set to delete with the workspace.", label, owned[0].ID, owned[0].MountPath)
+	}
+	ids := make([]string, len(owned))
+	for i, v := range owned {
+		ids[i] = v.ID
+	}
+	return fmt.Sprintf("Delete workspace %s and %d volumes set to delete with it (%s)?", label, len(owned), strings.Join(ids, ", "))
+}
+
 func (a *App) newWorkspaceStartCmd() *cobra.Command {
 	var (
 		timeoutRaw    string
@@ -667,7 +698,7 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "start [id-or-name]",
-		Short: "Start a stopped workspace",
+		Short: "Start a stopped or failed workspace",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			params, err := parseStartWorkspaceParams(cmd, timeoutRaw, timeoutAction, noTimeout)
@@ -682,9 +713,9 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 			ctx := cmd.Context()
 			client, wsID, _, err := a.resolveCommandWorkspace(
 				ctx, firstArg(args),
-				func(w kibotos.Workspace) bool { return w.Status == kibotos.WorkspaceStatusStopped },
-				"no stopped workspaces found to start",
-				"Select a stopped workspace to start:",
+				startableWorkspace,
+				"no stopped or failed workspaces found to start",
+				"Select a stopped or failed workspace to start:",
 			)
 			if err != nil {
 				return err
@@ -737,6 +768,11 @@ func parseStartWorkspaceParams(cmd *cobra.Command, timeoutRaw, timeoutAction str
 	return &kibotos.StartWorkspaceParams{Timeout: &kibotos.TimeoutSpec{Seconds: seconds, Action: action}}, nil
 }
 
+// startableWorkspace reports whether the API accepts a start request.
+func startableWorkspace(w kibotos.Workspace) bool {
+	return w.Status == kibotos.WorkspaceStatusStopped || w.Status == kibotos.WorkspaceStatusFailed
+}
+
 func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 	var force, noTimeout, wait, noWait bool
 	var timeoutRaw, timeoutAction, waitTimeout string
@@ -760,8 +796,18 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if ws == nil {
-				ws = &kibotos.Workspace{ID: id}
+			ws, err = workspaceState(ctx, client, id, ws, true)
+			if err != nil {
+				return err
+			}
+			if startableWorkspace(*ws) {
+				// Nothing is running, so there is nothing to stop or force.
+				a.printer().Statusf("Workspace %s is %s; starting it.", resourceLabel(ws.ID, ws.Name), ws.Status)
+				ws, err = a.startWorkspace(ctx, client, ws, params, shouldWait, timeout)
+				if err != nil {
+					return err
+				}
+				return a.renderWorkspace(ws)
 			}
 			if force {
 				ok, err := a.confirmDestructive(fmt.Sprintf("Force power-off workspace %s before starting it again?", resourceLabel(ws.ID, ws.Name)))
@@ -792,6 +838,16 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 	return cmd
 }
 
+// forceStoppableWorkspace reports whether a forced stop can still change the
+// workspace: it is running, stuck stopping, or in an unknown or failed state.
+func forceStoppableWorkspace(w kibotos.Workspace) bool {
+	switch w.Status {
+	case kibotos.WorkspaceStatusAvailable, kibotos.WorkspaceStatusStopping, kibotos.WorkspaceStatusUnknown, kibotos.WorkspaceStatusFailed:
+		return true
+	}
+	return false
+}
+
 func (a *App) newWorkspaceStopCmd() *cobra.Command {
 	var (
 		force       bool
@@ -811,20 +867,27 @@ func (a *App) newWorkspaceStopCmd() *cobra.Command {
 			}
 
 			ctx := cmd.Context()
-			client, wsID, picked, err := a.resolveCommandWorkspace(
-				ctx, firstArg(args),
-				func(w kibotos.Workspace) bool { return w.Status == kibotos.WorkspaceStatusAvailable },
-				"no available workspaces found to stop",
-				"Select a workspace to stop:",
-			)
+			filter, empty, title := func(w kibotos.Workspace) bool { return w.Status == kibotos.WorkspaceStatusAvailable },
+				"no available workspaces found to stop", "Select a workspace to stop:"
+			if force {
+				filter, empty, title = forceStoppableWorkspace, "no workspaces found to force stop", "Select a workspace to force stop:"
+			}
+			client, wsID, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), filter, empty, title)
 			if err != nil {
 				return err
 			}
 
 			if force {
+				// Look the workspace up only when the question will name it.
+				if a.isInteractive() && !a.flagYes {
+					picked, err = workspaceState(ctx, client, wsID, picked, true)
+					if err != nil {
+						return err
+					}
+				}
 				targetLabel := wsID
-				if picked != nil && picked.Name != "" {
-					targetLabel = fmt.Sprintf("%q (%s)", picked.Name, picked.ID)
+				if picked != nil {
+					targetLabel = resourceLabel(picked.ID, picked.Name)
 				}
 				ok, err := a.confirmDestructive(fmt.Sprintf("Force power-off workspace %s immediately?", targetLabel))
 				if err != nil {
@@ -941,200 +1004,6 @@ func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 	f.StringVar(&secondsRaw, "seconds", "", "New timeout duration from now (e.g. 2h, 30m, 7200; bare integer is seconds)")
 	f.StringVar(&action, "action", "", "Timeout action: stop or delete")
 	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration so the workspace does not auto-stop")
-	return cmd
-}
-
-func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "volume",
-		Short: "Attach or detach a persistent volume on a workspace",
-	}
-
-	var (
-		volumeRef                            string
-		mountPath                            string
-		newMount                             string
-		deleteWithWorkspace                  bool
-		attachRestart, detachRestart         bool
-		attachWaitTimeout, detachWaitTimeout string
-	)
-
-	attachCmd := &cobra.Command{
-		Use:     "attach [workspace] [volume]",
-		Short:   "Attach a persistent volume to a workspace",
-		Example: "  kibo ws volume attach\n  kibo ws volume attach wks_123 vol_123 --mount /data --restart --no-input --json",
-		Args:    cobra.MaximumNArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			positional := len(args) == 2
-			volume, mount := volumeRef, mountPath
-			if positional {
-				if cmd.Flags().Changed("volume") || cmd.Flags().Changed("mount-path") {
-					return usageError("use the volume argument and --mount together")
-				}
-				volume, mount = args[1], newMount
-				if strings.TrimSpace(volume) == "" {
-					return missingVolumeRef()
-				}
-				if !cmd.Flags().Changed("mount") && !a.isInteractive() {
-					return missingFlagError("--mount", "Pass the absolute mount path, for example --mount /data.")
-				}
-			} else {
-				if cmd.Flags().Changed("mount") {
-					return usageError("--mount requires a positional volume ID or name")
-				}
-				if err := validateNonEmptyFlag(cmd, "volume", volume); err != nil {
-					return err
-				}
-				if strings.TrimSpace(volume) == "" && !a.isInteractive() {
-					return missingFlagError("--volume", "Pass --volume <vol_id>. Run `kibo volume list --attached false --json` to see available volumes.")
-				}
-			}
-			if cmd.Flags().Changed("mount") || cmd.Flags().Changed("mount-path") {
-				var err error
-				mount, err = validateMountPath(mount)
-				if err != nil {
-					return err
-				}
-			}
-
-			timeout, err := transitionTimeout(attachWaitTimeout)
-			if err != nil {
-				return err
-			}
-			ctx := cmd.Context()
-			client, id, ws, err := a.resolveCommandWorkspace(ctx, firstArg(args), stoppedOrAvailableWorkspace,
-				"no running or stopped workspaces found", "Select a running or stopped workspace:")
-			if err != nil {
-				return err
-			}
-			if ws == nil {
-				ws, err = client.Workspaces.Get(ctx, id)
-				if err != nil {
-					return err
-				}
-			}
-			needsMount := positional || len(workspaceVolumes(ws)) > 0
-			if needsMount && mount == "" && !a.isInteractive() {
-				return missingFlagError("--mount-path", "Pass an absolute mount path when the workspace already has an attached volume.")
-			}
-			volID, _, err := a.resolveVolume(ctx, client, volume, func(v kibotos.Volume) bool {
-				return v.Status == kibotos.VolumeStatusAvailable && v.Zone == ws.Zone &&
-					(v.WorkspaceID == nil || *v.WorkspaceID == "")
-			}, fmt.Sprintf("no unattached available volumes found in zone %s", output.EmptyDash(ws.Zone)), "Select a volume to attach:")
-			if err != nil {
-				return err
-			}
-
-			if needsMount {
-				if mount == "" {
-					mount, err = a.prompter().Input("Mount path (e.g. /data)", "/data", validateMountPathInput)
-					if err != nil {
-						return err
-					}
-					mount, _ = validateMountPath(mount)
-				}
-				return a.updateWorkspaceVolumeBindings(ctx, client, ws, volID, mount, deleteWithWorkspace, attachRestart, timeout)
-			}
-			ws, err = a.withStoppedWorkspace(ctx, client, ws, "update volumes", attachRestart, timeout, func() (*kibotos.Workspace, error) {
-				return client.Workspaces.AttachVolume(ctx, id, kibotos.AttachVolumeParams{
-					ID: volID, MountPath: mount, DeleteWithWorkspace: deleteWithWorkspace,
-				})
-			})
-			if err != nil {
-				return err
-			}
-			return a.renderWorkspace(ws)
-		},
-	}
-	addVolumeRestartFlags(attachCmd, &attachRestart, &attachWaitTimeout)
-	af := attachCmd.Flags()
-	af.StringVar(&newMount, "mount", "", "Absolute path for the volume mount")
-	af.StringVar(&volumeRef, "volume", "", "Persistent volume ID or name to attach")
-	af.StringVar(&mountPath, "mount-path", "", "Mount path inside the workspace (e.g. /data)")
-	af.BoolVar(&deleteWithWorkspace, "delete-with-workspace", false, "Delete the volume when the workspace is deleted")
-
-	detachCmd := &cobra.Command{
-		Use:     "detach [workspace] [volume]",
-		Short:   "Detach a volume or detach all volumes",
-		Example: "  kibo ws volume detach\n  kibo ws volume detach wks_123 vol_123 --restart --no-input --json",
-		Args:    cobra.MaximumNArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 2 && strings.TrimSpace(args[1]) == "" {
-				return missingVolumeRef()
-			}
-			timeout, err := transitionTimeout(detachWaitTimeout)
-			if err != nil {
-				return err
-			}
-			ctx := cmd.Context()
-			client, id, ws, err := a.resolveCommandWorkspace(ctx, firstArg(args), func(w kibotos.Workspace) bool {
-				return len(workspaceVolumes(&w)) > 0
-			}, "no workspaces with attached volumes found", "Select a workspace to detach volumes from:")
-			if err != nil {
-				return err
-			}
-			ws, err = workspaceState(ctx, client, id, ws, len(args) == 2 || detachRestart || a.isInteractive())
-			if err != nil {
-				return err
-			}
-			if len(args) == 2 {
-				volID, _, err := a.resolveVolume(ctx, client, args[1], func(v kibotos.Volume) bool {
-					return slices.ContainsFunc(workspaceVolumes(ws), func(binding kibotos.WorkspaceVolume) bool {
-						return binding.ID == v.ID
-					})
-				}, "no matching volumes are attached to this workspace", "Select a volume to detach:")
-				if err != nil {
-					return err
-				}
-				return a.updateWorkspaceVolumeBindings(ctx, client, ws, volID, "", false, detachRestart, timeout)
-			}
-			action := "update volumes"
-			if a.isInteractive() {
-				vols := workspaceVolumes(ws)
-				if len(vols) == 0 {
-					return &CLIError{ExitCode: ExitError, Code: "no_matching_volume", Message: "workspace has no attached volumes"}
-				}
-				var selected string
-				if len(vols) > 1 {
-					options := make([]prompt.Option, 0, len(vols)+1)
-					for _, vol := range vols {
-						options = append(options, prompt.Option{Value: vol.ID, Label: fmt.Sprintf("%s at %s", vol.ID, vol.MountPath)})
-					}
-					options = append(options, prompt.Option{Label: "All volumes"})
-					choice, err := a.prompter().Select("Select a volume to detach:", "Volume", options, 0)
-					if err != nil {
-						return err
-					}
-					selected = choice.Value
-				}
-				label := resourceLabel(id, ws.Name)
-				message := fmt.Sprintf("Detach all volumes from %s?", label)
-				if len(vols) == 1 {
-					message = fmt.Sprintf("Detach volume %s from %s?", vols[0].ID, label)
-				}
-				if selected != "" {
-					return a.updateWorkspaceVolumeBindings(ctx, client, ws, selected, "", false, detachRestart, timeout)
-				}
-				action = "detach all volumes"
-				if len(vols) == 1 {
-					action = fmt.Sprintf("detach volume %s", vols[0].ID)
-				}
-				if err := a.confirmVolumeRemoval(ws, detachRestart, message); err != nil {
-					return err
-				}
-			}
-			ws, err = a.withStoppedWorkspace(ctx, client, ws, action, detachRestart, timeout, func() (*kibotos.Workspace, error) {
-				return client.Workspaces.DetachVolume(ctx, id)
-			})
-			if err != nil {
-				return err
-			}
-			return a.renderWorkspace(ws)
-		},
-	}
-
-	addVolumeRestartFlags(detachCmd, &detachRestart, &detachWaitTimeout)
-	cmd.AddCommand(attachCmd, detachCmd)
 	return cmd
 }
 

@@ -48,7 +48,7 @@ WS_ID=$(kibo workspace create \
   --zone global-1 \
   --name alpha-worker \
   --volume "$VOL_ID" \
-  --mount-path /data \
+  --mount /data \
   -q)
 
 # 3. Later, stop the workspace (volume returns to available) and grow the volume to 100 GiB
@@ -56,6 +56,7 @@ kibo workspace stop "$WS_ID" --json
 kibo volume resize "$VOL_ID" --size 100Gi --json
 
 # 4. Detach the volume before deleting it or moving it to another workspace
+# (an attached volume cannot be deleted: volume_attached)
 kibo workspace volume detach "$WS_ID" "$VOL_ID" --json
 ```
 
@@ -116,8 +117,8 @@ Use `--restart` for a single change that needs to take effect immediately. For s
 
 ```bash
 kibo ws stop "$WS_ID" --no-input --json
-kibo ws resize "$WS_ID" --memory-mib 4096 --no-input --json
-kibo ws volumes set "$WS_ID" "$VOL_ID:/data" --no-input --json
+kibo ws resize "$WS_ID" --memory 4Gi --no-input --json
+kibo ws volume set "$WS_ID" "$VOL_ID:/data" --no-input --json
 kibo pack list --zone global-1 --no-input --json
 kibo ws pack add "$WS_ID" node-22 --no-input --json
 kibo ws start "$WS_ID" --no-input --json
@@ -222,11 +223,11 @@ kibo ws get "$WS_ID" --no-input --json |
 
 Check the last stop cause, durability, and message. If the guest reported an observation, inspect its memory condition, kill count, default account availability, process limits, and tmpfs usage. Compare observation timestamps with the failing operation.
 
-On `storage_full`, use `storage_observations[].target` and `volume_id` to identify the affected filesystem. Free space inside the workspace or increase the relevant disk. For `writable_layer`, choose a new total root size in MiB above the existing size. For a volume, match the reported ID to the binding and inspect its size and status before growing it. The following commands apply to separate recovery cases. Allow a restart only when the user has authorized the interruption.
+On `storage_full`, use `storage_observations[].target` and `volume_id` to identify the affected filesystem. Free space inside the workspace or increase the relevant disk. For `writable_layer`, choose a new total root size (for example `40Gi`, or MiB as a bare integer) above the existing size. For a volume, match the reported ID to the binding and inspect its size and status before growing it. The following commands apply to separate recovery cases. Allow a restart only when the user has authorized the interruption.
 
 ```bash
 # Grow the root disk on an offline workspace.
-kibo ws resize "$WS_ID" --disk-mib "$NEW_ROOT_MIB" --no-input --json
+kibo ws resize "$WS_ID" --disk "${NEW_ROOT_MIB}Mi" --no-input --json
 
 # Grow the affected volume when it is available.
 kibo volume get "$VOL_ID" --no-input --json

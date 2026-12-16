@@ -158,16 +158,18 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | `kibo pack get` | Pick a Pack by ID |
 | `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address and optional name, or select WireGuard or Shadowsocks with protocol flags. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo resolver create` / `get` / `update` / `delete` | Create with a protocol, upstream, and optional name. For other actions, pick the resolver. Flagless updates prompt for a name and deletion asks for confirmation |
-| `kibo ws resize` | Pick a running, stopped, or failed workspace. Enter resource changes or keep current values |
-| `kibo ws volumes set` / `kibo ws volume attach` / `kibo ws volume detach` | Pick an eligible workspace. Clearing bindings asks for confirmation. Attach offers same-zone available volumes and asks for a mount path when required |
-| `kibo ws pack add` / `remove` / `set` | Pick a workspace and a Pack or enter the ordered list for `set` |
-| `kibo ws restart` | Pick a running workspace to stop and start again |
+| `kibo ws resize` | Pick a running, stopped, or failed workspace. Enter resource changes (units such as `4Gi`; a bare integer is MiB) or keep current values. An unchanged result prints a notice and applies nothing |
+| `kibo ws volume set` / `kibo ws volume attach` / `kibo ws volume detach` | Pick an eligible workspace. Clearing bindings asks for confirmation (default No). Attach offers same-zone available volumes and asks for a mount path when required |
+| `kibo ws pack add` / `remove` / `set` | Pick a workspace and a Pack, or edit the ordered list for `set` (the current list is the default, `none` clears it with a default-No confirmation) |
+| `kibo ws network` | Pick a workspace and a mode. Existing rules are kept, and switching to `deny_all` asks before dropping them (default No). Egress and resolver choices are limited to the workspace zone |
+| `kibo ws start` / `stop` / `restart` / `delete` | Pick a workspace in a state the API accepts for that command. Restarting a stopped or failed workspace starts it. The delete confirmation lists the volumes that are deleted with it |
+| `kibo volume delete` | Pick an unattached volume. An attached volume fails with `volume_attached` and a `kibo ws volume detach` hint before any confirmation |
 
 ## Explicit commands for scripts and agents
 
 Send everything required as arguments and flags. Prefer canonical IDs for stable references. Use `kibo --version`, `kibo -v --json`, or `kibo version -q` to check the binary version.
 
-Resize, volume changes, and Pack updates on a running workspace offer one `[Y/n]` restart confirmation in a terminal. Declining cancels the change. In non-interactive mode, pass `--restart` to allow a restart and `--start` to allow a stopped workspace to start for `shell`. Without these flags, running resize and volume mutations rely on the API state check and Pack changes apply at the next start.
+Resize, volume changes, and Pack updates on a running workspace offer one `[Y/n]` restart confirmation in a terminal. The default is No when the change also clears the last volume or all Packs, and `--yes` never answers it. Declining cancels the change. In non-interactive mode, pass `--restart` to allow a restart and `--start` to allow a stopped workspace to start for `shell`. Without these flags, running resize and volume mutations rely on the API state check and Pack changes apply at the next start.
 
 ```bash
 kibo exec wks_123 --no-input --json --workdir /app --env MODE=test --timeout 60 -- python3 main.py
@@ -196,20 +198,21 @@ kibo pack get node-22 --revision r42 --no-input --json
 kibo workspace create --template "$TEMPLATE_ID" --template-tag stable \
   --pack node-22:lts --pack python-3.12@r2 --no-input --json
 kibo workspace list --guest-condition unresponsive --no-input --json
-kibo ws resize wks_123 --vcpus 4 --memory-mib 8192 --disk-mib 40960 --restart --no-input --json
+kibo ws resize wks_123 --vcpus 4 --memory 8Gi --disk 40Gi --restart --no-input --json
 kibo ws restart wks_123 --timeout 1h --wait-timeout 3m --no-input --json
 kibo ws metrics wks_123 --start 2026-11-16T10:00:00Z --end 2026-11-16T11:00:00Z --no-input --json
 kibo ws volume attach wks_123 vol_1 --mount /data --no-input --json
 kibo ws volume detach wks_123 vol_1 --no-input --json
-kibo ws volumes set wks_123 vol_1:/data vol_2:/cache --no-input --json
+kibo ws volume set wks_123 vol_1:/data vol_2:/cache --no-input --json
 kibo ws packs set wks_123 node-22 kibotos-desktop-env --no-input --json
 kibo ws pack add wks_123 python-3.12 --restart --no-input --json
 kibo ws pack remove wks_123 node-22 --no-input --json
+kibo ws packs set wks_123 --clear --no-input --json
 ```
 
 A bare Pack ID follows latest, `id:tag` follows a named tag, and `id@revision` pins a revision. Supply up to four distinct IDs to create or set. For templates, choose one of `--template-tag` and `--template-revision` (also `--revision`). Use `workspace get` to inspect resolved Packs, the last stop, storage observations, and guest health. The guest-condition filter also accepts `responding`.
 
-Resources can be resized while a workspace is stopped or failed. The root disk can only grow. Pack changes take effect on the next start. In scripts, passing only the workspace to `volumes set` or `packs set` clears the corresponding list. [Workspace configuration](docs/workspaces.mdx)
+Resources can be resized while a workspace is stopped or failed. The root disk can only grow. Pack changes take effect on the next start. In scripts, `ws volume set` needs `--clear` (and `ws volume detach` needs `--all`) to detach every volume, and `ws packs set` needs `--clear` to remove every Pack. [Workspace configuration](docs/workspaces.mdx)
 
 ```bash
 kibo egress create --name proxy --address proxy.example.com:1080 --username agent \
@@ -236,14 +239,14 @@ kibo ws network use-resolver wks_123 rsv_123 --via-egress --no-input --json
 
 After removing references from workspace policies, delete the resources with `kibo egress delete egr_123 --no-input --json` and `kibo resolver delete rsv_123 --no-input --json`.
 
-Both networking resources support `list`, `get`, `create`, `update`, and `delete`. Updates accept metadata flags or a complete replacement configuration. Use the `--mode` form to replace the whole workspace policy. The network subcommands edit one field while retaining the rest. [Packs and networking](docs/packs-and-networking.mdx)
+Both networking resources support `list`, `get`, `create`, `update`, and `delete`. Updates accept metadata flags or a complete replacement configuration. Use `--mode` together with rule flags to replace the whole workspace policy. The network subcommands edit one field while retaining the rest. [Packs and networking](docs/packs-and-networking.mdx)
 
 ## Ergonomics: Interactive vs. Scripting / AI Agents
 
 - **Interactive terminal (TTY)**:
   - Omitting required flags or resource IDs opens minimal inline arrow-key pickers (`↑`/`↓` + `Enter`, e.g., `kibo ws create`, `kibo ws stop`, `kibo exp create`) — no heavy full-screen TUI.
   - Async mutations (`workspace create/start/stop/delete/network`, `volume create/resize/delete`) **wait by default** with a live stderr spinner; pass `--no-wait` to return immediately.
-  - Destructive commands (`delete`, `revoke`, `stop --force`) ask `[y/N]` confirmation in interactive terminals (skip with `-y` / `--yes`).
+  - Destructive commands (`delete`, `revoke`, `stop --force`, and clearing Packs, volumes, or network rules) ask `[y/N]` confirmation in interactive terminals (skip with `-y` / `--yes`, which never starts or restarts a workspace).
   - Supports human-friendly units (`--memory 4Gi`, `--disk 20Gi`, `--size 50Gi`, `--timeout 1h30m`, `--template python-3.12@r42`) and unique workspace, volume, egress, and resolver names in place of IDs.
   - Colored status output via ANSI (automatically disabled on non-TTY or when `NO_COLOR` / `--no-color` is set).
 - **Scripting & AI Agents (Non-Interactive)**:

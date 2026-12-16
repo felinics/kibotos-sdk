@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -145,6 +146,21 @@ func (a *App) resolveCommandVolume(ctx context.Context, ref string, filter func(
 	}
 	id, vol, err := a.resolveVolume(ctx, client, ref, filter, emptyMessage, title)
 	return client, id, vol, err
+}
+
+// resolveVolumeForPrompt is resolveCommandVolume for commands whose prompts
+// show the volume's current name and size. In a terminal a vol_ ID is fetched
+// once so the object is known; non-interactive runs keep the no-GET fast path.
+func (a *App) resolveVolumeForPrompt(ctx context.Context, ref string, filter func(kibotos.Volume) bool, emptyMessage, title string) (*kibotos.Client, string, *kibotos.Volume, error) {
+	client, id, vol, err := a.resolveCommandVolume(ctx, ref, filter, emptyMessage, title)
+	if err != nil || vol != nil || !a.isInteractive() || !strings.HasPrefix(id, "vol_") {
+		return client, id, vol, err
+	}
+	vol, err = client.Volumes.Get(ctx, id)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return client, id, vol, nil
 }
 
 func (a *App) newVolumeGetCmd() *cobra.Command {
@@ -309,11 +325,7 @@ func (a *App) newVolumeUpdateCmd() *cobra.Command {
 				}
 			}
 
-			client, _, err := a.requireClient()
-			if err != nil {
-				return err
-			}
-			volID, existing, err := a.resolveVolume(cmd.Context(), client, ref, nil, "no volumes found", "Select a volume to update:")
+			client, volID, existing, err := a.resolveVolumeForPrompt(cmd.Context(), ref, nil, "no volumes found", "Select a volume to update:")
 			if err != nil {
 				return err
 			}
@@ -394,7 +406,7 @@ func (a *App) newVolumeResizeCmd() *cobra.Command {
 			}
 
 			ctx := cmd.Context()
-			client, volID, picked, err := a.resolveCommandVolume(
+			client, volID, picked, err := a.resolveVolumeForPrompt(
 				ctx, firstArg(args),
 				func(v kibotos.Volume) bool { return v.Status == kibotos.VolumeStatusAvailable },
 				"no available volumes found to resize",
@@ -405,9 +417,9 @@ func (a *App) newVolumeResizeCmd() *cobra.Command {
 			}
 
 			if sizeGiB == 0 {
-				promptLabel := "New volume size (e.g. 100Gi)"
+				promptLabel := "New size (e.g. 100Gi)"
 				if picked != nil && picked.SizeGiB > 0 {
-					promptLabel = fmt.Sprintf("New volume size (current: %d GiB)", picked.SizeGiB)
+					promptLabel = fmt.Sprintf("New size (current %d GiB)", picked.SizeGiB)
 				}
 				sizeInput, err := a.prompter().Input(promptLabel, "", func(v string) error {
 					n, err := parseSizeGiB(v, "size")
@@ -467,14 +479,31 @@ func (a *App) newVolumeDeleteCmd() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			client, volID, picked, err := a.resolveCommandVolume(ctx, firstArg(args), nil, "", "Select a volume to delete:")
+			ref := firstArg(args)
+			// The picker lists only deletable volumes; an explicit ref is
+			// resolved unfiltered so an attached volume gets a specific error.
+			var filter func(kibotos.Volume) bool
+			if strings.TrimSpace(ref) == "" {
+				filter = volumeDeletable
+			}
+			client, volID, picked, err := a.resolveVolumeForPrompt(ctx, ref, filter, "no unattached volumes found", "Select a volume to delete:")
 			if err != nil {
+				var cliErr *CLIError
+				if errors.As(err, &cliErr) && cliErr.Code == "no_matching_volume" {
+					cliErr.Hint = "Detach it first with `kibo ws volume detach <workspace> <volume>`."
+				}
 				return err
+			}
+			if picked != nil && volumeAttached(*picked) {
+				return volumeAttachedError(*picked)
 			}
 
 			targetLabel := volID
 			if picked != nil && picked.Name != "" {
 				targetLabel = fmt.Sprintf("%q (%s)", picked.Name, picked.ID)
+			}
+			if picked != nil && picked.SizeGiB > 0 {
+				targetLabel = fmt.Sprintf("%s, %d GiB", targetLabel, picked.SizeGiB)
 			}
 			ok, err := a.confirmDestructive(fmt.Sprintf("Delete volume %s?", targetLabel))
 			if err != nil {
@@ -506,6 +535,32 @@ func (a *App) newVolumeDeleteCmd() *cobra.Command {
 
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "volume deletion completes")
 	return cmd
+}
+
+func volumeAttached(v kibotos.Volume) bool {
+	return (v.WorkspaceID != nil && *v.WorkspaceID != "") || v.Status == kibotos.VolumeStatusAttached
+}
+
+func volumeDeletable(v kibotos.Volume) bool {
+	return !volumeAttached(v) && v.Status != kibotos.VolumeStatusDeleting
+}
+
+func volumeAttachedError(v kibotos.Volume) *CLIError {
+	label := "volume " + resourceLabel(v.ID, v.Name)
+	if v.WorkspaceID == nil || *v.WorkspaceID == "" {
+		return &CLIError{
+			ExitCode: ExitError,
+			Code:     "volume_attached",
+			Message:  label + " is attached to a workspace",
+			Hint:     "Detach it first with `kibo ws volume detach <workspace> <volume>`.",
+		}
+	}
+	return &CLIError{
+		ExitCode: ExitError,
+		Code:     "volume_attached",
+		Message:  fmt.Sprintf("%s is attached to workspace %s", label, *v.WorkspaceID),
+		Hint:     fmt.Sprintf("Detach it first with `kibo ws volume detach %s %s`.", *v.WorkspaceID, v.ID),
+	}
 }
 
 func (a *App) newVolumeWaitCmd() *cobra.Command {

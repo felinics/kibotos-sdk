@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 )
 
 const (
@@ -22,26 +24,28 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 		args          []string
 		mutation      expectedRequest
 		readByDefault bool
+		checks        []expectedRequest // read-only validation between the workspace read and the first stop
 	}{
 		{"resize", "resize", []string{"ws", "resize", "wks_test", "--vcpus", "4"},
-			expectedRequest{"PATCH", wave3Workspace, `{"resources":{"vcpus":4}}`, shortcutStopped}, false},
+			expectedRequest{"PATCH", wave3Workspace, `{"resources":{"vcpus":4}}`, shortcutStopped}, true, nil},
 		{"attach", "update volumes", []string{"ws", "volume", "attach", "wks_test", "vol_new", "--mount", "/data"},
-			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped}, true},
+			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped}, true,
+			[]expectedRequest{{"GET", "/v1/volumes/vol_new", "", `{"id":"vol_new","zone":"global-1","status":"available"}`}}},
 	} {
 		t.Run(operation.name, func(t *testing.T) {
 			const stopWait = wave3Workspace + "/wait?status=stopped&timeout=4"
 			const startWait = wave3Workspace + "/wait?status=available&timeout=4"
 			current := expectedRequest{"GET", wave3Workspace, "", availableWorkspace}
-			sequence := []expectedRequest{
-				current,
-				{"POST", wave3Workspace + "/stop", "", shortcutStopping},
-				{"GET", stopWait, "", shortcutStopped},
+			before := append([]expectedRequest{current}, operation.checks...)
+			sequence := append(slices.Clone(before),
+				expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopping},
+				expectedRequest{"GET", stopWait, "", shortcutStopped},
 				operation.mutation,
-				{"POST", wave3Workspace + "/start", "", shortcutStarting},
-				{"GET", startWait, "", availableWorkspace},
-			}
+				expectedRequest{"POST", wave3Workspace + "/start", "", shortcutStarting},
+				expectedRequest{"GET", startWait, "", availableWorkspace},
+			)
 			args := append(slices.Clone(operation.args), "--wait-timeout", "4s")
-			question := "Workspace dev (wks_test) is running. Stop, " + operation.action + ", and start it again? [Y/n]:"
+			question := "Workspace dev (wks_test) is running. Stop it, " + operation.action + ", and start it again? [Y/n]:"
 			t.Run("interactive accept", func(t *testing.T) {
 				stdout, stderr := guidedResult(t, wave3Harness(t, sequence...), "\n", ExitOK, args...)
 				requireText(t, stdout, "available")
@@ -51,7 +55,7 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 				}
 			})
 			t.Run("interactive decline", func(t *testing.T) {
-				stdout, stderr := guidedResult(t, wave3Harness(t, current), "n\n", ExitError, args...)
+				stdout, stderr := guidedResult(t, wave3Harness(t, before...), "n\n", ExitError, args...)
 				requireText(t, stderr, question, "operation cancelled")
 				rejectText(t, stderr, "Stopping workspace")
 				if stdout != "" {
@@ -73,6 +77,8 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 						switch {
 						case operation.readByDefault && r.Method == "GET" && r.URL.Path == wave3Workspace:
 							_, _ = w.WriteString(availableWorkspace)
+						case len(operation.checks) > 0 && r.Method == "GET" && r.URL.Path == operation.checks[0].uri:
+							_, _ = w.WriteString(operation.checks[0].response)
 						case r.Method == operation.mutation.method && r.URL.Path == operation.mutation.uri:
 							writeAPIError(w, http.StatusConflict, "invalid_state", "workspace must be stopped", false)
 						default:
@@ -97,6 +103,9 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 					if operation.readByDefault {
 						want = append([]string{"GET " + wave3Workspace}, want...)
 					}
+					if len(operation.checks) > 0 {
+						want = append([]string{"GET " + wave3Workspace, "GET " + operation.checks[0].uri}, want[1:]...)
+					}
 					if stdout != "" || !slices.Equal(requests, want) {
 						t.Fatalf("requests = %v, want %v, stdout = %q", requests, want, stdout)
 					}
@@ -107,27 +116,40 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 }
 
 func TestShortcutVolumeRemoval(t *testing.T) {
-	const running = `{"id":"wks_test","status":"available","volumes":[{"id":"vol_old","mount_path":"/data"}]}`
+	const one = `{"id":"wks_test","name":"dev","status":"available","volumes":[{"id":"vol_old","mount_path":"/data"}]}`
+	const two = `{"id":"wks_test","name":"dev","status":"available","volumes":[{"id":"vol_old","mount_path":"/data"},{"id":"vol_keep","mount_path":"/keep"}]}`
 	for _, tc := range []struct {
 		args     []string
+		current  string
+		marker   string // [y/N] when the change clears all volumes
 		mutation expectedRequest
+		checks   []expectedRequest
 	}{
-		{[]string{"volume", "detach", "wks_test", "vol_old"}, expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}},
-		{[]string{"volumes", "set", "wks_test", "vol_new:/data"}, expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped}},
-		{[]string{"volume", "detach", "wks_test"}, expectedRequest{"DELETE", wave3Workspace + "/volume", "", shortcutStopped}},
-		{[]string{"volumes", "set", "wks_test"}, expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}},
+		{[]string{"volume", "detach", "wks_test", "vol_old"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}, nil},
+		{[]string{"volume", "detach", "wks_test", "vol_old"}, two, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_keep","mount_path":"/keep"}]}`, shortcutStopped}, nil},
+		{[]string{"volumes", "set", "wks_test", "vol_new:/data"}, one, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped},
+			[]expectedRequest{{"GET", "/v1/volumes/vol_new", "", `{"id":"vol_new","zone":"global-1","status":"available"}`}}},
+		{[]string{"volume", "detach", "wks_test"}, one, "y/N", expectedRequest{"DELETE", wave3Workspace + "/volume", "", shortcutStopped}, nil},
+		{[]string{"volumes", "set", "wks_test", "--clear"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}, nil},
 	} {
-		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
-			h := wave3Harness(t,
-				expectedRequest{"GET", wave3Workspace, "", running},
+		t.Run(strings.Join(tc.args, " ")+" "+tc.marker, func(t *testing.T) {
+			get := expectedRequest{"GET", wave3Workspace, "", tc.current}
+			before := append([]expectedRequest{get}, tc.checks...)
+			h := wave3Harness(t, append(slices.Clone(before),
 				expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopped},
 				tc.mutation,
 				expectedRequest{"POST", wave3Workspace + "/start", "", availableWorkspace},
-			)
+			)...)
 			_, stderr := guidedResult(t, h, "y\n", ExitOK, append([]string{"ws"}, tc.args...)...)
-			requireText(t, stderr, "is running. Stop,", "and start it again? [Y/n]:")
-			if strings.Count(stderr, "[Y/n]") != 1 || strings.Contains(stderr, "[y/N]") {
+			requireText(t, stderr, "is running. Stop it,", "and start it again? ["+tc.marker+"]:")
+			if strings.Count(stderr, "[") != 1 {
 				t.Fatalf("expected one confirmation, got %q", stderr)
+			}
+			if tc.marker == "y/N" {
+				// Enter takes the default, which is No: nothing may be stopped.
+				h := wave3Harness(t, before...)
+				_, stderr := guidedResult(t, h, "\n", ExitError, append([]string{"ws"}, tc.args...)...)
+				requireText(t, stderr, "["+tc.marker+"]:", "operation cancelled")
 			}
 		})
 	}
@@ -138,7 +160,7 @@ func TestShortcutWorkspacePacks(t *testing.T) {
 	get := expectedRequest{"GET", wave3Workspace, "", current}
 	add := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node","python","desk"]}`, current}
 	remove := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node"]}`, current}
-	const question = "Restart workspace now for Pack changes to take effect? [Y/n]:"
+	const question = "Workspace dev (wks_test) is running. Save the Pack changes and restart it now? [Y/n]:"
 	t.Run("add and remove are incremental without an implicit restart", func(t *testing.T) {
 		h := wave3Harness(t, get, add, get, remove)
 		expectSuccess(t, h, "ws", "pack", "add", "wks_test", "desk", "--json")
@@ -193,15 +215,126 @@ func TestShortcutWorkspacePacks(t *testing.T) {
 	t.Run("set offers restart only when the selection changes", func(t *testing.T) {
 		h := wave3Harness(t, get, get)
 		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "packs", "set", "wks_test", "node", "python")
+		requireText(t, stderr, "Packs unchanged on dev (wks_test).")
 		rejectText(t, stderr, question)
 		_, stderr = guidedResult(t, h, "n\n", ExitError, "ws", "packs", "set", "wks_test", "desk")
 		requireText(t, stderr, question)
+	})
+	const tagged = `{"id":"wks_test","name":"dev","status":"stopped","zone":"global-1","packs":[{"id":"node-22","tag":"lts","revision":"r42"},{"id":"python-3.12","tag":"latest","revision":"r7"}]}`
+	const taggedRunning = `{"id":"wks_test","name":"dev","status":"available","zone":"global-1","packs":[{"id":"node-22","tag":"lts","revision":"r42"}]}`
+	catalog := expectedRequest{"GET", "/v1/packs?zone=global-1", "", `{"data":[{"id":"node-22","tags":{"latest":"r42","lts":"r42"}},{"id":"python-3.12"}]}`}
+	t.Run("guided set keeps current on Enter", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", tagged}, catalog)
+		_, stderr := guidedResult(t, h, "\n", ExitOK, "ws", "packs", "set", "wks_test")
+		requireText(t, stderr, "Available Packs in global-1: node-22 (tags: latest, lts), python-3.12",
+			"Pack selectors (ID, ID:tag or ID@revision; none to clear) [node-22:lts python-3.12]:",
+			"Packs unchanged on dev (wks_test).")
+	})
+	t.Run("guided set treats a bare ID like latest", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", tagged}, catalog)
+		_, stderr := guidedResult(t, h, "node-22:lts python-3.12:latest\n", ExitOK, "ws", "packs", "set", "wks_test")
+		requireText(t, stderr, "Packs unchanged on dev (wks_test).")
+	})
+	t.Run("guided set sends a reorder", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", tagged}, catalog,
+			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["python-3.12",{"id":"node-22","tag":"lts"}]}`, tagged})
+		_, stderr := guidedResult(t, h, "python-3.12 node-22:lts\n", ExitOK, "ws", "packs", "set", "wks_test")
+		rejectText(t, stderr, "Packs unchanged")
+	})
+	t.Run("none on running asks [y/N] once", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", taggedRunning}, catalog,
+			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[]}`, taggedRunning},
+			expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopped},
+			expectedRequest{"POST", wave3Workspace + "/start", "", availableWorkspace},
+		)
+		_, stderr := guidedResult(t, h, "none\ny\n", ExitOK, "ws", "packs", "set", "wks_test")
+		requireText(t, stderr, "Workspace dev (wks_test) is running. Clear all Packs and restart it now? [y/N]:")
+		if strings.Count(stderr, "[y/N]") != 1 || strings.Contains(stderr, "[Y/n]") || strings.Contains(stderr, "Clear all Packs on") {
+			t.Fatalf("expected one [y/N] confirmation, got %q", stderr)
+		}
+	})
+	t.Run("none on running defaults to No", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", taggedRunning}, catalog)
+		_, stderr := guidedResult(t, h, "none\n\n", ExitError, "ws", "packs", "set", "wks_test")
+		requireText(t, stderr, "operation cancelled")
+	})
+	t.Run("clear asks on a stopped workspace", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", tagged})
+		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "packs", "set", "wks_test", "--clear")
+		requireText(t, stderr, "Clear all Packs on dev (wks_test)? [y/N]:", "operation cancelled")
+	})
+	t.Run("add hides bound Packs", func(t *testing.T) {
+		h := wave3Harness(t,
+			get,
+			expectedRequest{"GET", "/v1/packs?zone=global-1", "", `{"data":[{"id":"node"},{"id":"python"},{"id":"desk"}]}`},
+			add,
+			expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopped},
+			expectedRequest{"POST", wave3Workspace + "/start", "", availableWorkspace},
+		)
+		_, stderr := guidedResult(t, h, "\ny\n", ExitOK, "ws", "pack", "add", "wks_test")
+		requireText(t, stderr, "Select a Pack to add:", "desk")
+		rejectText(t, stderr, "python", "node")
+	})
+	t.Run("add fails when every Pack is bound", func(t *testing.T) {
+		h := wave3Harness(t, get, expectedRequest{"GET", "/v1/packs?zone=global-1", "", `{"data":[{"id":"node"},{"id":"python"}]}`})
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "pack", "add", "wks_test")
+		requireText(t, stderr, "every Pack available in global-1 is already bound to dev (wks_test)")
+	})
+	t.Run("add lists only workspaces with room", func(t *testing.T) {
+		const full = `{"id":"wks_full","name":"full","status":"stopped","zone":"global-1","packs":[{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"}]}`
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", `{"data":[` + full + `,` + current + `]}`},
+			get,
+			expectedRequest{"GET", "/v1/packs?zone=global-1", "", `{"data":[{"id":"desk"}]}`},
+			add,
+			expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopped},
+			expectedRequest{"POST", wave3Workspace + "/start", "", availableWorkspace},
+		)
+		_, stderr := guidedResult(t, h, "\n\ny\n", ExitOK, "ws", "pack", "add")
+		rejectText(t, stderr, "wks_full")
+	})
+	t.Run("four Packs fails before /v1/packs", func(t *testing.T) {
+		const full = `{"id":"wks_test","name":"dev","status":"available","zone":"global-1","packs":[{"id":"one"},{"id":"two"},{"id":"three"},{"id":"four"}]}`
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", full})
+		_, stderr := guidedResult(t, h, "", ExitUsage, "ws", "pack", "add", "wks_test")
+		requireText(t, stderr, "at most four Packs", "Remove one first with `kibo ws pack remove wks_test`.")
+	})
+	t.Run("four Packs by name fails with the same hint", func(t *testing.T) {
+		const full = `{"id":"wks_test","name":"dev","status":"available","zone":"global-1","packs":[{"id":"one"},{"id":"two"},{"id":"three"},{"id":"four"}]}`
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", `{"data":[` + full + `]}`},
+			expectedRequest{"GET", wave3Workspace, "", full},
+		)
+		_, stderr := guidedResult(t, h, "", ExitUsage, "ws", "pack", "add", "dev", "node")
+		requireText(t, stderr, "at most four Packs", "Remove one first with `kibo ws pack remove wks_test`.")
+	})
+	t.Run("remove labels show tag and revision", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", tagged},
+			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"node-22","tag":"lts"}]}`, tagged})
+		_, stderr := guidedResult(t, h, "2\n", ExitOK, "ws", "pack", "remove", "wks_test")
+		requireText(t, stderr, "node-22:lts (r42)", "python-3.12 (r7)")
+	})
+	t.Run("--clear required without a TTY", func(t *testing.T) {
+		h := wave3Harness(t)
+		code, stdout, stderr := h.run("ws", "packs", "set", "wks_test", "--no-input")
+		if code != ExitUsage || stdout != "" {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		requireText(t, stderr, "Pass Pack selectors, or --clear to remove every Pack.")
+		code, _, stderr = h.run("ws", "packs", "set", "wks_test", "node", "--clear", "--no-input")
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		h = wave3Harness(t, expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[]}`, shortcutStopped})
+		expectSuccess(t, h, "ws", "packs", "set", "wks_test", "--clear", "--no-input", "--json")
 	})
 }
 
 func TestShortcutWorkspaceRestart(t *testing.T) {
 	t.Run("graceful restart waits for both states", func(t *testing.T) {
 		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", availableWorkspace},
 			expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopping},
 			expectedRequest{"GET", wave3Workspace + "/wait?status=stopped&timeout=4", "", shortcutStopped},
 			expectedRequest{"POST", wave3Workspace + "/start", "", shortcutStarting},
@@ -212,6 +345,7 @@ func TestShortcutWorkspaceRestart(t *testing.T) {
 	})
 	t.Run("restart with --no-timeout", func(t *testing.T) {
 		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", availableWorkspace},
 			expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopping},
 			expectedRequest{"GET", wave3Workspace + "/wait?status=stopped&timeout=4", "", shortcutStopped},
 			expectedRequest{"POST", wave3Workspace + "/start", `{"timeout":{"seconds":0}}`, availableWorkspace},
@@ -227,8 +361,8 @@ func TestShortcutWorkspaceRestart(t *testing.T) {
 		requireText(t, stdout, `"status": "available"`)
 	})
 	t.Run("force confirmation defaults to no", func(t *testing.T) {
-		_, stderr := guidedResult(t, wave3Harness(t), "\n", ExitError, "ws", "restart", "wks_test", "--force")
-		requireText(t, stderr, "Force power-off workspace wks_test before starting it again? [y/N]:", "operation cancelled")
+		_, stderr := guidedResult(t, wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", availableWorkspace}), "\n", ExitError, "ws", "restart", "wks_test", "--force")
+		requireText(t, stderr, "Force power-off workspace dev (wks_test) before starting it again? [y/N]:", "operation cancelled")
 	})
 	for _, confirm := range []bool{true, false} {
 		name, input := "confirm", "y\n"
@@ -239,6 +373,7 @@ func TestShortcutWorkspaceRestart(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			h := wave3Harness(t,
+				expectedRequest{"GET", wave3Workspace, "", availableWorkspace},
 				expectedRequest{"POST", wave3Workspace + "/stop", `{"force":true}`, shortcutStopping},
 				expectedRequest{"GET", wave3Workspace + "/wait?status=stopped&timeout=4", "", shortcutStopped},
 				expectedRequest{"POST", wave3Workspace + "/start", `{"timeout":{"seconds":3600,"action":"stop"}}`, shortcutStarting},
@@ -366,6 +501,17 @@ func TestShortcutNetworkEdits(t *testing.T) {
 		}
 		requireText(t, stderr, `"code": "invalid_state"`, "Switch to public_internet first")
 	})
+	t.Run("deny_all by name still asks to switch mode", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", `{"data":[{"id":"wks_test","name":"dev","status":"stopped","network":{"mode":"deny_all"}}]}`},
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","network":{"mode":"deny_all"}}`},
+		)
+		code, _, stderr := h.run("ws", "network", "allow", "dev", "192.0.2.1", "--json")
+		if code != ExitError {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, stderr, `"code": "invalid_state"`, "Switch to public_internet first")
+	})
 	t.Run("guided egress supplies a default destination", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", current},
@@ -383,6 +529,145 @@ func TestShortcutNetworkEdits(t *testing.T) {
 		)
 		_, stderr := guidedResult(t, h, "2\n", ExitOK, "ws", "network", "allow", "192.0.2.1")
 		requireText(t, stderr, "Select a workspace to update network policy:")
+	})
+	t.Run("guided allow asks for addresses", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", current},
+			expectedRequest{"PUT", endpoint, mode + `,"allow":["203.0.113.0/24","192.0.2.1","10.0.0.0/8"]` + deny + egress + resolver + "}", shortcutStopped},
+		)
+		_, stderr := guidedResult(t, h, "192.0.2.1 10.0.0.0/8\n", ExitOK, "ws", "network", "allow", "wks_test")
+		requireText(t, stderr, "IP addresses or CIDRs to allow (space- or comma-separated):")
+	})
+	t.Run("guided deny accepts commas and reasks on invalid input", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", current},
+			expectedRequest{"PUT", endpoint, mode + allow + `,"deny":["198.51.100.2","192.0.2.1","192.0.2.2"]` + egress + resolver + "}", shortcutStopped},
+		)
+		_, stderr := guidedResult(t, h, "bogus\n192.0.2.1,192.0.2.2\n", ExitOK, "ws", "network", "deny", "wks_test")
+		requireText(t, stderr, "IP addresses or CIDRs to deny (space- or comma-separated):", "bogus")
+	})
+	t.Run("guided remove selects from existing entries", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","network":{"mode":"public_internet","allow":["203.0.113.0/24","192.0.2.9"]}}`},
+			expectedRequest{"PUT", endpoint, `{"mode":"public_internet","allow":["203.0.113.0/24"]}`, shortcutStopped},
+		)
+		_, stderr := guidedResult(t, h, "2\n", ExitOK, "ws", "network", "allow", "wks_test", "--remove")
+		requireText(t, stderr, "Select an address to remove from the allow list:", "192.0.2.9")
+	})
+	t.Run("guided remove with an empty list", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","network":{"mode":"public_internet"}}`})
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "network", "allow", "wks_test", "--remove")
+		requireText(t, stderr, "workspace dev (wks_test) has no allow entries")
+	})
+	t.Run("deny_all is checked before asking for addresses", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","network":{"mode":"deny_all"}}`})
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "network", "allow", "wks_test")
+		requireText(t, stderr, "cannot add network rules in deny_all mode")
+		rejectText(t, stderr, "IP addresses or CIDRs")
+	})
+	t.Run("workspace picker hides deny_all workspaces", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", workspaceListPath, "", `{"data":[{"id":"wks_closed","name":"closed","status":"available","network":{"mode":"deny_all"}},{"id":"wks_test","name":"dev","status":"available","network":{"mode":"public_internet"}}]}`},
+			expectedRequest{"GET", wave3Workspace, "", current},
+			expectedRequest{"PUT", endpoint, mode + `,"allow":["203.0.113.0/24","192.0.2.1"]` + deny + egress + resolver + "}", shortcutStopped},
+		)
+		_, stderr := guidedResult(t, h, "1\n", ExitOK, "ws", "network", "allow", "192.0.2.1")
+		requireText(t, stderr, "dev (wks_test)")
+		rejectText(t, stderr, "closed")
+	})
+	t.Run("no workspace in public_internet mode", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", workspaceListPath, "", `{"data":[{"id":"wks_closed","name":"closed","status":"available","network":{"mode":"deny_all"}}]}`})
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "network", "deny", "192.0.2.1")
+		requireText(t, stderr, "no workspaces in public_internet mode found",
+			"Switch one with `kibo ws network <workspace> --mode public_internet`.")
+	})
+	t.Run("egress picker is limited to the workspace zone", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","zone":"global-1","network":{"mode":"public_internet"}}`},
+			expectedRequest{"GET", "/v1/egresses?zone=global-1", "", `{"data":[{"id":"egr_new","name":"office","zone":"global-1"}]}`},
+			expectedRequest{"PUT", endpoint, `{"mode":"public_internet","egresses":[{"egress_id":"egr_new","destinations":["0.0.0.0/0"]}]}`, shortcutStopped},
+		)
+		guidedResult(t, h, "\n\n", ExitOK, "ws", "network", "use-egress", "wks_test")
+	})
+	t.Run("empty egress picker names the zone", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","zone":"global-1","network":{"mode":"public_internet"}}`},
+			expectedRequest{"GET", "/v1/egresses?zone=global-1", "", `{"data":[]}`},
+		)
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "network", "use-egress", "wks_test")
+		requireText(t, stderr, "no egresses found in zone global-1", "Create one with `kibo egress create --zone global-1`.")
+	})
+	t.Run("empty resolver picker names the zone", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","zone":"global-1","network":{"mode":"public_internet"}}`},
+			expectedRequest{"GET", "/v1/resolvers?zone=global-1", "", `{"data":[]}`},
+		)
+		_, stderr := guidedResult(t, h, "", ExitError, "ws", "network", "use-resolver", "wks_test")
+		requireText(t, stderr, "no resolvers found in zone global-1", "Create one with `kibo resolver create --zone global-1`.")
+	})
+	t.Run("egress from another zone is rejected by name and by ID", func(t *testing.T) {
+		const dev = `{"id":"wks_test","name":"dev","zone":"global-1","network":{"mode":"public_internet"}}`
+		const message = "egress office (egr_1) is in zone global-2, but workspace dev (wks_test) is in global-1"
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", dev},
+			expectedRequest{"GET", "/v1/egresses", "", `{"data":[{"id":"egr_1","name":"office","zone":"global-2"}]}`},
+		)
+		code, stdout, stderr := h.run("ws", "network", "use-egress", "wks_test", "office", "0.0.0.0/0", "--no-input")
+		if code != ExitUsage || stdout != "" {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		requireText(t, stderr, message)
+		h = wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", dev},
+			expectedRequest{"GET", "/v1/egresses/egr_1", "", `{"id":"egr_1","name":"office","zone":"global-2"}`},
+		)
+		code, _, stderr = h.run("ws", "network", "use-egress", "wks_test", "egr_1", "0.0.0.0/0", "--no-input")
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, stderr, message)
+	})
+	t.Run("resolver from another zone is rejected", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","zone":"global-1","network":{"mode":"public_internet"}}`},
+			expectedRequest{"GET", "/v1/resolvers/rsv_9", "", `{"id":"rsv_9","name":"dns","zone":"global-2"}`},
+		)
+		code, _, stderr := h.run("ws", "network", "use-resolver", "wks_test", "rsv_9", "--no-input")
+		if code != ExitUsage {
+			t.Fatalf("exit = %d, stderr = %q", code, stderr)
+		}
+		requireText(t, stderr, "resolver dns (rsv_9) is in zone global-2, but workspace dev (wks_test) is in global-1")
+	})
+	t.Run("clearing the egress is blocked while a resolver uses it", func(t *testing.T) {
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","network":{"mode":"public_internet",` +
+			`"egresses":[{"egress_id":"egr_1","destinations":["10.0.0.0/8"]}],` +
+			`"resolvers":[{"resolver_id":"rsv_1","path":{"type":"egress","egress_id":"egr_1"}}]}}`})
+		code, stdout, stderr := h.run("ws", "network", "use-egress", "wks_test", "--clear", "--json")
+		if code != ExitError || stdout != "" {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		requireText(t, stderr, `"code": "invalid_state"`, "resolver rsv_1 routes DNS through egress egr_1",
+			"Clear it first with `kibo ws network use-resolver wks_test --clear`, or route it directly with `kibo ws network use-resolver wks_test rsv_1`.")
+	})
+	t.Run("switching egress moves a resolver that used the old one", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","network":{"mode":"public_internet",` +
+				`"egresses":[{"egress_id":"egr_1","destinations":["10.0.0.0/8"]}],` +
+				`"resolvers":[{"resolver_id":"rsv_1","path":{"type":"egress","egress_id":"egr_1"}}]}}`},
+			expectedRequest{"PUT", endpoint, `{"mode":"public_internet","egresses":[{"egress_id":"egr_new","destinations":["10.0.0.0/8"]}],` +
+				`"resolvers":[{"resolver_id":"rsv_1","path":{"type":"egress","egress_id":"egr_new"}}]}`, shortcutStopped},
+		)
+		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "network", "use-egress", "wks_test", "egr_new", "10.0.0.0/8")
+		requireText(t, stderr, "Resolver rsv_1 now routes DNS through egress egr_new.")
+	})
+	t.Run("missing address in automation fails before auth", func(t *testing.T) {
+		h := wave3Harness(t)
+		h.env["KIBOTOS_API_KEY"] = ""
+		code, stdout, stderr := h.run("ws", "network", "allow", "wks_test", "--no-input")
+		if code != ExitUsage || stdout != "" {
+			t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+		}
+		requireText(t, stderr, "Pass one or more IP addresses or CIDRs, for example 192.0.2.10 or 10.0.0.0/8.")
 	})
 	t.Run("legacy full policy supports a workspace named allow", func(t *testing.T) {
 		h := wave3Harness(t,
@@ -456,6 +741,7 @@ func TestShortcutValidationBeforeAuth(t *testing.T) {
 		{[]string{"ws", "create", "-t", "debian", "--no-timeout", "--timeout", "1h"}, "--no-timeout cannot be combined"},
 		{[]string{"ws", "timeout", "wks_test", "--no-timeout", "--seconds", "1h"}, "--no-timeout cannot be combined"},
 		{[]string{"ws", "restart", "wks_test", "--no-wait", "--wait-timeout", "bogus"}, "--wait-timeout"},
+		{[]string{"ws", "network", "allow", "192.0.2.1"}, "Pass a workspace ID or name"},
 		{[]string{"ws", "pack", "add"}, "Pass a workspace ID or name"},
 		{[]string{"ws", "pack", "add", "wks_test"}, "Pass a Pack ID"},
 		{[]string{"ws", "packs", "remove", "wks_test"}, "Pass a Pack ID"},
@@ -517,6 +803,28 @@ func TestShortcutVersionFlags(t *testing.T) {
 		}
 		if slices.Contains(tc.flags, "-q") && actual != tc.check {
 			t.Fatalf("quiet output = %q, want %q", actual, tc.check)
+		}
+	}
+}
+
+func TestSamePackSelectors(t *testing.T) {
+	sel := func(id, tag, rev string) kibotos.WorkspacePackSelectorInput {
+		return kibotos.WorkspacePackSelectorInput{ID: id, Tag: tag, Revision: rev}
+	}
+	a, b := sel("node-22", "", ""), sel("python-3.12", "", "")
+	for _, tc := range []struct {
+		name string
+		x, y []kibotos.WorkspacePackSelectorInput
+		want bool
+	}{
+		{"same order", []kibotos.WorkspacePackSelectorInput{a, b}, []kibotos.WorkspacePackSelectorInput{a, b}, true},
+		{"reordered", []kibotos.WorkspacePackSelectorInput{a, b}, []kibotos.WorkspacePackSelectorInput{b, a}, false},
+		{"bare equals latest", []kibotos.WorkspacePackSelectorInput{a}, []kibotos.WorkspacePackSelectorInput{sel("node-22", "latest", "")}, true},
+		{"different pins", []kibotos.WorkspacePackSelectorInput{sel("node-22", "", "r2")}, []kibotos.WorkspacePackSelectorInput{sel("node-22", "", "r3")}, false},
+		{"different lengths", []kibotos.WorkspacePackSelectorInput{a}, []kibotos.WorkspacePackSelectorInput{a, b}, false},
+	} {
+		if got := samePackSelectors(tc.x, tc.y); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
