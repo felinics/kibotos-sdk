@@ -9,7 +9,7 @@ from typing import NoReturn, TypeVar
 
 from pydantic import BaseModel
 
-from ._transport import AsyncTransport, SyncTransport
+from ._transport import AsyncTransport, RetryBudgetExceeded, SyncTransport
 from .errors import APIConnectionError, ResourceKind, WaitTimeoutError
 
 MAX_SERVER_WAIT_SECONDS = 60
@@ -36,30 +36,33 @@ class _WaitState:
         self.statuses = list(statuses)
         self.timeout = timeout
         self.deadline = monotonic() + timeout
-        self.remaining = float(timeout)
         self.last_error: Exception | None = None
         self.last_timeout: WaitTimeoutError | None = None
+        self.request_remaining = float(timeout)
 
     def next_request(self) -> tuple[list[tuple[str, str]], float, int]:
         """Return (params, client limit, chunk); raise `WaitTimeoutError` once the budget is spent."""
-        self.remaining = min(self.remaining, self.deadline - monotonic())
-        if self.remaining <= 0:
+        # The budget is wall-clock: a 408 does not deduct the requested chunk.
+        remaining = self.deadline - monotonic()
+        if remaining <= 0:
             self._raise_timed_out()
-        chunk = min(MAX_SERVER_WAIT_SECONDS, max(1, math.ceil(self.remaining)))
+        self.request_remaining = remaining
+        chunk = min(MAX_SERVER_WAIT_SECONDS, max(1, math.ceil(remaining)))
         params = [("status", s) for s in self.statuses]
         params.append(("timeout", str(chunk)))
         # The limit is bound to this chunk (not the overall deadline) plus a grace period.
-        limit = min(chunk, self.remaining) + HTTP_TIMEOUT_BUFFER_SECONDS
+        limit = min(chunk, remaining) + HTTP_TIMEOUT_BUFFER_SECONDS
         return params, limit, chunk
 
     def handle_error(self, exc: Exception, chunk: int) -> None:
         """Classify a failed wait request: return to poll again, or raise."""
         if isinstance(exc, WaitTimeoutError):
             self.last_error = self.last_timeout = exc
-            self.remaining = min(self.remaining - chunk, self.deadline - monotonic())
-            if self.remaining <= 0:
-                self._raise_timed_out()
             return
+        if isinstance(exc, RetryBudgetExceeded):
+            # A retry (5xx, network failure) would sleep past the budget.
+            self.last_error = exc.__cause__
+            self._raise_timed_out()
         if isinstance(exc, APIConnectionError) and exc.timed_out:
             # Re-poll while budget remains; next_request reports exhaustion.
             self.last_error = exc
@@ -114,8 +117,9 @@ def wait_for(
         try:
             data = transport.request(
                 "GET", path, params=params, timeout=limit, retry_timeouts=False,
+                retry_budget=state.request_remaining,
             )
-        except (WaitTimeoutError, APIConnectionError) as exc:
+        except (WaitTimeoutError, APIConnectionError, RetryBudgetExceeded) as exc:
             state.handle_error(exc, chunk)
             continue
         return model.model_validate(data)
@@ -138,8 +142,9 @@ async def async_wait_for(
         try:
             data = await transport.request(
                 "GET", path, params=params, timeout=limit, retry_timeouts=False,
+                retry_budget=state.request_remaining,
             )
-        except (WaitTimeoutError, APIConnectionError) as exc:
+        except (WaitTimeoutError, APIConnectionError, RetryBudgetExceeded) as exc:
             state.handle_error(exc, chunk)
             continue
         return model.model_validate(data)

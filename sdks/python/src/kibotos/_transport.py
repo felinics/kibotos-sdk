@@ -89,6 +89,20 @@ def config_body(**fields: Any) -> dict[str, Any]:
     return body
 
 
+class RetryBudgetExceeded(Exception):
+    """A retry was abandoned because its backoff would outlast the caller's time budget.
+
+    The last failure (an `APIError` or `APIConnectionError`) is chained as ``__cause__``.
+    """
+
+
+def _check_retry_budget(
+    started: float, delay: float, budget: float | None, last_error: BaseException
+) -> None:
+    if budget is not None and time.monotonic() - started + delay >= budget:
+        raise RetryBudgetExceeded() from last_error
+
+
 def _should_retry_error(error: APIError) -> bool:
     if error.code == "wait_timeout":
         return False
@@ -188,6 +202,7 @@ class SyncTransport:
         replayable: bool = True,
         use_idempotency: bool | None = None,
         retry_timeouts: bool = True,
+        retry_budget: float | None = None,
     ) -> Any:
         url = f"{self.base_url}{path}"
         headers = _build_headers(
@@ -200,6 +215,7 @@ class SyncTransport:
         if content is not None:
             headers["Content-Type"] = "application/octet-stream"
         max_retries = self.max_retries if replayable else 0
+        started = time.monotonic()
 
         for attempt in range(max_retries + 1):
             response: httpx.Response | None = None
@@ -234,6 +250,7 @@ class SyncTransport:
                     initial_backoff=self._initial_backoff,
                     max_backoff=self._max_backoff,
                 )
+                _check_retry_budget(started, delay, retry_budget, exc)
                 time.sleep(delay)
                 continue
 
@@ -253,6 +270,7 @@ class SyncTransport:
                     initial_backoff=self._initial_backoff,
                     max_backoff=self._max_backoff,
                 )
+                _check_retry_budget(started, delay, retry_budget, error)
                 time.sleep(delay)
                 continue
             raise error
@@ -335,6 +353,7 @@ class AsyncTransport:
         replayable: bool = True,
         use_idempotency: bool | None = None,
         retry_timeouts: bool = True,
+        retry_budget: float | None = None,
     ) -> Any:
         url = f"{self.base_url}{path}"
         headers = _build_headers(
@@ -347,6 +366,7 @@ class AsyncTransport:
         if content is not None:
             headers["Content-Type"] = "application/octet-stream"
         max_retries = self.max_retries if replayable else 0
+        started = time.monotonic()
 
         for attempt in range(max_retries + 1):
             response: httpx.Response | None = None
@@ -381,6 +401,7 @@ class AsyncTransport:
                     initial_backoff=self._initial_backoff,
                     max_backoff=self._max_backoff,
                 )
+                _check_retry_budget(started, delay, retry_budget, exc)
                 await asyncio.sleep(delay)
                 continue
 
@@ -400,6 +421,7 @@ class AsyncTransport:
                     initial_backoff=self._initial_backoff,
                     max_backoff=self._max_backoff,
                 )
+                _check_retry_budget(started, delay, retry_budget, error)
                 await asyncio.sleep(delay)
                 continue
             raise error

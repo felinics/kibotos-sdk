@@ -20,6 +20,7 @@ from kibotos import (
     WorkspaceVolume,
 )
 from tests._fixtures import (
+    FakeClock,
     make_error,
     make_exposure,
     make_template,
@@ -290,9 +291,11 @@ class TestSyncResources(unittest.TestCase):
     def test_workspace_wait_chunks_over_60s_and_raises_on_exhaustion(self) -> None:
         observed_timeouts: list[str] = []
         observed_statuses: list[list[str]] = []
+        clock = FakeClock()
 
         def handler_succeeds(request: httpx.Request) -> httpx.Response:
             observed_timeouts.append(request.url.params["timeout"])
+            clock.advance(float(request.url.params["timeout"]))
             observed_statuses.append(request.url.params.get_list("status"))
             if len(observed_timeouts) < 3:
                 return httpx.Response(
@@ -307,7 +310,10 @@ class TestSyncResources(unittest.TestCase):
                 )
             return httpx.Response(200, json=make_workspace(status="available"))
 
-        with Kibotos("kb_test", transport=httpx.MockTransport(handler_succeeds)) as client:
+        with (
+            patch("kibotos._wait.monotonic", clock),
+            Kibotos("kb_test", transport=httpx.MockTransport(handler_succeeds)) as client,
+        ):
             wks = client.workspaces.wait("wks_01", status=["available", "failed"], timeout=125)
 
         self.assertEqual(wks.status, "available")
@@ -315,8 +321,9 @@ class TestSyncResources(unittest.TestCase):
         self.assertEqual(observed_statuses[0], ["available", "failed"])
 
         # Exhausted timeout raises WaitTimeoutError with details preserved.
-        always_timeout = httpx.MockTransport(
-            lambda req: httpx.Response(
+        def always_timeout_handler(req: httpx.Request) -> httpx.Response:
+            clock.advance(float(req.url.params["timeout"]))
+            return httpx.Response(
                 408,
                 json=make_error(
                     status=408,
@@ -325,8 +332,10 @@ class TestSyncResources(unittest.TestCase):
                     details={"workspace": make_workspace(status="creating")},
                 ),
             )
-        )
+
+        always_timeout = httpx.MockTransport(always_timeout_handler)
         with (
+            patch("kibotos._wait.monotonic", clock),
             Kibotos("kb_test", transport=always_timeout) as client,
             self.assertRaises(WaitTimeoutError) as ctx,
         ):
@@ -439,9 +448,56 @@ class TestSyncResources(unittest.TestCase):
         )
         self.assertIsInstance(ctx.exception.__cause__, APIConnectionError)
 
+    def test_wait_keeps_full_wall_clock_budget_when_server_408s_early(self) -> None:
+        clock = FakeClock()
+        chunks: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            chunks.append(request.url.params["timeout"])
+            clock.advance(5)  # the server gives up long before the requested chunk
+            return httpx.Response(408, json=make_error(status=408, code="wait_timeout", retryable=True))
+
+        with (
+            patch("kibotos._wait.monotonic", clock),
+            Kibotos("kb_test", transport=httpx.MockTransport(handler)) as client,
+            self.assertRaises(WaitTimeoutError),
+        ):
+            client.workspaces.wait("wks_01", status="available", timeout=30)
+        self.assertEqual(chunks, ["30", "25", "20", "15", "10", "5"])
+
+    def test_wait_does_not_retry_5xx_past_the_budget(self) -> None:
+        clock = FakeClock()
+        calls = 0
+        sleeps: list[float] = []
+
+        def fake_sleep(delay: float) -> None:
+            sleeps.append(delay)
+            clock.advance(delay)
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal calls
+            calls += 1
+            return httpx.Response(503, json=make_error(status=503, code="unavailable", retryable=True))
+
+        with (
+            patch("kibotos._wait.monotonic", clock),
+            patch("kibotos._transport.time.monotonic", clock),
+            patch("kibotos._transport.time.sleep", fake_sleep),
+            Kibotos("kb_test", max_retries=20, transport=httpx.MockTransport(handler)) as client,
+            self.assertRaises(WaitTimeoutError) as ctx,
+        ):
+            client.workspaces.wait("wks_01", status="available", timeout=2)
+
+        self.assertEqual(ctx.exception.code, "wait_timeout")
+        self.assertGreater(calls, 1)
+        # Elapsed fake time never passes the 2s budget, so no sleep was scheduled beyond it.
+        self.assertLess(clock.now - 1000.0, 2.0)
+        self.assertLess(sum(sleeps), 2.0)
+
     def test_volumes_endpoints_and_wait(self) -> None:
         list_params_seen: list[tuple[str, str]] = []
         wait_chunks: list[str] = []
+        clock = FakeClock()
 
         def handler(request: httpx.Request) -> httpx.Response:
             method, path = request.method, request.url.path
@@ -474,6 +530,7 @@ class TestSyncResources(unittest.TestCase):
             if method == "GET" and path == "/v1/volumes/vol_01/wait":
                 wait_chunks.append(request.url.params["timeout"])
                 if len(wait_chunks) == 1:
+                    clock.advance(60)
                     return httpx.Response(
                         408, json=make_error(status=408, code="wait_timeout", retryable=True)
                     )
@@ -484,7 +541,10 @@ class TestSyncResources(unittest.TestCase):
                 return httpx.Response(202, json=make_volume("vol_01", status="deleting"))
             return httpx.Response(404, json=make_error(status=404, code="not_found"))
 
-        with Kibotos("kb_test", transport=httpx.MockTransport(handler)) as client:
+        with (
+            patch("kibotos._wait.monotonic", clock),
+            Kibotos("kb_test", transport=httpx.MockTransport(handler)) as client,
+        ):
             vol = client.volumes.create(size_gib=50, name="datasets", zone="global-1")
             self.assertEqual(vol.status, "creating")
 

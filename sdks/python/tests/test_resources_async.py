@@ -16,6 +16,7 @@ from kibotos import (
     WaitTimeoutError,
 )
 from tests._fixtures import (
+    FakeClock,
     make_error,
     make_exposure,
     make_template,
@@ -140,9 +141,11 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
 
     async def test_async_wait_chunks_over_60s(self) -> None:
         chunks: list[str] = []
+        clock = FakeClock()
 
         async def handler(request: httpx.Request) -> httpx.Response:
             chunks.append(request.url.params["timeout"])
+            clock.advance(float(request.url.params["timeout"]))
             if len(chunks) < 3:
                 return httpx.Response(
                     408,
@@ -150,11 +153,59 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
                 )
             return httpx.Response(200, json=make_workspace("wks_01", status="available"))
 
-        async with AsyncKibotos("kb_test", transport=httpx.MockTransport(handler)) as client:
-            wks = await client.workspaces.wait("wks_01", status=["available", "failed"], timeout=130)
+        with patch("kibotos._wait.monotonic", clock):
+            async with AsyncKibotos("kb_test", transport=httpx.MockTransport(handler)) as client:
+                wks = await client.workspaces.wait(
+                    "wks_01", status=["available", "failed"], timeout=130
+                )
 
         self.assertEqual(wks.status, "available")
         self.assertEqual(chunks, ["60", "60", "10"])
+
+    async def test_async_wait_keeps_full_wall_clock_budget_when_server_408s_early(self) -> None:
+        clock = FakeClock()
+        chunks: list[str] = []
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            chunks.append(request.url.params["timeout"])
+            clock.advance(5)
+            return httpx.Response(408, json=make_error(status=408, code="wait_timeout", retryable=True))
+
+        with patch("kibotos._wait.monotonic", clock):
+            async with AsyncKibotos("kb_test", transport=httpx.MockTransport(handler)) as client:
+                with self.assertRaises(WaitTimeoutError):
+                    await client.workspaces.wait("wks_01", status="available", timeout=30)
+        self.assertEqual(chunks, ["30", "25", "20", "15", "10", "5"])
+
+    async def test_async_wait_does_not_retry_5xx_past_the_budget(self) -> None:
+        clock = FakeClock()
+        calls = 0
+        sleeps: list[float] = []
+
+        async def fake_sleep(delay: float) -> None:
+            sleeps.append(delay)
+            clock.advance(delay)
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal calls
+            calls += 1
+            return httpx.Response(503, json=make_error(status=503, code="unavailable", retryable=True))
+
+        with (
+            patch("kibotos._wait.monotonic", clock),
+            patch("kibotos._transport.time.monotonic", clock),
+            patch("kibotos._transport.asyncio.sleep", fake_sleep),
+        ):
+            async with AsyncKibotos(
+                "kb_test", max_retries=20, transport=httpx.MockTransport(handler)
+            ) as client:
+                with self.assertRaises(WaitTimeoutError) as ctx:
+                    await client.workspaces.wait("wks_01", status="available", timeout=2)
+
+        self.assertEqual(ctx.exception.code, "wait_timeout")
+        self.assertGreater(calls, 1)
+        self.assertLess(clock.now - 1000.0, 2.0)
+        self.assertLess(sum(sleeps), 2.0)
 
     async def test_async_unexpected_status_resource(self) -> None:
         async def handler(request: httpx.Request) -> httpx.Response:
@@ -176,7 +227,10 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(snap.volume)
 
     async def test_async_wait_exhaustion_is_typed(self) -> None:
+        clock = FakeClock()
+
         async def handler(request: httpx.Request) -> httpx.Response:
+            clock.advance(float(request.url.params["timeout"]))
             return httpx.Response(
                 408,
                 json=make_error(
@@ -187,9 +241,10 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
                 ),
             )
 
-        async with AsyncKibotos("kb_test", transport=httpx.MockTransport(handler)) as client:
-            with self.assertRaises(WaitTimeoutError) as ctx:
-                await client.volumes.wait("vol_01", status=["available", "lost"], timeout=65)
+        with patch("kibotos._wait.monotonic", clock):
+            async with AsyncKibotos("kb_test", transport=httpx.MockTransport(handler)) as client:
+                with self.assertRaises(WaitTimeoutError) as ctx:
+                    await client.volumes.wait("vol_01", status=["available", "lost"], timeout=65)
         err = ctx.exception
         self.assertEqual((err.resource_kind, err.resource_id), ("volume", "vol_01"))
         self.assertEqual(err.target_statuses, ["available", "lost"])
@@ -220,15 +275,21 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(ctx.exception.__cause__, APIConnectionError)
 
     async def test_async_wait_timeout_and_rate_limit_errors(self) -> None:
+        clock = FakeClock()
+
         async def timeout_handler(request: httpx.Request) -> httpx.Response:
+            clock.advance(float(request.url.params["timeout"]))
             return httpx.Response(
                 408,
                 json=make_error(status=408, code="wait_timeout", retryable=True),
             )
 
-        async with AsyncKibotos("kb_test", transport=httpx.MockTransport(timeout_handler)) as client:
-            with self.assertRaises(WaitTimeoutError):
-                await client.volumes.wait("vol_01", status="available", timeout=65)
+        with patch("kibotos._wait.monotonic", clock):
+            async with AsyncKibotos(
+                "kb_test", transport=httpx.MockTransport(timeout_handler)
+            ) as client:
+                with self.assertRaises(WaitTimeoutError):
+                    await client.volumes.wait("vol_01", status="available", timeout=65)
 
         async def rl_handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(
