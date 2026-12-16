@@ -450,8 +450,13 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         egresses: Sequence[NetworkEgressRule | Mapping[str, Any]] | None = None,
         resolvers: Sequence[NetworkResolverRule | Mapping[str, Any]] | None = None,
         drain_seconds: int | None = None,
+        expected_revision: int | None = None,
     ) -> Workspace:
-        """Replace a workspace's outbound network policy."""
+        """Replace a workspace's outbound network policy.
+
+        ``expected_revision`` (an integer >= 1, from ``workspace.network.revision``): a mismatch
+        fails with 409 ``conflict`` and nothing changes.
+        """
         body = config_body(
             mode=mode,
             allow=list(allow) if allow is not None else None,
@@ -459,6 +464,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
             egresses=[to_payload(rule) for rule in egresses] if egresses is not None else None,
             resolvers=[to_payload(rule) for rule in resolvers] if resolvers is not None else None,
             drain_seconds=drain_seconds,
+            expected_revision=expected_revision,
         )
         data = self._transport.request(
             "PUT", f"{_workspace_path(workspace_id)}/network", json_body=body,
@@ -895,8 +901,13 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         egresses: Sequence[NetworkEgressRule | Mapping[str, Any]] | None = None,
         resolvers: Sequence[NetworkResolverRule | Mapping[str, Any]] | None = None,
         drain_seconds: int | None = None,
+        expected_revision: int | None = None,
     ) -> Workspace:
-        """Replace a workspace's outbound network policy."""
+        """Replace a workspace's outbound network policy.
+
+        ``expected_revision`` (an integer >= 1, from ``workspace.network.revision``): a mismatch
+        fails with 409 ``conflict`` and nothing changes.
+        """
         body = config_body(
             mode=mode,
             allow=list(allow) if allow is not None else None,
@@ -904,6 +915,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
             egresses=[to_payload(rule) for rule in egresses] if egresses is not None else None,
             resolvers=[to_payload(rule) for rule in resolvers] if resolvers is not None else None,
             drain_seconds=drain_seconds,
+            expected_revision=expected_revision,
         )
         data = await self._transport.request(
             "PUT", f"{_workspace_path(workspace_id)}/network", json_body=body,

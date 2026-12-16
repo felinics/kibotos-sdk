@@ -494,6 +494,23 @@ class TestSyncResources(unittest.TestCase):
         self.assertLess(clock.now - 1000.0, 2.0)
         self.assertLess(sum(sleeps), 2.0)
 
+    def test_network_revision_round_trip(self) -> None:
+        bodies: list[dict[str, object]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            bodies.append(json.loads(request.content.decode()))
+            network = {"mode": "deny_all", "applied": True}
+            if len(bodies) == 1:
+                network["revision"] = 7
+            return httpx.Response(200, json=make_workspace(extra={"network": network}))
+
+        with Kibotos("kb_test", transport=httpx.MockTransport(handler)) as client:
+            with_rev = client.workspaces.set_network("wks_01", mode="deny_all", expected_revision=6)
+            without = client.workspaces.set_network("wks_01", mode="deny_all")
+        self.assertEqual(with_rev.network.revision, 7)
+        self.assertIsNone(without.network.revision)
+        self.assertEqual(bodies, [{"mode": "deny_all", "expected_revision": 6}, {"mode": "deny_all"}])
+
     def test_volumes_endpoints_and_wait(self) -> None:
         list_params_seen: list[tuple[str, str]] = []
         wait_chunks: list[str] = []
