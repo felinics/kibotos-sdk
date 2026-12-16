@@ -412,11 +412,77 @@ describe('wait() budget parity with the Go SDK', () => {
     expect(waitErr.timeoutSeconds).toBe(2);
     expect(waitErr.code).toBe('wait_timeout');
     // Total elapsed (fake) time stays within budget + one grace period.
-    expect(failedAt - startedAt).toBeLessThanOrEqual(2000 + 15_000);
     // More than one attempt happened, but no retry sleep ends past the deadline.
     expect(requests.length).toBeGreaterThan(1);
     expect(failedAt - startedAt).toBeLessThanOrEqual(2000);
     expect(sleeps.reduce((a, b) => a + b, 0)).toBeLessThan(2000);
+  });
+  it('bounds a retry inside a chunk by what is left of the chunk and the budget', async () => {
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    const seen: { timeout: string | null; limit: number }[] = [];
+    const fetch: typeof globalThis.fetch = (input, init) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      const index = seen.length;
+      seen.push({ timeout: url.searchParams.get('timeout'), limit: Date.now() - startedAt });
+      if (index === 0) {
+        return Promise.resolve(
+          errorResponse(503, 'unavailable', 'try later', {
+            retryable: true,
+            headers: { 'Retry-After': '20' },
+          }),
+        );
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      });
+    };
+    const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
+    const controller = new AbortController();
+    let failedAt = Infinity;
+    const p = client.workspaces
+      .wait('wks_123', { status: 'available', timeoutSeconds: 30 }, { signal: controller.signal })
+      .catch((e: unknown) => {
+        failedAt = Date.now() - startedAt;
+        return e;
+      });
+    await vi.advanceTimersByTimeAsync(120_000);
+    const err = await p;
+
+    expect(err).toBeInstanceOf(WaitTimeoutError);
+    // 30s budget + 15s grace, even though the retry began 20s into the chunk.
+    expect(failedAt).toBeLessThanOrEqual(45_000);
+    // The retry asks for the remaining ~10s instead of the original 30s.
+    expect(seen[0]?.timeout).toBe('30');
+    expect(seen[1]?.timeout).toBe('10');
+  });
+
+  it.each([0, 3])('treats a stalled response body as a client timeout (maxRetries %i)', async (maxRetries) => {
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    const fetch: typeof globalThis.fetch = (_input, init) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"id":'));
+          init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason), { once: true });
+        },
+      });
+      return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    };
+    const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries });
+    const controller = new AbortController();
+    let failedAt = Infinity;
+    const p = client.workspaces
+      .wait('wks_123', { status: 'available', timeoutSeconds: 30 }, { signal: controller.signal })
+      .catch((e: unknown) => {
+        failedAt = Date.now() - startedAt;
+        return e;
+      });
+    await vi.advanceTimersByTimeAsync(120_000);
+    const err = await p;
+
+    expect(err).toBeInstanceOf(WaitTimeoutError);
+    expect(failedAt).toBeLessThanOrEqual(45_000);
   });
 });
 

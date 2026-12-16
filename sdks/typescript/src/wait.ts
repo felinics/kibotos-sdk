@@ -113,6 +113,7 @@ export async function executeWaitLoop<TResource, TStatus extends string>(
         opts: effectiveOpts,
         disableWaitTimeoutRetry: true,
         retryDeadlineMs: deadlineMs,
+        chunkLimitMs: effectiveOpts.timeoutMs,
       });
     } catch (err) {
       if (isTimeoutAbort(signal)) {

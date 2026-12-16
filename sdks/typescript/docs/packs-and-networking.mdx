@@ -101,15 +101,17 @@ const ws = await client.workspaces.setNetwork('wks_01j9...', {
 console.log(ws.network.mode, ws.network.deny, ws.network.applied);
 ```
 
-`setNetwork` replaces the whole policy. To change one list, read the current policy, drop the read-only `applied` field, and send the merged result:
+`setNetwork` replaces the whole policy. To change one list, read the current policy, drop the read-only `applied` and `revision` fields, and send the merged result:
 
 ```ts
 const current = await client.workspaces.get('wks_01j9...');
-const { applied, ...policy } = current.network;
+const { applied, revision, ...policy } = current.network;
 
 await client.workspaces.setNetwork(current.id, {
   ...policy,
   deny: [...(policy.deny ?? []), '198.51.100.0/24'],
+  // Optional: fail with 409 `conflict` if someone changed the policy since you read it.
+  expected_revision: revision ?? undefined,
 });
 ```
 
