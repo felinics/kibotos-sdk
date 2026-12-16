@@ -97,3 +97,21 @@ func TestNetworkExpectedRevision(t *testing.T) {
 		requireText(t, stderr, `"code": "conflict"`, `"message": "network policy revision mismatch"`, `"current_revision": 8`, hint)
 	})
 }
+
+// An API key together with --org is reported before any guided question.
+func TestOrgConflictBeforePrompts(t *testing.T) {
+	for _, args := range [][]string{
+		{"egress", "create", "--org", "org_1"},
+		{"resolver", "create", "--org", "org_1"},
+		{"template", "register", "--org", "org_1"},
+		{"template", "revision", "register", "tpl_1", "--org", "org_1"},
+	} {
+		h := wave3Harness(t)
+		code, stdout, stderr := h.runInteractive("\n\n\n", args...)
+		if code != ExitUsage || stdout != "" {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
+		requireText(t, stderr, "--org applies only to signed-in user sessions")
+		rejectText(t, stderr, "Egress protocol", "DNS upstream", "Image", "Name (optional")
+	}
+}

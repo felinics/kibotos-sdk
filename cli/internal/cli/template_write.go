@@ -272,6 +272,9 @@ func (a *App) newTemplateRegisterCmd(revision bool) *cobra.Command {
 		if err := a.validateImageFlags(cmd, image, &body); err != nil {
 			return err
 		}
+		if err := a.checkOrgFlag(); err != nil {
+			return err
+		}
 		opts := templateWriteOptions(cmd)
 		if revision {
 			client, targets, err := a.templateWriteTarget(cmd, args, "Template ID")

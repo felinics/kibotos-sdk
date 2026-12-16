@@ -20,7 +20,7 @@ A workspace can bind up to four unique Pack IDs. A bare ID follows latest, `id:t
 
 ## SOCKS5 egresses
 
-`--protocol` has no default: kibo infers it from the other flags (`--address`, `--username` or `--tls` mean SOCKS5; WireGuard flags or `--wireguard-config` mean WireGuard; `--shadowsocks-uri`, `--shadowsocks-uri-env` or `--method` mean Shadowsocks). Run `kibo egress create` in a terminal and it asks for the protocol only when it cannot infer one, then one question per protocol, then an optional name. Use `egress get`, `egress update`, or `egress delete` without a reference to choose an egress. An update without flags prompts for a new name. Deletion asks for confirmation in a terminal.
+`--protocol` has no default: kibo infers it from the other flags (`--address`, `--username` or `--tls` mean SOCKS5; WireGuard flags or `--wireguard-config` mean WireGuard; `--shadowsocks-uri`, `--shadowsocks-uri-env` or `--method` mean Shadowsocks). Run `kibo egress create` in a terminal and it asks for the protocol only when it cannot infer one, then one question per protocol, then an optional name (when the prompt suggests a name, press Enter to take it or type `-` for none). Use `egress get`, `egress update`, or `egress delete` without a reference to choose an egress. An update without flags prompts for a new name. Deletion asks for confirmation in a terminal.
 
 ```bash
 kibo egress create --address proxy.example.com:1080 --name proxy --username app \

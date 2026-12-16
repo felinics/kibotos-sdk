@@ -102,6 +102,9 @@ func (a *App) newEgressCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := a.checkOrgFlag(); err != nil {
+				return err
+			}
 			config, resolved, prompted, err := a.egressConfig(cmd, createFlags)
 			if err != nil {
 				return err
@@ -114,9 +117,22 @@ func (a *App) newEgressCmd() *cobra.Command {
 					suggestion = ""
 				}
 				if prompted {
-					name, err = a.prompter().Input("Name (optional)", suggestion, validateOptionalResourceName)
+					label := "Name (optional)"
+					if suggestion != "" {
+						// Enter takes the suggestion, so "-" is the way to leave it empty.
+						label = "Name (optional, - for none)"
+					}
+					name, err = a.prompter().Input(label, suggestion, func(v string) error {
+						if strings.TrimSpace(v) == "-" {
+							return nil
+						}
+						return validateOptionalResourceName(v)
+					})
 					if err != nil {
 						return err
+					}
+					if strings.TrimSpace(name) == "-" {
+						name = ""
 					}
 				} else if resolved.ssURI != "" || resolved.ssURIEnv != "" {
 					name = suggestion
@@ -475,6 +491,9 @@ func (a *App) newResolverCmd() *cobra.Command {
 			}
 			flags := createFlags
 			if err := flags.validate(cmd); err != nil {
+				return err
+			}
+			if err := a.checkOrgFlag(); err != nil {
 				return err
 			}
 			name := createMeta.name

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -365,7 +366,7 @@ func (a *App) newLogoutCmd() *cobra.Command {
 			credentialsRemoved := hadSession || hadAPIKey
 
 			var sessionRevoked *bool
-			revokeErr := ""
+			revokeErr, revokeReason := "", ""
 			if hadSession {
 				ok := false
 				devClient, cErr := auth.NewDeviceClient(res.ConsoleURL, a.httpClient, a.userAgent())
@@ -376,6 +377,12 @@ func (a *App) newLogoutCmd() *cobra.Command {
 					ok = true
 				} else {
 					revokeErr = cErr.Error()
+					revokeReason = revokeErr
+					// The device-authorization wording would read as a login problem.
+					var devErr *auth.DeviceAuthError
+					if errors.As(cErr, &devErr) && devErr.Message != "" {
+						revokeReason = devErr.Message
+					}
 				}
 				sessionRevoked = &ok
 			}
@@ -393,7 +400,7 @@ func (a *App) newLogoutCmd() *cobra.Command {
 			}
 
 			if revokeErr != "" {
-				p.Warnf("Kibotos could not revoke the session on the server: %s. Local credentials were removed; revoke the session in Account → Sessions if it is still listed.", revokeErr)
+				p.Warnf("Kibotos could not revoke the session on the server: %s. Local credentials were removed; revoke the session in Account → Sessions if it is still listed.", revokeReason)
 			}
 			if hadAPIKey && !hadSession {
 				p.Statusf("The API key itself remains valid; revoke it in the Kibotos Console if you no longer need it.")
@@ -423,9 +430,11 @@ func (a *App) newLogoutCmd() *cobra.Command {
 }
 
 type whoamiResult struct {
-	Authenticated      bool           `json:"authenticated"`
-	Profile            string         `json:"profile"`
-	ProfileSource      string         `json:"profile_source,omitempty"`
+	Authenticated      bool   `json:"authenticated"`
+	Profile            string `json:"profile"`
+	ProfileSource      string `json:"profile_source,omitempty"`
+	profileSourceVar   string
+	orgSourceVar       string
 	AuthType           string         `json:"auth_type,omitempty"`
 	AuthSource         string         `json:"auth_source"`
 	APIURL             string         `json:"api_url"`
@@ -479,6 +488,8 @@ func (a *App) newWhoamiCmd() *cobra.Command {
 				Authenticated:      true,
 				Profile:            res.ProfileName,
 				ProfileSource:      res.ProfileSource,
+				profileSourceVar:   res.ProfileSourceVar,
+				orgSourceVar:       res.OrgSourceVar,
 				AuthType:           res.AuthType,
 				AuthSource:         res.AuthSource,
 				APIURL:             normalizedAPIURL,
@@ -520,11 +531,11 @@ func (a *App) newWhoamiCmd() *cobra.Command {
 
 			profileValue := result.Profile
 			if result.ProfileSource == "env" {
-				profileValue += " (from KIBO_PROFILE)"
+				profileValue += " (from " + orDefaultRef(result.profileSourceVar, "KIBO_PROFILE") + ")"
 			}
 			orgValue := formatOrg(result.OrganizationName, result.OrganizationID)
 			if result.OrganizationSource == "env" {
-				orgValue += " (from KIBO_ORG)"
+				orgValue += " (from " + orDefaultRef(result.orgSourceVar, "KIBO_ORG") + ")"
 			}
 			items := []output.KV{
 				{Key: "Profile", Value: profileValue},

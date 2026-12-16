@@ -147,7 +147,7 @@ func TestEgressCreateFromWireGuardConfig(t *testing.T) {
 	body = `{"name":"office","protocol":"wireguard","wireguard":{"endpoint":"wg.example:51820","private_key":"` + secretPriv + `","peer_public_key":"PEERPUB=","preshared_key":"` + secretPSK + `","addresses":["10.0.0.2","fd00::2"]},"udp_enabled":false}`
 	h = wave3Harness(t, expectedRequest{"POST", "/v1/egresses", body, wgPublicJSON})
 	stdout, stderr = guidedResult(t, h, "2\n"+path+"\n\n", ExitOK, "egress", "create")
-	requireText(t, stderr, "WireGuard config file (wg-quick .conf):", "Name (optional) [office]:")
+	requireText(t, stderr, "WireGuard config file (wg-quick .conf):", "Name (optional, - for none) [office]:")
 	rejectText(t, stdout+stderr, secretPriv, secretPSK)
 }
 
@@ -163,8 +163,14 @@ func TestEgressCreateFromShadowsocksURI(t *testing.T) {
 
 	h = wave3Harness(t, expectedRequest{"POST", "/v1/egresses", body, ssPublicJSON})
 	stdout, stderr = guidedResult(t, h, "3\n"+ssURI+"\n\n", ExitOK, "egress", "create")
-	requireText(t, stderr, "Egress protocol:", "SOCKS5 proxy", "WireGuard tunnel from a wg-quick config file", "Shadowsocks 2022 server from an ss:// URI", "Shadowsocks URI (ss://…, input hidden):", "Name (optional) [edge]:")
+	requireText(t, stderr, "Egress protocol:", "SOCKS5 proxy", "WireGuard tunnel from a wg-quick config file", "Shadowsocks 2022 server from an ss:// URI", "Shadowsocks URI (ss://…, input hidden):", "Name (optional, - for none) [edge]:")
 	rejectText(t, stdout+stderr, secretSSPass)
+
+	// "-" leaves the suggested name empty.
+	noName := `{"protocol":"shadowsocks","shadowsocks":{"address":"ss.example:8388","method":"` + ssMethod + `","password":"` + secretSSPass + `"},"udp_enabled":false}`
+	h = wave3Harness(t, expectedRequest{"POST", "/v1/egresses", noName, ssPublicJSON})
+	_, stderr = guidedResult(t, h, "3\n"+ssURI+"\n-\n", ExitOK, "egress", "create")
+	requireText(t, stderr, "Name (optional, - for none) [edge]:")
 
 	// Explicit flags win over the URI.
 	body = `{"name":"mine","protocol":"shadowsocks","shadowsocks":{"address":"other.example:1","method":"` + ssMethod + `","password":"` + secretSSPass + `"},"udp_enabled":false}`

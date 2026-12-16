@@ -534,7 +534,7 @@ func TestShortcutNetworkEdits(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				h := wave3Harness(t,
 					expectedRequest{"GET", wave3Workspace, "", current},
-					expectedRequest{"GET", "/v1/egresses", "", `{"data":[`+tc.egress+`]}`},
+					expectedRequest{"GET", "/v1/egresses", "", `{"data":[` + tc.egress + `]}`},
 					expectedRequest{"PUT", endpoint, mode + allow + deny + `,"egresses":[{"egress_id":"egr_new","destinations":[` + tc.dests + `]}]` + resolver + "}", shortcutStopped},
 				)
 				_, stderr := guidedResult(t, h, "\n\n", ExitOK, "ws", "network", "use-egress", "wks_test")

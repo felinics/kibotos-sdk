@@ -621,7 +621,7 @@ func (a *App) checkOrgOverride(cfg *config.Config, res *config.Resolved) error {
 	}
 	if res.OrgSource == "env" && !a.warnedOrgEnv {
 		a.warnedOrgEnv = true
-		a.printer().Warnf("KIBO_ORG is ignored for API keys; an API key is fixed to one organization.")
+		a.printer().Warnf("%s is ignored for API keys; an API key is fixed to one organization.", orDefaultRef(res.OrgSourceVar, "KIBO_ORG"))
 	}
 	if res.OrgSource == "env" {
 		if known := knownAPIKeyOrg(cfg, *res); known != "" {
@@ -633,6 +633,17 @@ func (a *App) checkOrgOverride(cfg *config.Config, res *config.Resolved) error {
 		}
 	}
 	return nil
+}
+
+// checkOrgFlag runs the --org check of requireClient before a guided command
+// starts asking questions. It needs no request. Other configuration problems are
+// left for requireClient to report.
+func (a *App) checkOrgFlag() error {
+	cfg, res, err := a.loadAndResolve("")
+	if err != nil {
+		return nil
+	}
+	return a.checkOrgOverride(cfg, &res)
 }
 
 func (a *App) requireClient() (*kibotos.Client, config.Resolved, error) {

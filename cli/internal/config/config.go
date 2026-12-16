@@ -178,6 +178,7 @@ type Overrides struct {
 type Resolved struct {
 	ProfileName      string
 	ProfileSource    string // "flag", "env", "config", or "default"
+	ProfileSourceVar string // environment variable that named the profile when ProfileSource is "env"
 	ProfileExists    bool
 	AuthType         string // "user_session", "api_key", or "none"
 	AccessToken      string // kbs_... user session token when AuthType == "user_session"
@@ -189,6 +190,7 @@ type Resolved struct {
 	OrganizationID   string
 	OrganizationName string
 	OrgSource        string // "flag", "env", "profile", or "" when no organization is set
+	OrgSourceVar     string // environment variable that set the organization when OrgSource is "env"
 	UserID           string
 	UserName         string
 	UserEmail        string
@@ -210,12 +212,16 @@ func (s *Store) Resolve(cfg *Config, overrides Overrides) Resolved {
 		cfg = &Config{Profiles: make(map[string]*Profile)}
 	}
 
-	var profileName, profileSource string
+	var profileName, profileSource, profileVar string
 	switch {
 	case firstNonEmpty(overrides.Profile) != "":
 		profileName, profileSource = firstNonEmpty(overrides.Profile), "flag"
 	case firstNonEmpty(s.envLookup("KIBO_PROFILE"), s.envLookup("KIBOTOS_PROFILE")) != "":
 		profileName, profileSource = firstNonEmpty(s.envLookup("KIBO_PROFILE"), s.envLookup("KIBOTOS_PROFILE")), "env"
+		profileVar = "KIBO_PROFILE"
+		if firstNonEmpty(s.envLookup("KIBO_PROFILE")) == "" {
+			profileVar = "KIBOTOS_PROFILE"
+		}
 	case firstNonEmpty(cfg.CurrentProfile) != "":
 		profileName, profileSource = firstNonEmpty(cfg.CurrentProfile), "config"
 	default:
@@ -228,11 +234,12 @@ func (s *Store) Resolve(cfg *Config, overrides Overrides) Resolved {
 	}
 
 	res := Resolved{
-		ProfileName:   profileName,
-		ProfileSource: profileSource,
-		ProfileExists: prof != nil,
-		AuthType:      "none",
-		AuthSource:    "none",
+		ProfileName:      profileName,
+		ProfileSource:    profileSource,
+		ProfileSourceVar: profileVar,
+		ProfileExists:    prof != nil,
+		AuthType:         "none",
+		AuthSource:       "none",
 	}
 
 	if prof != nil {
@@ -315,6 +322,10 @@ func (s *Store) Resolve(cfg *Config, overrides Overrides) Resolved {
 			res.OrgSource = "flag"
 		} else {
 			res.OrgSource = "env"
+			res.OrgSourceVar = "KIBO_ORG"
+			if firstNonEmpty(s.envLookup("KIBO_ORG")) == "" {
+				res.OrgSourceVar = "KIBOTOS_ORG"
+			}
 		}
 		if orgOverride != res.OrganizationID {
 			res.OrganizationID = orgOverride
