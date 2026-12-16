@@ -238,3 +238,33 @@ describe('Retries, Retry-After, Idempotency-Key reuse, and AbortSignal', () => {
     expect(requests).toHaveLength(0);
   });
 });
+
+describe('setNetwork Idempotency-Key', () => {
+  it('sends a key, reuses it on retries, uses different keys per call, and honors a caller key', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fetch, requests } = createMockFetch((_req, idx) =>
+        idx === 0
+          ? errorResponse(503, 'capacity_unavailable', 'Try again', { retryable: true })
+          : jsonResponse(sampleWorkspace),
+      );
+      const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
+
+      const first = client.workspaces.setNetwork('wks_123', { mode: 'deny_all', expected_revision: 3 });
+      await vi.runAllTimersAsync();
+      await first;
+      await client.workspaces.setNetwork('wks_123', { mode: 'deny_all' });
+      await client.workspaces.setNetwork('wks_123', { mode: 'deny_all' }, { idempotencyKey: 'mine' });
+
+      const keys = requests.map((r) => r.headers.get('Idempotency-Key'));
+      expect(requests.map((r) => r.method)).toEqual(['PUT', 'PUT', 'PUT', 'PUT']);
+      expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(keys[1]).toBe(keys[0]);
+      expect(keys[2]).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(keys[2]).not.toBe(keys[0]);
+      expect(keys[3]).toBe('mine');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

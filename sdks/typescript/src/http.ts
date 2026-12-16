@@ -35,6 +35,33 @@ export interface InternalRequestConfig {
    * so that higher-level `wait()` chunk looping controls the timeout budget directly.
    */
   disableWaitTimeoutRetry?: boolean;
+  /**
+   * Wall-clock deadline (epoch ms) for retry backoff. When a retry's sleep would end at or after
+   * it, the retry is abandoned and {@link RetryDeadlineError} is thrown carrying the last error.
+   * Used by `wait()` so retried 5xx / network failures cannot outlast the wait budget.
+   */
+  retryDeadlineMs?: number;
+  /**
+   * With `retryDeadlineMs`: the client-side limit of the whole request including its retries
+   * (Go's per-chunk context). Retried attempts get what is left of it, and their `timeout` query
+   * parameter is recomputed from the remaining wait budget.
+   */
+  chunkLimitMs?: number;
+}
+
+/** Internal: a retry was abandoned because its backoff would pass `retryDeadlineMs`. */
+export class RetryDeadlineError extends Error {
+  /**
+   * `budget`: the wait budget is spent or the next sleep would pass it. `chunk`: only this
+   * chunk's own limit ran out; budget remains, so the wait loop polls again.
+   */
+  constructor(
+    readonly lastError: unknown,
+    readonly reason: 'budget' | 'chunk' = 'budget',
+  ) {
+    super('Retry abandoned: the wait budget would be exceeded');
+    this.name = 'RetryDeadlineError';
+  }
 }
 
 /**
@@ -274,10 +301,19 @@ export class HttpClient {
 
   private async perform(config: InternalRequestConfig, rawResponse: boolean): Promise<unknown> {
     const { method, path, query, body, rawBody, opts, disableWaitTimeoutRetry } = config;
-    const url = this.buildUrl(path, query);
+    const baseUrl = this.buildUrl(path, query);
     const effectiveTimeoutMs = opts?.timeoutMs ?? this.timeoutMs;
     const userSignal = opts?.signal;
     const maxRetries = config.nonReplayable ? 0 : this.maxRetries;
+    const startedAt = Date.now();
+    let lastError: unknown;
+    const sleepBeforeRetry = async (delayMs: number, failure: unknown): Promise<void> => {
+      if (config.retryDeadlineMs !== undefined && Date.now() + delayMs >= config.retryDeadlineMs) {
+        throw new RetryDeadlineError(failure);
+      }
+      lastError = failure;
+      await sleep(delayMs, userSignal);
+    };
 
     // Build headers once so the exact same Idempotency-Key is reused on every retry.
     const headers = this.buildHeaders(opts?.headers);
@@ -306,9 +342,30 @@ export class HttpClient {
         throw createAbortError(userSignal);
       }
 
+      let url = baseUrl;
+      let attemptTimeoutMs = effectiveTimeoutMs;
+      if (attempt > 0 && config.retryDeadlineMs !== undefined) {
+        // A retry inside a wait chunk is bounded by what is left of the chunk and the budget.
+        const now = Date.now();
+        const remainingMs = config.retryDeadlineMs - now;
+        const chunkLeftMs = startedAt + (config.chunkLimitMs ?? effectiveTimeoutMs) - now;
+        if (remainingMs <= 0) {
+          throw new RetryDeadlineError(lastError, 'budget');
+        }
+        if (chunkLeftMs <= 0) {
+          throw new RetryDeadlineError(lastError, 'chunk');
+        }
+        attemptTimeoutMs = Math.min(effectiveTimeoutMs, chunkLeftMs);
+        if (query?.has('timeout')) {
+          const retryQuery = new URLSearchParams(query);
+          retryQuery.set('timeout', String(Math.min(60, Math.max(1, Math.ceil(remainingMs / 1000)))));
+          url = this.buildUrl(path, retryQuery);
+        }
+      }
+
       const { signal, isTimeout, cleanup } = rawResponse
-        ? combineResponseSignals(userSignal, effectiveTimeoutMs)
-        : combineSignals(userSignal, effectiveTimeoutMs);
+        ? combineResponseSignals(userSignal, attemptTimeoutMs)
+        : combineSignals(userSignal, attemptTimeoutMs);
 
       let response: Response;
       try {
@@ -330,7 +387,7 @@ export class HttpClient {
 
         const requestTimedOut = isTimeout();
         const connectionError = requestTimedOut
-          ? new APIConnectionError(`Request timed out after ${effectiveTimeoutMs}ms`, {
+          ? new APIConnectionError(`Request timed out after ${attemptTimeoutMs}ms`, {
               cause: err,
               timedOut: true,
             })
@@ -346,7 +403,7 @@ export class HttpClient {
         if (!skipRetry && attempt < maxRetries) {
           const delayMs = calculateBackoffMs(attempt);
           attempt += 1;
-          await sleep(delayMs, userSignal);
+          await sleepBeforeRetry(delayMs, connectionError);
           continue;
         }
         throw connectionError;
@@ -374,13 +431,19 @@ export class HttpClient {
         if (response.status === 507 || response.status === 501) {
           throw createAPIError(response.status, response.headers, undefined, response.statusText || undefined);
         }
-        const readError = isTimeout()
-          ? new APIConnectionError(`Request timed out after ${effectiveTimeoutMs}ms`, { cause: err })
+        const readTimedOut = isTimeout();
+        const readError = readTimedOut
+          ? new APIConnectionError(`Request timed out after ${attemptTimeoutMs}ms`, {
+              cause: err,
+              timedOut: true,
+            })
           : new APIConnectionError('Failed to read response body from the Kibotos API', { cause: err });
-        if (attempt < maxRetries) {
+        // Wait loops own timeout retries; do not retry a per-request client timeout here.
+        const skipReadRetry = disableWaitTimeoutRetry === true && readTimedOut;
+        if (!skipReadRetry && attempt < maxRetries) {
           const delayMs = calculateBackoffMs(attempt);
           attempt += 1;
-          await sleep(delayMs, userSignal);
+          await sleepBeforeRetry(delayMs, readError);
           continue;
         }
         throw readError;
@@ -406,7 +469,7 @@ export class HttpClient {
             : parseRetryAfterMs(response.headers.get('Retry-After'));
         const delayMs = calculateBackoffMs(attempt, retryAfterMs);
         attempt += 1;
-        await sleep(delayMs, userSignal);
+        await sleepBeforeRetry(delayMs, apiError);
         continue;
       }
 

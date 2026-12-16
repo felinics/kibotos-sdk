@@ -207,6 +207,9 @@ class WorkspaceNetwork(WorkspaceNetworkInput):
     """Network policy and its application state in the workspace."""
 
     applied: bool | None = None
+    #: Changes on every policy update; pass it as ``expected_revision`` to update only if
+    #: nobody changed the policy since you read it.
+    revision: int | None = None
 
 
 class WorkspaceVolumeInput(KibotosModel):

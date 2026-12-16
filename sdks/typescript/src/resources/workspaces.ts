@@ -207,6 +207,8 @@ export class WorkspacesResource {
   setNetwork(id: string, body: SetWorkspaceNetworkRequest, opts?: RequestOptions): Promise<Workspace> {
     return this.http.request<Workspace>({
       method: 'PUT',
+      // Always sent, so a retried PUT whose first attempt landed replays instead of a false 409.
+      generateIdempotencyKey: true,
       path: `/workspaces/${encodeURIComponent(id)}/network`,
       body,
       opts,

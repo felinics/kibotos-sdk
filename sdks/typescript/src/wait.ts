@@ -4,7 +4,7 @@ import {
   WaitTimeoutError,
   type ResourceKind,
 } from './errors';
-import type { HttpClient } from './http';
+import { RetryDeadlineError, type HttpClient } from './http';
 import type { RequestOptions } from './types';
 
 const DEFAULT_WAIT_TIMEOUT_SECONDS = 30;
@@ -46,7 +46,6 @@ export async function executeWaitLoop<TResource, TStatus extends string>(
 
   const signal = params.opts?.signal;
   const deadlineMs = Date.now() + totalTimeoutSeconds * 1000;
-  let remainingBudgetSeconds = totalTimeoutSeconds;
   let lastTimeout: WaitTimeoutError | undefined;
 
   const timedOut = (): WaitTimeoutError => {
@@ -80,8 +79,8 @@ export async function executeWaitLoop<TResource, TStatus extends string>(
       throw signal.reason ?? new Error('The operation was aborted.');
     }
 
-    const wallRemainingSeconds = (deadlineMs - Date.now()) / 1000;
-    remainingBudgetSeconds = Math.min(remainingBudgetSeconds, wallRemainingSeconds);
+    // The budget is wall-clock: a 408 does not deduct the requested chunk, only elapsed time counts.
+    const remainingBudgetSeconds = (deadlineMs - Date.now()) / 1000;
     if (remainingBudgetSeconds <= 0) {
       throw timedOut();
     }
@@ -113,20 +112,24 @@ export async function executeWaitLoop<TResource, TStatus extends string>(
         query,
         opts: effectiveOpts,
         disableWaitTimeoutRetry: true,
+        retryDeadlineMs: deadlineMs,
+        chunkLimitMs: effectiveOpts.timeoutMs,
       });
     } catch (err) {
       if (isTimeoutAbort(signal)) {
         throw timedOut();
       }
+      if (err instanceof RetryDeadlineError) {
+        if (err.reason === 'chunk') {
+          // Only this chunk's limit ran out; the loop head reports a spent budget, otherwise
+          // the next chunk is sized from the remaining wall-clock time (as in Go).
+          continue;
+        }
+        // A retry (5xx, network failure, body-read timeout) would sleep past the budget.
+        throw timedOut();
+      }
       if (err instanceof WaitTimeoutError) {
         lastTimeout = err;
-        remainingBudgetSeconds = Math.min(
-          remainingBudgetSeconds - chunkSeconds,
-          (deadlineMs - Date.now()) / 1000,
-        );
-        if (remainingBudgetSeconds <= 0) {
-          throw timedOut();
-        }
         continue;
       }
       if (err instanceof APIConnectionError && err.timedOut) {
