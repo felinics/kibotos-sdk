@@ -623,7 +623,16 @@ func (a *App) newWorkspaceNetworkEgressCmd() *cobra.Command {
 				}
 			}
 			if len(destinations) == 0 {
-				raw, err := a.prompter().Input("Destination CIDRs (comma-separated, e.g. 0.0.0.0/0)", "0.0.0.0/0", func(raw string) error {
+				if item == nil {
+					if item, err = client.Egresses.Get(ctx, id); err != nil {
+						return err
+					}
+				}
+				def, noIPv6 := defaultEgressDestinations(item)
+				if noIPv6 {
+					_, _ = fmt.Fprintf(a.stderr, "%s has no IPv6 tunnel address, so IPv6 destinations stay on the direct path.\n", resourceLabel(item.ID, item.Name))
+				}
+				raw, err := a.prompter().Input("Destination CIDRs (comma-separated)", def, func(raw string) error {
 					return validateEgressDestinations(splitDestinationCIDRs(raw))
 				})
 				if err != nil {
@@ -675,6 +684,30 @@ func networkZoneMismatch(kind, id, name, zone string, ws *kibotos.Workspace) err
 		Message: fmt.Sprintf("%s %s is in zone %s, but workspace %s is in %s",
 			kind, resourceLabel(id, name), zone, resourceLabel(ws.ID, ws.Name), ws.Zone),
 	}
+}
+
+// defaultEgressDestinations returns the destinations offered when none are
+// given: IPv6 is included only when the egress can carry it. noIPv6 is true for
+// a WireGuard egress without an IPv6 tunnel address, which the caller reports.
+func defaultEgressDestinations(e *kibotos.Egress) (def string, noIPv6 bool) {
+	const both, v4 = "0.0.0.0/0, ::/0", "0.0.0.0/0"
+	switch e.Protocol {
+	case kibotos.EgressProtocolSocks5, kibotos.EgressProtocolShadowsocks:
+		return both, false
+	case kibotos.EgressProtocolWireGuard:
+		if e.WireGuard != nil {
+			for _, address := range e.WireGuard.Addresses {
+				if prefix, err := netip.ParsePrefix(address); err == nil && prefix.Addr().Is6() {
+					return both, false
+				}
+				if ip, err := netip.ParseAddr(address); err == nil && ip.Is6() {
+					return both, false
+				}
+			}
+		}
+		return v4, true
+	}
+	return v4, false
 }
 
 func splitDestinationCIDRs(raw string) []string {
