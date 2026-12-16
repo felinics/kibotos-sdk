@@ -241,6 +241,32 @@ class TestAsyncClient(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen[0], ("30", 45.0))
         self.assertEqual(seen[1], ("10", 25.0))
 
+    async def test_async_set_network_always_sends_a_stable_idempotency_key(self) -> None:
+        keys: list[str | None] = []
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            keys.append(request.headers.get("Idempotency-Key"))
+            if len(keys) == 1:
+                return httpx.Response(
+                    503, json=make_error(status=503, code="unavailable", retryable=True)
+                )
+            return httpx.Response(200, json=make_workspace())
+
+        with patch("kibotos._transport.asyncio.sleep", new_callable=AsyncMock):
+            async with AsyncKibotos(
+                "kb_test", max_retries=3, transport=httpx.MockTransport(handler)
+            ) as client:
+                await client.workspaces.set_network("wks_01", mode="deny_all", expected_revision=3)
+                await client.workspaces.set_network("wks_01", mode="deny_all")
+                await client.workspaces.set_network(
+                    "wks_01", mode="deny_all", idempotency_key="mine"
+                )
+        assert keys[0]
+        self.assertEqual(keys[1], keys[0])
+        assert keys[2]
+        self.assertNotEqual(keys[2], keys[0])
+        self.assertEqual(keys[3], "mine")
+
     async def test_async_network_revision_round_trip(self) -> None:
         bodies: list[dict[str, object]] = []
 

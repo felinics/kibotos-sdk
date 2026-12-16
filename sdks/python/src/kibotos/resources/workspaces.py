@@ -451,6 +451,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         resolvers: Sequence[NetworkResolverRule | Mapping[str, Any]] | None = None,
         drain_seconds: int | None = None,
         expected_revision: int | None = None,
+        idempotency_key: str | None = None,
     ) -> Workspace:
         """Replace a workspace's outbound network policy.
 
@@ -468,6 +469,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         )
         data = self._transport.request(
             "PUT", f"{_workspace_path(workspace_id)}/network", json_body=body,
+            idempotency_key=idempotency_key, use_idempotency=True,
         )
         return Workspace.model_validate(data)
 
@@ -902,6 +904,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         resolvers: Sequence[NetworkResolverRule | Mapping[str, Any]] | None = None,
         drain_seconds: int | None = None,
         expected_revision: int | None = None,
+        idempotency_key: str | None = None,
     ) -> Workspace:
         """Replace a workspace's outbound network policy.
 
@@ -919,6 +922,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         )
         data = await self._transport.request(
             "PUT", f"{_workspace_path(workspace_id)}/network", json_body=body,
+            idempotency_key=idempotency_key, use_idempotency=True,
         )
         return Workspace.model_validate(data)
 
