@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/fatih/color"
 	"golang.org/x/term"
@@ -15,6 +16,11 @@ import (
 
 // ErrCancelled indicates the user aborted an interactive prompt (e.g. EOF / Esc / Ctrl-C).
 var ErrCancelled = errors.New("operation cancelled")
+
+// ErrHiddenInputUnavailable means a secret prompt could not turn terminal echo
+// off, so nothing was read. Callers should ask for the secret through a flag or
+// environment variable instead.
+var ErrHiddenInputUnavailable = errors.New("hidden input unavailable")
 
 // Option represents a single selectable item in an interactive list prompt.
 type Option struct {
@@ -31,6 +37,9 @@ type Prompter struct {
 	rawOut *os.File
 	out    io.Writer
 	color  bool
+
+	// makeRaw switches the terminal to raw mode; tests replace it.
+	makeRaw func(fd int) (*term.State, error)
 }
 
 // New creates a Prompter that reads from in and prints prompts to out (typically stderr).
@@ -39,6 +48,8 @@ func New(in io.Reader, out io.Writer, enableColor bool) *Prompter {
 		reader: bufio.NewReader(in),
 		out:    out,
 		color:  enableColor,
+
+		makeRaw: term.MakeRaw,
 	}
 	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
 		p.rawIn = f
@@ -572,5 +583,107 @@ func (p *Prompter) selectLine(title, fieldLabel string, options []Option, defaul
 			continue
 		}
 		_, _ = fmt.Fprintf(p.out, "%s\n", p.style(color.FgRed).Sprintf("  Invalid selection %q; enter 1-%d or a matching name.", raw, len(options)))
+	}
+}
+
+// Password asks for a secret without echoing it. On a terminal it reads raw
+// bytes (so Ctrl-C and Esc cancel instead of being swallowed by signal
+// handling) and collapses the answered line to "✓ label: (hidden)"; if raw mode
+// is unavailable it returns ErrHiddenInputUnavailable without reading. Elsewhere
+// it falls back to a plain line read. A failing validate prints its reason and
+// asks again. The secret is never written to the output.
+func (p *Prompter) Password(label string, validate func(string) error) (string, error) {
+	tty := p.rawIn != nil && p.rawOut != nil && p.reader.Buffered() == 0
+	for {
+		_, _ = fmt.Fprintf(p.out, "%s: ", p.style(color.Bold).Sprint(label))
+
+		var (
+			secret string
+			err    error
+		)
+		if tty {
+			secret, err = p.readSecretTTY()
+		} else {
+			secret, err = p.readLine()
+		}
+		if err != nil {
+			if tty {
+				if errors.Is(err, ErrHiddenInputUnavailable) {
+					_, _ = io.WriteString(p.out, "\n")
+				} else {
+					_, _ = io.WriteString(p.out, "\r\x1b[2K")
+				}
+			}
+			return "", err
+		}
+		if validate != nil {
+			if vErr := validate(secret); vErr != nil {
+				if tty {
+					_, _ = io.WriteString(p.out, "\r\x1b[2K")
+				}
+				_, _ = fmt.Fprintf(p.out, "%s\n", p.style(color.FgRed).Sprintf("  %v", vErr))
+				continue
+			}
+		}
+		if tty {
+			_, _ = io.WriteString(p.out, "\r\x1b[2K")
+			_, _ = fmt.Fprintf(p.out, "%s %s %s\n",
+				p.style(color.FgGreen, color.Bold).Sprint("✓"),
+				p.style(color.Bold).Sprint(label+":"),
+				p.style(color.Faint).Sprint("(hidden)"),
+			)
+		}
+		return secret, nil
+	}
+}
+
+// readSecretTTY reads one secret in raw mode and restores the terminal
+// before returning.
+func (p *Prompter) readSecretTTY() (string, error) {
+	inFd := int(p.rawIn.Fd())
+	oldState, err := p.makeRaw(inFd)
+	if err != nil {
+		// Never fall back to an echoing read: the secret would stay on screen.
+		return "", fmt.Errorf("%w: %v", ErrHiddenInputUnavailable, err)
+	}
+	defer func() { _ = term.Restore(inFd, oldState) }()
+	return readSecret(p.rawIn)
+}
+
+// readSecret consumes keystrokes from r one byte at a time until Enter.
+// Backspace removes one rune, Ctrl-U clears the buffer, and Ctrl-C, Esc, EOF
+// or Ctrl-D on an empty buffer cancel. Other control bytes are ignored.
+func readSecret(r io.Reader) (string, error) {
+	var buf []byte
+	one := make([]byte, 1)
+	for {
+		n, err := r.Read(one)
+		if n == 0 {
+			if err != nil {
+				return "", ErrCancelled
+			}
+			continue
+		}
+		switch b := one[0]; b {
+		case '\r', '\n':
+			return string(buf), nil
+		case 0x03, 0x1b:
+			return "", ErrCancelled
+		case 0x04:
+			if len(buf) == 0 {
+				return "", ErrCancelled
+			}
+		case 0x7f, 0x08:
+			if len(buf) > 0 {
+				_, size := utf8.DecodeLastRune(buf)
+				buf = buf[:len(buf)-size]
+			}
+		case 0x15:
+			buf = buf[:0]
+		default:
+			if b >= 0x20 && b != 0x7f {
+				buf = append(buf, b)
+			}
+		}
 	}
 }

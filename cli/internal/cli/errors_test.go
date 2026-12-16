@@ -382,7 +382,7 @@ func TestHintTable(t *testing.T) {
 		{"volume_not_found", api("volume_not_found", 404, false, nil), get, "No volume matches that ID or name. Run `kibo volume list` to see available volumes."},
 		{"exposure_not_found", api("exposure_not_found", 404, false, nil), get, "No exposure matches that ID or name. Run `kibo exposure list <workspace>` to see available exposures."},
 		{"template_not_found", api("template_not_found", 404, false, nil), get, "No template matches that ID or name. Run `kibo template list` to see available templates."},
-		{"revision_not_found", api("template_revision_not_found", 404, false, nil), get, "No template revision matches that ID or name. Run `kibo template revisions <template>` to see available template revisions."},
+		{"revision_not_found", api("template_revision_not_found", 404, false, nil), get, "No template revision matches that ID or name. Run `kibo template revision list <template>` to see available template revisions."},
 		{"pack_not_found", api("pack_not_found", 404, false, nil), get, "No pack matches that ID or name. Run `kibo pack list` to see available packs."},
 		{"egress_not_found", api("egress_not_found", 404, false, nil), get, "No egress policy matches that ID or name. Run `kibo egress list` to see available egress policies."},
 		{"resolver_not_found", api("resolver_not_found", 404, false, nil), get, "No resolver matches that ID or name. Run `kibo resolver list` to see available resolvers."},

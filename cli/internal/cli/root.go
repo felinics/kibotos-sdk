@@ -56,6 +56,7 @@ type App struct {
 	stdin                io.Reader
 	stdout               io.Writer
 	stderr               io.Writer
+	warnedOrgEnv         bool
 	store                *config.Store
 	envLookup            func(string) string
 	httpClient           *http.Client
@@ -134,9 +135,9 @@ func newRootCommand(app *App) *cobra.Command {
 	pf.BoolVar(&app.flagNoInput, "no-input", false, "Disable interactive prompts and fail fast on missing inputs (env: KIBO_NO_INPUT)")
 	pf.BoolVarP(&app.flagYes, "yes", "y", false, "Skip destructive confirmation prompts (never starts or restarts workspaces)")
 	pf.BoolVar(&app.flagNoColor, "no-color", false, "Disable colored output (env: NO_COLOR)")
-	pf.StringVar(&app.flagProfile, "profile", "", "Profile name to use")
-	pf.StringVar(&app.flagOrg, "org", "", "Override organization ID for this command (env: KIBO_ORG)")
-	pf.StringVar(&app.flagAPIKey, "api-key", "", "Override Kibotos API key for this command")
+	pf.StringVar(&app.flagProfile, "profile", "", "Profile name to use (env: KIBO_PROFILE)")
+	pf.StringVar(&app.flagOrg, "org", "", "Organization ID for user sessions (env: KIBO_ORG); API keys are fixed to one organization")
+	pf.StringVar(&app.flagAPIKey, "api-key", "", "Kibotos API key for this command (env: KIBOTOS_API_KEY); kibo login --api-key saves one to the profile")
 	pf.StringVar(&app.flagAPIURL, "api-url", "", "Override Kibotos API base URL")
 
 	root.AddCommand(
@@ -602,10 +603,87 @@ func (a *App) newClientFromResolved(res config.Resolved) (*kibotos.Client, error
 	return client, nil
 }
 
+// checkOrgOverride rejects an explicit --org together with an API key, and warns
+// once when KIBO_ORG is ignored for an API key. It decides from the resolved
+// configuration, so it never needs a request.
+//
+// When the environment organization is ignored, res falls back to the
+// organization the saved profile records for the key, or to none.
+func (a *App) checkOrgOverride(cfg *config.Config, res *config.Resolved) error {
+	if res.AuthType != "api_key" {
+		return nil
+	}
+	if strings.TrimSpace(a.flagOrg) != "" {
+		return usageErrorWithHint(
+			"Remove --org, or run `kibo login` to use a user session.",
+			"%s", "--org applies only to signed-in user sessions; API keys are fixed to one organization",
+		)
+	}
+	if res.OrgSource == "env" && !a.warnedOrgEnv {
+		a.warnedOrgEnv = true
+		a.printer().Warnf("KIBO_ORG is ignored for API keys; an API key is fixed to one organization.")
+	}
+	if res.OrgSource == "env" {
+		if known := knownAPIKeyOrg(cfg, *res); known != "" {
+			res.OrganizationID = known
+			res.OrganizationName = cfg.Profiles[res.ProfileName].OrganizationName
+			res.OrgSource = "profile"
+		} else {
+			res.OrganizationID, res.OrganizationName, res.OrgSource = "", "", ""
+		}
+	}
+	return nil
+}
+
 func (a *App) requireClient() (*kibotos.Client, config.Resolved, error) {
-	_, res, err := a.loadAndResolve("")
+	return a.requireClientOrg(false)
+}
+
+// requireClientForConsoleLink is requireClient for commands that build a Console
+// URL (desktop). An API key whose organization is unknown (env or flag key) may
+// name it with --org / KIBO_ORG for the link only. When the saved profile already
+// knows the organization, a matching --org is accepted, a different one is
+// rejected, and the link always uses the known organization.
+func (a *App) requireClientForConsoleLink() (*kibotos.Client, config.Resolved, error) {
+	return a.requireClientOrg(true)
+}
+
+// knownAPIKeyOrg returns the organization a saved profile records for the API key
+// in use, or "" when it is unknown.
+func knownAPIKeyOrg(cfg *config.Config, res config.Resolved) string {
+	if cfg == nil || res.AuthType != "api_key" {
+		return ""
+	}
+	if prof := cfg.Profiles[res.ProfileName]; prof != nil && strings.TrimSpace(prof.APIKey) != "" &&
+		strings.TrimSpace(prof.APIKey) == res.APIKey {
+		return strings.TrimSpace(prof.OrganizationID)
+	}
+	return ""
+}
+
+func (a *App) requireClientOrg(link bool) (*kibotos.Client, config.Resolved, error) {
+	cfg, res, err := a.loadAndResolve("")
 	if err != nil {
 		return nil, config.Resolved{}, err
+	}
+	switch {
+	case !link:
+		if err := a.checkOrgOverride(cfg, &res); err != nil {
+			return nil, res, err
+		}
+	case res.AuthType == "api_key":
+		if known := knownAPIKeyOrg(cfg, res); known != "" {
+			flag := strings.TrimSpace(a.flagOrg)
+			if flag != known {
+				// A different --org is rejected; with no flag only KIBO_ORG warns.
+				if err := a.checkOrgOverride(cfg, &res); err != nil {
+					return nil, res, err
+				}
+			}
+			res.OrganizationID = known
+			res.OrganizationName = cfg.Profiles[res.ProfileName].OrganizationName
+		}
+		// Unknown organization: --org / KIBO_ORG name the Console link only.
 	}
 	a.authSource = res.AuthSource
 	client, err := a.newClientFromResolved(res)

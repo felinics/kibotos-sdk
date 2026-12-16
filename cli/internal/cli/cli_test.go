@@ -274,8 +274,13 @@ func TestLoginAPIKeyAndProfilesAndLogout(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("logout exit = %d, stderr=%s", code, stderr)
 	}
-	if !strings.Contains(stdout, `"removed": true`) {
+	if !strings.Contains(stdout, `"removed": true`) || !strings.Contains(stdout, `"credentials_removed": true`) ||
+		!strings.Contains(stdout, `"session_revoked": null`) {
 		t.Fatalf("unexpected logout output: %s", stdout)
+	}
+	// Logout keeps the profile (and its URL) but drops the API key.
+	if prof := loadConfig(t, h).Profiles["prod"]; prof == nil || prof.APIKey != "" || prof.APIURL == "" {
+		t.Fatalf("logout must keep the profile and clear credentials: %+v", prof)
 	}
 
 	// Whoami now fails with exit 3.
@@ -669,10 +674,10 @@ func TestVolumeExposureTemplateZoneAndVersionCommands(t *testing.T) {
 	if code, out, errOut := h.run("template", "get", "python-3.12"); code != ExitOK || !strings.Contains(out, "Python 3.12") {
 		t.Fatalf("template get failed: code=%d out=%q err=%q", code, out, errOut)
 	}
-	if code, out, errOut := h.run("template", "revisions", "python-3.12"); code != ExitOK || !strings.Contains(out, "r42") {
-		t.Fatalf("template revisions failed: code=%d out=%q err=%q", code, out, errOut)
+	if code, out, errOut := h.run("template", "revision", "list", "python-3.12"); code != ExitOK || !strings.Contains(out, "r42") {
+		t.Fatalf("template revision list failed: code=%d out=%q err=%q", code, out, errOut)
 	}
-	if code, out, errOut := h.run("template", "revision", "python-3.12", "r42"); code != ExitOK || !strings.Contains(out, "2048 MiB") {
+	if code, out, errOut := h.run("template", "revision", "get", "python-3.12", "r42"); code != ExitOK || !strings.Contains(out, "2048 MiB") {
 		t.Fatalf("template revision failed: code=%d out=%q err=%q", code, out, errOut)
 	}
 

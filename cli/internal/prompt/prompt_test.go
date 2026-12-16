@@ -1,11 +1,16 @@
 package prompt
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 	"testing"
+
+	"golang.org/x/term"
 )
 
 func TestPrompterSelectInputAndConfirm(t *testing.T) {
@@ -130,4 +135,109 @@ func TestArrowKeySelectNavigationAndCancel(t *testing.T) {
 	if !strings.Contains(out.String(), "more") {
 		t.Fatalf("expected scroll overflow indicator, got %q", out.String())
 	}
+}
+
+func TestPasswordFallbackValidatesAndRetries(t *testing.T) {
+	t.Parallel()
+
+	in := strings.NewReader("short\nlong-enough-secret\n")
+	var out bytes.Buffer
+	p := New(in, &out, false)
+
+	validate := func(s string) error {
+		if len(s) < 8 {
+			return errors.New("must be at least 8 characters")
+		}
+		return nil
+	}
+	got, err := p.Password("API key", validate)
+	if err != nil || got != "long-enough-secret" {
+		t.Fatalf("Password = (%q, %v), want long-enough-secret", got, err)
+	}
+	if !strings.Contains(out.String(), "must be at least 8 characters") {
+		t.Fatalf("output missing validation reason: %q", out.String())
+	}
+	if strings.Count(out.String(), "API key: ") != 2 {
+		t.Fatalf("expected the prompt twice, got %q", out.String())
+	}
+	if strings.Contains(out.String(), "long-enough-secret") || strings.Contains(out.String(), "short") {
+		t.Fatalf("secret echoed: %q", out.String())
+	}
+
+	// EOF with no input cancels.
+	p = New(strings.NewReader(""), &bytes.Buffer{}, false)
+	if _, err := p.Password("API key", nil); !errors.Is(err, ErrCancelled) {
+		t.Fatalf("EOF err = %v, want ErrCancelled", err)
+	}
+}
+
+func TestPasswordKeyReader(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		input   string
+		want    string
+		wantErr error
+	}{
+		{"enter cr", "abc\r", "abc", nil},
+		{"enter lf", "abc\n", "abc", nil},
+		{"backspace 0x7f", "abd\x7fc\r", "abc", nil},
+		{"backspace 0x08", "abd\x08c\r", "abc", nil},
+		{"backspace on empty", "\x7fa\r", "a", nil},
+		{"backspace deletes whole rune", "pä中\x7f\x7fx\r", "px", nil},
+		{"multibyte kept", "密码\r", "密码", nil},
+		{"ctrl-u clears", "abc\x15xy\r", "xy", nil},
+		{"ctrl-c cancels", "ab\x03", "", ErrCancelled},
+		{"esc cancels", "ab\x1b", "", ErrCancelled},
+		{"ctrl-d empty cancels", "\x04", "", ErrCancelled},
+		{"ctrl-d non-empty ignored", "ab\x04c\r", "abc", nil},
+		{"other control ignored", "a\x01\x02b\r", "ab", nil},
+		{"eof cancels", "abc", "", ErrCancelled},
+		{"empty submit", "\r", "", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := readSecret(strings.NewReader(tc.input))
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			if got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPasswordFailsClosedWhenRawModeUnavailable(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "tty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var out bytes.Buffer
+	p := New(strings.NewReader(""), &out, false)
+	p.rawIn, p.rawOut = f, f
+	p.makeRaw = func(int) (*term.State, error) { return nil, errors.New("boom") }
+	// Anything readable here would be echoed; the prompt must not read it.
+	p.reader = bufio.NewReader(&failReader{t})
+
+	secret, err := p.Password("Key", nil)
+	if !errors.Is(err, ErrHiddenInputUnavailable) {
+		t.Fatalf("err = %v, want ErrHiddenInputUnavailable", err)
+	}
+	if secret != "" {
+		t.Fatalf("secret = %q", secret)
+	}
+	if strings.Contains(out.String(), "(hidden)") || strings.Contains(out.String(), "✓") {
+		t.Fatalf("output claims hidden input: %q", out.String())
+	}
+}
+
+type failReader struct{ t *testing.T }
+
+func (r *failReader) Read([]byte) (int, error) {
+	r.t.Fatal("Password read input although echo could not be disabled")
+	return 0, io.EOF
 }

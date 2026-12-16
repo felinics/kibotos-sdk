@@ -509,6 +509,9 @@ func TestUserSessionDeviceLoginOrgSwitchAndLogout(t *testing.T) {
 	if loginOut.AuthType != "user_session" || loginOut.SessionID != "ses_01abc" || loginOut.TokenMasked != "kbs_...3210" {
 		t.Fatalf("unexpected login result: %+v", loginOut)
 	}
+	if !strings.Contains(stderr, verificationLines) {
+		t.Fatalf("login stderr missing verification lines: %q", stderr)
+	}
 
 	// 2. Whoami sends Bearer kbs_... + X-Kibotos-Organization: org_alpha.
 	code, stdout, stderr = h.run("whoami", "--json")
@@ -538,7 +541,8 @@ func TestUserSessionDeviceLoginOrgSwitchAndLogout(t *testing.T) {
 
 	// 5. Logout revokes server-side session too.
 	code, stdout, stderr = h.run("logout", "--json")
-	if code != ExitOK || logoutCalls.Load() != 1 || !strings.Contains(stdout, `"session_revoked": true`) {
+	if code != ExitOK || logoutCalls.Load() != 1 || !strings.Contains(stdout, `"session_revoked": true`) ||
+		!strings.Contains(stdout, `"credentials_removed": true`) {
 		t.Fatalf("logout failed: code=%d calls=%d stdout=%s stderr=%s", code, logoutCalls.Load(), stdout, stderr)
 	}
 }

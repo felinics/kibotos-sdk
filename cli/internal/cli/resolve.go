@@ -427,12 +427,22 @@ func (a *App) workspaceLabel(ctx context.Context, client *kibotos.Client, wsID, 
 	return resourceLabel(wsID, name)
 }
 
+// warnUnavailableZones tells a picker's user that zones which did not respond
+// are missing from the list. noun is the plural resource name.
+func (a *App) warnUnavailableZones(noun string, zones []string) {
+	if len(zones) == 0 {
+		return
+	}
+	a.printer().Warnf("Some zones did not respond, so their %s are not listed: %s", noun, strings.Join(zones, ", "))
+}
+
 // resolveTemplate interactively picks a template when omitted in TTY mode.
 func (a *App) resolveTemplate(ctx context.Context, client *kibotos.Client, zoneFilter string) (*kibotos.Template, error) {
 	page, err := collectAllTemplates(ctx, client, &kibotos.TemplateListParams{Zone: zoneFilter})
 	if err != nil {
 		return nil, err
 	}
+	a.warnUnavailableZones("templates", page.UnavailableZones)
 	if len(page.Data) == 0 {
 		return nil, &CLIError{
 			ExitCode: ExitError,
@@ -466,7 +476,10 @@ func (a *App) resolveTemplate(ctx context.Context, client *kibotos.Client, zoneF
 }
 
 // resolveProfileName picks a saved profile interactively when name is omitted in TTY mode.
-func (a *App) resolveProfileName(cfg *config.Config, ref, promptTitle string) (string, error) {
+// With a single saved profile it returns that profile without asking. preferActive
+// preselects the active profile; otherwise the first non-active profile is preselected
+// (for destructive pickers).
+func (a *App) resolveProfileName(cfg *config.Config, ref, promptTitle string, preferActive bool) (string, error) {
 	ref = strings.TrimSpace(ref)
 	if ref != "" {
 		return ref, nil
@@ -486,21 +499,32 @@ func (a *App) resolveProfileName(cfg *config.Config, ref, promptTitle string) (s
 			Hint:     "Run `kibo login` to sign in.",
 		}
 	}
+	if len(names) == 1 {
+		return names[0], nil
+	}
 	active := cfg.ActiveProfileName()
 	opts := make([]prompt.Option, 0, len(names))
 	defaultIdx := 0
+	firstOther := -1
 	for i, name := range names {
 		prof := cfg.Profiles[name]
 		desc := formatOrg(prof.OrganizationName, prof.OrganizationID)
 		if name == active {
 			desc += " (active)"
-			defaultIdx = i
+			if preferActive {
+				defaultIdx = i
+			}
+		} else if firstOther < 0 {
+			firstOther = i
 		}
 		opts = append(opts, prompt.Option{
 			Value:       name,
 			Label:       name,
 			Description: desc,
 		})
+	}
+	if !preferActive && firstOther >= 0 {
+		defaultIdx = firstOther
 	}
 	if promptTitle == "" {
 		promptTitle = "Select a profile:"
@@ -645,6 +669,7 @@ func (a *App) resolvePack(ctx context.Context, client *kibotos.Client, ref, zone
 	if err != nil {
 		return "", nil, err
 	}
+	a.warnUnavailableZones("Packs", page.UnavailableZones)
 	if len(page.Data) == 0 {
 		return "", nil, &CLIError{ExitCode: ExitError, Code: "no_matching_pack", Message: "no Packs found"}
 	}
@@ -713,6 +738,7 @@ func resolveNetworkResource[T any](a *App, ref, zone, kind, plural, prefix, titl
 	}
 	items := page.Data
 	if ref == "" {
+		a.warnUnavailableZones(plural, page.UnavailableZones)
 		if len(items) == 0 {
 			err := &CLIError{ExitCode: ExitError, Code: "no_matching_" + kind, Message: "no " + plural + " found"}
 			if zone != "" {

@@ -66,6 +66,12 @@ func (a *App) newLoginCmd() *cobra.Command {
 				if key == "" {
 					return usageError("--api-key cannot be empty")
 				}
+				if strings.TrimSpace(a.flagOrg) != "" {
+					return usageErrorWithHint(
+						"Remove --org; an API key is fixed to one organization.",
+						"%s", "--org applies only to signed-in user sessions; API keys are fixed to one organization",
+					)
+				}
 				normalizedAPIURL, err := kibotos.NormalizeBaseURL(res.APIURL)
 				if err != nil {
 					return usageError("%v", err)
@@ -118,6 +124,9 @@ func (a *App) newLoginCmd() *cobra.Command {
 				if p.IsJSON() {
 					return p.JSON(result)
 				}
+				if p.IsQuiet() {
+					return p.ID(result.Profile)
+				}
 				return p.Details([]output.KV{
 					{Key: "Status", Value: "Authenticated"},
 					{Key: "Profile", Value: result.Profile},
@@ -154,9 +163,10 @@ func (a *App) newLoginCmd() *cobra.Command {
 				return err
 			}
 
-			p.Statusf("To sign in to Kibotos, open this URL in your browser:")
-			p.Statusf("  %s", p.LinkErr(start.VerificationURLComplete))
-			p.Statusf("Verification code: %s", start.UserCode)
+			// The verification lines are required to complete sign-in, so they are
+			// written in every mode, including -q and --json.
+			_, _ = fmt.Fprintf(a.stderr, "To sign in to Kibotos, open this URL in your browser:\n  %s\nVerification code: %s\n",
+				p.LinkErr(start.VerificationURLComplete), start.UserCode)
 
 			if !noBrowser && start.VerificationURLComplete != "" {
 				if err := a.openBrowser(start.VerificationURLComplete); err != nil {
@@ -185,28 +195,56 @@ func (a *App) newLoginCmd() *cobra.Command {
 			selectedOrgID := tok.OrganizationID
 			selectedOrgName := tok.OrganizationName
 
-			// If user belongs to multiple organizations and we are interactive, let them choose default org.
-			if authType == "user_session" && len(tok.Organizations) > 1 && a.isInteractive() {
-				opts := make([]prompt.Option, 0, len(tok.Organizations))
-				defaultIdx := 0
-				for i, o := range tok.Organizations {
-					if o.ID == selectedOrgID {
-						defaultIdx = i
+			if authType == "user_session" && len(tok.Organizations) > 0 {
+				// A suspended server default is never saved: use the first eligible organization.
+				for _, o := range tok.Organizations {
+					if o.ID == selectedOrgID && strings.EqualFold(strings.TrimSpace(o.Status), "suspended") {
+						if eligible := eligibleOrganizations(tok.Organizations); len(eligible) > 0 {
+							selectedOrgID, selectedOrgName = eligible[0].ID, eligible[0].DisplayName
+						}
+						break
 					}
-					opts = append(opts, prompt.Option{
-						Value:       o.ID,
-						Label:       fmt.Sprintf("%s (%s)", o.DisplayName, o.ID),
-						Description: fmt.Sprintf("%s · %s · %s", o.Region, o.Role, o.Status),
-					})
 				}
-				if pick, pickErr := a.prompter().Select("Select default organization:", "Organization", opts, defaultIdx); pickErr == nil {
-					selectedOrgID = pick.Value
-					for _, o := range tok.Organizations {
-						if o.ID == pick.Value {
-							selectedOrgName = o.DisplayName
+				preferredID := selectedOrgID
+				if old := cfg.Profiles[profileName]; old != nil && old.OrganizationID != "" {
+					for _, o := range eligibleOrganizations(tok.Organizations) {
+						if o.ID == old.OrganizationID {
+							preferredID = old.OrganizationID
 							break
 						}
 					}
+				}
+				fallback := formatOrg(selectedOrgName, selectedOrgID)
+				if ref := strings.TrimSpace(a.flagOrg); ref != "" {
+					if org, ok := selectLoginOrganization(tok.Organizations, ref, preferredID); ok {
+						selectedOrgID, selectedOrgName = org.ID, org.DisplayName
+					} else if m, cands := matchOrganizations(eligibleOrganizations(tok.Organizations), ref); m == nil && len(cands) > 1 {
+						p.Warnf("Organization name %q matches several organizations; using %s. Pass the organization ID, or switch with `kibo org use`.", ref, fallback)
+					} else {
+						p.Warnf("Organization %q is not available to this account; using %s. Switch with `kibo org use`.", ref, fallback)
+					}
+				} else if eligible := eligibleOrganizations(tok.Organizations); len(eligible) > 1 && a.isInteractive() {
+					opts := make([]prompt.Option, 0, len(eligible))
+					defaultIdx := 0
+					for i, o := range eligible {
+						if o.ID == preferredID {
+							defaultIdx = i
+						}
+						opts = append(opts, orgOption(o, ""))
+					}
+					pick, pickErr := a.prompter().Select("Select default organization:", "Organization", opts, defaultIdx)
+					if pickErr != nil {
+						p.Warnf("Organization selection cancelled; using %s. Switch with `kibo org use`.", fallback)
+					} else {
+						for _, o := range eligible {
+							if o.ID == pick.Value {
+								selectedOrgID, selectedOrgName = o.ID, o.DisplayName
+								break
+							}
+						}
+					}
+				} else if org, ok := selectLoginOrganization(tok.Organizations, "", preferredID); ok {
+					selectedOrgID, selectedOrgName = org.ID, org.DisplayName
 				}
 			}
 
@@ -257,6 +295,9 @@ func (a *App) newLoginCmd() *cobra.Command {
 			if p.IsJSON() {
 				return p.JSON(result)
 			}
+			if p.IsQuiet() {
+				return p.ID(result.Profile)
+			}
 			items := []output.KV{
 				{Key: "Status", Value: "Authenticated"},
 				{Key: "Profile", Value: result.Profile},
@@ -292,16 +333,21 @@ func (a *App) newLoginCmd() *cobra.Command {
 }
 
 type logoutResult struct {
-	Profile       string `json:"profile"`
-	Removed       bool   `json:"removed"`
-	SessionRevoke bool   `json:"session_revoked,omitempty"`
+	Profile            string `json:"profile"`
+	Removed            bool   `json:"removed"`
+	CredentialsRemoved bool   `json:"credentials_removed"`
+	// SessionRevoked is null when no server-side revoke was attempted.
+	SessionRevoked *bool  `json:"session_revoked"`
+	RevokeError    string `json:"revoke_error,omitempty"`
 }
 
 func (a *App) newLogoutCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout",
 		Short: "Sign out and remove saved credentials for a profile",
-		Args:  cobra.NoArgs,
+		Long: "Revoke the saved user session on the server and remove the saved credentials from a profile.\n" +
+			"The profile itself, its URLs and its organization are kept, and the active profile does not change.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p := a.printer()
 			cfg, res, err := a.loadAndResolve("")
@@ -311,38 +357,62 @@ func (a *App) newLogoutCmd() *cobra.Command {
 
 			profileName := res.ProfileName
 			prof, existed := cfg.Profiles[profileName]
-			sessionRevoked := false
+			if prof == nil {
+				existed = false
+			}
+			hadSession := existed && strings.TrimSpace(prof.AccessToken) != ""
+			hadAPIKey := existed && strings.TrimSpace(prof.APIKey) != ""
+			credentialsRemoved := hadSession || hadAPIKey
+
+			var sessionRevoked *bool
+			revokeErr := ""
+			if hadSession {
+				ok := false
+				devClient, cErr := auth.NewDeviceClient(res.ConsoleURL, a.httpClient, a.userAgent())
+				if cErr == nil {
+					cErr = devClient.LogoutSession(cmd.Context(), prof.AccessToken)
+				}
+				if cErr == nil {
+					ok = true
+				} else {
+					revokeErr = cErr.Error()
+				}
+				sessionRevoked = &ok
+			}
 			if existed {
-				if prof != nil && strings.TrimSpace(prof.AccessToken) != "" {
-					if devClient, cErr := auth.NewDeviceClient(res.ConsoleURL, a.httpClient, a.userAgent()); cErr == nil {
-						if lErr := devClient.LogoutSession(cmd.Context(), prof.AccessToken); lErr == nil {
-							sessionRevoked = true
-						}
-					}
-				}
-				delete(cfg.Profiles, profileName)
-				if cfg.CurrentProfile == profileName {
-					names := cfg.SortedProfileNames()
-					if len(names) > 0 {
-						cfg.CurrentProfile = names[0]
-					} else {
-						cfg.CurrentProfile = ""
-					}
-				}
+				prof.AccessToken = ""
+				prof.SessionID = ""
+				prof.APIKey = ""
+				prof.KeyID = ""
+				prof.UserID = ""
+				prof.UserName = ""
+				prof.UserEmail = ""
 				if err := a.store.Save(cfg); err != nil {
 					return err
 				}
 			}
 
+			if revokeErr != "" {
+				p.Warnf("Kibotos could not revoke the session on the server: %s. Local credentials were removed; revoke the session in Account → Sessions if it is still listed.", revokeErr)
+			}
+			if hadAPIKey && !hadSession {
+				p.Statusf("The API key itself remains valid; revoke it in the Kibotos Console if you no longer need it.")
+			}
+			if strings.HasPrefix(res.AuthSource, "env:") {
+				p.Warnf("%s is still set, so kibo keeps authenticating with it.", strings.TrimPrefix(res.AuthSource, "env:"))
+			}
+
 			result := logoutResult{
-				Profile:       profileName,
-				Removed:       existed,
-				SessionRevoke: sessionRevoked,
+				Profile:            profileName,
+				Removed:            existed,
+				CredentialsRemoved: credentialsRemoved,
+				SessionRevoked:     sessionRevoked,
+				RevokeError:        revokeErr,
 			}
 			if p.IsJSON() {
 				return p.JSON(result)
 			}
-			if existed {
+			if credentialsRemoved {
 				_, _ = fmt.Fprintf(p.Out, "Logged out of profile %q.\n", profileName)
 			} else {
 				_, _ = fmt.Fprintf(p.Out, "Profile %q has no saved credentials.\n", profileName)
@@ -353,22 +423,24 @@ func (a *App) newLogoutCmd() *cobra.Command {
 }
 
 type whoamiResult struct {
-	Authenticated    bool           `json:"authenticated"`
-	Profile          string         `json:"profile"`
-	AuthType         string         `json:"auth_type,omitempty"`
-	AuthSource       string         `json:"auth_source"`
-	APIURL           string         `json:"api_url"`
-	ConsoleURL       string         `json:"console_url,omitempty"`
-	OrganizationID   string         `json:"organization_id,omitempty"`
-	OrganizationName string         `json:"organization_name,omitempty"`
-	UserID           string         `json:"user_id,omitempty"`
-	UserEmail        string         `json:"user_email,omitempty"`
-	SessionID        string         `json:"session_id,omitempty"`
-	KeyID            string         `json:"key_id,omitempty"`
-	TokenMasked      string         `json:"token_masked,omitempty"`
-	APIKeyMasked     string         `json:"api_key_masked,omitempty"`
-	Offline          bool           `json:"offline"`
-	Zones            []kibotos.Zone `json:"zones,omitempty"`
+	Authenticated      bool           `json:"authenticated"`
+	Profile            string         `json:"profile"`
+	ProfileSource      string         `json:"profile_source,omitempty"`
+	AuthType           string         `json:"auth_type,omitempty"`
+	AuthSource         string         `json:"auth_source"`
+	APIURL             string         `json:"api_url"`
+	ConsoleURL         string         `json:"console_url,omitempty"`
+	OrganizationID     string         `json:"organization_id,omitempty"`
+	OrganizationName   string         `json:"organization_name,omitempty"`
+	OrganizationSource string         `json:"organization_source,omitempty"`
+	UserID             string         `json:"user_id,omitempty"`
+	UserEmail          string         `json:"user_email,omitempty"`
+	SessionID          string         `json:"session_id,omitempty"`
+	KeyID              string         `json:"key_id,omitempty"`
+	TokenMasked        string         `json:"token_masked,omitempty"`
+	APIKeyMasked       string         `json:"api_key_masked,omitempty"`
+	Offline            bool           `json:"offline"`
+	Zones              []kibotos.Zone `json:"zones,omitempty"`
 }
 
 func (a *App) newWhoamiCmd() *cobra.Command {
@@ -382,8 +454,11 @@ func (a *App) newWhoamiCmd() *cobra.Command {
 			ctx := cmd.Context()
 			p := a.printer()
 
-			_, res, err := a.loadAndResolve("")
+			cfg, res, err := a.loadAndResolve("")
 			if err != nil {
+				return err
+			}
+			if err := a.checkOrgOverride(cfg, &res); err != nil {
 				return err
 			}
 			cred := res.Credential()
@@ -401,21 +476,23 @@ func (a *App) newWhoamiCmd() *cobra.Command {
 
 			masked := config.MaskAPIKey(cred)
 			result := whoamiResult{
-				Authenticated:    true,
-				Profile:          res.ProfileName,
-				AuthType:         res.AuthType,
-				AuthSource:       res.AuthSource,
-				APIURL:           normalizedAPIURL,
-				ConsoleURL:       res.ConsoleURL,
-				OrganizationID:   res.OrganizationID,
-				OrganizationName: res.OrganizationName,
-				UserID:           res.UserID,
-				UserEmail:        res.UserEmail,
-				SessionID:        res.SessionID,
-				KeyID:            res.KeyID,
-				TokenMasked:      masked,
-				APIKeyMasked:     masked,
-				Offline:          offline,
+				Authenticated:      true,
+				Profile:            res.ProfileName,
+				ProfileSource:      res.ProfileSource,
+				AuthType:           res.AuthType,
+				AuthSource:         res.AuthSource,
+				APIURL:             normalizedAPIURL,
+				ConsoleURL:         res.ConsoleURL,
+				OrganizationID:     res.OrganizationID,
+				OrganizationName:   res.OrganizationName,
+				OrganizationSource: res.OrgSource,
+				UserID:             res.UserID,
+				UserEmail:          res.UserEmail,
+				SessionID:          res.SessionID,
+				KeyID:              res.KeyID,
+				TokenMasked:        masked,
+				APIKeyMasked:       masked,
+				Offline:            offline,
 			}
 
 			if !offline {
@@ -437,11 +514,23 @@ func (a *App) newWhoamiCmd() *cobra.Command {
 				return p.JSON(result)
 			}
 
+			if p.IsQuiet() {
+				return p.ID(result.Profile)
+			}
+
+			profileValue := result.Profile
+			if result.ProfileSource == "env" {
+				profileValue += " (from KIBO_PROFILE)"
+			}
+			orgValue := formatOrg(result.OrganizationName, result.OrganizationID)
+			if result.OrganizationSource == "env" {
+				orgValue += " (from KIBO_ORG)"
+			}
 			items := []output.KV{
-				{Key: "Profile", Value: result.Profile},
+				{Key: "Profile", Value: profileValue},
 				{Key: "Auth Type", Value: output.EmptyDash(result.AuthType)},
 				{Key: "Auth Source", Value: result.AuthSource},
-				{Key: "Organization", Value: formatOrg(result.OrganizationName, result.OrganizationID)},
+				{Key: "Organization", Value: orgValue},
 				{Key: "User", Value: output.EmptyDash(result.UserEmail)},
 			}
 			if result.SessionID != "" {
@@ -490,8 +579,10 @@ type profileEntry struct {
 }
 
 type profileListResult struct {
-	CurrentProfile string         `json:"current_profile"`
-	Profiles       []profileEntry `json:"profiles"`
+	CurrentProfile         string         `json:"current_profile"`
+	EffectiveProfile       string         `json:"effective_profile"`
+	EffectiveProfileSource string         `json:"effective_profile_source"`
+	Profiles               []profileEntry `json:"profiles"`
 }
 
 func (a *App) newProfileCmd() *cobra.Command {
@@ -507,11 +598,11 @@ func (a *App) newProfileCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p := a.printer()
-			cfg, err := a.store.Load()
+			cfg, res, err := a.loadAndResolve("")
 			if err != nil {
 				return err
 			}
-			active := cfg.ActiveProfileName()
+			active := res.ProfileName
 			names := cfg.SortedProfileNames()
 			entries := make([]profileEntry, 0, len(names))
 			for _, name := range names {
@@ -540,8 +631,10 @@ func (a *App) newProfileCmd() *cobra.Command {
 
 			if p.IsJSON() {
 				return p.JSON(profileListResult{
-					CurrentProfile: cfg.CurrentProfile,
-					Profiles:       entries,
+					CurrentProfile:         cfg.CurrentProfile,
+					EffectiveProfile:       res.ProfileName,
+					EffectiveProfileSource: res.ProfileSource,
+					Profiles:               entries,
 				})
 			}
 			if p.IsQuiet() {
@@ -585,7 +678,7 @@ func (a *App) newProfileCmd() *cobra.Command {
 			if len(args) > 0 {
 				ref = args[0]
 			}
-			name, err := a.resolveProfileName(cfg, ref, "Select active profile:")
+			name, err := a.resolveProfileName(cfg, ref, "Select active profile:", true)
 			if err != nil {
 				return err
 			}
@@ -600,9 +693,20 @@ func (a *App) newProfileCmd() *cobra.Command {
 					Hint:     "Run `kibo profile list` to see available profiles, or `kibo login --profile " + name + "` to create it.",
 				}
 			}
-			cfg.CurrentProfile = name
-			if err := a.store.Save(cfg); err != nil {
-				return err
+			alreadyUsing := len(cfg.Profiles) == 1 && cfg.ActiveProfileName() == name
+			if !alreadyUsing {
+				cfg.CurrentProfile = name
+				if err := a.store.Save(cfg); err != nil {
+					return err
+				}
+			}
+			for _, key := range []string{"KIBO_PROFILE", "KIBOTOS_PROFILE"} {
+				if v := strings.TrimSpace(a.envLookup(key)); v != "" {
+					if v != name {
+						p.Warnf("%s=%s overrides the active profile in this shell.", key, v)
+					}
+					break
+				}
 			}
 			if p.IsJSON() {
 				return p.JSON(map[string]any{
@@ -611,6 +715,10 @@ func (a *App) newProfileCmd() *cobra.Command {
 			}
 			if p.IsQuiet() {
 				return p.ID(name)
+			}
+			if alreadyUsing {
+				_, _ = fmt.Fprintf(p.Out, "Already using profile %q.\n", name)
+				return nil
 			}
 			_, _ = fmt.Fprintf(p.Out, "Active profile set to %q.\n", name)
 			return nil
@@ -631,7 +739,7 @@ func (a *App) newProfileCmd() *cobra.Command {
 			if len(args) > 0 {
 				ref = args[0]
 			}
-			name, err := a.resolveProfileName(cfg, ref, "Select a profile to delete:")
+			name, err := a.resolveProfileName(cfg, ref, "Select a profile to delete:", false)
 			if err != nil {
 				return err
 			}
@@ -652,8 +760,9 @@ func (a *App) newProfileCmd() *cobra.Command {
 			if !ok {
 				return prompt.ErrCancelled
 			}
+			wasActive := cfg.ActiveProfileName() == name
 			delete(cfg.Profiles, name)
-			if cfg.CurrentProfile == name {
+			if wasActive {
 				names := cfg.SortedProfileNames()
 				if len(names) > 0 {
 					cfg.CurrentProfile = names[0]
@@ -663,6 +772,14 @@ func (a *App) newProfileCmd() *cobra.Command {
 			}
 			if err := a.store.Save(cfg); err != nil {
 				return err
+			}
+			// Announced in every mode: the active profile changed as a side effect.
+			if wasActive {
+				if cfg.CurrentProfile != "" {
+					_, _ = fmt.Fprintf(a.stderr, "Active profile is now %q.\n", cfg.CurrentProfile)
+				} else {
+					_, _ = fmt.Fprintln(a.stderr, "No profiles remain. Run `kibo login` to sign in.")
+				}
 			}
 			if p.IsJSON() {
 				return p.JSON(map[string]any{

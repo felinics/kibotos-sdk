@@ -20,15 +20,11 @@ func (a *App) newPackCmd() *cobra.Command {
 				return []string{p.ID, p.DisplayName, p.Version, p.Architecture, strings.Join(p.Zones, ", "), strings.Join(p.Architectures, ", "), output.FormatLabels(p.Tags)}
 			}),
 	)
-	var revision string
 	get := &cobra.Command{
 		Use:   "get [pack_id]",
-		Short: "Show a Pack or a specific revision",
+		Short: "Show a Pack",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateNonEmptyFlag(cmd, "revision", revision); err != nil {
-				return err
-			}
 			ref := firstArg(args)
 			if ref == "" && !a.isInteractive() {
 				return missingPackRef()
@@ -41,9 +37,6 @@ func (a *App) newPackCmd() *cobra.Command {
 			id, _, err := a.resolvePack(ctx, client, ref, "", "Select a Pack:", nil)
 			if err != nil {
 				return err
-			}
-			if revision != "" {
-				return a.getPackRevision(cmd, client, id, revision)
 			}
 			p, err := client.Packs.Get(ctx, id)
 			if err != nil {
@@ -58,19 +51,9 @@ func (a *App) newPackCmd() *cobra.Command {
 			})
 		},
 	}
-	get.Flags().StringVar(&revision, "revision", "", "Specific revision ID")
-	rev := &cobra.Command{Use: "revision <pack_id> <revision_id>", Args: cobra.ExactArgs(2), Short: "Show a Pack revision",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(args[0]) == "" || strings.TrimSpace(args[1]) == "" {
-				return usageError("pass a Pack ID and revision ID")
-			}
-			client, _, err := a.requireClient()
-			if err != nil {
-				return err
-			}
-			return a.getPackRevision(cmd, client, args[0], args[1])
-		}}
-	root.AddCommand(get, rev)
+	revision := &cobra.Command{Use: "revision", Short: "Inspect Pack revisions"}
+	revision.AddCommand(a.newPackRevisionGetCmd())
+	root.AddCommand(get, revision)
 	return root
 }
 
@@ -175,4 +158,45 @@ func (a *App) getPackRevision(cmd *cobra.Command, client *kibotos.Client, id, re
 		{Key: "Requirements", Value: strings.Join(r.GuestRequirements, ", ")},
 		{Key: "Zones", Value: strings.Join(r.Zones, ", ")}, {Key: "Published", Value: output.FormatTime(r.PublishedAt)},
 	})
+}
+
+func (a *App) newPackRevisionGetCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:     "get [pack] [revision]",
+		Short:   "Show a Pack revision",
+		Args:    cobra.MaximumNArgs(2),
+		Example: "  kibo pack revision get\n  kibo pack revision get pack_123 r2 --json",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ref, revision := strings.TrimSpace(firstArg(args)), ""
+			if len(args) > 1 {
+				revision = strings.TrimSpace(args[1])
+			}
+			if (ref == "" || revision == "") && !a.isInteractive() {
+				return usageErrorWithHint("Pass a Pack ID and revision ID, for example `kibo pack revision get pack_123 r2`.", "Pack ID and revision ID are required")
+			}
+			client, _, err := a.requireClient()
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			if ref != "" && revision != "" {
+				return a.getPackRevision(cmd, client, ref, revision)
+			}
+			id, pack, err := a.resolvePack(ctx, client, ref, "", "Select a Pack:", nil)
+			if err != nil {
+				return err
+			}
+			if pack == nil {
+				if pack, err = client.Packs.Get(ctx, id); err != nil {
+					return err
+				}
+			}
+			if revision == "" {
+				if revision, err = a.prompter().Input("Revision", pack.DefaultRevision, validateNonEmpty); err != nil {
+					return err
+				}
+			}
+			return a.getPackRevision(cmd, client, id, revision)
+		},
+	}
 }

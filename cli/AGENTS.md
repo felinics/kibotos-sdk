@@ -21,7 +21,7 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
   target, and an essential port, address, protocol, command, path, or mount.
   A short optional name is appropriate in an existing guided creation flow.
 - Some operations need multiple essential values. File move and upload can ask for
-  two paths. Resolver creation may ask for protocol, upstream, and optional name.
+  two paths. Resolver creation asks for one upstream (an IP, host:port, or https:// URL; the protocol is inferred) and an optional name.
   Guided resize asks for three current resource values after choosing the workspace.
   Resource flags and prompts accept units such as `4Gi` and `512Mi`, and a bare
   integer means MiB; the volume size flag keeps GiB.
@@ -31,7 +31,7 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
   file `--mode`, `--range`, `--family`, `--listen`, `--revision`, `--start`,
   `--end`, and resource overrides during workspace creation.
 - Use only `internal/prompt` for questions. `Select` handles arrow keys,
-  `Input` handles a short validated line, and `Confirm` handles an explicit
+  `Input` handles a short validated line, `Password` reads a masked secret, and `Confirm` handles an explicit
   yes or no. Prompts go to stderr. Terminal selectors collapse to
   `✓ Label: value` and restore terminal state before returning.
 - Reuse the same validation for prompted and explicit input where applicable.

@@ -91,14 +91,14 @@ kibo ws delete devbox
 | `kibo exposure` | `exp`, `exposures` | `list`, `get`, `create`, `revoke` |
 | `kibo zone` | `zones` | `list` |
 | `kibo registry` | — | `credential` (aliases `credentials`, `cred`) |
-| `kibo template` | `tpl`, `templates` | `list`, `get`, `revisions`, `revision`, `register`, `delete`, `revision register/delete`, `tag set/delete` |
+| `kibo template` | `tpl`, `templates` | `list`, `get`, `register`, `delete`, `revision get/list/register/delete`, `tag set/delete` |
 | `kibo exec` | — | Run a command, stream output, or open a login shell with `-it` |
 | `kibo shell` | — | Open a login shell, with `--start` for a stopped workspace |
 | `kibo cp` | — | Copy a local file to or from a workspace |
 | `kibo open` | — | Reuse or create a temporary HTTPS exposure, then open or print its URL |
 | `kibo files` | — | `ls`, `stat`, `get`, `put`, `mkdir`, `mv`, `rm` |
 | `kibo tunnel` | — | Forward a local TCP listener to a guest port or Unix socket |
-| `kibo pack` | `packs` | `list`, `get`, `revision` |
+| `kibo pack` | `packs` | `list`, `get`, `revision get` |
 | `kibo egress` | `egresses` | `list`, `get`, `create`, `update`, `delete` |
 | `kibo resolver` | `resolvers` | `list`, `get`, `create`, `update`, `delete` |
 | `kibo version` | `kibo --version`, `kibo -v` | Print CLI version, Go SDK version, Go runtime, and platform. Use `-q` for just the CLI version |
@@ -117,9 +117,9 @@ Available on every `kibo` command:
 | `--no-input` | `false` | Disable interactive prompts and fail fast on missing inputs (env: `KIBO_NO_INPUT` / `KIBOTOS_NO_INPUT`). |
 | `-y`, `--yes` | `false` | Skip the confirmation for destructive actions (delete, revoke, clear, force-stop). It never starts or restarts a workspace. |
 | `--no-color` | `false` | Disable colored output (also respects `NO_COLOR`). |
-| `--profile <name>` | active profile | Named profile from `config.json` to use for this command. |
-| `--org <id>` | active profile org | Override the target organization ID (`X-Kibotos-Organization`, env: `KIBO_ORG` / `KIBOTOS_ORG`). |
-| `--api-key <key>` | — | Override the Kibotos API key (`kb_...`) for this invocation. |
+| `--profile <name>` | active profile | Profile name to use (env: `KIBO_PROFILE`). |
+| `--org <id>` | active profile org | Organization ID for user sessions (`X-Kibotos-Organization`, env: `KIBO_ORG`); API keys are fixed to one organization, so an explicit `--org` with an API key exits `2`. |
+| `--api-key <key>` | — | Kibotos API key for this command; `kibo login --api-key` saves it to the profile (env: `KIBOTOS_API_KEY`). |
 | `--api-url <url>` | `https://api.kibo.to/v1` | Override the Kibotos v1 API base URL. |
 
 `kibo --version` and `kibo -v` print the same details as `kibo version`: CLI version, Go SDK version, Go runtime, platform, and the build commit and date when available. `kibo version --json` returns them as an object, and `kibo version -q` prints only the CLI version.

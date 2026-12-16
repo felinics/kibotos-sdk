@@ -177,6 +177,7 @@ type Overrides struct {
 // flag > environment > profile > default precedence.
 type Resolved struct {
 	ProfileName      string
+	ProfileSource    string // "flag", "env", "config", or "default"
 	ProfileExists    bool
 	AuthType         string // "user_session", "api_key", or "none"
 	AccessToken      string // kbs_... user session token when AuthType == "user_session"
@@ -187,6 +188,7 @@ type Resolved struct {
 	ConsoleURL       string
 	OrganizationID   string
 	OrganizationName string
+	OrgSource        string // "flag", "env", "profile", or "" when no organization is set
 	UserID           string
 	UserName         string
 	UserEmail        string
@@ -208,13 +210,17 @@ func (s *Store) Resolve(cfg *Config, overrides Overrides) Resolved {
 		cfg = &Config{Profiles: make(map[string]*Profile)}
 	}
 
-	profileName := firstNonEmpty(
-		overrides.Profile,
-		s.envLookup("KIBO_PROFILE"),
-		s.envLookup("KIBOTOS_PROFILE"),
-		cfg.CurrentProfile,
-		DefaultProfileName,
-	)
+	var profileName, profileSource string
+	switch {
+	case firstNonEmpty(overrides.Profile) != "":
+		profileName, profileSource = firstNonEmpty(overrides.Profile), "flag"
+	case firstNonEmpty(s.envLookup("KIBO_PROFILE"), s.envLookup("KIBOTOS_PROFILE")) != "":
+		profileName, profileSource = firstNonEmpty(s.envLookup("KIBO_PROFILE"), s.envLookup("KIBOTOS_PROFILE")), "env"
+	case firstNonEmpty(cfg.CurrentProfile) != "":
+		profileName, profileSource = firstNonEmpty(cfg.CurrentProfile), "config"
+	default:
+		profileName, profileSource = DefaultProfileName, "default"
+	}
 
 	var prof *Profile
 	if cfg.Profiles != nil {
@@ -223,6 +229,7 @@ func (s *Store) Resolve(cfg *Config, overrides Overrides) Resolved {
 
 	res := Resolved{
 		ProfileName:   profileName,
+		ProfileSource: profileSource,
 		ProfileExists: prof != nil,
 		AuthType:      "none",
 		AuthSource:    "none",
@@ -300,7 +307,15 @@ func (s *Store) Resolve(cfg *Config, overrides Overrides) Resolved {
 		res.SessionID = ""
 	}
 
+	if res.OrganizationID != "" {
+		res.OrgSource = "profile"
+	}
 	if orgOverride := firstNonEmpty(overrides.Org, s.envLookup("KIBO_ORG"), s.envLookup("KIBOTOS_ORG")); orgOverride != "" {
+		if firstNonEmpty(overrides.Org) != "" {
+			res.OrgSource = "flag"
+		} else {
+			res.OrgSource = "env"
+		}
 		if orgOverride != res.OrganizationID {
 			res.OrganizationID = orgOverride
 			res.OrganizationName = ""

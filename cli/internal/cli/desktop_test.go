@@ -399,8 +399,13 @@ func TestDesktopQuietURLConfiguration(t *testing.T) {
 			if tc.env != "" {
 				h.env[tc.env] = "https://env.example.test/"
 			}
+			savedOrg := "org_saved"
+			if tc.name == "organization override" {
+				// --org names the link only when the key's organization is unknown.
+				savedOrg = ""
+			}
 			if err := h.store.Save(&config.Config{CurrentProfile: "desktop", Profiles: map[string]*config.Profile{
-				"desktop": {APIKey: h.env["KIBOTOS_API_KEY"], ConsoleURL: "https://profile.example.test/", OrganizationID: "org_saved"},
+				"desktop": {APIKey: h.env["KIBOTOS_API_KEY"], ConsoleURL: "https://profile.example.test/", OrganizationID: savedOrg},
 			}}); err != nil {
 				t.Fatal(err)
 			}

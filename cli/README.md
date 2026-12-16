@@ -49,7 +49,7 @@ go run ./cmd/kibo --help
 kibo login
 ```
 
-`kibo` displays a one-time verification code and opens the Kibotos Console in your browser to sign in on this device. This issues a **user-level CLI session token (`kbs_...`)** managed in **Account → Sessions** (no organization API key is minted), and lets you switch organizations anytime with `kibo org list` / `kibo org use` or `--org <id>`. Use `--no-browser` in remote or SSH sessions.
+`kibo` displays a one-time verification code and opens the Kibotos Console in your browser to sign in on this device. This issues a **user-level CLI session token (`kbs_...`)** managed in **Account → Sessions** (no organization API key is minted), and lets you switch organizations anytime with `kibo org list` / `kibo org use` or `--org <id>`. Use `--no-browser` in remote or SSH sessions. With several active organizations, a terminal login asks which one to use; pass `--org <id-or-name>` to choose it up front. `--org` applies only to user sessions, and an API key is fixed to one organization.
 
 ### Non-Interactive / CI Login
 
@@ -129,19 +129,18 @@ kibo desktop wks_123 --no-input -q
 
 ## Registry and organization templates
 
-Run `kibo registry credential` to issue a short-lived push credential. Its JSON contains the registry, repository prefix, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image by repository path and manifest digest. [Registry login and template lifecycle](docs/templates-and-zones.mdx)
+Run `kibo registry credential` to issue a short-lived push credential. Its JSON contains the registry, repository prefix, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image as `repository@sha256:digest` (`--image`). [Registry login and template lifecycle](docs/templates-and-zones.mdx)
 
 ```bash
-credential=$(kibo registry credential --zone global-1 --lifetime-seconds 600 --no-input --json)
-TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools --description 'Build tools' \
-  --repository "$REPOSITORY" --digest "$DIGEST" --tag stable --no-input -q)
-REVISION=$(kibo template revision register "$TEMPLATE_ID" --repository "$REPOSITORY" \
-  --digest "$NEXT_DIGEST" --no-input -q)
-kibo template revision "$TEMPLATE_ID" "$REVISION" --no-input --json
+credential=$(kibo registry credential --zone global-1 --lifetime 10m --no-input --json)
+TEMPLATE_ID=$(kibo template register --zone global-1 \
+  --image "$REPOSITORY@$DIGEST" --tag stable --no-input -q)
+REVISION=$(kibo template revision register "$TEMPLATE_ID" --image "$REPOSITORY@$NEXT_DIGEST" --no-input -q)
+kibo template revision get "$TEMPLATE_ID" "$REVISION" --no-input --json
 kibo template tag set "$TEMPLATE_ID" candidate "$REVISION" --expect-absent --no-input --json
 ```
 
-Move an existing tag with `--expected-revision`. When retiring resources, use `kibo template tag delete` with the expected revision, `kibo template revision delete` for an unused revision, and `kibo template delete` for an empty template. Deletions prompt in a terminal and accept `--yes`. All template writes accept `--idempotency-key`.
+In a terminal, `template register` asks for the image (`repository@sha256:digest`) and then confirms the display name and description, which default to the repository name, so `--image ... --no-input` is enough. Tag set and tag delete pick the template, tag and revision and read the precondition for you; scripts pass `--expected-revision` or `--expect-absent`. Move an existing tag with `--expected-revision`. When retiring resources, use `kibo template tag delete` with the expected revision, `kibo template revision delete` for an unused revision, and `kibo template delete` for an empty template. Deletions prompt in a terminal and accept `--yes`; revision deletion skips revisions that a tag references. All template writes accept `--idempotency-key`.
 
 ## Guided commands
 
@@ -156,10 +155,10 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | `kibo open` | Pick an available workspace (a named one must be available too), then pick one of its active exposures or `Other port…`, or enter a port (default `8080`). Reuses an active exposure for the port and opens its HTTPS URL in your browser unless you pass `--no-open` |
 | `kibo tunnel` | Pick an available workspace and enter a guest TCP port. Enter accepts `8080`. Listens on `127.0.0.1:<port>`, or a free port with a notice when it is busy or cannot be bound |
 | `kibo desktop` | Pick a workspace and confirm a start or a restart if needed to activate the Desktop Pack |
-| `kibo template register` / `revision register` | Enter the missing image registration inputs. Revision registration can pick an organization template |
-| `kibo pack get` | Pick a Pack by ID |
-| `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address and optional name, or select WireGuard or Shadowsocks with protocol flags. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
-| `kibo resolver create` / `get` / `update` / `delete` | Create with a protocol, upstream, and optional name. For other actions, pick the resolver. Flagless updates prompt for a name and deletion asks for confirmation |
+| `kibo template register` / `revision register` | Pick the template (revision register), then enter the image; display name and description default from the repository |
+| `kibo pack get` | Pick a Pack by ID; if some zones do not respond, a warning on stderr names them |
+| `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address, a WireGuard `--wireguard-config` file, or an `ss://` URI; the protocol is inferred from the flags. Updates merge with the current configuration, so only secrets must be passed again. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
+| `kibo resolver create` / `get` / `update` / `delete` | Create with one upstream (an IP, host:port, or https:// URL; the protocol is inferred, or pass `--protocol tcp` or `tls`) and an optional name. For other actions, pick the resolver. Flagless updates prompt for a name and deletion asks for confirmation |
 | `kibo ws resize` | Pick a running, stopped, or failed workspace. Enter resource changes (units such as `4Gi`; a bare integer is MiB) or keep current values. An unchanged result prints a notice and applies nothing |
 | `kibo ws volume set` / `kibo ws volume attach` / `kibo ws volume detach` | Pick an eligible workspace. Clearing bindings asks for confirmation (default No). Attach offers same-zone available volumes and asks for a mount path when required |
 | `kibo ws pack add` / `remove` / `set` | Pick a workspace and a Pack, or edit the ordered list for `set` (the current list is the default, `none` clears it with a default-No confirmation) |
@@ -196,7 +195,7 @@ kibo tunnel wks_123 --unix-path /run/app.sock --listen 127.0.0.1:18081 --no-inpu
 
 ```bash
 kibo pack list --zone global-1 --no-input --json
-kibo pack get node-22 --revision r42 --no-input --json
+kibo pack revision get node-22 r42 --no-input --json
 kibo workspace create --template "$TEMPLATE_ID" --template-tag stable \
   --pack node-22:lts --pack python-3.12@r2 --no-input --json
 kibo workspace list --guest-condition unresponsive --no-input --json
@@ -224,13 +223,16 @@ kibo egress create --protocol wireguard --endpoint vpn.example.com:51820 \
   --tunnel-address 10.0.0.2 --udp-enabled --no-input --json
 kibo egress create --protocol shadowsocks --address proxy.example.com:443 \
   --method 2022-blake3-aes-256-gcm --password-env SS_PASSWORD --no-input --json
+kibo egress create --wireguard-config office.conf --no-input --json
+kibo egress create --shadowsocks-uri-env SS_URI --no-input --json
+kibo egress update egr_123 --password-env PROXY_PASSWORD --no-input --json
 kibo egress list --no-input --json
 kibo egress get egr_123 --no-input --json
 kibo egress update egr_123 --name proxy-east --no-input --json
-kibo resolver create --name dns --protocol udp --address 10.0.0.53:53 --no-input --json
+kibo resolver create --name dns --upstream 10.0.0.53:53 --no-input --json
 kibo resolver list --no-input --json
 kibo resolver get rsv_123 --no-input --json
-kibo resolver update rsv_123 --protocol https --url https://dns.example/dns-query --no-input --json
+kibo resolver update rsv_123 --upstream https://dns.example/dns-query --no-input --json
 kibo ws network wks_123 --mode public_internet \
   --egress egr_123=10.0.0.0/8 --resolver rsv_123=egr_123 --no-input --json
 kibo ws network allow wks_123 203.0.113.0/24 --no-input --json

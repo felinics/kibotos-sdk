@@ -3,12 +3,14 @@ package cli
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
 
 	"github.com/felinics/kibotos-sdk/cli/internal/output"
+	"github.com/felinics/kibotos-sdk/cli/internal/prompt"
 )
 
 func (a *App) newTemplateCmd() *cobra.Command {
@@ -18,14 +20,14 @@ func (a *App) newTemplateCmd() *cobra.Command {
 		Short:   "Manage Kibotos workspace templates and revisions",
 	}
 
-	revision := a.newTemplateRevisionCmd()
-	revision.AddCommand(a.newTemplateRegisterCmd(true), a.newTemplateDeleteCmd("revision"))
+	revision := &cobra.Command{Use: "revision", Short: "Manage workspace template revisions"}
+	revision.AddCommand(a.newTemplateRevisionGetCmd(), a.newTemplateRevisionListCmd(),
+		a.newTemplateRegisterCmd(true), a.newTemplateDeleteCmd("revision"))
 	tag := &cobra.Command{Use: "tag", Short: "Manage organization template tags"}
 	tag.AddCommand(a.newTemplateTagSetCmd(), a.newTemplateDeleteCmd("tag"))
 	cmd.AddCommand(
 		a.newTemplateListCmd(),
 		a.newTemplateGetCmd(),
-		a.newTemplateRevisionsCmd(),
 		revision, tag, a.newTemplateRegisterCmd(false), a.newTemplateDeleteCmd("template"),
 	)
 	return cmd
@@ -168,14 +170,14 @@ func (a *App) newTemplateGetCmd() *cobra.Command {
 	}
 }
 
-func (a *App) newTemplateRevisionsCmd() *cobra.Command {
+func (a *App) newTemplateRevisionListCmd() *cobra.Command {
 	var (
 		limit     int
 		pageToken string
 	)
 
 	cmd := &cobra.Command{
-		Use:   "revisions [id]",
+		Use:   "list [template]",
 		Short: "List revisions for a workspace template",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -183,6 +185,9 @@ func (a *App) newTemplateRevisionsCmd() *cobra.Command {
 				return err
 			}
 
+			if strings.TrimSpace(firstArg(args)) == "" && !a.isInteractive() {
+				return usageErrorWithHint("Pass a template ID, for example `kibo template revision list tpl_123`.", "template ID is required")
+			}
 			client, tplID, err := a.templateReadTarget(cmd, args)
 			if err != nil {
 				return err
@@ -243,17 +248,18 @@ func (a *App) newTemplateRevisionsCmd() *cobra.Command {
 	return cmd
 }
 
-func (a *App) newTemplateRevisionCmd() *cobra.Command {
+func (a *App) newTemplateRevisionGetCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "revision <id> <revision_id>",
-		Short: "Get details of a specific template revision",
-		Args:  cobra.ExactArgs(2),
+		Use:     "get [template] [revision]",
+		Short:   "Get details of a specific template revision",
+		Args:    cobra.MaximumNArgs(2),
+		Example: "  kibo template revision get\n  kibo template revision get tpl_123 r2 --json",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, _, err := a.requireClient()
+			client, tplID, revID, err := a.templateRevisionTarget(cmd, args)
 			if err != nil {
 				return err
 			}
-			rev, err := client.Templates.GetRevision(cmd.Context(), args[0], args[1])
+			rev, err := client.Templates.GetRevision(cmd.Context(), tplID, revID)
 			if err != nil {
 				return err
 			}
@@ -361,4 +367,120 @@ func (a *App) templateReadTarget(cmd *cobra.Command, args []string) (*kibotos.Cl
 		return nil, "", err
 	}
 	return client, tpl.ID, nil
+}
+
+// templateRevisionTarget resolves the template and revision for `template
+// revision get`. Missing parts are picked in a terminal; non-interactive calls
+// fail before authentication.
+func (a *App) templateRevisionTarget(cmd *cobra.Command, args []string) (*kibotos.Client, string, string, error) {
+	tplID, revID := strings.TrimSpace(firstArg(args)), ""
+	if len(args) > 1 {
+		revID = strings.TrimSpace(args[1])
+	}
+	if (tplID == "" || revID == "") && !a.isInteractive() {
+		return nil, "", "", usageErrorWithHint("Pass a template ID and revision ID, for example `kibo template revision get tpl_123 r2`.", "template ID and revision ID are required")
+	}
+	client, _, err := a.requireClient()
+	if err != nil {
+		return nil, "", "", err
+	}
+	if revID != "" && tplID != "" {
+		return client, tplID, revID, nil
+	}
+	ctx := cmd.Context()
+	var tpl *kibotos.Template
+	if tplID == "" {
+		tpl, err = a.resolveTemplate(ctx, client, "")
+	} else {
+		tpl, err = client.Templates.Get(ctx, tplID)
+	}
+	if err != nil {
+		return nil, "", "", err
+	}
+	if revID == "" {
+		revID, err = a.pickTemplateRevision(ctx, client, tpl, nil, "Select a revision of %s:")
+		if err != nil {
+			return nil, "", "", err
+		}
+	}
+	return client, tpl.ID, revID, nil
+}
+
+// pickTemplateRevision lists a template's revisions and asks which one to use.
+// The template's default revision is preselected. eligible, when set, hides
+// revisions from the picker; title is a format taking the template ID.
+func (a *App) pickTemplateRevision(ctx context.Context, client *kibotos.Client, tpl *kibotos.Template, eligible func(kibotos.TemplateRevision) bool, title string) (string, error) {
+	return a.pickTemplateRevisionFor(ctx, client, tpl, eligible, title, false)
+}
+
+// pickTemplateRevisionFor is pickTemplateRevision; avoidDefault preselects the
+// first non-default revision (index 0 when all are default) so Enter never
+// lands on the default, for destructive commands.
+func (a *App) pickTemplateRevisionFor(ctx context.Context, client *kibotos.Client, tpl *kibotos.Template, eligible func(kibotos.TemplateRevision) bool, title string, avoidDefault bool) (string, error) {
+	return a.pickTemplateRevisionWith(ctx, client, tpl, eligible, title, revisionPickOpts{avoidDefault: avoidDefault})
+}
+
+// revisionPickOpts tunes pickTemplateRevisionWith. preselect, when it names an
+// eligible revision, is highlighted ahead of the default. none replaces the
+// generic error when eligible hides every revision of a non-empty list.
+type revisionPickOpts struct {
+	avoidDefault bool
+	preselect    string
+	none         error
+}
+
+func (a *App) pickTemplateRevisionWith(ctx context.Context, client *kibotos.Client, tpl *kibotos.Template, eligible func(kibotos.TemplateRevision) bool, title string, o revisionPickOpts) (string, error) {
+	avoidDefault := o.avoidDefault
+	page, err := collectAllTemplateRevisions(ctx, client, tpl.ID)
+	if err != nil {
+		return "", err
+	}
+	revisions := page.Data
+	if eligible != nil {
+		revisions = slices.DeleteFunc(slices.Clone(revisions), func(r kibotos.TemplateRevision) bool { return !eligible(r) })
+	}
+	if len(revisions) == 0 {
+		if o.none != nil && len(page.Data) > 0 {
+			return "", o.none
+		}
+		msg := fmt.Sprintf("template %s has no revisions", tpl.ID)
+		if eligible != nil {
+			msg = fmt.Sprintf("template %s has no matching revisions", tpl.ID)
+		}
+		return "", &CLIError{ExitCode: ExitError, Code: "no_template_revisions", Message: msg}
+	}
+	tagsByRevision := map[string][]string{}
+	for tag, revID := range tpl.Tags {
+		tagsByRevision[revID] = append(tagsByRevision[revID], tag)
+	}
+	opts := make([]prompt.Option, 0, len(revisions))
+	def := 0
+	for i, r := range revisions {
+		parts := []string{r.Status, r.SelectionState}
+		if r.ID == tpl.DefaultRevision {
+			parts = append(parts, "default")
+			if !avoidDefault {
+				def = i
+			}
+		}
+		if tags := tagsByRevision[r.ID]; len(tags) > 0 {
+			slices.Sort(tags)
+			parts = append(parts, "tags: "+strings.Join(tags, ", "))
+		}
+		opts = append(opts, prompt.Option{Value: r.ID, Label: r.ID, Description: strings.Join(parts, " · ")})
+	}
+	if avoidDefault {
+		def = slices.IndexFunc(revisions, func(r kibotos.TemplateRevision) bool { return r.ID != tpl.DefaultRevision })
+		def = max(def, 0)
+	}
+	if o.preselect != "" {
+		if i := slices.IndexFunc(revisions, func(r kibotos.TemplateRevision) bool { return r.ID == o.preselect }); i >= 0 {
+			def = i
+		}
+	}
+	choice, err := a.prompter().Select(fmt.Sprintf(title, tpl.ID), "Revision", opts, def)
+	if err != nil {
+		return "", err
+	}
+	return choice.Value, nil
 }
