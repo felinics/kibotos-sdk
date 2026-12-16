@@ -233,6 +233,11 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 			if err := validateNonEmptyFlag(cmd, "template-tag", templateTag); err != nil {
 				return err
 			}
+			if cmd.Flags().Changed("template-tag") {
+				if err := validateTemplateTag(templateTag); err != nil {
+					return usageErrorWithHint("Pass a valid --template-tag.", "--template-tag: %v", err)
+				}
+			}
 			tplID, tplRev, err := parseTemplateSpec(templateID, revision)
 			if err != nil {
 				return err

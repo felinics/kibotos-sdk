@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -31,12 +32,12 @@ func templateWriteOptions(cmd *cobra.Command) []kibotos.RequestOption {
 	return []kibotos.RequestOption{kibotos.WithIdempotencyKey(key)}
 }
 
+// templateTagPattern is the server's rule for template and Pack tag names.
+var templateTagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+
 func validateTemplateTag(s string) error {
-	if strings.TrimSpace(s) == "" {
-		return fmt.Errorf("tag cannot be empty")
-	}
-	if strings.ContainsAny(s, " \t\r\n/") {
-		return fmt.Errorf("tag cannot contain spaces or slashes")
+	if !templateTagPattern.MatchString(s) {
+		return fmt.Errorf("tag must be 1 to 63 lowercase letters, digits, '.', '_' or '-', starting with a letter or digit")
 	}
 	return nil
 }
@@ -249,8 +250,8 @@ func (a *App) newTemplateRegisterCmd(revision bool) *cobra.Command {
 			return err
 		}
 		for _, tag := range body.Tags {
-			if strings.TrimSpace(tag) == "" {
-				return usageErrorWithHint("Pass a nonempty --tag or omit it.", "empty template tag")
+			if err := validateTemplateTag(tag); err != nil {
+				return usageErrorWithHint("Pass a valid --tag or omit it.", "--tag: %v", err)
 			}
 		}
 		nameCheck := func(s string) error {
@@ -348,6 +349,11 @@ func (a *App) newTemplateDeleteCmd(kind string) *cobra.Command {
 		if kind == "tag" && strings.TrimSpace(expected) == "" && (!a.isInteractive() || cmd.Flags().Changed("expected-revision")) {
 			return missingFlagError("--expected-revision", "Pass --expected-revision with the current tag revision from `kibo template get`.")
 		}
+		if kind == "tag" && len(args) > 1 {
+			if err := validateTemplateTag(args[1]); err != nil {
+				return usageErrorWithHint("Pass a valid tag.", "tag: %v", err)
+			}
+		}
 		o := &templateTargetOpts{avoidDefault: kind == "revision"}
 		switch kind {
 		case "revision":
@@ -424,7 +430,7 @@ func (a *App) newTemplateTagSetCmd() *cobra.Command {
 			if (expected != "" && absent) || cmd.Flags().Changed("expect-absent") && !absent || !explicit && !a.isInteractive() {
 				return usageErrorWithHint("Pass --expect-absent for a new tag or --expected-revision for an existing tag.", "exactly one tag precondition is required")
 			}
-			if len(args) > 1 && strings.TrimSpace(args[1]) != "" {
+			if len(args) > 1 {
 				if err := validateTemplateTag(args[1]); err != nil {
 					return usageErrorWithHint("Pass a valid tag.", "tag: %v", err)
 				}

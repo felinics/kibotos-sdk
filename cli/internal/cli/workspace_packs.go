@@ -327,6 +327,9 @@ func parsePackSelectors(values []string) ([]kibotos.WorkspacePackSelectorInput, 
 				return nil, usageErrorWithHint("Use ID, ID:tag, or ID@revision.", "invalid Pack selector %q", value)
 			}
 			if value[i] == ':' {
+				if err := validateTemplateTag(suffix); err != nil {
+					return nil, usageErrorWithHint("Use a valid tag after ':'.", "invalid Pack selector %q: %v", value, err)
+				}
 				selector.Tag = suffix
 			} else {
 				selector.Revision = suffix
