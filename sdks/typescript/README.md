@@ -181,7 +181,7 @@ try {
   } else if (err instanceof UnexpectedStatusError) {
     console.error('Wait stopped on unexpected status:', err.details);
   } else if (err instanceof WaitTimeoutError) {
-    console.error('Wait timed out:', err.details);
+    console.error('Wait timed out:', err.resourceId, err.lastStatus, err.targetStatuses);
   } else if (err instanceof KibotosAPIError) {
     console.error('API error:', err.status, err.code, err.message);
   } else if (err instanceof APIConnectionError) {
@@ -189,6 +189,25 @@ try {
   }
 }
 ```
+
+Predicate helpers (`isNotFound`, `isWaitTimeout`, `isRetryable`, `isResourceInUse`, ...) and `hasErrorCode(err, ...codes)` accept any error and look through its `cause` chain. When a wait ends because a resource failed, `resourceFromError(err)` returns its `ResourceSnapshot` (`kind`, `id`, `status`, `zone`, `failure`):
+
+```ts
+import { isWaitTimeout, resourceFromError } from '@kibotos/sdk';
+
+try {
+  await client.workspaces.wait('wks_01j9...', { status: 'available', timeoutSeconds: 300 });
+} catch (err) {
+  if (isWaitTimeout(err)) {
+    console.error('Still working; wait again.');
+  } else {
+    const res = resourceFromError(err);
+    if (res?.failure) console.error(res.failure.code, res.failure.retryable);
+  }
+}
+```
+
+See [Errors & Retries](./docs/errors-and-retries.mdx) for `WaitTimeoutError` and the full helper list.
 
 ## Documentation
 

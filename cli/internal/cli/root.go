@@ -24,7 +24,6 @@ import (
 
 const (
 	defaultWaitTimeoutSeconds     = 300
-	defaultWaitCmdTimeoutSeconds  = 30
 	defaultPollIntervalForPolling = 1 * time.Second
 )
 
@@ -76,11 +75,19 @@ type App struct {
 	flagOrg     string
 	flagAPIKey  string
 	flagAPIURL  string
+
+	// authSource records where the credential of the last requireClient call came from.
+	authSource string
+	// activeWait is set while a command waits for a resource, for error hints.
+	activeWait *waitTarget
 }
 
 // NewRootCommand builds the complete `kibo` cobra command tree.
 func NewRootCommand(opts Options) *cobra.Command {
-	app := newApp(opts)
+	return newRootCommand(newApp(opts))
+}
+
+func newRootCommand(app *App) *cobra.Command {
 	var version bool
 
 	root := &cobra.Command{
@@ -89,7 +96,12 @@ func NewRootCommand(opts Options) *cobra.Command {
 		Long:          "kibo is the official command-line interface for Kibotos.\nManage workspaces, run commands, transfer files, and open tunnels. Configure volumes, Packs, exposures, and networking.",
 		SilenceErrors: true,
 		SilenceUsage:  true,
-		Args:          cobra.NoArgs,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return unknownCommandError(cmd, args[0])
+			}
+			return nil
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if version {
 				return app.renderVersion()
@@ -147,7 +159,121 @@ func NewRootCommand(opts Options) *cobra.Command {
 		app.newVersionCmd(),
 	)
 
+	root.SuggestionsMinimumDistance = 2
+	// Groups are runnable only to reject unknown subcommands; keep their help at
+	// "[command]" by hiding the synthetic runnable usage line for them.
+	root.SetUsageTemplate(strings.Replace(root.UsageTemplate(),
+		"{{if .Runnable}}", `{{if and .Runnable (not (index .Annotations "`+groupAnnotation+`"))}}`, 1))
+	app.installGroupGuards(root)
+
 	return root
+}
+
+const groupAnnotation = "kibo.group"
+
+// installGroupGuards makes every command group that is not runnable itself
+// reject unknown subcommands with a usage error instead of printing help.
+func (a *App) installGroupGuards(cmd *cobra.Command) {
+	for _, sub := range cmd.Commands() {
+		if sub.Hidden || sub.Name() == "help" || sub.Name() == "completion" {
+			continue
+		}
+		if !sub.Runnable() && sub.HasSubCommands() {
+			sub.Args = cobra.ArbitraryArgs
+			sub.RunE = a.runGroup
+			sub.SuggestionsMinimumDistance = 2
+			if sub.Annotations == nil {
+				sub.Annotations = map[string]string{}
+			}
+			sub.Annotations[groupAnnotation] = "true"
+		}
+		a.installGroupGuards(sub)
+	}
+}
+
+// runGroup handles a group invoked without a subcommand or with an unknown one.
+func (a *App) runGroup(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return unknownCommandError(cmd, args[0])
+	}
+	if a.outputFormat() == output.FormatJSON {
+		var names []string
+		for _, sub := range cmd.Commands() {
+			if sub.IsAvailableCommand() {
+				names = append(names, sub.Name())
+			}
+		}
+		return &CLIError{
+			ExitCode: ExitUsage,
+			Code:     "invalid_usage",
+			Message:  fmt.Sprintf("`%s` requires a subcommand", cmd.CommandPath()),
+			Hint:     fmt.Sprintf("Run `%s --help` to see available commands.", cmd.CommandPath()),
+			Details:  map[string]any{"available_commands": names},
+		}
+	}
+	return cmd.Help()
+}
+
+func unknownCommandError(cmd *cobra.Command, name string) *CLIError {
+	path := cmd.CommandPath()
+	e := &CLIError{
+		ExitCode: ExitUsage,
+		Code:     "invalid_usage",
+		Message:  fmt.Sprintf("unknown command %q for %q", name, path),
+		Hint:     fmt.Sprintf("Run `%s --help` to see available commands.", path),
+	}
+	if suggestions := closestSuggestions(name, cmd.SuggestionsFor(name)); len(suggestions) > 0 {
+		full := make([]string, len(suggestions))
+		for i, s := range suggestions {
+			full[i] = path + " " + s
+		}
+		e.Hint = fmt.Sprintf("Did you mean `%s`?", strings.Join(full, "`, `"))
+		e.Details = map[string]any{"suggestions": full}
+	}
+	return e
+}
+
+// closestSuggestions keeps the candidates at the smallest edit distance from
+// typed, in their original order.
+func closestSuggestions(typed string, candidates []string) []string {
+	best := -1
+	var out []string
+	for _, c := range candidates {
+		switch d := editDistance(typed, c); {
+		case best < 0 || d < best:
+			best, out = d, []string{c}
+		case d == best:
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// editDistance is the case-insensitive optimal string alignment distance:
+// Levenshtein distance that also counts an adjacent transposition as one edit.
+func editDistance(a, b string) int {
+	ra, rb := []rune(strings.ToLower(a)), []rune(strings.ToLower(b))
+	d := make([][]int, len(ra)+1)
+	for i := range d {
+		d[i] = make([]int, len(rb)+1)
+		d[i][0] = i
+	}
+	for j := range d[0] {
+		d[0][j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			d[i][j] = min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+cost)
+			if i > 1 && j > 1 && ra[i-1] == rb[j-2] && ra[i-2] == rb[j-1] {
+				d[i][j] = min(d[i][j], d[i-2][j-2]+1)
+			}
+		}
+	}
+	return d[len(ra)][len(rb)]
 }
 
 // Execute runs the kibo CLI with args and returns the process exit code.
@@ -169,14 +295,15 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 		envLookup = os.Getenv
 	}
 
-	root := NewRootCommand(opts)
+	app := newApp(opts)
+	root := newRootCommand(app)
 	root.SetArgs(args)
 
 	if cmd, err := root.ExecuteContextC(ctx); err != nil {
 		if status, ok := err.(processStatus); ok {
 			return int(status)
 		}
-		code, detail := classifyError(err)
+		code, detail := classifyError(err, hintContext{Cmd: cmd, AuthSource: app.authSource, Wait: app.activeWait})
 		if code == ExitUsage && detail.Hint == "" && cmd != nil {
 			detail.Hint = fmt.Sprintf("Run `%s --help` for accepted arguments and flags.", cmd.CommandPath())
 		}
@@ -186,14 +313,17 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 		} else {
 			colorErr := stderrColorForExecute(args, opts, envLookup)
 			errLabel := styleText(colorErr, color.FgRed, color.Bold, "Error:")
-			_, _ = fmt.Fprintf(opts.Stderr, "%s %s\n", errLabel, detail.Message)
-			if formattedDetails := formatErrorDetails(detail.Details); formattedDetails != "" {
+			_, _ = fmt.Fprintf(opts.Stderr, "%s %s\n", errLabel, errorMessageLine(detail))
+			if formattedDetails := errorDetailsLine(detail); formattedDetails != "" {
 				detLabel := styleText(colorErr, color.Faint, color.FgWhite, "Details:")
 				_, _ = fmt.Fprintf(opts.Stderr, "%s %s\n", detLabel, formattedDetails)
 			}
 			if detail.RequestID != "" {
 				reqLabel := styleText(colorErr, color.Faint, color.FgWhite, "Request ID:")
 				_, _ = fmt.Fprintf(opts.Stderr, "%s %s\n", reqLabel, detail.RequestID)
+			}
+			if detail.Usage != "" {
+				_, _ = fmt.Fprintf(opts.Stderr, "Usage: %s\n", detail.Usage)
 			}
 			if detail.Hint != "" {
 				hintLabel := styleText(colorErr, color.FgCyan, color.Bold, "Hint:")
@@ -203,6 +333,20 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 		return code
 	}
 	return ExitOK
+}
+
+func errorMessageLine(d jsonErrorDetail) string {
+	if d.humanMessage != "" {
+		return d.humanMessage
+	}
+	return d.Message
+}
+
+func errorDetailsLine(d jsonErrorDetail) string {
+	if d.humanDetails != "" {
+		return d.humanDetails
+	}
+	return formatErrorDetails(d.Details)
 }
 
 func styleText(enabled bool, attr1, attr2 color.Attribute, text string) string {
@@ -444,6 +588,7 @@ func (a *App) requireClient() (*kibotos.Client, config.Resolved, error) {
 	if err != nil {
 		return nil, config.Resolved{}, err
 	}
+	a.authSource = res.AuthSource
 	client, err := a.newClientFromResolved(res)
 	if err != nil {
 		return nil, res, err

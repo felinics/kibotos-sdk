@@ -187,6 +187,7 @@ class SyncTransport:
         timeout: float | httpx.Timeout | None = None,
         replayable: bool = True,
         use_idempotency: bool | None = None,
+        retry_timeouts: bool = True,
     ) -> Any:
         url = f"{self.base_url}{path}"
         headers = _build_headers(
@@ -221,10 +222,12 @@ class SyncTransport:
             except httpx.TransportError as exc:
                 if response is not None and response.status_code in (501, 507):
                     raise error_from_response(response) from exc
-                if attempt >= max_retries:
+                timed_out = isinstance(exc, httpx.TimeoutException)
+                if attempt >= max_retries or (timed_out and not retry_timeouts):
                     raise APIConnectionError(
                         f"Request to {method} {url} failed: {exc}",
                         original_error=exc,
+                        timed_out=timed_out,
                     ) from exc
                 delay = _compute_backoff(
                     attempt,
@@ -331,6 +334,7 @@ class AsyncTransport:
         timeout: float | httpx.Timeout | None = None,
         replayable: bool = True,
         use_idempotency: bool | None = None,
+        retry_timeouts: bool = True,
     ) -> Any:
         url = f"{self.base_url}{path}"
         headers = _build_headers(
@@ -365,10 +369,12 @@ class AsyncTransport:
             except httpx.TransportError as exc:
                 if response is not None and response.status_code in (501, 507):
                     raise error_from_response(response) from exc
-                if attempt >= max_retries:
+                timed_out = isinstance(exc, httpx.TimeoutException)
+                if attempt >= max_retries or (timed_out and not retry_timeouts):
                     raise APIConnectionError(
                         f"Request to {method} {url} failed: {exc}",
                         original_error=exc,
+                        timed_out=timed_out,
                     ) from exc
                 delay = _compute_backoff(
                     attempt,

@@ -1,4 +1,4 @@
-import type { ErrorEnvelope } from './types';
+import type { ErrorEnvelope, Failure, Volume, Workspace } from './types';
 
 export interface KibotosAPIErrorInit {
   status: number;
@@ -26,9 +26,67 @@ export class KibotosError extends Error {
  * Thrown when a request fails to reach the Kibotos API due to network errors or timeouts.
  */
 export class APIConnectionError extends KibotosError {
-  constructor(message = 'Failed to connect to the Kibotos API', options?: { cause?: unknown }) {
-    super(message, options);
+  /** True when the failure was the per-request client-side timeout elapsing. */
+  readonly timedOut: boolean;
+
+  constructor(
+    message = 'Failed to connect to the Kibotos API',
+    options?: { cause?: unknown; timedOut?: boolean },
+  ) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    this.timedOut = options?.timedOut ?? false;
   }
+}
+
+export type ResourceKind = 'workspace' | 'volume';
+
+/**
+ * Resource state embedded in an error's `details` (for example a 409 `unexpected_status`
+ * or a wait timeout).
+ */
+export interface ResourceSnapshot {
+  kind: ResourceKind;
+  id: string;
+  status: string;
+  zone: string;
+  failure: Failure | null;
+  workspace?: Workspace;
+  volume?: Volume;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function snapshotFromDetails(details: Record<string, unknown> | undefined): ResourceSnapshot | undefined {
+  if (!details) {
+    return undefined;
+  }
+  const ws = details['workspace'];
+  if (isRecord(ws)) {
+    const workspace = ws as unknown as Workspace;
+    return {
+      kind: 'workspace',
+      id: workspace.id ?? '',
+      status: workspace.status ?? '',
+      zone: workspace.zone ?? '',
+      failure: workspace.failure ?? null,
+      workspace,
+    };
+  }
+  const vol = details['volume'];
+  if (isRecord(vol)) {
+    const volume = vol as unknown as Volume;
+    return {
+      kind: 'volume',
+      id: volume.id ?? '',
+      status: volume.status ?? '',
+      zone: volume.zone ?? '',
+      failure: volume.failure ?? null,
+      volume,
+    };
+  }
+  return undefined;
 }
 
 /**
@@ -68,10 +126,39 @@ export class PermissionDeniedError extends KibotosAPIError {}
  */
 export class NotFoundError extends KibotosAPIError {}
 
+export interface WaitTimeoutErrorInit extends KibotosAPIErrorInit {
+  resourceKind?: ResourceKind;
+  resourceId?: string;
+  targetStatuses?: string[];
+  lastStatus?: string;
+  timeoutSeconds?: number;
+}
+
 /**
- * Thrown on HTTP 408 responses (e.g. `wait_timeout`).
+ * Thrown on HTTP 408 responses (e.g. `wait_timeout`), and by `wait()` when its time budget
+ * is exhausted. In the latter case `cause` is the last 408 from the server, if any.
  */
-export class WaitTimeoutError extends KibotosAPIError {}
+export class WaitTimeoutError extends KibotosAPIError {
+  readonly resourceKind: ResourceKind | undefined;
+  readonly resourceId: string | undefined;
+  readonly targetStatuses: string[];
+  readonly lastStatus: string;
+  readonly timeoutSeconds: number | undefined;
+
+  constructor(init: WaitTimeoutErrorInit) {
+    super(init);
+    this.resourceKind = init.resourceKind;
+    this.resourceId = init.resourceId;
+    this.targetStatuses = init.targetStatuses ?? [];
+    this.lastStatus = init.lastStatus ?? '';
+    this.timeoutSeconds = init.timeoutSeconds;
+  }
+
+  /** The resource snapshot carried in `details`, if any. */
+  get resource(): ResourceSnapshot | undefined {
+    return snapshotFromDetails(this.details);
+  }
+}
 
 /**
  * Thrown on HTTP 409 responses (e.g. `invalid_state`, `operation_in_progress`, `volume_attached`).
@@ -81,7 +168,12 @@ export class ConflictError extends KibotosAPIError {}
 /**
  * Thrown on HTTP 409 responses with error code `unexpected_status` during `wait()` calls.
  */
-export class UnexpectedStatusError extends ConflictError {}
+export class UnexpectedStatusError extends ConflictError {
+  /** The resource snapshot carried in `details`, if any. */
+  get resource(): ResourceSnapshot | undefined {
+    return snapshotFromDetails(this.details);
+  }
+}
 
 /**
  * Thrown on HTTP 429 responses (`rate_limited`).
@@ -216,4 +308,127 @@ export function createAPIError(
   }
 
   return new KibotosAPIError(init);
+}
+
+const MAX_CAUSE_DEPTH = 32;
+
+/** Finds the first error in the `cause` chain (including `err` itself) matching `match`. */
+function findInChain<T>(err: unknown, match: (e: unknown) => e is T): T | undefined {
+  let cur: unknown = err;
+  for (let i = 0; i < MAX_CAUSE_DEPTH && cur !== undefined && cur !== null; i++) {
+    if (match(cur)) {
+      return cur;
+    }
+    cur = (cur as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+function findAPIError(err: unknown): KibotosAPIError | undefined {
+  return findInChain(err, (e): e is KibotosAPIError => e instanceof KibotosAPIError);
+}
+
+/**
+ * Extracts the workspace or volume snapshot carried in an error's `details`
+ * (for example a 409 `unexpected_status` or a wait timeout). Works on wrapped errors.
+ */
+export function resourceFromError(err: unknown): ResourceSnapshot | undefined {
+  return snapshotFromDetails(findAPIError(err)?.details);
+}
+
+/** Reports whether `err` (or an error in its `cause` chain) is an API error with one of `codes`. */
+export function hasErrorCode(err: unknown, ...codes: string[]): boolean {
+  const api = findAPIError(err);
+  return api !== undefined && codes.includes(api.code);
+}
+
+const NOT_FOUND_CODES = [
+  'not_found',
+  'workspace_not_found',
+  'volume_not_found',
+  'exposure_not_found',
+  'template_not_found',
+  'template_revision_not_found',
+  'pack_not_found',
+  'egress_not_found',
+  'resolver_not_found',
+  'file_not_found',
+];
+
+export function isNotFound(err: unknown): boolean {
+  const api = findAPIError(err);
+  return api !== undefined && (api.status === 404 || NOT_FOUND_CODES.includes(api.code));
+}
+
+export function isRetryable(err: unknown): boolean {
+  return findAPIError(err)?.retryable ?? false;
+}
+
+export function isRateLimited(err: unknown): boolean {
+  const api = findAPIError(err);
+  return api !== undefined && (api.status === 429 || api.code === 'rate_limited');
+}
+
+export function isWaitTimeout(err: unknown): boolean {
+  if (findInChain(err, (e): e is WaitTimeoutError => e instanceof WaitTimeoutError)) {
+    return true;
+  }
+  const api = findAPIError(err);
+  return api !== undefined && (api.code === 'wait_timeout' || api.status === 408);
+}
+
+export function isUnauthenticated(err: unknown): boolean {
+  const api = findAPIError(err);
+  return api !== undefined && (api.status === 401 || api.code === 'unauthenticated');
+}
+
+export function isUnexpectedStatus(err: unknown): boolean {
+  return hasErrorCode(err, 'unexpected_status');
+}
+
+export function isStorageFull(err: unknown): boolean {
+  const api = findAPIError(err);
+  return api !== undefined && (api.status === 507 || api.code === 'storage_full');
+}
+
+export function isCapabilityUnavailable(err: unknown): boolean {
+  const api = findAPIError(err);
+  return api !== undefined && (api.status === 501 || api.code === 'capability_unavailable');
+}
+
+export function isTemplateUnavailable(err: unknown): boolean {
+  return hasErrorCode(err, 'template_unavailable');
+}
+
+export function isPackUnavailable(err: unknown): boolean {
+  return hasErrorCode(err, 'pack_unavailable');
+}
+
+export function isResourceInUse(err: unknown): boolean {
+  return hasErrorCode(err, 'resource_in_use');
+}
+
+export function isInvalidState(err: unknown): boolean {
+  return hasErrorCode(err, 'invalid_state');
+}
+
+export function isResourceExhausted(err: unknown): boolean {
+  return hasErrorCode(err, 'resource_exhausted');
+}
+
+export function isOperationInProgress(err: unknown): boolean {
+  return hasErrorCode(err, 'operation_in_progress');
+}
+
+export function isCapacityUnavailable(err: unknown): boolean {
+  return hasErrorCode(err, 'capacity_unavailable');
+}
+
+export function isPermissionDenied(err: unknown): boolean {
+  const api = findAPIError(err);
+  return api !== undefined && (api.status === 403 || api.code === 'permission_denied');
+}
+
+export function isConflict(err: unknown): boolean {
+  return findAPIError(err)?.status === 409;
 }

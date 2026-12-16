@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import math
-import time
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from typing import Any
 
@@ -15,10 +13,8 @@ from .._transport import (
     encode_path_segment,
     serialize_labels,
 )
-from ..errors import WaitTimeoutError
+from .._wait import async_wait_for, wait_for
 from ..models import Volume, VolumePage
-
-MAX_SERVER_WAIT_SECONDS = 60
 
 
 def _normalize_statuses(status: str | Sequence[str]) -> list[str]:
@@ -216,42 +212,15 @@ class VolumesResource:
         Supports timeouts greater than 60 seconds by looping server wait chunks of <= 60s.
         """
         statuses = _normalize_statuses(status)
-        if timeout <= 0:
-            raise ValueError("timeout must be positive.")
-
-        deadline = time.monotonic() + timeout
-        logical_remaining = float(timeout)
-        last_error: WaitTimeoutError | None = None
-        path = f"/volumes/{encode_path_segment(volume_id)}/wait"
-
-        while True:
-            wall_remaining = deadline - time.monotonic()
-            remaining = min(logical_remaining, wall_remaining)
-            if remaining <= 0:
-                if last_error is not None:
-                    raise last_error
-                raise WaitTimeoutError(
-                    f"Timed out waiting for volume {volume_id} to reach {statuses}",
-                    status=408,
-                    code="wait_timeout",
-                    retryable=True,
-                )
-
-            chunk = min(MAX_SERVER_WAIT_SECONDS, max(1, math.ceil(remaining)))
-            params: list[tuple[str, str]] = [("status", s) for s in statuses]
-            params.append(("timeout", str(chunk)))
-
-            try:
-                data = self._transport.request(
-                    "GET",
-                    path,
-                    params=params,
-                    timeout=max(float(chunk) + 10.0, 15.0),
-                )
-                return Volume.model_validate(data)
-            except WaitTimeoutError as exc:
-                last_error = exc
-                logical_remaining -= chunk
+        return wait_for(
+            self._transport,
+            kind="volume",
+            resource_id=volume_id,
+            path=f"/volumes/{encode_path_segment(volume_id)}/wait",
+            statuses=statuses,
+            timeout=timeout,
+            model=Volume,
+        )
 
 
 class AsyncVolumesResource:
@@ -389,39 +358,12 @@ class AsyncVolumesResource:
         Supports timeouts greater than 60 seconds by looping server wait chunks of <= 60s.
         """
         statuses = _normalize_statuses(status)
-        if timeout <= 0:
-            raise ValueError("timeout must be positive.")
-
-        deadline = time.monotonic() + timeout
-        logical_remaining = float(timeout)
-        last_error: WaitTimeoutError | None = None
-        path = f"/volumes/{encode_path_segment(volume_id)}/wait"
-
-        while True:
-            wall_remaining = deadline - time.monotonic()
-            remaining = min(logical_remaining, wall_remaining)
-            if remaining <= 0:
-                if last_error is not None:
-                    raise last_error
-                raise WaitTimeoutError(
-                    f"Timed out waiting for volume {volume_id} to reach {statuses}",
-                    status=408,
-                    code="wait_timeout",
-                    retryable=True,
-                )
-
-            chunk = min(MAX_SERVER_WAIT_SECONDS, max(1, math.ceil(remaining)))
-            params: list[tuple[str, str]] = [("status", s) for s in statuses]
-            params.append(("timeout", str(chunk)))
-
-            try:
-                data = await self._transport.request(
-                    "GET",
-                    path,
-                    params=params,
-                    timeout=max(float(chunk) + 10.0, 15.0),
-                )
-                return Volume.model_validate(data)
-            except WaitTimeoutError as exc:
-                last_error = exc
-                logical_remaining -= chunk
+        return await async_wait_for(
+            self._transport,
+            kind="volume",
+            resource_id=volume_id,
+            path=f"/volumes/{encode_path_segment(volume_id)}/wait",
+            statuses=statuses,
+            timeout=timeout,
+            model=Volume,
+        )

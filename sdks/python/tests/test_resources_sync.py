@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import unittest
+from unittest.mock import patch
 
 import httpx
 
 from kibotos import (
+    APIConnectionError,
     Kibotos,
     UnexpectedStatusError,
     WaitTimeoutError,
@@ -331,6 +333,21 @@ class TestSyncResources(unittest.TestCase):
             client.workspaces.wait("wks_01", status="available", timeout=70)
         self.assertEqual(ctx.exception.code, "wait_timeout")
         self.assertIn("workspace", ctx.exception.details)
+        err = ctx.exception
+        self.assertEqual(err.resource_kind, "workspace")
+        self.assertEqual(err.resource_id, "wks_01")
+        self.assertEqual(err.target_statuses, ["available"])
+        self.assertEqual(err.last_status, "creating")
+        self.assertEqual(err.timeout, 70)
+        self.assertEqual(
+            str(err.message),
+            "Timed out after 70s waiting for workspace wks_01 to reach available (last status: creating)",
+        )
+        self.assertIsInstance(err.__cause__, WaitTimeoutError)
+        self.assertIsNot(err.__cause__, err)
+        self.assertEqual(err.__cause__.request_id, "req_test123")
+        assert err.resource is not None
+        self.assertEqual(err.resource.status, "creating")
 
         # UnexpectedStatusError propagates immediately without retrying.
         unexpected_calls = 0
@@ -354,6 +371,73 @@ class TestSyncResources(unittest.TestCase):
         ):
             client.workspaces.wait("wks_01", status="available", timeout=120)
         self.assertEqual(unexpected_calls, 1)
+
+    def test_unexpected_status_resource(self) -> None:
+        handler = httpx.MockTransport(
+            lambda req: httpx.Response(
+                409,
+                json=make_error(
+                    status=409,
+                    code="unexpected_status",
+                    details={
+                        "workspace": make_workspace(
+                            status="failed",
+                            extra={
+                                "failure": {"code": "boom", "message": "it broke", "retryable": False}
+                            },
+                        )
+                    },
+                ),
+            )
+        )
+        with (
+            Kibotos("kb_test", transport=handler) as client,
+            self.assertRaises(UnexpectedStatusError) as ctx,
+        ):
+            client.workspaces.wait("wks_01", status="available")
+        snap = ctx.exception.resource
+        assert snap is not None
+        self.assertEqual((snap.kind, snap.id, snap.status), ("workspace", "wks_01", "failed"))
+        assert snap.failure is not None
+        self.assertEqual(snap.failure.code, "boom")
+        self.assertIsNotNone(snap.workspace)
+        self.assertIsNone(snap.volume)
+
+        # An incomplete payload still yields a snapshot, without the full model.
+        partial = UnexpectedStatusError(
+            "x", status=409, code="unexpected_status",
+            details={"volume": {"id": "vol_9", "status": "lost"}},
+        )
+        snap = partial.resource
+        assert snap is not None
+        self.assertEqual((snap.kind, snap.id, snap.status, snap.zone), ("volume", "vol_9", "lost", ""))
+        self.assertIsNone(snap.volume)
+
+    def test_wait_client_timeout_repolls_without_transport_retries(self) -> None:
+        now = [1000.0]
+        limits: list[tuple[str, float]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            read = request.extensions["timeout"]["read"]
+            limits.append((request.url.params["timeout"], read))
+            now[0] += read  # the per-request limit elapses
+            raise httpx.ReadTimeout("slow", request=request)
+
+        with (
+            patch("kibotos._wait.monotonic", lambda: now[0]),
+            Kibotos("kb_test", max_retries=3, transport=httpx.MockTransport(handler)) as client,
+            self.assertRaises(WaitTimeoutError) as ctx,
+        ):
+            client.workspaces.wait("wks_01", status="available", timeout=100)
+
+        # chunk 60 -> limit 60+15; then 25s remain -> chunk 25, limit 25+15.
+        self.assertEqual(limits, [("60", 75.0), ("25", 40.0)])
+        self.assertEqual(ctx.exception.last_status, "")
+        self.assertEqual(
+            ctx.exception.message,
+            "Timed out after 100s waiting for workspace wks_01 to reach available",
+        )
+        self.assertIsInstance(ctx.exception.__cause__, APIConnectionError)
 
     def test_volumes_endpoints_and_wait(self) -> None:
         list_params_seen: list[tuple[str, str]] = []

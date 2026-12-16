@@ -44,7 +44,7 @@ Credential & URL precedence (highest to lowest):
 | Exit Code | Meaning | Agent Action |
 | --- | --- | --- |
 | `0` | Success | Parse `stdout` JSON |
-| `1` | API or runtime error | Parse `stderr` JSON (`error.code`, `error.retryable`, `error.request_id`) |
+| `1` | API or runtime error, including `wait_timeout` and `cancelled` | Parse `stderr` JSON (`error.code`, `error.retryable`, `error.request_id`) |
 | `2` | Usage or validation error | Fix flags/arguments before re-running |
 | `3` | Unauthenticated / HTTP `401` | Guide user to run `kibo login` or configure `KIBOTOS_API_KEY` |
 
@@ -54,15 +54,41 @@ Credential & URL precedence (highest to lowest):
 {
   "error": {
     "code": "invalid_state",
-    "message": "Human-readable explanation",
+    "message": "The API's original message",
     "exit_code": 1,
     "status": 409,
     "request_id": "req_...",
-    "retryable": false,
-    "hint": "Optional remediation hint"
+    "hint": "Optional remediation hint",
+    "usage": "Usage errors only: kibo workspace get [id-or-name] [flags]",
+    "resource": {
+      "kind": "workspace",
+      "id": "wks_...",
+      "status": "failed",
+      "zone": "global-1",
+      "failure": { "code": "resource_exhausted", "message": "...", "retryable": true }
+    },
+    "transition": { "phase": "apply", "changes_applied": false },
+    "details": { "workspace": { "id": "wks_...", "status": "failed", ... } }
   }
 }
 ```
+
+`retryable` appears only when it is `true`. `hint`, `usage`, `resource`, `transition`, and `details` are optional and only present when they apply. For API errors, `message` and `details` are the API's own. `wait_timeout` always has `status` `408`, plus the `request_id` and `details` of the last `408` when the server sent one. `resource` appears on failed waits, failed creations, and `wait_timeout`. `transition` appears when an implicit stop, apply, and start sequence fails, and records the `phase` that failed (`stop`, `apply`, or `start`) and whether the change was applied. Without `--json`, `stderr` shows `Error:` (a summary of the failed resource when there is one), `Details:` (scalars only), `Request ID:`, `Usage:` (usage errors only), and `Hint:` lines.
+
+### Error and hint reference
+
+| Code | When | Retryable | What to do |
+| --- | --- | --- | --- |
+| `wait_timeout` | A `--wait-timeout` window elapsed before the target status. `error.resource` has the last seen `status`. Exit `1`. | Yes | Run the command in `error.hint`: `kibo workspace wait <id> --status <statuses> --wait-timeout <longer>` (or `kibo volume wait`). For `delete` and network changes the hint is `kibo <kind> get <id>`. The change continues in Kibotos. |
+| `wait_timeout` (settled) | `error.resource.status` is settled and not a target: workspace `available` or `stopped`, volume `available` or `attached`. | Not by waiting | Do not wait again. Act as `error.hint` says, for example ``Workspace wks_123 is stopped and will not reach available on its own. Start it with `kibo ws start wks_123`, or wait for another status with `--status`.`` Other actions: `kibo ws stop`, `kibo ws volume attach`, `kibo ws volume detach` (or `--status attached`). |
+| `cancelled` | The command was interrupted (Ctrl-C) or its context cancelled. Exit `1`. | No | The change continues in Kibotos. Check it with `kibo <kind> get <id>`. |
+| `request_timeout` | A single request to Kibotos timed out (not a wait window). Exit `1`. | Yes | Check network connectivity and retry. |
+| `unexpected_status` | A waited-on resource entered `failed` (or `lost`). `error.resource.failure` has the cause. | Depends on `error.resource.failure.retryable` | Retryable: `kibo ws start <id>` later; for `resource_exhausted` and `capacity_unavailable` failures, also another zone (with `--zone` when the command has it). Not retryable: inspect with `get`, then delete. |
+| `resource_exhausted` | Inside `unexpected_status`: `error.resource.failure.code` is `resource_exhausted` (zone out of capacity). | Per `failure.retryable` | Zone hint only when `failure.retryable` is true and `failure.code` is `resource_exhausted` or `capacity_unavailable`. With `--zone` on the command: ``Zone global-1 is out of capacity. Retry with `kibo ws start wks_123` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_123`.`` Without it: ``Zone global-1 is out of capacity. Retry with `kibo ws start wks_123` later, recreate it in another zone (see `kibo zone list`), or delete it with `kibo ws delete wks_123`.`` Non-retryable failure: ``Inspect it with `kibo ws get wks_123`, or delete it with `kibo ws delete wks_123`.`` (zone and IDs are examples). |
+| `capacity_unavailable` | HTTP `503` from a create or start request. | Yes | The hint names the zone when known. With `--zone` on the command: ``Zone global-1 is out of capacity. Retry later, or create it in another zone with `--zone` (see `kibo zone list`).`` Without it: ``Zone global-1 is out of capacity. Retry later, or recreate it in another zone (see `kibo zone list`).`` (zone is an example). |
+| `resource_exhausted` | Standalone error, retryable. | Yes | Hint: `This error is retryable. Retry the command in a few seconds.` Advice (not emitted): if it keeps failing, try another `--zone` (`kibo zone list`). |
+| `resource_exhausted` | Standalone error, not retryable (409). | No | Hint: `The request exceeds a Kibotos resource limit. Request fewer resources, or delete workspaces and volumes you no longer need.` |
+| `resource_in_use` | A workspace network policy still references the resource. | No | Remove the reference first (`kibo workspace network <workspace>`), then retry. |
 
 ## Authentication & Profile Commands
 
@@ -193,8 +219,8 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 - `kibo ws pack add [workspace] [pack_id]` appends a bare, tagged or pinned selector if missing. Other bindings retain their tags or pins. `kibo ws pack remove [workspace] [pack_id]` removes one existing binding. In a terminal, the Pack picker uses the workspace zone for add and the bound list for remove.
 - Resize and volume commands ask once before stopping, applying the change, and starting a running workspace in a terminal. Pack mutations ask once before saving and restarting a running workspace. Declining cancels before mutation. In automation, pass `--restart` to opt in. `--wait-timeout` applies to each transition. Pack commands also accept `--no-wait` to skip the final wait for `available`.
 - `kibo workspace metrics [id-or-name] [--start <RFC3339>] [--end <RFC3339>]` reads host and guest time series. If both bounds are given, start must precede end. Only the workspace is prompted.
-- `kibo workspace wait [id-or-name] -s|--status <s1,s2> [--timeout <dur>]`
-  - `--status` accepts comma-separated values or repeated flags (default `--timeout`: `30s`).
+- `kibo workspace wait [id-or-name] [-s|--status <s1,s2>] [--wait-timeout <dur>]` (default `--status`: `available`; default `--wait-timeout`: `5m`)
+  - `--status` accepts comma-separated values or repeated flags. A wait that runs out of time fails with `wait_timeout` (exit `1`); re-run with a longer `--wait-timeout`.
 
 ### `kibo desktop [workspace]` (also `kibo ws desktop`)
 
@@ -246,7 +272,7 @@ All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a u
 - `kibo volume resize [id-or-name] -s|--size <size> [--no-wait] [--wait-timeout <dur>]`
   - Grows an `available` volume to a larger size. Waits for `available` by default.
 - `kibo volume delete [id-or-name] [--no-wait] [--wait-timeout <dur>] [-y]`
-- `kibo volume wait [id-or-name] -s|--status <s1,s2> [--timeout <dur>]` (default `--timeout`: `30s`)
+- `kibo volume wait [id-or-name] [-s|--status <s1,s2>] [--wait-timeout <dur>]` (default `--status`: `available`; default `--wait-timeout`: `5m`)
 
 ## Exposure Commands
 
@@ -269,7 +295,7 @@ All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a u
 | `401` | `unauthenticated` | No | Exit `3`: re-authenticate via `kibo login` or `KIBOTOS_API_KEY` |
 | `403` | `zone_not_permitted`, `permission_denied`, `organization_suspended`, `quota_exceeded` | No | Insufficient permissions or org quota reached |
 | `404` | `workspace_not_found`, `volume_not_found`, `exposure_not_found`, `template_not_found`, `template_revision_not_found` | No | Resource ID does not exist or was deleted |
-| `408` | `wait_timeout` | Yes | Wait window elapsed before target state; inspect `details` and re-wait |
+| `408` | `wait_timeout` | Yes | Wait window elapsed before target state; inspect `details` and re-wait unless the resource has settled in another status |
 | `409` | `operation_in_progress` | Yes | Another async transition is active; wait briefly and retry |
 | `409` | `invalid_state`, `unexpected_status`, `volume_attached`, `template_not_ready`, `zone_draining`, `idempotency_key_reused` | No | Precondition failed (e.g., stop workspace before attaching/detaching volume) |
 | `429` | `rate_limited` | Yes | Back off and retry |

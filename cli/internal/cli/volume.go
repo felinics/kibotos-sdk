@@ -253,18 +253,10 @@ func (a *App) newVolumeCreateCmd() *cobra.Command {
 			}
 
 			if shouldWait && vol.Status != kibotos.VolumeStatusAvailable {
-				p := a.printer()
-				volID := vol.ID
-				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for volume %s to reach available...", volID))
-				vol, err = client.Volumes.Wait(ctx, volID, kibotos.WaitVolumeParams{
-					Statuses: []kibotos.VolumeStatus{kibotos.VolumeStatusAvailable},
-					Timeout:  waitDur,
-				})
+				vol, err = a.waitVolume(ctx, client, vol.ID, []kibotos.VolumeStatus{kibotos.VolumeStatusAvailable}, waitDur)
 				if err != nil {
-					stopSpin(fmt.Sprintf("Failed creating volume %s", volID), false)
 					return err
 				}
-				stopSpin(fmt.Sprintf("Volume %s is available", volID), true)
 			}
 			return a.renderVolume(vol)
 		},
@@ -443,18 +435,10 @@ func (a *App) newVolumeResizeCmd() *cobra.Command {
 			}
 
 			if shouldWait && vol.Status != kibotos.VolumeStatusAvailable {
-				p := a.printer()
-				resizedID := vol.ID
-				stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for volume %s resize to complete...", resizedID))
-				vol, err = client.Volumes.Wait(ctx, resizedID, kibotos.WaitVolumeParams{
-					Statuses: []kibotos.VolumeStatus{kibotos.VolumeStatusAvailable},
-					Timeout:  waitDur,
-				})
+				vol, err = a.waitVolume(ctx, client, vol.ID, []kibotos.VolumeStatus{kibotos.VolumeStatusAvailable}, waitDur)
 				if err != nil {
-					stopSpin(fmt.Sprintf("Failed resizing volume %s", resizedID), false)
 					return err
 				}
-				stopSpin(fmt.Sprintf("Volume %s resized to %d GiB", resizedID, vol.SizeGiB), true)
 			}
 			return a.renderVolume(vol)
 		},
@@ -526,28 +510,22 @@ func (a *App) newVolumeDeleteCmd() *cobra.Command {
 
 func (a *App) newVolumeWaitCmd() *cobra.Command {
 	var (
-		statuses   []string
-		timeoutRaw string
+		statuses    []string
+		waitTimeout string
 	)
 
 	cmd := &cobra.Command{
 		Use:   "wait [id-or-name]",
-		Short: "Wait until a volume reaches one of the target statuses",
+		Short: "Wait until a volume reaches a status (default available)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			timeoutSec, err := parseDurationSeconds(timeoutRaw, "timeout")
+			parsed, err := parseVolumeStatuses(statuses)
 			if err != nil {
 				return err
 			}
-			for _, raw := range statuses {
-				if s := strings.TrimSpace(raw); s != "" {
-					if _, err := validateVolumeStatus(s); err != nil {
-						return err
-					}
-				}
-			}
-			if len(statuses) == 0 && !a.isInteractive() {
-				return missingFlagError("--status", "Pass --status <s1,s2> (e.g. --status available,failed).")
+			waitDur, err := transitionTimeout(waitTimeout)
+			if err != nil {
+				return err
 			}
 
 			ctx := cmd.Context()
@@ -556,44 +534,22 @@ func (a *App) newVolumeWaitCmd() *cobra.Command {
 				return err
 			}
 
-			if len(statuses) == 0 {
-				statuses = []string{"available", "failed"}
-			}
-
-			parsed := make([]kibotos.VolumeStatus, 0, len(statuses))
-			for _, raw := range statuses {
-				s := strings.TrimSpace(raw)
-				if s == "" {
-					continue
-				}
-				volStatus, err := validateVolumeStatus(s)
-				if err != nil {
-					return err
-				}
-				parsed = append(parsed, volStatus)
-			}
-			if len(parsed) == 0 {
-				return usageError("--status must include at least one non-empty status")
-			}
-
-			p := a.printer()
-			stopSpin := p.StartSpinner(fmt.Sprintf("Waiting for volume %s (%s)...", volID, strings.Join(statuses, ",")))
-			vol, err := client.Volumes.Wait(ctx, volID, kibotos.WaitVolumeParams{
-				Statuses: parsed,
-				Timeout:  time.Duration(timeoutSec) * time.Second,
-			})
+			vol, err := a.waitVolume(ctx, client, volID, parsed, waitDur)
 			if err != nil {
-				stopSpin(fmt.Sprintf("Wait failed for volume %s", volID), false)
 				return err
 			}
-			stopSpin(fmt.Sprintf("Volume %s reached %s", vol.ID, vol.Status), true)
+			if vol.Status == kibotos.VolumeStatusFailed {
+				if p := a.printer(); !p.IsJSON() && !p.IsQuiet() {
+					p.Warnf("%s", failedWaitWarning(&kibotos.ResourceSnapshot{Kind: kibotos.ResourceKindVolume, ID: vol.ID, Status: string(vol.Status), Zone: vol.Zone, Failure: vol.Failure}, hintContext{Cmd: cmd}))
+				}
+			}
 			return a.renderVolume(vol)
 		},
 	}
 
 	f := cmd.Flags()
-	f.StringSliceVarP(&statuses, "status", "s", nil, "Target status(es), comma-separated or repeatable")
-	f.StringVar(&timeoutRaw, "timeout", fmt.Sprintf("%ds", defaultWaitCmdTimeoutSeconds), "Maximum duration to wait (e.g. 30s, 3m, 30)")
+	f.StringSliceVarP(&statuses, "status", "s", []string{string(kibotos.VolumeStatusAvailable)}, "Target status(es), comma-separated or repeatable")
+	f.StringVar(&waitTimeout, "wait-timeout", fmt.Sprintf("%ds", defaultWaitTimeoutSeconds), "Maximum duration to wait (e.g. 30s, 5m, 300)")
 	return cmd
 }
 
@@ -633,6 +589,7 @@ func (a *App) waitVolumeDeleted(ctx context.Context, client *kibotos.Client, ini
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	a.activeWait = &waitTarget{Kind: kibotos.ResourceKindVolume, ID: initial.ID, Statuses: []string{"deleted"}}
 	last := initial
 	for {
 		vol, err := client.Volumes.Get(waitCtx, initial.ID)
@@ -640,9 +597,10 @@ func (a *App) waitVolumeDeleted(ctx context.Context, client *kibotos.Client, ini
 			if kibotos.IsNotFound(err) {
 				deleted := *last
 				deleted.Status = kibotos.VolumeStatus("deleted")
+				a.activeWait = nil
 				return &deleted, nil
 			}
-			return nil, err
+			return nil, a.pollTimeout(waitCtx, err, kibotos.ResourceKindVolume, initial.ID, "deleted", string(last.Status), timeout)
 		}
 		last = vol
 		if vol.Status == kibotos.VolumeStatusFailed {
@@ -653,7 +611,7 @@ func (a *App) waitVolumeDeleted(ctx context.Context, client *kibotos.Client, ini
 			return nil, &CLIError{ExitCode: ExitError, Code: "delete_failed", Message: msg}
 		}
 		if err := sleepWithContext(waitCtx, a.pollDelay()); err != nil {
-			return nil, err
+			return nil, a.pollTimeout(waitCtx, err, kibotos.ResourceKindVolume, initial.ID, "deleted", string(last.Status), timeout)
 		}
 	}
 }

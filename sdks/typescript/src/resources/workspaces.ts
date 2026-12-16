@@ -409,6 +409,8 @@ export class WorkspacesResource {
   wait(id: string, params: WaitWorkspaceParams, opts?: RequestOptions): Promise<Workspace> {
     return executeWaitLoop<Workspace, WorkspaceStatus>(this.http, {
       path: `/workspaces/${encodeURIComponent(id)}/wait`,
+      resourceKind: 'workspace',
+      resourceId: id,
       status: params.status,
       timeoutSeconds: params.timeoutSeconds,
       opts,

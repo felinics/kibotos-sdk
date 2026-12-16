@@ -249,11 +249,14 @@ Both networking resources support `list`, `get`, `create`, `update`, and `delete
 - **Scripting & AI Agents (Non-Interactive)**:
   - Automatically enters non-interactive mode when stdin or stderr is a pipe, `TERM=dumb`, or prompts are disabled by `--json`, `-q`, `--no-input`, `CI=true`, or `KIBO_NO_INPUT=1`. Explicit stdin transfers still read their input.
   - Pass `--json` (or `-o json`, or set `KIBO_OUTPUT=json`) for JSON on `stdout` and structured JSON errors (with actionable `hint` / `details.missing_flags`) on `stderr`.
-  - Pass `-q` / `--quiet` for bare output on `stdout`, such as a workspace ID from `ws create` or a URL from `desktop`.
+  - Pass `-q` / `--quiet` for bare output on `stdout`, such as a workspace ID from `ws create` or a URL from `desktop`. `ws create -q` prints the ID as soon as the create request is accepted, before it waits, so the ID is still available if the workspace later fails.
+  - Failed waits and creations explain themselves. Human output uses up to five lines on `stderr` (`Error:`, `Details:`, `Request ID:`, `Usage:` for usage errors, and `Hint:`). The JSON envelope keeps the API's `message` and `details` and adds `hint`, `usage`, `resource` (`kind`, `id`, `status`, `zone`, `failure`), and `transition`. See [Scripting & JSON Mode](docs/index.mdx#scripting--json-mode).
+  - `ws wait` and `vol wait` default to `--status available` and `--wait-timeout 5m`. When the wait runs out of time the error code is `wait_timeout` and the hint shows how to keep waiting, or what to run instead when the resource has settled in another status (for example `kibo ws start` for a stopped workspace).
+  - An unknown subcommand returns exit 2 (`invalid_usage`) with a `Did you mean` suggestion.
   - Missing required input returns exit 2 with a hint before authentication.
   - Exit codes:
     - `0`: Success
-    - `1`: API, runtime, or cancelled error
+    - `1`: API, runtime, `wait_timeout`, or `cancelled` error (`wait_timeout` and `request_timeout` are retryable)
     - `2`: Usage, missing flag, ambiguous name, or validation error
     - `3`: Unauthenticated (no credentials or HTTP `401`)
     - `exec` may return a remote exit code, `124` for a timeout, or `128 + signal`

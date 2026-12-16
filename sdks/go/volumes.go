@@ -219,42 +219,13 @@ func (s *VolumesService) Wait(ctx context.Context, id string, params WaitVolumeP
 	if len(params.Statuses) == 0 {
 		return nil, errors.New("kibotos: at least one target status is required")
 	}
-	if ctx == nil {
-		ctx = context.Background()
+	var vol Volume
+	statuses := make([]string, len(params.Statuses))
+	for i, st := range params.Statuses {
+		statuses[i] = string(st)
 	}
-
-	waitCtx, deadline, cancel := resolveWaitDeadline(ctx, params.Timeout)
-	defer cancel()
-
-	path := "/volumes/" + url.PathEscape(id) + "/wait"
-	for {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			return nil, context.DeadlineExceeded
-		}
-		chunkSecs := computeWaitChunkSeconds(remaining)
-
-		q := url.Values{}
-		for _, st := range params.Statuses {
-			q.Add("status", string(st))
-		}
-		q.Set("timeout", strconv.Itoa(chunkSecs))
-
-		reqOpts := make([]RequestOption, 0, len(opts)+1)
-		reqOpts = append(reqOpts, opts...)
-		reqOpts = append(reqOpts, withWaitRequestConfig(time.Duration(chunkSecs)*time.Second+15*time.Second))
-
-		var vol Volume
-		err := s.client.do(waitCtx, http.MethodGet, path, q, nil, &vol, reqOpts...)
-		if err == nil {
-			return &vol, nil
-		}
-		if IsWaitTimeout(err) {
-			if waitCtx.Err() != nil || time.Until(deadline) <= 0 {
-				return nil, err
-			}
-			continue
-		}
+	if err := s.client.wait(ctx, ResourceKindVolume, id, statuses, params.Timeout, &vol, opts); err != nil {
 		return nil, err
 	}
+	return &vol, nil
 }

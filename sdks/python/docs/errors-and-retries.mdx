@@ -49,6 +49,70 @@ KibotosError
 | `unexpected_status` | `UnexpectedStatusError` | `wait()` observed a terminal or unexpected status. |
 | `wait_timeout` | `WaitTimeoutError` | `wait()` ran out of time. |
 
+### Predicate Helpers
+
+Every helper accepts any exception (or `None`) and follows the `__cause__` chain, so it works on wrapped errors. Import them from `kibotos`:
+
+| Helper | Matches |
+| --- | --- |
+| `is_not_found(err)` | HTTP `404` or a `*_not_found` code such as `workspace_not_found`. |
+| `is_unauthenticated(err)` | HTTP `401` or code `unauthenticated`. |
+| `is_permission_denied(err)` | HTTP `403` or code `permission_denied`. |
+| `is_rate_limited(err)` | HTTP `429` or code `rate_limited`. |
+| `is_wait_timeout(err)` | A `WaitTimeoutError`, HTTP `408`, or code `wait_timeout`. |
+| `is_unexpected_status(err)` | Code `unexpected_status`. |
+| `is_retryable(err)` | The API marked the error `retryable`. |
+| `is_conflict(err)` | HTTP `409`. |
+| `is_storage_full(err)` | HTTP `507` or code `storage_full`. |
+| `is_capability_unavailable(err)` | HTTP `501` or code `capability_unavailable`. |
+| `is_template_unavailable(err)` / `is_pack_unavailable(err)` | Template or Pack selection conflicts. |
+| `is_resource_in_use(err)` / `is_invalid_state(err)` / `is_resource_exhausted(err)` / `is_operation_in_progress(err)` / `is_capacity_unavailable(err)` | The matching error code. |
+| `has_error_code(err, *codes)` | The API error code equals any of `codes`. Use it for codes without a dedicated helper. |
+
+### `WaitTimeoutError`
+
+`wait()` raises `WaitTimeoutError` (code `wait_timeout`, status `408`, `retryable=True`) when its time budget runs out. It adds these attributes to `APIError`:
+
+| Attribute | Type | Description |
+| --- | --- | --- |
+| `resource_kind` | `"workspace" \| "volume" \| None` | The kind of resource being waited on. |
+| `resource_id` | `str \| None` | The resource ID. |
+| `target_statuses` | `list[str]` | The statuses `wait()` was waiting for. |
+| `last_status` | `str` | The last status the server reported, or `""`. |
+| `timeout` | `float \| None` | The wait budget in seconds. |
+| `resource` | `ResourceSnapshot \| None` | The resource snapshot from `details`, when present. |
+
+`__cause__` is the last error the wait saw: the last `408` from the server, or an `APIConnectionError` when the last request timed out on the client side. It is `None` when there was neither.
+
+```python
+from kibotos import Kibotos, WaitTimeoutError
+
+with Kibotos() as client:
+    try:
+        client.workspaces.wait("wks_01j9...", status="available", timeout=120)
+    except WaitTimeoutError as err:
+        print(f"{err.resource_kind} {err.resource_id} is still {err.last_status!r} "
+              f"after {err.timeout}s (wanted {err.target_statuses})")
+        # The change continues on the server; wait again.
+```
+
+### Reading the Failed Resource (`resource_from_error`)
+
+When a wait ends because the resource can no longer reach the target status, the API returns `unexpected_status` with the resource in `details`. `resource_from_error(err)` returns it as a `ResourceSnapshot` (`kind`, `id`, `status`, `zone`, `failure`, plus the full `workspace` or `volume` when it validates), or `None` when the error carries none. `UnexpectedStatusError` and `WaitTimeoutError` also expose it as `err.resource`.
+
+```python
+from kibotos import Kibotos, UnexpectedStatusError, resource_from_error
+
+with Kibotos() as client:
+    try:
+        client.workspaces.wait("wks_01j9...", status="available", timeout=300)
+    except UnexpectedStatusError as err:
+        res = resource_from_error(err)
+        if res is not None and res.failure is not None:
+            print(f"{res.kind} {res.id} failed in {res.zone}: {res.failure.message}")
+            print("retry later or use another zone" if res.failure.retryable else "delete and recreate")
+```
+
 ### Handling Specific Errors
 
 ```python
@@ -139,7 +203,7 @@ ws = client.workspaces.create(
 | Method | Default HTTP timeout |
 | --- | --- |
 | Most methods | `timeout` from the client (`30.0` seconds). |
-| `wait` | Each long-poll chunk gets its window plus 10 seconds (at least 15 seconds). |
+| `wait` | Each request asks the server to wait `ceil(remaining)` seconds, capped at `60`. The client-side limit for that request is the chunk (or the remaining budget, if smaller) plus `15` seconds. |
 | `exec` | `timeout_seconds` (or `30`) plus 15 seconds. |
 | `exec_stream`, `read_file`, `write_file` | None. Pass `timeout` to set one. |
 

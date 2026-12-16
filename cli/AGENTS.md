@@ -92,6 +92,10 @@ stdin and stderr checks in effect. Ask for explicit machine output in scripts.
   download metadata. Preserve each command's quiet output.
 - Wait by default for async mutations that expose wait flags. Use `--no-wait`
   to return immediately and preserve the existing `--wait-timeout` behavior.
+- Route every wait through `a.waitWorkspace` or `a.waitVolume`, and every
+  CLI-side poll timeout through `a.pollTimeout`. Never call `client.*.Wait`
+  directly: the helpers show the spinner and record `a.activeWait`, which
+  error hints use to name the resource.
 - Auto-paginate lists unless the caller supplies `--limit` or `--page-token`.
   Guard against repeated page tokens. Deduplicate unavailable-zone warnings
   where collecting pages.
@@ -123,6 +127,14 @@ travels with the exec result or exit event.
 ```
 
 API errors can also include `status`, `request_id`, `retryable`, and `details`.
+The envelope adds optional `hint`, `usage` (usage errors), `resource`
+(`kind`, `id`, `status`, `zone`, `failure`), and `transition` (`phase`,
+`changes_applied`). Keep the API's `code`, `message`, and `details` unchanged
+in JSON; a summary belongs only in the human `Error:` line.
+
+Human error output goes to stderr in this order: `Error:`, `Details:` (scalar
+values only, never raw JSON), `Request ID:`, `Usage:` (usage errors only),
+and `Hint:`. Omit a line when it has no content.
 
 ## Checklist for changing a command
 
