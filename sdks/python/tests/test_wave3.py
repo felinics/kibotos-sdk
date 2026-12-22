@@ -437,11 +437,6 @@ class TestWave3Sync(unittest.TestCase):
                 f"ws://{base}/tunnels/ws?unix_path=%2Ftmp%2Fa%2Bb.sock"
             ))
             self.assertEqual(ws.desktop_vnc_url(ID), f"ws://{base}/desktop/vnc")
-            query = [("q", "a +"), ("q", "b")]
-            self.assertEqual(ws.proxy_url(ID, 80, "/a b/c?", query=query), (
-                f"http://{base}/proxy/80/a%20b/c%3F?q=a+%2B&q=b"
-            ))
-            self.assertEqual(ws.proxy_ws_url(ID, 80), f"ws://{base}/proxy/80")
             self.assertEqual(ws.ws_headers(), {"Authorization": "Bearer kb_test"})
             with self.assertRaises(ValueError):
                 ws.tunnel_ws_url(ID, port=80, unix_path="/tmp/socket")

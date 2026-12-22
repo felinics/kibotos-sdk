@@ -68,7 +68,7 @@ Workspace creation accepts `volumes`, Pack IDs in `packs`, and a `network` polic
 | `client.registry` | `create_credential` |
 | `client.templates` | `list`, `iterate`, `get`, `list_revisions`, `get_revision`, `create`, `delete`, `create_revision`, `delete_revision`, `set_tag`, `delete_tag` |
 | `client.workspaces` | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `set_timeout`, `set_network`, `set_volumes`, `set_packs`, `get_metrics`, `attach_volume`, `detach_volume`, `wait` |
-| `client.workspaces` (data plane) | `exec`, `exec_stream`, `list_files`, `stat_file`, `read_file`, `write_file`, `make_dir`, `move_file`, `delete_file`, `ws_url`, `tunnel_ws_url`, `desktop_vnc_url`, `proxy_url`, `proxy_ws_url`, `ws_headers` |
+| `client.workspaces` (data plane) | `exec`, `exec_stream`, `list_files`, `stat_file`, `read_file`, `write_file`, `make_dir`, `move_file`, `delete_file`, `ws_url`, `tunnel_ws_url`, `desktop_vnc_url`, `ws_headers` |
 | `client.volumes` | `create`, `list`, `iterate`, `get`, `update`, `resize`, `delete`, `wait` |
 | `client.exposures` | `create`, `list`, `iterate`, `get`, `revoke` |
 | `client.packs` | `list`, `get`, `get_revision` |
@@ -105,7 +105,7 @@ with ws.read_file(workspace_id, "/tmp/example/hello.txt", stream=True, range="by
 
 ## WebSocket URLs and Framing
 
-Use `ws_url` for multiplexed workspace streams, `tunnel_ws_url` for a raw TCP or Unix socket tunnel, `desktop_vnc_url` for the VNC stream, and `proxy_ws_url` for a WebSocket upgrade to a workspace service. `proxy_url` returns the HTTP(S) service URL. Pass the headers from `ws_headers()` to your WebSocket implementation for the authenticated handshake.
+Use `ws_url` for multiplexed workspace streams, `tunnel_ws_url` for a raw TCP or Unix socket tunnel, and `desktop_vnc_url` for the VNC stream. Pass the headers from `ws_headers()` to your WebSocket implementation for the authenticated handshake.
 
 ```python
 from kibotos import WorkspaceChannel, decode_binary_frame, encode_binary_frame, encode_open_frame

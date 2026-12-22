@@ -16,44 +16,23 @@ import (
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 )
 
-func TestWave3Proxy(t *testing.T) {
-	ctx := context.Background()
-	for _, tc := range []struct {
-		name, path, uri string
-		status          int
-	}{
-		{"guest error", "/nested/a b?#%", "/v1/workspaces/wks_1/proxy/8080/nested/a%20b%3F%23%25?q=a%2Fb", http.StatusServiceUnavailable},
-		{"root redirect", "", "/v1/workspaces/wks_1/proxy/8080?q=a%2Fb", http.StatusSeeOther},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			attempts := 0
-			c := clientForHandler(t, func(w http.ResponseWriter, r *http.Request) {
-				attempts++
-				if r.Method != http.MethodPatch || r.URL.RequestURI() != tc.uri ||
-					r.Header.Get("Authorization") != "Bearer kb_wave3" || r.Header.Get("Content-Type") != "text/plain" ||
-					r.GetBody != nil || r.Header.Get("Idempotency-Key") != "" || r.Header.Get("X-Idempotency-Key") != "" {
-					t.Errorf("unexpected proxy request: %s %s %v", r.Method, r.URL, r.Header)
-				}
-				body, err := io.ReadAll(r.Body)
-				if err != nil || string(body) != "guest input" {
-					t.Errorf("request body = %q, error = %v", body, err)
-				}
-				w.Header().Set("Location", "/guest/redirect")
-				w.WriteHeader(tc.status)
-				_, _ = io.WriteString(w, "guest response")
-			})
-			resp, err := c.Workspaces.Proxy(ctx, "wks_1", 8080, http.MethodPatch, tc.path, url.Values{"q": {"a/b"}}, strings.NewReader("guest input"),
-				kibotos.WithHeader("Content-Type", "text/plain"), kibotos.WithIdempotencyKey("unused"), kibotos.WithHeader("X-Idempotency-Key", "unused"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer resp.Body.Close()
-			body, err := io.ReadAll(resp.Body)
-			if err != nil || resp.StatusCode != tc.status || resp.Header.Get("Location") != "/guest/redirect" ||
-				string(body) != "guest response" || attempts != 1 {
-				t.Fatalf("status = %d, body = %q, location = %q, attempts = %d, error = %v", resp.StatusCode, body, resp.Header.Get("Location"), attempts, err)
-			}
-		})
+// A data request can have side effects or carry a body that cannot be replayed,
+// so it is sent once, to the address of the call, without an idempotency key.
+func TestWave3DataRequestIsSentOnce(t *testing.T) {
+	attempts := 0
+	c := clientForHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if r.URL.Path != "/v1/workspaces/wks_1/exec" || r.Header.Get("Idempotency-Key") != "" || r.Header.Get("X-Idempotency-Key") != "" {
+			t.Errorf("unexpected request: %s %s %v", r.Method, r.URL, r.Header)
+		}
+		w.Header().Set("Location", "/elsewhere")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	})
+	_, err := c.Workspaces.Exec(context.Background(), "wks_1", kibotos.ExecRequest{Argv: []string{"true"}},
+		kibotos.WithIdempotencyKey("unused"), kibotos.WithHeader("X-Idempotency-Key", "unused"))
+	var apiErr *kibotos.APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusTemporaryRedirect || attempts != 1 {
+		t.Fatalf("attempts = %d, error = %v", attempts, err)
 	}
 }
 

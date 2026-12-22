@@ -1,6 +1,6 @@
 ---
 title: Exec, Files & Tunnels
-description: Run commands, stream output, transfer files, read metrics, proxy HTTP requests, and open WebSocket sessions, tunnels, and desktop connections on Kibotos workspaces in Go.
+description: Run commands, stream output, transfer files, read metrics, and open WebSocket sessions, tunnels, and desktop connections on Kibotos workspaces in Go.
 ---
 
 Data-plane methods live on `client.Workspaces` and need an `available` workspace. `GetMetrics` is the exception and also returns retained metrics for deleted workspaces.
@@ -348,7 +348,7 @@ err = socket.OpenTunnel(ctx, 3, kibotos.WSTunnelParams{
 })
 ```
 
-## Tunnels, Proxy, and Desktop
+## Tunnels and Desktop
 
 ### Tunnel to a Port or Unix Socket
 
@@ -378,28 +378,6 @@ docker, err := client.Workspaces.DialTunnel(ctx, "wks_01j9...", kibotos.TunnelOp
 ```
 
 `BinarySocket` has `Read(ctx)`, `Write(ctx, data)`, `Close()`, and `CloseNow()`. Use one reader to service incoming messages and pings.
-
-### Proxy to a Workspace Service
-
-`client.Workspaces.Proxy(ctx context.Context, workspaceID string, port int, method, path string, query url.Values, body io.Reader, opts ...RequestOption) (*http.Response, error)`
-
-Forwards an authenticated request to an HTTP service listening on a loopback port, without creating a public [exposure](./exposures). Pass an unescaped path and separate query parameters. An empty path targets the service root. Use `WithHeader` for request headers such as `Content-Type`.
-
-```go
-resp, err := client.Workspaces.Proxy(ctx, "wks_01j9...", 8080, http.MethodGet, "/api/health",
-	url.Values{"verbose": {"1"}}, nil)
-if err != nil {
-	log.Fatal(err)
-}
-defer resp.Body.Close()
-fmt.Println(resp.StatusCode)
-
-resp, err = client.Workspaces.Proxy(ctx, "wks_01j9...", 8080, http.MethodPost, "/api/jobs", nil,
-	strings.NewReader(`{"name":"nightly"}`),
-	kibotos.WithHeader("Content-Type", "application/json"))
-```
-
-`Proxy` returns the raw response for every HTTP status, without SDK retries and without following redirects. Close the response body.
 
 ### Remote Desktop
 

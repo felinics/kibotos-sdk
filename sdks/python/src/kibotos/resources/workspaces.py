@@ -186,7 +186,7 @@ class _WorkspaceURLs(Generic[_Transport]):
         return web_socket_url(f"{self._transport.base_url}{_workspace_path(workspace_id)}/ws")
 
     def ws_headers(self) -> dict[str, str]:
-        """Return bearer headers for an upgrade or an authenticated proxy request."""
+        """Return bearer headers for a WebSocket upgrade."""
         return {"Authorization": f"Bearer {self._transport.api_key}"}
 
     def tunnel_ws_url(
@@ -208,36 +208,6 @@ class _WorkspaceURLs(Generic[_Transport]):
         return web_socket_url(
             f"{self._transport.base_url}{_workspace_path(workspace_id)}/desktop/vnc"
         )
-
-    def proxy_url(
-        self,
-        workspace_id: str,
-        port: int,
-        path: str = "",
-        *,
-        query: Mapping[str, str] | Sequence[tuple[str, str]] | None = None,
-    ) -> str:
-        if not 1 <= port <= 65535:
-            raise ValueError("port must be between 1 and 65535")
-        segments = path.removeprefix("/").split("/")
-        if any(segment in {".", ".."} for segment in segments):
-            raise ValueError("Proxy path must not contain dot segments")
-        url = f"{self._transport.base_url}{_workspace_path(workspace_id)}/proxy/{port}"
-        if path:
-            url += "/" + "/".join(encode_path_segment(segment) for segment in segments)
-        if query:
-            url += "?" + urlencode(query)
-        return url
-
-    def proxy_ws_url(
-        self,
-        workspace_id: str,
-        port: int,
-        path: str = "",
-        *,
-        query: Mapping[str, str] | Sequence[tuple[str, str]] | None = None,
-    ) -> str:
-        return web_socket_url(self.proxy_url(workspace_id, port, path, query=query))
 
 
 class WorkspacesResource(_WorkspaceURLs[SyncTransport]):

@@ -243,5 +243,5 @@ A per-request `timeoutMs` overrides the default in every case.
 ## Streaming and WebSocket Errors
 
 - `execStream` throws a `KibotosAPIError` when the request itself is rejected. A failure after the stream opens is delivered as an `error` event instead.
-- `connectWS`, `connectTunnel`, `connectDesktop`, and `connectProxy` return a `WebSocket` immediately. Handshake and connection failures surface through its `error` and `close` events. Stream-level failures on the multiplexed channel arrive as `error` control frames.
+- `connectWS`, `connectTunnel`, and `connectDesktop` return a `WebSocket` immediately. Handshake and connection failures surface through its `error` and `close` events. Stream-level failures on the multiplexed channel arrive as `error` control frames.
 - `APIConnectionError` is thrown synchronously when no usable `WebSocket` implementation is available. See [WebSocket runtime support](./exec-files-and-tunnels#websocket-runtime-support).

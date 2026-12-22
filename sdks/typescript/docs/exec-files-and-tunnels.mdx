@@ -1,6 +1,6 @@
 ---
 title: Exec, Files & Tunnels
-description: Run commands, stream output, transfer files, read metrics, and open WebSocket sessions, tunnels, proxy, and desktop connections on Kibotos workspaces with @kibotos/sdk.
+description: Run commands, stream output, transfer files, read metrics, and open WebSocket sessions, tunnels, and desktop connections on Kibotos workspaces with @kibotos/sdk.
 ---
 
 Data-plane methods live on `client.workspaces` and need an `'available'` workspace. `getMetrics` is the exception and also returns retained metrics for deleted workspaces.
@@ -265,16 +265,14 @@ Server control types are `opened`, `exited`, `fs.event`, `heartbeat`, `closed`, 
 
 Watch a directory on the same connection with `conn.open(2, 'fs.watch', { path: '/app' })`. Changes arrive as `fs.event` controls.
 
-## Tunnels, Proxy, and Desktop
+## Tunnels and Desktop
 
 These helpers return a raw `WebSocket` with no multiplexing header. The matching URL builders let you bring your own client.
 
 | Connect | URL builder | Endpoint |
 | --- | --- | --- |
 | `connectTunnel(id, target, opts?)` | `tunnelWSUrl(id, target)` | Raw bytes of one connection to a TCP port or Unix socket in the workspace. |
-| `connectProxy(id, port, opts?)` | `proxyWSUrl(id, port, path?, query?)` | WebSocket upgrade to an HTTP service on a loopback port. |
 | `connectDesktop(id, opts?)` | `desktopVNCUrl(id)` | RFB (VNC) stream of the workspace desktop, compatible with noVNC. |
-| — | `proxyUrl(id, port, path?, query?)` | HTTP(S) URL of a loopback service, for use with `fetch`. |
 | `connectWS(id, opts?)` | `wsUrl(id)` | The multiplexed channel above. |
 
 ### Tunnel to a Port or Unix Socket
@@ -293,21 +291,6 @@ tunnel.addEventListener('message', (event) => {
 
 const docker = client.workspaces.connectTunnel('wks_01j9...', { unix_path: '/var/run/docker.sock' });
 ```
-
-### Proxy to a Workspace Service
-
-The proxy forwards requests to an HTTP service listening on a loopback port without creating a public [exposure](./exposures). Headers, body, and status code pass through unchanged.
-
-```ts
-const url = client.workspaces.proxyUrl('wks_01j9...', 8080, '/api/health', new URLSearchParams({ verbose: '1' }));
-const res = await fetch(url, { headers: client.workspaces.wsHeaders() });
-console.log(res.status, await res.text());
-
-// WebSocket upgrade to the same service
-const socket = client.workspaces.connectProxy('wks_01j9...', 8080, { path: '/ws' });
-```
-
-`proxyUrl` throws `RangeError` for a port outside `1`–`65535` and `TypeError` for a path containing `.` or `..` segments. `wsHeaders(overrides?)` returns the `Authorization` and default headers for any request you send yourself.
 
 ### Remote Desktop
 

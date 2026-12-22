@@ -11,34 +11,9 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
-
-// Proxy forwards an HTTP request to a loopback port in an available workspace.
-// Pass an unescaped path and separate query parameters. An empty path targets
-// the service root. Use WithHeader to set request headers such as Content-Type.
-// Proxy returns the raw response for every HTTP status without SDK retries or
-// following redirects. The caller must close the response body.
-func (s *WorkspacesService) Proxy(ctx context.Context, workspaceID string, port int, method, path string, query url.Values, body io.Reader, opts ...RequestOption) (*http.Response, error) {
-	if port < 1 || port > 65535 {
-		return nil, errors.New("kibotos: proxy port must be between 1 and 65535")
-	}
-	suffix := "/proxy/" + strconv.Itoa(port)
-	if path != "" {
-		suffix += (&url.URL{Path: "/" + strings.TrimPrefix(path, "/")}).EscapedPath()
-	}
-	endpoint, err := workspaceEndpoint(workspaceID, suffix)
-	if err != nil {
-		return nil, err
-	}
-	req, err := s.client.newDataRequest(ctx, method, endpoint, query, body, "", "", nil, opts)
-	if err != nil {
-		return nil, err
-	}
-	return s.client.noRedirectClient().Do(req)
-}
 
 // ExecRequest runs Argv directly, with no implicit shell. Stdin, if present,
 // is written and then closed.

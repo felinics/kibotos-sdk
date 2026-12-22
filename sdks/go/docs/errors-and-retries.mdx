@@ -178,7 +178,7 @@ noRetryClient, err := kibotos.NewClient(apiKey, kibotos.WithMaxRetries(0))
 
 ### Requests That Are Never Retried
 
-`Exec`, `ExecStream`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, `DeleteFile`, and `Proxy` are sent exactly once, regardless of `WithMaxRetries`. They can have side effects or carry a body that cannot be replayed, so decide in your own code whether a failed call is safe to repeat. These requests never send an `Idempotency-Key`.
+`Exec`, `ExecStream`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, and `DeleteFile` are sent exactly once, regardless of `WithMaxRetries`. They can have side effects or carry a body that cannot be replayed, so decide in your own code whether a failed call is safe to repeat. These requests never send an `Idempotency-Key`.
 
 ## Idempotency (`WithIdempotencyKey`)
 
@@ -208,7 +208,7 @@ Every method takes a `context.Context` as its first argument. Canceling the cont
 | `Exec` | Client timeout plus the command's `TimeoutSeconds` (or `30`). |
 | `MakeDir`, `MoveFile`, `DeleteFile` | Client timeout. |
 | `DialWS`, `DialTunnel`, `DialDesktopVNC` | Client timeout for the handshake only. |
-| `ExecStream`, `ReadFile`, `WriteFile`, `Proxy` | `ctx` only (plus any `Timeout` on a custom `http.Client`). |
+| `ExecStream`, `ReadFile`, `WriteFile` | `ctx` only (plus any `Timeout` on a custom `http.Client`). |
 
 ## Streaming and WebSocket Errors
 

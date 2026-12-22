@@ -1,6 +1,6 @@
 ---
 title: Exec, Files & Tunnels
-description: Run commands, stream output, transfer files, read metrics, and build WebSocket session, tunnel, proxy, and desktop connections on Kibotos workspaces in Python.
+description: Run commands, stream output, transfer files, read metrics, and build WebSocket session, tunnel, and desktop connections on Kibotos workspaces in Python.
 ---
 
 Data-plane methods live on `client.workspaces` and need an `"available"` workspace. `get_metrics` is the exception and also returns retained metrics for deleted workspaces. Every method exists on both `Kibotos` and `AsyncKibotos` with the same arguments. Differences on the async client are called out in each section.
@@ -322,15 +322,13 @@ await socket.send(json.dumps({"type": "signal", "stream_id": 1, "signal": "SIGIN
 
 Watch a directory on the same connection with `encode_open_frame(2, "fs.watch", {"path": "/app"})`. Changes arrive as `fs.event` controls.
 
-## Tunnels, Proxy, and Desktop
+## Tunnels and Desktop
 
 These endpoints exchange raw bytes with no multiplexing header. Each helper returns a URL. Send `ws_headers()` with the request.
 
 | Helper | Endpoint |
 | --- | --- |
 | `tunnel_ws_url(workspace_id, *, port=None, family=None, unix_path=None)` | WebSocket carrying the raw bytes of one connection to a TCP port or Unix socket in the workspace. |
-| `proxy_url(workspace_id, port, path="", *, query=None)` | HTTP(S) URL of a service on a loopback port. |
-| `proxy_ws_url(workspace_id, port, path="", *, query=None)` | WebSocket upgrade to the same service. |
 | `desktop_vnc_url(workspace_id)` | WebSocket carrying an RFB (VNC) stream of the workspace desktop, compatible with noVNC. |
 
 ### Tunnel to a Port or Unix Socket
@@ -345,23 +343,6 @@ async with connect(url, additional_headers=client.workspaces.ws_headers()) as tu
     await tunnel.send(b"\x00")
     reply = await tunnel.recv()
 ```
-
-### Proxy to a Workspace Service
-
-The proxy forwards requests to an HTTP service listening on a loopback port without creating a public [exposure](./exposures). Headers, body, and status code pass through unchanged.
-
-```python
-import httpx
-
-url = client.workspaces.proxy_url("wks_01j9...", 8080, "/api/health", query={"verbose": "1"})
-response = httpx.get(url, headers=client.workspaces.ws_headers())
-print(response.status_code, response.text)
-
-# WebSocket upgrade to the same service
-ws_url = client.workspaces.proxy_ws_url("wks_01j9...", 8080, "/ws")
-```
-
-`proxy_url` raises `ValueError` for a port outside `1`–`65535` or a path containing `.` or `..` segments.
 
 ### Remote Desktop
 

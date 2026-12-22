@@ -75,7 +75,7 @@ In edge runtimes without `process.env` (such as Cloudflare Workers), pass `apiKe
 | `client.registry` | `createCredential` |
 | `client.templates` | `list`, `iterate`, `get`, `listRevisions`, `getRevision`, `create`, `delete`, `createRevision`, `deleteRevision`, `setTag`, `deleteTag` |
 | `client.workspaces` | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `setTimeout`, `setNetwork`, `setVolumes`, `setPacks`, `getMetrics`, `attachVolume`, `detachVolume`, `wait` |
-| `client.workspaces` (data plane) | `exec`, `execStream`, `listFiles`, `statFile`, `readFile`, `writeFile`, `makeDir`, `moveFile`, `deleteFile`, `connectWS`, `connectTunnel`, `connectDesktop`, `connectProxy`, `wsUrl`, `tunnelWSUrl`, `desktopVNCUrl`, `proxyUrl`, `proxyWSUrl`, `wsHeaders` |
+| `client.workspaces` (data plane) | `exec`, `execStream`, `listFiles`, `statFile`, `readFile`, `writeFile`, `makeDir`, `moveFile`, `deleteFile`, `connectWS`, `connectTunnel`, `connectDesktop`, `wsUrl`, `tunnelWSUrl`, `desktopVNCUrl`, `wsHeaders` |
 | `client.volumes` | `create`, `list`, `iterate`, `get`, `update`, `resize`, `delete`, `wait` |
 | `client.exposures` | `create`, `list`, `iterate`, `get`, `revoke` |
 | `client.packs` | `list`, `get`, `getRevision` |
@@ -129,7 +129,7 @@ connection.socket.addEventListener('open', () => {
 
 `WorkspaceSocket` supports `process`, `fs.watch`, and `tunnel` streams on one connection. Use `sendControl` for JSON controls and `sendBinary` for stream payloads. The exported `encodeBinaryFrame` and `decodeBinaryFrame` use a version byte (`0x01`), a big-endian 32-bit stream ID, and a channel byte (`0` stdin, `1` stdout, `2` stderr, `3` PTY, `4` tunnel).
 
-`connectTunnel`, `connectDesktop`, and `connectProxy` return raw WebSockets. Use `tunnelWSUrl`, `desktopVNCUrl`, `proxyWSUrl`, `wsUrl`, and `wsHeaders` to build an upgrade for your own transport. `proxyUrl` builds the HTTP(S) URL.
+`connectTunnel` and `connectDesktop` return raw WebSockets. Use `tunnelWSUrl`, `desktopVNCUrl`, `wsUrl`, and `wsHeaders` to build an upgrade for your own transport.
 
 Authenticated native upgrades use Node's global `WebSocket` with handshake headers. Node 20 exposes the global from 20.10 with `--experimental-websocket`. For a runtime whose global lacks handshake header support, pass a `factory` that accepts the URL, headers, and requested subprotocols.
 

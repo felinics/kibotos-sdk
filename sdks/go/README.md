@@ -102,7 +102,7 @@ for ws, err := range client.Workspaces.Iter(ctx, &kibotos.WorkspaceListParams{
 
 - Control-plane `POST` mutations and egress and resolver replacements attach a UUID v4 `Idempotency-Key` and reuse it across retry attempts. Override the key with `kibotos.WithIdempotencyKey("...")`.
 - Retry-enabled requests use exponential backoff for transient network errors and retryable HTTP responses. An explicit `retryable: false` stops retries. Without a flag, only HTTP 429, 500, 502, 503, and 504 are retried. See [Errors & Retries](./docs/errors-and-retries.mdx) for terminal errors and `Retry-After`.
-- Process execution, file transfers, file mutations, and `Proxy` send one request and never carry an `Idempotency-Key`. File content transfers and SSE use the caller’s context and any timeout configured on a custom HTTP client. Set a deadline on the caller’s context to bound the entire operation.
+- Process execution, file transfers, and file mutations send one request and never carry an `Idempotency-Key`. File content transfers and SSE use the caller’s context and any timeout configured on a custom HTTP client. Set a deadline on the caller’s context to bound the entire operation.
 - Inspect errors with `errors.As(err, &apiErr)` or helpers `kibotos.IsNotFound(err)`, `kibotos.IsRetryable(err)`, `kibotos.IsRateLimited(err)`, `kibotos.IsWaitTimeout(err)`, `kibotos.IsUnexpectedStatus(err)`, and `kibotos.IsUnauthenticated(err)`. Use `kibotos.HasCode(err, "resource_in_use")` (or helpers such as `kibotos.IsResourceInUse`) for other codes.
 - `Wait` returns `*kibotos.WaitTimeoutError` (code `wait_timeout`) when its budget runs out. It carries the resource kind, ID, target statuses, last status, and timeout. When a wait ends because a resource failed, `kibotos.ResourceFromError(err)` returns the `*kibotos.ResourceSnapshot` (kind, ID, status, zone, and `Failure`) from the error.
 
@@ -111,7 +111,7 @@ for ws, err := range client.Workspaces.Iter(ctx, &kibotos.WorkspaceListParams{
 - `client.Zones`: `List`, `Iter`
 - `client.Registry`: `CreateCredential`
 - `client.Templates`: `List`, `Iter`, `Get`, `ListRevisions`, `GetRevision`, `Create`, `Delete`, `CreateRevision`, `DeleteRevision`, `SetTag`, `DeleteTag`
-- `client.Workspaces`: `Create`, `List`, `Iter`, `Get`, `Update`, `Delete`, `Start`, `Stop`, `SetTimeout`, `SetNetwork`, `AttachVolume`, `DetachVolume`, `SetVolumes`, `SetPacks`, `SetPackSelectors`, `GetMetrics`, `Wait`, `Exec`, `ExecStream`, `ListFiles`, `StatFile`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, `DeleteFile`, `Proxy`, `DialWS`, `DialTunnel`, `DialDesktopVNC`
+- `client.Workspaces`: `Create`, `List`, `Iter`, `Get`, `Update`, `Delete`, `Start`, `Stop`, `SetTimeout`, `SetNetwork`, `AttachVolume`, `DetachVolume`, `SetVolumes`, `SetPacks`, `SetPackSelectors`, `GetMetrics`, `Wait`, `Exec`, `ExecStream`, `ListFiles`, `StatFile`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, `DeleteFile`, `DialWS`, `DialTunnel`, `DialDesktopVNC`
 - `client.Volumes`: `Create`, `List`, `Iter`, `Get`, `Update`, `Resize`, `Delete`, `Wait`
 - `client.Exposures`: `Create`, `List`, `Iter`, `Get`, `Revoke`
 - `client.Packs` provides `List`, `Get`, and `GetRevision`.
@@ -144,8 +144,6 @@ _, err = io.Copy(dst, file)
 `ExecStream` calls a handler for each SSE event, including `started`, output, heartbeats and the terminal `exited` or `error` event. The handler can return an error to stop processing. `ReadFile` exposes the HTTP status and response headers alongside the stream. `WriteFile` takes an `io.Reader` and supports mode, user and create-only options.
 
 `DialWS` opens the multiplexed channel. Use `OpenProcess` with `start` or `attach`, `OpenFSWatch`, and `OpenTunnel` with distinct positive stream IDs. `Read` yields either JSON control events or binary frames. `WriteControl` sends controls such as PTY resize. `WriteBinary` encodes the version byte, four-byte big-endian stream ID, and one-byte channel before the payload. Keep a reader running to process WebSocket pings. `DialTunnel` takes a guest TCP port or Unix path. It and `DialDesktopVNC` exchange raw binary messages with no multiplexing header.
-
-`Proxy` forwards an authenticated HTTP request to a loopback port inside the workspace and returns the raw `*http.Response` for every status.
 
 ## Documentation
 

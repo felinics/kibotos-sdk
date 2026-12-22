@@ -112,25 +112,20 @@ describe('Workspace WebSockets', () => {
     });
   });
 
-  it('builds tunnel, desktop and HTTP/WS proxy URLs and connects raw sockets', () => {
+  it('builds tunnel and desktop URLs and connects raw sockets', () => {
     const socket = new MockWebSocket();
     const factory = vi.fn((_url: string, _options: WebSocketHandshake) => socket as unknown as WebSocket);
     const client = new Kibotos({ apiKey: 'kb_test', baseUrl: 'http://localhost:8000/api/' });
     const workspaces = client.workspaces;
     const base = 'localhost:8000/api/v1/workspaces/wks%2Fa';
-    const query = new URLSearchParams([['q', 'a +'], ['q', 'b']]);
 
     expect(workspaces.tunnelWSUrl('wks/a', { unix_path: '/tmp/a+b.sock' }))
       .toBe(`ws://${base}/tunnels/ws?unix_path=%2Ftmp%2Fa%2Bb.sock`);
-    expect(workspaces.proxyUrl('wks/a', 8080, '/a b/c?', query))
-      .toBe(`http://${base}/proxy/8080/a%20b/c%3F?q=a+%2B&q=b`);
     expect(workspaces.connectTunnel('wks/a', { port: 80, family: 'ipv6' }, { factory })).toBe(socket);
     expect(workspaces.connectDesktop('wks/a', { factory })).toBe(socket);
-    expect(workspaces.connectProxy('wks/a', 8080, { path: '/a b/c?', query, factory })).toBe(socket);
     expect(factory.mock.calls.map((args) => args[0])).toEqual([
       `ws://${base}/tunnels/ws?port=80&family=ipv6`,
       `ws://${base}/desktop/vnc`,
-      `ws://${base}/proxy/8080/a%20b/c%3F?q=a+%2B&q=b`,
     ]);
     expect(socket.binaryType).toBe('blob');
   });

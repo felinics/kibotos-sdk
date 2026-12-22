@@ -336,23 +336,7 @@ export class WorkspacesResource {
     return webSocketUrl(this.http.buildUrl(`${workspacePath(id)}/desktop/vnc`));
   }
 
-  proxyUrl(id: string, port: number, path = '', query?: URLSearchParams): string {
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      throw new RangeError('port must be between 1 and 65535');
-    }
-    const segments = path.replace(/^\//, '').split('/');
-    if (segments.some((segment) => segment === '.' || segment === '..')) {
-      throw new TypeError('Proxy path must not contain dot segments');
-    }
-    const suffix = path ? `/${segments.map(encodeURIComponent).join('/')}` : '';
-    return this.http.buildUrl(`${workspacePath(id)}/proxy/${port}${suffix}`, query);
-  }
-
-  proxyWSUrl(id: string, port: number, path?: string, query?: URLSearchParams): string {
-    return webSocketUrl(this.proxyUrl(id, port, path, query));
-  }
-
-  /** Headers for a WebSocket upgrade or an authenticated proxy request. */
+  /** Headers for a WebSocket upgrade. */
   wsHeaders(overrides?: Record<string, string>): Headers {
     return this.http.buildHeaders(overrides);
   }
@@ -367,15 +351,6 @@ export class WorkspacesResource {
 
   connectDesktop(id: string, opts?: WebSocketConnectOptions): WebSocket {
     return openWebSocket(this.desktopVNCUrl(id), this.wsHeaders(opts?.headers), opts);
-  }
-
-  connectProxy(
-    id: string,
-    port: number,
-    opts?: WebSocketConnectOptions & { path?: string; query?: URLSearchParams },
-  ): WebSocket {
-    const url = this.proxyWSUrl(id, port, opts?.path, opts?.query);
-    return openWebSocket(url, this.wsHeaders(opts?.headers), opts);
   }
 
   /**
