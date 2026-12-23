@@ -161,14 +161,14 @@ func source(t *testing.T) string {
 
 func TestTemplateBuild(t *testing.T) {
 	t.Parallel()
+	needsBuilds(t)
 	dir := source(t)
 	name := run + "-build"
 	args := []string{"template", "build", dir, "--display-name", name, "--description", "Built by a test",
 		"--build-arg", "GREETING=hello from the build", "--tag", "stable", "--json"}
 	r := call{args: args}.try(t)
-	unavailable(t, r, "online builds", "template build", "template revision build", "pack build", "pack revision build",
-		"build list", "build get", "build logs", "build cancel")
 	covered(args)
+	check(t, r.code == 0, "result %+v", r)
 	check(t, strings.Contains(r.stderr, "hello from the build"), "the log is not on stderr: %q", r.stderr)
 	built := parse(t, args, r.stdout)
 	item, build := fmt.Sprint(built.at("result", "id")), fmt.Sprint(built["id"])
@@ -281,9 +281,16 @@ func TestPackImage(t *testing.T) {
 	check(t, r.code == 1 && strings.Contains(r.stderr, `"image_invalid"`) && strings.Contains(r.stderr, "app.kibotos.pack.schema=v1"), "result %+v", r)
 }
 
-// needsBuilds skips the test when the deployment has no online builds.
+// buildSlots keeps the parallel tests below the number of builds that an
+// organization may run at the same time, which is 3 unless it was changed.
+var buildSlots = make(chan struct{}, 2)
+
+// needsBuilds skips the test when the deployment has no online builds, and
+// waits until the test may build.
 func needsBuilds(t *testing.T) {
 	t.Helper()
+	buildSlots <- struct{}{}
+	t.Cleanup(func() { <-buildSlots })
 	r := call{args: []string{"build", "list", "--limit", "1", "--json"}}.try(t)
 	unavailable(t, r, "online builds", "template build", "template revision build", "pack build", "pack revision build",
 		"build list", "build get", "build logs", "build cancel")
