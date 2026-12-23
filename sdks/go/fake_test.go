@@ -49,6 +49,7 @@ type fake struct {
 	onSession  func()
 
 	files     *fakeFiles
+	actions   []*ctrlv1.DesktopAction // of the last call
 	processes map[string]*fakeProcess
 	onStart   func(*ctrlv1.StartRequest) (*fakeProcess, error)
 	onControl func(name string) error // before a control call takes effect

@@ -280,3 +280,27 @@ func (f *fake) WatchDir(ctx context.Context, req *ctrlv1.WatchDirRequest, stream
 		}
 	}
 }
+
+func (f *fake) Screenshot(context.Context, *ctrlv1.ScreenshotRequest) (*ctrlv1.ScreenshotResponse, error) {
+	return &ctrlv1.ScreenshotResponse{Format: ctrlv1.ScreenshotFormat_SCREENSHOT_FORMAT_PNG, Width: 1280, Height: 800, Image: []byte("png")}, nil
+}
+
+func (f *fake) PerformActions(ctx context.Context, req *ctrlv1.PerformActionsRequest) (*ctrlv1.PerformActionsResponse, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, "PerformActions")
+	f.actions = req.Actions
+	f.mu.Unlock()
+	for _, action := range req.Actions {
+		if wait := action.GetWait(); wait != nil {
+			select {
+			case <-time.After(time.Duration(wait.DurationMs) * time.Millisecond):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if action.GetTypeText().GetText() == "break" {
+			panic(http.ErrAbortHandler)
+		}
+	}
+	return &ctrlv1.PerformActionsResponse{Pointer: &ctrlv1.ScreenPosition{X: 3, Y: 4}}, nil
+}
