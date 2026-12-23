@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	ctrlv1 "github.com/felinics/kibotos-sdk/conformance/internal/gen/rpc/kibotos/ctrl/v1"
 	v1 "github.com/felinics/kibotos-sdk/conformance/internal/gen/v1"
 )
 
@@ -51,11 +52,11 @@ func drain(t *testing.T, socket *websocket.Conn) (data []byte, eof bool, end web
 func TestHalfClose(t *testing.T) {
 	c := start(t)
 	ctx := context10(t)
-	target := object{"unix_path": "/run/digest.sock"}
+	target := object{"unix_path": "/run/kibotos/services/digest.sock"}
 	session := c.session(c.workspace(object{}).ID, target, object{"tcp_family": "ipv6", "tcp_port": 9000}, object{"tcp_family": "ipv4", "tcp_port": 9002})
 
 	// The service answers only once the client has ended its direction.
-	socket := c.dial(session, "unix_path=/run/digest.sock")
+	socket := c.dial(session, "unix_path=/run/kibotos/services/digest.sock")
 	_ = socket.Write(ctx, websocket.MessageBinary, append([]byte{0}, bytes.Repeat([]byte("a"), 1000)...))
 	_ = socket.Write(ctx, websocket.MessageBinary, []byte{1})
 	data, eof, end := drain(t, socket)
@@ -126,11 +127,11 @@ func TestHandshake(t *testing.T) {
 	c := start(t)
 	c.violates = true
 	session := c.session(c.workspace(object{}).ID,
-		object{"tcp_family": "ipv4", "tcp_port": 7}, object{"tcp_family": "ipv4", "tcp_port": 1}, object{"unix_path": "/run/none.sock"})
+		object{"tcp_family": "ipv4", "tcp_port": 7}, object{"tcp_family": "ipv4", "tcp_port": 1}, object{"unix_path": "/run/kibotos/services/none.sock"})
 	url := session.Endpoint + "/v1/service?"
 	for query, status := range map[string]int{
 		"tcp_family=ipv4&tcp_port=1":                  http.StatusServiceUnavailable,
-		"unix_path=/run/none.sock":                    http.StatusNotFound,
+		"unix_path=/run/kibotos/services/none.sock":   http.StatusNotFound,
 		"tcp_family=ipv4&tcp_port=8080":               http.StatusForbidden,
 		"tcp_family=ipv4":                             http.StatusBadRequest,
 		"tcp_family=ipv4&tcp_port=7&unix_path=/run/x": http.StatusBadRequest,
@@ -151,6 +152,49 @@ func TestHandshake(t *testing.T) {
 	defer func() { _ = socket.CloseNow() }()
 	if socket.Subprotocol() != offered {
 		t.Errorf("subprotocol %q", socket.Subprotocol())
+	}
+}
+
+// TestSocketRules checks where the platform connects to Unix sockets.
+func TestSocketRules(t *testing.T) {
+	c := start(t)
+	w := c.workspace(object{})
+	const directory = "/run/kibotos/services"
+	rpc := connectTo(c.session(w.ID))
+	for path, kind := range map[string]ctrlv1.EntryType{directory: ctrlv1.EntryType_ENTRY_TYPE_DIRECTORY, directory + "/echo.sock": ctrlv1.EntryType_ENTRY_TYPE_OTHER} {
+		got, err := rpc.Stat(context10(t), &ctrlv1.StatRequest{Path: path})
+		entry := got.GetEntry()
+		if err != nil || entry.GetType() != kind || entry.GetUid() != 0 || entry.GetGid() != 0 || kind == ctrlv1.EntryType_ENTRY_TYPE_OTHER && entry.GetMode() != 0o600 {
+			t.Errorf("stat %s: %v, %v", path, got, err)
+		}
+	}
+	links := pipe(false, "sh", "-c", "ln -s echo.sock link.sock && ln -s . folder && echo x > file.sock")
+	links.User, links.WorkingDirectory = "root", directory
+	if got := run(t, rpc, links); got.exited.GetExitCode() != 0 {
+		t.Fatalf("links: %+v", got)
+	}
+	for path, want := range map[string]struct {
+		status  int
+		message string
+	}{
+		"/run/echo.sock":                {403, "unix service path is outside the managed directory"},
+		"/tmp/app.sock":                 {403, "unix service path is outside the managed directory"},
+		directory:                       {403, "unix service path is outside the managed directory"},
+		directory + "-more/echo.sock":   {403, "unix service path is outside the managed directory"},
+		directory + "/link.sock":        {403, "symbolic link"},
+		directory + "/folder/echo.sock": {403, "symbolic link"},
+		directory + "/file.sock":        {403, "not a socket"},
+		directory + "/none.sock":        {404, "does not exist"},
+	} {
+		session := c.session(w.ID, object{"unix_path": path}) // the session itself is granted
+		got := c.send(want.status, "GET", session.Endpoint+"/v1/service?unix_path="+path, session.Credential, nil, nil)
+		if !strings.Contains(string(got.body), want.message) || want.status == 403 && !strings.Contains(string(got.body), `"permission_denied"`) {
+			t.Errorf("%s: %s", path, got.body)
+		}
+	}
+	for _, name := range []string{"echo", "http", "greeter", "digest", "large"} {
+		path := directory + "/" + name + ".sock"
+		_ = c.dial(c.session(w.ID, object{"unix_path": path}), "unix_path="+path).CloseNow()
 	}
 }
 

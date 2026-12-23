@@ -51,6 +51,7 @@ type node struct {
 	content  []byte
 	version  int64
 	link     string
+	service  string // what listens on a Unix socket
 	children map[string]*node
 }
 
@@ -65,6 +66,9 @@ func newFiles(settings func() control.Settings) *Files {
 	f.plant("/workspace", directory(1000, 0o755))
 	f.plant("/etc/hostname", &node{kind: ctrlv1.EntryType_ENTRY_TYPE_FILE, mode: 0o644, modified: time.Now(), content: []byte("conformance\n")})
 	f.plant("/dev/null", &node{kind: ctrlv1.EntryType_ENTRY_TYPE_OTHER, mode: 0o666, modified: time.Now()})
+	for _, name := range ports {
+		f.plant(socketDirectory+"/"+name+".sock", &node{kind: ctrlv1.EntryType_ENTRY_TYPE_OTHER, mode: 0o600, modified: time.Now(), service: name})
+	}
 	return f
 }
 
@@ -230,6 +234,9 @@ type Write struct {
 	User       string
 	Mode       uint32 // 0 selects 0600
 	CreateOnly bool
+	// Follow writes to where a symbolic link leads, as a shell does. Uploads
+	// replace the link.
+	Follow bool
 }
 
 // Check reports whether the write could succeed now, before its content is
@@ -250,7 +257,7 @@ func (f *Files) prepare(write Write) (string, account, place, error) {
 	if err != nil {
 		return "", as, place{}, err
 	}
-	where, err := f.find(at, as, stageWrite, true)
+	where, err := f.find(at, as, stageWrite, write.Follow)
 	if err != nil {
 		if failure := (*Failure)(nil); errors.As(err, &failure) && failure.Code == connect.CodeNotFound {
 			return at, as, place{}, nil // the parents will be created
@@ -389,6 +396,9 @@ func (f *Files) MakeDir(name, user string, mode uint32) (*ctrlv1.EntryInfo, erro
 		return nil, err
 	}
 	where, err := f.find(at, as, stageMakeDir, true)
+	if err == nil && where.node == nil { // the entry itself may be a link that leads nowhere
+		where, err = f.find(at, as, stageMakeDir, false)
+	}
 	switch {
 	case err != nil:
 		return nil, err
@@ -403,6 +413,37 @@ func (f *Files) MakeDir(name, user string, mode uint32) (*ctrlv1.EntryInfo, erro
 	where.parent.children[where.name] = n
 	f.emit(ctrlv1.FilesystemEventType_FILESYSTEM_EVENT_TYPE_CREATE, where.path)
 	return n.info(at), nil
+}
+
+// Symlink makes a symbolic link. The target is kept as given and need not
+// exist.
+func (f *Files) Symlink(target, name, user string, replace bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	as, err := identity(user)
+	if err != nil {
+		return err
+	}
+	at, err := absolute(name, as, false)
+	if err != nil {
+		return err
+	}
+	where, err := f.find(at, as, stageWrite, false)
+	switch {
+	case err != nil:
+		return err
+	case target == "":
+		return Fail(connect.CodeNotFound, stageWrite, "no such file or directory")
+	case !as.may(where.parent, 2):
+		return Fail(connect.CodePermissionDenied, stageWrite, "permission denied")
+	case where.node != nil && (!replace || where.node.dir()):
+		return Fail(connect.CodeAlreadyExists, stageWrite, "file exists")
+	case where.node != nil:
+		f.used -= where.node.size()
+	}
+	where.parent.children[where.name] = &node{kind: ctrlv1.EntryType_ENTRY_TYPE_SYMLINK, mode: 0o777, uid: as.uid, modified: time.Now(), link: target}
+	f.emit(ctrlv1.FilesystemEventType_FILESYSTEM_EVENT_TYPE_CREATE, where.path)
+	return nil
 }
 
 // Move renames an entry, as rename(2) does.
