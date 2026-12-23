@@ -13,6 +13,9 @@ import (
 	v1 "github.com/felinics/kibotos-sdk/conformance/internal/gen/v1"
 )
 
+// packfile is the least a Pack is built from.
+const packfile = "FROM scratch\nLABEL app.kibotos.pack.schema=v1 app.kibotos.pack.mount=tools\n"
+
 func archive(t *testing.T, containerfile string) []byte {
 	t.Helper()
 	var out bytes.Buffer
@@ -167,6 +170,47 @@ func TestBuildFailures(t *testing.T) {
 	c.refused(http.StatusConflict, "invalid_state", "POST", "/builds/"+b.ID+"/upload", nil)
 }
 
+// TestImageRules builds images that can and cannot become a Pack or template.
+func TestImageRules(t *testing.T) {
+	c := start(t)
+	const (
+		noSchema = `The image cannot be published: platform x86_64: app.kibotos.pack.schema is "", a Pack image needs "v1".`
+		noMount  = `The image cannot be published: app.kibotos.pack.mount "" must be 1 to 63 of [a-z0-9-], not starting or ending with -.`
+		noUser   = `The image cannot be published: its User is %, but commands in a Workspace need an account other than root; name one with USER, or set add_user to true.`
+	)
+	for _, test := range []struct {
+		request             object
+		containerfile, want string
+	}{
+		{object{"kind": "pack"}, packfile, ""},
+		{object{"kind": "pack"}, "FROM scratch\nCOPY src /\nLABEL app.kibotos.pack.schema=\"v1\" \\\n  'app.kibotos.pack.mount'='tools' \\\n  org.opencontainers.image.title=\"Some tools\"\n", ""},
+		{object{"kind": "pack"}, "ARG NAME=tools\n" + "FROM scratch AS base\nLABEL app.kibotos.pack.schema=v1\nFROM base\nLABEL app.kibotos.pack.mount=$NAME\n", ""},
+		{object{"kind": "pack"}, "FROM scratch\nCOPY src /\n", noSchema},
+		{object{"kind": "pack"}, "FROM debian\n", noSchema},
+		{object{"kind": "pack"}, "FROM scratch AS base\nLABEL app.kibotos.pack.schema=v1\nFROM scratch\nCOPY --from=base / /\n", noSchema},
+		{object{"kind": "pack"}, "FROM scratch\nLABEL app.kibotos.pack.schema=v1\n", noMount},
+		{object{"kind": "template"}, "FROM scratch\nUSER app\n", ""},
+		{object{"kind": "template", "add_user": true}, "FROM debian\n", ""},
+		{object{"kind": "template"}, "FROM scratch\nCOPY src /\n", strings.Replace(noUser, "%", `""`, 1)},
+		{object{"kind": "template", "user": "app"}, "FROM debian\nUSER root\n", strings.Replace(noUser, "%", `"root"`, 1)},
+		{object{"kind": "template"}, "COPY src /\nFROM scratch\n", "The Containerfile must start with FROM."},
+		{object{"kind": "template"}, "ARG A=1\n", "The Containerfile has no FROM."},
+	} {
+		test.request["display_name"], test.request["description"] = "A", "A"
+		b := c.build(test.request, test.containerfile)
+		got := ""
+		if b.Failure != nil {
+			got = b.Failure.Message
+		}
+		if got != test.want || (b.Status == "succeeded") != (test.want == "") || strings.HasPrefix(got, "The image") && b.Failure.Code != "image_invalid" {
+			t.Errorf("%v from %q: %s, %+v", test.request, test.containerfile, b.Status, b.Failure)
+		}
+	}
+	c.refused(http.StatusBadRequest, "invalid_request", "POST", "/builds", object{
+		"kind": "template", "display_name": "A", "description": "A", "user": "root", "source": object{"type": "archive"},
+	})
+}
+
 // TestBuildFailsWhilePreparing makes builds fail before they take an archive.
 func TestBuildFailsWhilePreparing(t *testing.T) {
 	c := start(t)
@@ -197,12 +241,12 @@ func TestBuildFailsWhilePreparing(t *testing.T) {
 			t.Errorf("log %q", log)
 		}
 	}
-	if b := c.build(object{"kind": "pack", "display_name": "A", "description": "A"}, "FROM debian\n"); b.Status != "succeeded" {
+	if b := c.build(object{"kind": "pack", "display_name": "A", "description": "A"}, packfile); b.Status != "succeeded" {
 		t.Errorf("the build after them: %s", b.Status)
 	}
 	c.steer("POST", "/builds/fail", nil)
 	c.steer("POST", "/reset", nil)
-	if b := c.build(object{"kind": "pack", "display_name": "A", "description": "A"}, "FROM debian\n"); b.Status != "succeeded" {
+	if b := c.build(object{"kind": "pack", "display_name": "A", "description": "A"}, packfile); b.Status != "succeeded" {
 		t.Errorf("a build after a reset: %s", b.Status)
 	}
 }
@@ -264,7 +308,7 @@ func TestBuildDeadline(t *testing.T) {
 func TestBuildLogIsTrimmed(t *testing.T) {
 	c := start(t)
 	c.steer("PATCH", "/settings", object{"build_log_bytes": 1000})
-	b := c.build(object{"kind": "pack", "display_name": "A", "description": "A"}, "FROM debian\nRUN seq 2000\n")
+	b := c.build(object{"kind": "pack", "display_name": "A", "description": "A"}, packfile+"RUN seq 2000\n")
 	logs := call[v1.BuildLogs](c, http.StatusOK, "GET", "/builds/"+b.ID+"/logs?offset=0", nil)
 	if logs.Offset == 0 || len(logs.Data) > 1000 || logs.NextOffset != logs.Offset+len(logs.Data) || !logs.Complete {
 		t.Errorf("logs from %d to %d with %d bytes", logs.Offset, logs.NextOffset, len(logs.Data))
@@ -281,7 +325,7 @@ func TestResumableBuildUpload(t *testing.T) {
 	path := "/builds/" + b.ID
 	call[any](c, http.StatusOK, "GET", path+"/wait?status=awaiting_source", nil)
 	target := call[v1.BuildUpload](c, http.StatusCreated, "POST", path+"/upload", nil)
-	content := string(archive(t, "FROM debian\n"))
+	content := string(archive(t, packfile))
 	if target.MaxRequestBodyBytes != 100 || len(content) <= 100 {
 		t.Fatalf("limit %d, archive of %d bytes", target.MaxRequestBodyBytes, len(content))
 	}
