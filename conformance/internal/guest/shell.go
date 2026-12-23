@@ -3,7 +3,6 @@ package guest
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"path"
 	"strconv"
@@ -20,7 +19,8 @@ type stdio struct {
 }
 
 // shell runs commands for a process. It understands sequences with ;, && and
-// ||, pipes, quotes, $NAME, $? and the redirections <, >, >>, 2>, 2>&1 and >&2.
+// ||, if, exec, pipes, quotes, $NAME, $? and the redirections <, >, >>, 2>,
+// 2>&1 and >&2.
 type shell struct {
 	process *Process
 	ctx     context.Context // of the command in the foreground
@@ -130,8 +130,9 @@ func (w *outputWriter) Write(data []byte) (int, error) {
 // interactive reads commands from the terminal and shows a prompt.
 func (sh *shell) interactive(files stdio) int {
 	p := sh.process
+	next := func() { p.input = append(p.input, '\n') } // Ctrl-C at the prompt gives a new one
 	p.mu.Lock()
-	p.interrupt = func() {} // Ctrl-C at the prompt only ends the line
+	p.interrupt = next
 	p.mu.Unlock()
 	for {
 		_, _ = io.WriteString(files.out, "$ ")
@@ -149,7 +150,7 @@ func (sh *shell) interactive(files stdio) int {
 		cancel()
 		sh.ctx = p.ctx
 		p.mu.Lock()
-		p.interrupt = func() {}
+		p.interrupt = next
 		p.mu.Unlock()
 	}
 }
@@ -186,65 +187,56 @@ func readLine(in io.Reader) (string, error) {
 
 // script runs commands and returns the status of the last one.
 func (sh *shell) script(text string, files stdio) int {
-	words, err := split(text)
+	statements, err := parse(text)
 	if err != nil {
-		return sh.complain(files, 2, err.Error())
+		sh.status = sh.complain(files, 2, err.Error())
+		return sh.status
 	}
-	var pipeline [][]word
-	var current []word
-	skip := false
-	run := func() {
-		pipeline = append(pipeline, current)
-		if !skip && len(pipeline[0]) > 0 {
-			sh.status = sh.pipeline(pipeline, files)
+	return sh.run(statements, files)
+}
+
+func (sh *shell) run(statements []statement, files stdio) int {
+	for _, next := range statements {
+		if next.after == "&&" && sh.status != 0 || next.after == "||" && sh.status == 0 {
+			continue
 		}
-		pipeline, current = nil, nil
+		sh.status = sh.pipeline(next.pipeline, files)
 	}
-	for _, word := range words {
-		switch word.operator {
-		case "":
-			current = append(current, word)
-		case "|":
-			pipeline, current = append(pipeline, current), nil
-		case ">", ">>", "<", "2>", "2>&1", ">&2":
-			current = append(current, word)
-		default:
-			run()
-			skip = word.operator == "&&" && sh.status != 0 || word.operator == "||" && sh.status == 0
-		}
-	}
-	run()
 	return sh.status
 }
 
 // pipeline runs commands one after the other and hands each one the whole
 // output of the one before.
-func (sh *shell) pipeline(commands [][]word, files stdio) int {
+func (sh *shell) pipeline(steps []step, files stdio) int {
 	status := 0
 	in := files.in
-	for i, words := range commands {
-		step := stdio{in: in, out: files.out, err: files.err}
+	for i, next := range steps {
+		part := stdio{in: in, out: files.out, err: files.err}
 		buffer := &bytes.Buffer{}
-		if i < len(commands)-1 {
-			step.out = buffer
+		if i < len(steps)-1 {
+			part.out = buffer
 		}
-		status = sh.command(words, step)
+		status = sh.step(next, part)
 		in = buffer
 	}
 	return status
 }
 
-// command runs one command with its redirections.
-func (sh *shell) command(words []word, files stdio) int {
-	var argv []string
-	type target struct {
-		path    string
-		append  bool
-		content *bytes.Buffer
+// nowhere is /dev/null for writing.
+type nowhere struct{ sh *shell }
+
+func (w nowhere) Write(data []byte) (int, error) {
+	if w.sh.ctx.Err() != nil {
+		panic(ended{})
 	}
-	var targets []target
-	for i := 0; i < len(words); i++ {
-		word := words[i]
+	return len(data), nil
+}
+
+// step runs one command or if with its redirections.
+func (sh *shell) step(next step, files stdio) (status int) {
+	var argv []string
+	for i := 0; i < len(next.words); i++ {
+		word := next.words[i]
 		switch word.operator {
 		case "":
 			argv = append(argv, sh.expand(word)...)
@@ -256,30 +248,68 @@ func (sh *shell) command(words []word, files stdio) int {
 			files.out = files.err
 			continue
 		}
-		if i++; i == len(words) || words[i].operator != "" {
-			return sh.complain(files, 2, "a redirection needs a file")
-		}
-		name := strings.Join(sh.expand(words[i]), " ")
+		i++
+		name := strings.Join(sh.expand(next.words[i]), " ")
 		if word.operator == "<" {
-			file, err := sh.process.files.Open(sh.path(name), sh.process.as.name)
-			if err != nil {
-				return sh.complain(files, 1, "cannot open "+name)
+			files.in = strings.NewReader("")
+			if name != "/dev/null" {
+				file, err := sh.process.files.Open(sh.path(name), sh.process.as.name)
+				if err != nil {
+					return sh.complain(files, 1, "cannot open "+name)
+				}
+				files.in = bytes.NewReader(file.Content)
 			}
-			files.in = bytes.NewReader(file.Content)
 			continue
 		}
-		buffer := &bytes.Buffer{}
-		if word.operator == "2>" {
-			files.err = buffer
-		} else {
-			files.out = buffer
-		}
+		var to io.Writer = nowhere{sh}
 		if name != "/dev/null" {
-			targets = append(targets, target{sh.path(name), word.operator == ">>", buffer})
+			buffer := &bytes.Buffer{}
+			to = buffer
+			complaints := files
+			defer func() { // also when the command ends the shell
+				if !sh.save(sh.path(name), buffer.Bytes(), word.operator == ">>") {
+					status = sh.complain(complaints, 1, "cannot create "+name)
+				}
+			}()
+		}
+		if word.operator == "2>" {
+			files.err = to
+		} else {
+			files.out = to
 		}
 	}
-	status := 0
-	for len(argv) > 0 { // NAME=value words in front
+	if next.branches != nil {
+		return sh.choose(next.branches, files)
+	}
+	return sh.command(argv, files)
+}
+
+// save writes what a command wrote to a file.
+func (sh *shell) save(at string, content []byte, add bool) bool {
+	p := sh.process
+	if add {
+		if file, err := p.files.Open(at, p.as.name); err == nil {
+			content = append(bytes.Clone(file.Content), content...)
+		}
+	}
+	_, err := p.files.Put(Write{Path: at, User: p.as.name, Mode: 0o644, Follow: true}, content)
+	return err == nil
+}
+
+// choose runs the first branch whose condition holds.
+func (sh *shell) choose(branches []branch, files stdio) int {
+	for _, next := range branches {
+		if next.condition == nil || sh.run(next.condition, files) == 0 {
+			sh.status = 0
+			return sh.run(next.body, files)
+		}
+	}
+	return 0
+}
+
+// command runs a command after NAME=value words, which set variables.
+func (sh *shell) command(argv []string, files stdio) int {
+	for len(argv) > 0 {
 		name, value, ok := strings.Cut(argv[0], "=")
 		if !ok || strings.ContainsAny(name, "/ -") || name == "" {
 			break
@@ -287,25 +317,32 @@ func (sh *shell) command(words []word, files stdio) int {
 		sh.env[name] = value
 		argv = argv[1:]
 	}
-	if len(argv) > 0 {
-		if run := lookup(argv, sh.process.files, sh.cwd, sh.process.as); run != nil {
-			status = run(sh, files)
-		} else {
-			status = sh.complain(files, 127, argv[0]+": not found")
-		}
+	if len(argv) == 0 {
+		return 0
 	}
-	for _, target := range targets {
-		content := target.content.Bytes()
-		if target.append {
-			if file, err := sh.process.files.Open(target.path, sh.process.as.name); err == nil {
-				content = append(bytes.Clone(file.Content), content...)
-			}
-		}
-		if _, err := sh.process.files.Put(Write{Path: target.path, User: sh.process.as.name, Mode: 0o644}, content); err != nil {
-			status = sh.complain(files, 1, "cannot create "+target.path)
-		}
+	if argv[0] == "exec" {
+		return sh.exec(argv[1:], files)
 	}
-	return status
+	run := lookup(argv, sh.process.files, sh.cwd, sh.process.as)
+	if run == nil {
+		return sh.complain(files, 127, argv[0]+": not found")
+	}
+	return run(sh, files)
+}
+
+// exec runs a command in place of the shell, which ends with it.
+func (sh *shell) exec(argv []string, files stdio) int {
+	if len(argv) == 0 {
+		return 0
+	}
+	defer func() {
+		if reason := recover(); reason == (ended{}) && sh.process.ctx.Err() == nil {
+			panic(exit{130}) // Ctrl-C ended the command, so no shell is left
+		} else if reason != nil {
+			panic(reason)
+		}
+	}()
+	panic(exit{sh.command(argv, files)})
 }
 
 func (sh *shell) complain(files stdio, status int, message string) int {
@@ -318,18 +355,6 @@ func (sh *shell) path(name string) string {
 		return path.Join(sh.cwd, name)
 	}
 	return name
-}
-
-// word is an operator, or text in parts that differ in how they are expanded.
-type word struct {
-	operator string
-	parts    []part
-}
-
-type part struct {
-	text   string
-	quoted bool // no splitting into words
-	raw    bool // no variables either
 }
 
 // expand replaces variables. An unquoted variable may give several words, or
@@ -392,98 +417,4 @@ func (sh *shell) variables(text string) string {
 		}
 	}
 	return out.String()
-}
-
-// operators, the longer ones first.
-var operators = []string{"2>&1", "1>&2", "&&", "||", ">>", ">&2", "2>", "1>", "|", ";", "\n", ">", "<"}
-
-// split cuts a script into words and operators.
-func split(text string) ([]word, error) {
-	var words []word
-	var current *word
-	add := func(p part) {
-		if current == nil {
-			current = &word{}
-		}
-		if n := len(current.parts); n > 0 && !p.quoted && !current.parts[n-1].quoted {
-			current.parts[n-1].text += p.text
-			return
-		}
-		current.parts = append(current.parts, p)
-	}
-	end := func() {
-		if current != nil {
-			words, current = append(words, *current), nil
-		}
-	}
-scan:
-	for i := 0; i < len(text); {
-		for _, operator := range operators {
-			digit := operator[0] == '1' || operator[0] == '2'
-			if strings.HasPrefix(text[i:], operator) && (!digit || current == nil) {
-				end()
-				i += len(operator)
-				switch operator {
-				case "1>&2":
-					operator = ">&2"
-				case "1>":
-					operator = ">"
-				case "\n":
-					operator = ";"
-				}
-				words = append(words, word{operator: operator})
-				continue scan
-			}
-		}
-		switch text[i] {
-		case ' ', '\t', '\r':
-			end()
-			i++
-		case '#':
-			if current != nil {
-				add(part{text: "#"})
-				i++
-				break
-			}
-			for i < len(text) && text[i] != '\n' {
-				i++
-			}
-		case '\'':
-			length := strings.IndexByte(text[i+1:], '\'')
-			if length < 0 {
-				return nil, errors.New("unterminated quoted string")
-			}
-			add(part{text: text[i+1 : i+1+length], quoted: true, raw: true})
-			i += length + 2
-		case '"':
-			var content strings.Builder
-			for i++; i < len(text) && text[i] != '"'; i++ {
-				if text[i] == '\\' && i+1 < len(text) && strings.IndexByte("\"\\$`", text[i+1]) >= 0 {
-					i++
-					if text[i] == '$' { // an escaped dollar sign is no variable
-						add(part{text: content.String(), quoted: true})
-						content.Reset()
-						add(part{text: "$", quoted: true, raw: true})
-						continue
-					}
-				}
-				content.WriteByte(text[i])
-			}
-			if i == len(text) {
-				return nil, errors.New("unterminated quoted string")
-			}
-			add(part{text: content.String(), quoted: true})
-			i++
-		case '\\':
-			if i+1 < len(text) {
-				add(part{text: text[i+1 : i+2], quoted: true, raw: true})
-			}
-			i += 2
-		default:
-			add(part{text: text[i : i+1]})
-			i++
-		}
-	}
-	end()
-	return words, nil
 }

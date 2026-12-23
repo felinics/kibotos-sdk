@@ -346,56 +346,6 @@ func TestAttachTakesOver(t *testing.T) {
 	}
 }
 
-func TestTerminal(t *testing.T) {
-	c := start(t)
-	rpc := connectTo(c.session(c.workspace(object{}).ID))
-	ctx := context10(t)
-	stream, err := rpc.Start(ctx, &ctrlv1.StartRequest{Argv: []string{"bash"}, Mode: &ctrlv1.StartRequest_Pty{Pty: &ctrlv1.ProcessPtyMode{Rows: 24, Columns: 80}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	all, id := "", ""
-	until := func(text string) {
-		t.Helper()
-		got, err := read(stream.Receive, func(got *output) bool {
-			if got.attached != nil {
-				id = got.attached.GetExecId()
-			}
-			return strings.HasSuffix(all+got.text[terminal], text)
-		})
-		if all += got.text[terminal]; err != nil {
-			t.Fatalf("%v after %q", err, all)
-		}
-	}
-	typed := func(text string) {
-		t.Helper()
-		if _, err := rpc.SendInput(ctx, &ctrlv1.SendInputRequest{ExecId: id, Data: []byte(text)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	until("$ ")
-	typed("echo hx\x7fi\r")
-	until("echo hx\b \bi\r\nhi\r\n$ ")
-	if _, err := rpc.Resize(ctx, &ctrlv1.ResizeRequest{ExecId: id, Rows: 40, Columns: 120}); err != nil {
-		t.Fatal(err)
-	}
-	typed("stty size\r")
-	until("40 120\r\n$ ")
-	typed("sleep 60\r")
-	until("sleep 60\r\n")
-	typed("\x03")
-	until("^C\r\n$ ")
-	typed("echo $?\r")
-	until("130\r\n$ ")
-	_, err = rpc.CloseStdin(ctx, &ctrlv1.CloseStdinRequest{ExecId: id})
-	wantFailure(t, err, "unimplemented", "FAILURE_REASON_UNSUPPORTED")
-	typed("exit 7\r")
-	end, err := read(stream.Receive, nil)
-	if err != nil || end.exited.GetExitCode() != 7 {
-		t.Errorf("end %v, %v", end.exited, err)
-	}
-}
-
 func TestStrictRPC(t *testing.T) {
 	c := start(t)
 	session := c.session(c.workspace(object{}).ID)

@@ -3,6 +3,7 @@ package platform
 import (
 	"crypto/ecdh"
 	"encoding/base64"
+	"net"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -176,11 +177,17 @@ func (e *egress) configure(input v1.ReplaceEgressRequest) error {
 	next.Revision++
 	switch input.Protocol {
 	case "socks5":
+		if reserved(input.Socks5.Address) {
+			return invalid("socks5.address", reservedAddress)
+		}
 		next.Socks5 = &v1.EgressSocks5{Address: input.Socks5.Address, Username: input.Socks5.Username}
 		if tls := input.Socks5.TLS; tls != nil {
 			next.Socks5.TLS = &v1.EgressTLS{CaCert: tls.CaCert, ServerName: tls.ServerName}
 		}
 	case "shadowsocks":
+		if reserved(input.Shadowsocks.Address) {
+			return invalid("shadowsocks.address", reservedAddress)
+		}
 		next.Shadowsocks = &v1.EgressShadowsocks{Address: input.Shadowsocks.Address, Method: input.Shadowsocks.Method}
 	case "wireguard":
 		tunnel, err := wireGuard(*input.Wireguard)
@@ -191,6 +198,29 @@ func (e *egress) configure(input v1.ReplaceEgressRequest) error {
 	}
 	e.Egress = next
 	return nil
+}
+
+const reservedAddress = "The address is in a reserved range, which the platform never sends to."
+
+// documentation holds the ranges that are only for examples.
+var documentation = []netip.Prefix{
+	netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
+}
+
+// reserved reports whether the host of host:port is an IP address no egress
+// can have. A host name is not resolved.
+func reserved(endpoint string) bool {
+	host, _, err := net.SplitHostPort(endpoint)
+	if err != nil {
+		host = endpoint
+	}
+	address, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	address = address.Unmap()
+	return address.IsLoopback() || address.IsLinkLocalUnicast() ||
+		slices.ContainsFunc(documentation, func(r netip.Prefix) bool { return r.Contains(address) })
 }
 
 func wireGuard(input v1.EgressWireGuardInput) (*v1.EgressWireGuard, error) {
@@ -209,6 +239,9 @@ func wireGuard(input v1.EgressWireGuardInput) (*v1.EgressWireGuard, error) {
 		if _, err := netip.ParseAddr(address); err != nil {
 			return nil, invalid("wireguard.addresses", "addresses must be IP addresses without a prefix length.")
 		}
+	}
+	if reserved(input.Endpoint) {
+		return nil, invalid("wireguard.endpoint", reservedAddress)
 	}
 	mtu := value(input.Mtu, 0)
 	if mtu == 0 {

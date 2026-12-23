@@ -95,11 +95,14 @@ func (f *Fault) Delay(r *http.Request) {
 	}
 }
 
-// Abort closes the connection of the request being served. What was written
-// before is sent, but the answer has no proper end.
+// Drop closes the connection of the request being served without an answer.
+func Drop() { panic(http.ErrAbortHandler) }
+
+// Abort cuts the answer to the request being served: the status and what was
+// written before are sent, but the answer has no proper end.
 func Abort(w http.ResponseWriter) {
 	_ = http.NewResponseController(w).Flush()
-	panic(http.ErrAbortHandler)
+	Drop()
 }
 
 // Wrap applies the parts of the fault that break a transfer.

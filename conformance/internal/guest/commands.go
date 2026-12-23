@@ -101,8 +101,66 @@ func init() {
 			sh.process.terminate(signalOf(args), 2)
 			panic(ended{})
 		},
-		"sh": runShell, "bash": runShell,
+		"sh": runShell, "bash": runShell, "command": command, "ln": ln,
 	}
+}
+
+// builtins are the commands that are part of the shell and have no file.
+var builtins = []string{"cd", "command", "echo", "exec", "exit", "export", "false", "kill", "printf", "pwd", "trap", "true"}
+
+// command -v NAME tells what NAME runs, and fails when there is no such
+// command. command NAME runs it.
+func command(sh *shell, args []string, files stdio) int {
+	if len(args) == 0 {
+		return 0
+	}
+	if args[0] != "-v" {
+		return sh.command(args, files)
+	}
+	if args = args[1:]; len(args) == 0 {
+		return 0
+	}
+	name := args[0]
+	switch {
+	case slices.Contains(builtins, name):
+	case lookup([]string{name}, sh.process.files, sh.cwd, sh.process.as) == nil:
+		return 1
+	case !strings.Contains(name, "/"):
+		name = "/usr/bin/" + name
+	}
+	_, _ = fmt.Fprintln(files.out, name)
+	return 0
+}
+
+// ln -s TARGET PATH makes a symbolic link, and a directory at PATH gets it
+// inside. -f replaces what is there. -n takes a link to a directory at PATH for
+// what it is and not for the directory.
+func ln(sh *shell, args []string, files stdio) int {
+	given := ""
+	for len(args) > 0 && len(args[0]) > 1 && args[0][0] == '-' {
+		flags := args[0][1:]
+		if args = args[1:]; flags == "-" {
+			break
+		}
+		given += flags
+	}
+	if len(args) != 2 || strings.Trim(given, "sfn") != "" || !strings.Contains(given, "s") {
+		return sh.complain(files, 1, "ln: only ln -s TARGET PATH with the options -f and -n is known")
+	}
+	p := sh.process
+	target, name := args[0], args[1]
+	keep := false
+	if strings.Contains(given, "n") {
+		entry, err := p.files.Stat(sh.path(name), p.as.name)
+		keep = err == nil && entry.SymlinkTarget != nil
+	}
+	if !keep && p.files.isDirectory(path.Clean(sh.path(name)), p.as) {
+		name = path.Join(name, path.Base(target))
+	}
+	if err := p.files.Symlink(target, sh.path(name), p.as.name, strings.Contains(given, "f")); err != nil {
+		return sh.complain(files, 1, "ln: "+name+": "+err.Error())
+	}
+	return 0
 }
 
 // signalOf reads the signal of kill -9 $$.
@@ -146,7 +204,7 @@ func runShell(sh *shell, args []string, files stdio) (code int) {
 		}
 		return inner.script(string(file.Content), files)
 	}
-	if sh.process.pty {
+	if _, typed := files.in.(*inputReader); typed && sh.process.pty {
 		// What the terminal reads and writes belongs to the inner shell now.
 		return inner.interactive(stdio{in: &inputReader{inner}, out: &outputWriter{inner, 0}, err: &outputWriter{inner, 0}})
 	}
