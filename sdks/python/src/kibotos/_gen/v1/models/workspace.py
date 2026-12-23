@@ -29,31 +29,38 @@ T = TypeVar("T", bound="Workspace")
 
 @_attrs_define(kw_only=True)
 class Workspace:
-    """
+    """An isolated Linux machine that runs from a template.
+
     Attributes:
-        created_at (datetime.datetime):
-        directories (list[str]): Directories is the configured list for the next start, excluding directories added by
-            the image.
-        directories_revision (int):
-        directory_observations (list[WorkspaceDirectory]): DirectoryObservations describes actual mounts at the last
-            start, including image declarations and retained data.
-        failure (Failure | None):
-        guest_observation (GuestObservation | None):
-        id (str):  Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4.
-        labels (WorkspaceLabels):
-        last_stop (None | WorkspaceStop):
-        name (None | str):  Example: agent-runner.
-        network (WorkspaceNetwork):
-        packs (list[WorkspacePack]):
-        resources (WorkspaceResources):
+        created_at (datetime.datetime): When the workspace was created.
+        directories (list[str]): Paths set on the workspace that the next start mounts from the writable layer.
+            Directories the template declares are not listed here.
+        directories_revision (int): Revision of `directories`. Pass it as `expected_directories_revision` to change the
+            list.
+        directory_observations (list[WorkspaceDirectory]): What the latest start did with each directory, including
+            those the template declares and those removed since. Empty before the first start.
+        failure (Failure | None): Why the workspace failed. Null unless `status` is `failed`.
+        guest_observation (GuestObservation | None): Latest health report from inside the workspace. Null while the
+            workspace is not running and before the first report.
+        id (str): Identifier of the workspace. Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4.
+        labels (WorkspaceLabels): Your own key-value pairs, for filtering and bookkeeping. At most 64.
+        last_stop (None | WorkspaceStop): The latest stop, while it is in progress and until the next start. Null
+            otherwise.
+        name (None | str): Display name. It does not have to be unique. Null when not set. Example: agent-runner.
+        network (WorkspaceNetwork): Outbound network policy of a workspace.
+        packs (list[WorkspacePack]): Packs bound to the workspace, in mount order.
+        resources (WorkspaceResources): Compute resources of a workspace.
         status (str | WorkspaceStatus):
-        storage_observations (list[StorageObservation]):
-        template (WorkspaceTemplate):
-        timeout (None | WorkspaceTimeout):
-        updated_at (datetime.datetime):
-        volume (None | WorkspaceVolume):
-        volumes (list[WorkspaceVolume]):
-        zone (str):  Example: global-1.
+        storage_observations (list[StorageObservation]): Disks on which a read or write failed during the current run.
+            Data written to them may be lost: stop the workspace, start it again and check the data. Empty when there was no
+            failure.
+        template (WorkspaceTemplate): The template revision a workspace was created from.
+        timeout (None | WorkspaceTimeout): When the workspace expires. Null when it does not expire.
+        updated_at (datetime.datetime): When the workspace last changed.
+        volume (None | WorkspaceVolume): The first entry of `volumes`, or null when there is none. Kept for existing
+            clients; read `volumes` instead.
+        volumes (list[WorkspaceVolume]): Volumes bound to the workspace.
+        zone (str): Zone the workspace is in. It cannot change. Example: global-1.
     """
 
     created_at: datetime.datetime

@@ -19,17 +19,23 @@ T = TypeVar("T", bound="ReplaceEgressRequest")
 
 @_attrs_define(kw_only=True)
 class ReplaceEgressRequest:
-    """
-    Attributes:
-        drain_seconds (int | None): DrainSeconds Deprecated. Existing connections are cut when the new settings take
-            effect. WireGuard accepts only zero or omission. Example: 60.
-        icmp_enabled (bool | None): ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
-        protocol (EgressProtocol | str):
-        shadowsocks (EgressShadowsocksInput | None):
-        socks5 (EgressSocks5Input | None):
-        udp_enabled (bool | None): UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver
-            queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled. Example: True.
-        wireguard (EgressWireGuardInput | None):
+    """The complete new configuration of an egress, passwords and keys included. While a workspace uses the egress, its
+    protocol cannot change.
+
+        Attributes:
+            drain_seconds (int | None): Deprecated and without effect: existing connections are cut when the new
+                configuration takes effect. Still checked to be between 0 and 3600, and to be 0 for WireGuard. Example: 60.
+            icmp_enabled (bool | None): Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard
+                supports it. Off by default.
+            protocol (EgressProtocol | str):
+            shadowsocks (EgressShadowsocksInput | None): Shadowsocks server. Required when `protocol` is `shadowsocks`, and
+                rejected otherwise.
+            socks5 (EgressSocks5Input | None): SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
+            udp_enabled (bool | None): Whether UDP traffic to the destinations in a network policy, including queries to a
+                `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on.
+                Off by default. Example: True.
+            wireguard (EgressWireGuardInput | None): WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected
+                otherwise.
     """
 
     protocol: EgressProtocol | str

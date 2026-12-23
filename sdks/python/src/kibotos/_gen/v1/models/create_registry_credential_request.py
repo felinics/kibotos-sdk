@@ -11,12 +11,13 @@ T = TypeVar("T", bound="CreateRegistryCredentialRequest")
 
 @_attrs_define(kw_only=True)
 class CreateRegistryCredentialRequest:
-    """
+    """Selects the repository to push to.
+
     Attributes:
-        lifetime_seconds (int | None):
-        repository (str): Repository is a single OCI repository relative to the tenant prefix, without a tag or digest.
-            Example: images/runner.
-        zone (None | str):
+        lifetime_seconds (int | None): Seconds until the credential expires, from 60 to 3600.
+        repository (str): Name of one image repository of the organization, without prefix, tag or digest. It may
+            contain slashes. Example: images/runner.
+        zone (None | str): Zone whose registry to push to. Defaults to the default zone of the organization.
     """
 
     repository: str

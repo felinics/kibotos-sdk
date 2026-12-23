@@ -11,10 +11,12 @@ T = TypeVar("T", bound="CreateExposureRequest")
 
 @_attrs_define(kw_only=True)
 class CreateExposureRequest:
-    """
+    """Describes the port to expose.
+
     Attributes:
-        port (int):  Example: 8080.
-        ttl_seconds (int | None):  Example: 3600.
+        port (int): TCP port in the workspace, from 1 to 65535. Example: 8080.
+        ttl_seconds (int | None): Seconds until the exposure expires, at least 1. Defaults to 3600, or to the limit of
+            the organization if that is lower. The limit is at most 86400. Example: 3600.
     """
 
     port: int

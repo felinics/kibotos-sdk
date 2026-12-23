@@ -101,7 +101,7 @@ def sync_detailed(
     descendants. The password is returned once. Requires templates:write.
 
     Args:
-        body (CreateRegistryCredentialRequest):
+        body (CreateRegistryCredentialRequest): Selects the repository to push to.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -133,7 +133,7 @@ def sync(
     descendants. The password is returned once. Requires templates:write.
 
     Args:
-        body (CreateRegistryCredentialRequest):
+        body (CreateRegistryCredentialRequest): Selects the repository to push to.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -160,7 +160,7 @@ async def asyncio_detailed(
     descendants. The password is returned once. Requires templates:write.
 
     Args:
-        body (CreateRegistryCredentialRequest):
+        body (CreateRegistryCredentialRequest): Selects the repository to push to.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -190,7 +190,7 @@ async def asyncio(
     descendants. The password is returned once. Requires templates:write.
 
     Args:
-        body (CreateRegistryCredentialRequest):
+        body (CreateRegistryCredentialRequest): Selects the repository to push to.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

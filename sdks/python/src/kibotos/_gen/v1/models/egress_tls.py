@@ -11,11 +11,12 @@ T = TypeVar("T", bound="EgressTLS")
 
 @_attrs_define(kw_only=True)
 class EgressTLS:
-    """
+    """TLS settings for the connection to an egress server.
+
     Attributes:
-        ca_cert (None | str): CaCert PEM trust roots that replace the system roots for this endpoint.
-        server_name (None | str): ServerName Name sent as SNI and verified against the endpoint certificate. Example:
-            proxy.example.com.
+        ca_cert (None | str): PEM certificates to trust instead of the system's. Null when the system's are used.
+        server_name (None | str): Name to send and to verify against the certificate of the server. Null when the host
+            of the address is used. Example: proxy.example.com.
     """
 
     ca_cert: None | str = None

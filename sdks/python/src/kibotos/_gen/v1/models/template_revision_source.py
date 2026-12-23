@@ -7,6 +7,8 @@ T = TypeVar("T", bound="TemplateRevisionSource")
 
 
 class TemplateRevisionSource(dict[str, Any]):
+    """Always null at present."""
+
     def to_dict(self) -> dict[str, Any]:
         return dict(self)
 

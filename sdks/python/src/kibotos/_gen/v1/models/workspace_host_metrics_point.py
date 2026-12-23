@@ -12,22 +12,36 @@ T = TypeVar("T", bound="WorkspaceHostMetricsPoint")
 
 @_attrs_define(kw_only=True)
 class WorkspaceHostMetricsPoint:
-    """
+    """Usage in one step, measured from outside the workspace. Only `time` is always present.
+
     Attributes:
-        cpu_cores (float | None):
-        cpu_pressure_some_ratio (float | None):
-        io_pressure_full_ratio (float | None):
-        io_pressure_some_ratio (float | None):
-        memory_bytes (int | None):
-        memory_pressure_full_ratio (float | None):
-        memory_pressure_some_ratio (float | None):
-        network_receive_bytes_per_second (float | None):
-        network_receive_dropped_per_second (float | None):
-        network_receive_packets_per_second (float | None):
-        network_transmit_bytes_per_second (float | None):
-        network_transmit_dropped_per_second (float | None):
-        network_transmit_packets_per_second (float | None):
-        time (datetime.datetime):
+        cpu_cores (float | None): CPU time used per second, averaged over the step: 1.5 means one and a half cores were
+            busy. Absent when not measured in this step.
+        cpu_pressure_some_ratio (float | None): Share of the time, from 0 to 1, in which some tasks were waiting for
+            CPU. Absent when not measured in this step.
+        io_pressure_full_ratio (float | None): Share of the time, from 0 to 1, in which all tasks were waiting for disk
+            reads and writes. Absent when not measured in this step.
+        io_pressure_some_ratio (float | None): Share of the time, from 0 to 1, in which some tasks were waiting for disk
+            reads and writes. Absent when not measured in this step.
+        memory_bytes (int | None): Highest amount of memory in use during the step, in bytes. It includes the file cache
+            of the workspace. Absent when not measured in this step.
+        memory_pressure_full_ratio (float | None): Share of the time, from 0 to 1, in which all tasks were waiting for
+            memory. Absent when not measured in this step.
+        memory_pressure_some_ratio (float | None): Share of the time, from 0 to 1, in which some tasks were waiting for
+            memory. Absent when not measured in this step.
+        network_receive_bytes_per_second (float | None): Bytes received per second, averaged over the step. Absent when
+            not measured in this step.
+        network_receive_dropped_per_second (float | None): Incoming packets dropped per second, averaged over the step.
+            Absent when not measured in this step.
+        network_receive_packets_per_second (float | None): Packets received per second, averaged over the step. Absent
+            when not measured in this step.
+        network_transmit_bytes_per_second (float | None): Bytes sent per second, averaged over the step. Absent when not
+            measured in this step.
+        network_transmit_dropped_per_second (float | None): Outgoing packets dropped per second, averaged over the step.
+            Absent when not measured in this step.
+        network_transmit_packets_per_second (float | None): Packets sent per second, averaged over the step. Absent when
+            not measured in this step.
+        time (datetime.datetime): Start of the step.
     """
 
     time: datetime.datetime

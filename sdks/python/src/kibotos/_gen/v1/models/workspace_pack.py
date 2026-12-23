@@ -11,12 +11,15 @@ T = TypeVar("T", bound="WorkspacePack")
 
 @_attrs_define(kw_only=True)
 class WorkspacePack:
-    """
+    """A Pack bound to a workspace.
+
     Attributes:
-        id (str):
-        provided_capabilities (list[str]):
-        revision (str):
-        tag (None | str):
+        id (str): Identifier of the Pack.
+        provided_capabilities (list[str]): Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop
+            environment.
+        revision (str): Revision the next start mounts. A start requested through the API first updates it to the one
+            `tag` points to.
+        tag (None | str): Tag the workspace follows. Null when it is fixed to `revision`.
     """
 
     id: str

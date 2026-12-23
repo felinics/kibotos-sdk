@@ -11,10 +11,13 @@ T = TypeVar("T", bound="SetWorkspaceDirectoriesRequest")
 
 @_attrs_define(kw_only=True)
 class SetWorkspaceDirectoriesRequest:
-    """
+    """The complete list of directories to set on a workspace.
+
     Attributes:
-        directories (list[str]):
-        expected_directories_revision (int):
+        directories (list[str]): Up to 16 absolute paths. They must differ and must not be nested. An empty array
+            removes all.
+        expected_directories_revision (int): Value of `directories_revision` you last read. The request fails with `409
+            conflict` when the list has changed since.
     """
 
     directories: list[str]

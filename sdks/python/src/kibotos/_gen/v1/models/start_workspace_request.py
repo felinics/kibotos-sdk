@@ -15,9 +15,11 @@ T = TypeVar("T", bound="StartWorkspaceRequest")
 
 @_attrs_define(kw_only=True)
 class StartWorkspaceRequest:
-    """
+    """Options for a start.
+
     Attributes:
-        timeout (None | WorkspaceTimeoutInput):
+        timeout (None | WorkspaceTimeoutInput): When the workspace expires. Defaults to stopping it after one hour, or
+            after the limit of the organization if that is shorter.
     """
 
     timeout: None | WorkspaceTimeoutInput = None

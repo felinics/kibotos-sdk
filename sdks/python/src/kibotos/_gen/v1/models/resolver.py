@@ -20,20 +20,21 @@ T = TypeVar("T", bound="Resolver")
 
 @_attrs_define(kw_only=True)
 class Resolver:
-    """
+    """A DNS server of the organization that workspaces can use.
+
     Attributes:
-        created_at (datetime.datetime):
-        https (None | ResolverHTTPS):
-        id (str):  Example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2.
-        labels (ResolverLabels):
-        name (None | str):  Example: corp-dns.
+        created_at (datetime.datetime): When the resolver was created.
+        https (None | ResolverHTTPS): DNS-over-HTTPS server. Present only when `protocol` is `https`.
+        id (str): Identifier of the resolver. Example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2.
+        labels (ResolverLabels): Your own key-value pairs, for filtering and bookkeeping. At most 64.
+        name (None | str): Display name. It does not have to be unique. Null when not set. Example: corp-dns.
         protocol (ResolverProtocol | str):
-        revision (int): Revision Increases by one each time the configuration is replaced. Example: 1.
-        tcp (None | ResolverAddress):
-        tls (None | ResolverAddress):
-        udp (None | ResolverAddress):
-        updated_at (datetime.datetime):
-        zone (str):  Example: global-1.
+        revision (int): Number that goes up by one each time the configuration is replaced. Example: 1.
+        tcp (None | ResolverAddress): DNS server for queries over TCP. Present only when `protocol` is `tcp`.
+        tls (None | ResolverAddress): DNS-over-TLS server. Present only when `protocol` is `tls`.
+        udp (None | ResolverAddress): DNS server for queries over UDP. Present only when `protocol` is `udp`.
+        updated_at (datetime.datetime): When the resolver last changed.
+        zone (str): Zone the resolver is in. Only workspaces in this zone can use it. Example: global-1.
     """
 
     created_at: datetime.datetime

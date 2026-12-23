@@ -18,12 +18,14 @@ T = TypeVar("T", bound="UpdateWorkspaceRequest")
 
 @_attrs_define(kw_only=True)
 class UpdateWorkspaceRequest:
-    """
+    """Fields to change. Fields you omit keep their value.
+
     Attributes:
-        labels (None | UpdateWorkspaceRequestLabelsType0): Labels Values replace existing labels. A null value deletes
-            the label.
-        resources (None | WorkspaceResourcesInput):
-        name (None | str | Unset):
+        labels (None | UpdateWorkspaceRequestLabelsType0): Labels to change. Each value given replaces the stored one,
+            labels not named stay, and a null value deletes the label.
+        resources (None | WorkspaceResourcesInput): New compute resources. Accepted only while the workspace is
+            `stopped` or `failed`; CPU and memory take effect on the next start.
+        name (None | str | Unset): New display name. Null removes the name; omit it to keep the current one.
     """
 
     labels: None | UpdateWorkspaceRequestLabelsType0 = None

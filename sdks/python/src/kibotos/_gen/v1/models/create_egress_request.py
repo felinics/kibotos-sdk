@@ -20,18 +20,25 @@ T = TypeVar("T", bound="CreateEgressRequest")
 
 @_attrs_define(kw_only=True)
 class CreateEgressRequest:
-    """
+    """Describes the egress to create.
+
     Attributes:
-        icmp_enabled (bool | None): ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
-        labels (CreateEgressRequestLabelsType0 | None):
-        name (None | str):  Example: corp-socks5.
+        icmp_enabled (bool | None): Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard
+            supports it. Off by default.
+        labels (CreateEgressRequestLabelsType0 | None): Your own key-value pairs: at most 64. Keys have 1 to 63
+            lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be
+            empty. Both start and end with a letter or digit.
+        name (None | str): Display name. It does not have to be unique. Example: corp-socks5.
         protocol (EgressProtocol | str):
-        shadowsocks (EgressShadowsocksInput | None):
-        socks5 (EgressSocks5Input | None):
-        udp_enabled (bool | None): UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver
-            queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled. Example: True.
-        wireguard (EgressWireGuardInput | None):
-        zone (None | str):  Example: global-1.
+        shadowsocks (EgressShadowsocksInput | None): Shadowsocks server. Required when `protocol` is `shadowsocks`, and
+            rejected otherwise.
+        socks5 (EgressSocks5Input | None): SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
+        udp_enabled (bool | None): Whether UDP traffic to the destinations in a network policy, including queries to a
+            `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on.
+            Off by default. Example: True.
+        wireguard (EgressWireGuardInput | None): WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected
+            otherwise.
+        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: global-1.
     """
 
     protocol: EgressProtocol | str

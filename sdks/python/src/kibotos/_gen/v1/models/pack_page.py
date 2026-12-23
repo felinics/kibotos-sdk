@@ -15,11 +15,14 @@ T = TypeVar("T", bound="PackPage")
 
 @_attrs_define(kw_only=True)
 class PackPage:
-    """
+    """One page of Packs, ordered by identifier.
+
     Attributes:
-        data (list[Pack]):
-        next_page_token (None | str):
-        unavailable_zones (list[str]):
+        data (list[Pack]): Packs on this page.
+        next_page_token (None | str): Pass it as `page_token`, with the same filters, to get the next page. Null on the
+            last page.
+        unavailable_zones (list[str]): Zones that could not be reached. Their Packs are missing from the list; an empty
+            array means the list is complete.
     """
 
     data: list[Pack]

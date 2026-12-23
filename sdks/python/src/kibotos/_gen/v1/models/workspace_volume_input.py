@@ -11,11 +11,15 @@ T = TypeVar("T", bound="WorkspaceVolumeInput")
 
 @_attrs_define(kw_only=True)
 class WorkspaceVolumeInput:
-    """
+    """Binds an existing volume to a workspace in the same zone.
+
     Attributes:
-        delete_with_workspace (bool | None):  Example: False.
-        id (str):  Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5.
-        mount_path (None | str):  Example: /data.
+        delete_with_workspace (bool | None): Whether deleting the workspace also deletes the volume and its data.
+            Defaults to false. Example: False.
+        id (str): Identifier of the volume. It must not be bound to another workspace. Example:
+            vol_01jd8k3m9qv7x2n4p6r8t0w2y5.
+        mount_path (None | str): Absolute path to mount the volume at. Defaults to `/data`. Paths of the volumes of one
+            workspace must differ and must not be nested. Example: /data.
     """
 
     id: str

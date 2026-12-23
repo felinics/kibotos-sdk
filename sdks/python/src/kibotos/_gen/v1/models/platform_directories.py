@@ -11,10 +11,11 @@ T = TypeVar("T", bound="PlatformDirectories")
 
 @_attrs_define(kw_only=True)
 class PlatformDirectories:
-    """
+    """Directories an image declares for one architecture.
+
     Attributes:
-        architecture (str):
-        directories (list[str]):
+        architecture (str): CPU architecture, such as `x86_64`.
+        directories (list[str]): Absolute paths of the directories.
     """
 
     architecture: str

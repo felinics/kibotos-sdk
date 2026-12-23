@@ -16,11 +16,13 @@ T = TypeVar("T", bound="WorkspaceDirectory")
 
 @_attrs_define(kw_only=True)
 class WorkspaceDirectory:
-    """
+    """What the latest start of a workspace did with one directory.
+
     Attributes:
-        mounted (bool):
-        path (str):
-        retains_data (bool):
+        mounted (bool): Whether the directory is mounted.
+        path (str): Absolute path of the directory.
+        retains_data (bool): Whether the directory is not mounted but its contents still take up space in the writable
+            layer.
         unmounted_reason (DirectoryUnmountedReason | None | str):
     """
 

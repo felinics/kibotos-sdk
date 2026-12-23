@@ -18,13 +18,17 @@ T = TypeVar("T", bound="ReplaceResolverRequest")
 
 @_attrs_define(kw_only=True)
 class ReplaceResolverRequest:
-    """
+    """The complete new configuration of a resolver.
+
     Attributes:
-        https (None | ResolverHTTPS):
+        https (None | ResolverHTTPS): DNS-over-HTTPS server. Required when `protocol` is `https`, and rejected
+            otherwise.
         protocol (ResolverProtocol | str):
-        tcp (None | ResolverAddress):
-        tls (None | ResolverAddress):
-        udp (None | ResolverAddress):
+        tcp (None | ResolverAddress): DNS server for queries over TCP. Required when `protocol` is `tcp`, and rejected
+            otherwise.
+        tls (None | ResolverAddress): DNS-over-TLS server. Required when `protocol` is `tls`, and rejected otherwise.
+        udp (None | ResolverAddress): DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected
+            otherwise.
     """
 
     protocol: ResolverProtocol | str

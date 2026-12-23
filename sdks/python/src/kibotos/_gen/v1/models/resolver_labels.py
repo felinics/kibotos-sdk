@@ -7,6 +7,8 @@ T = TypeVar("T", bound="ResolverLabels")
 
 
 class ResolverLabels(dict[str, str]):
+    """Your own key-value pairs, for filtering and bookkeeping. At most 64."""
+
     def to_dict(self) -> dict[str, Any]:
         return dict(self)
 

@@ -4,10 +4,11 @@ managed:
   override:
     - file_option: go_package_prefix
       value: github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc
+# Local plugins: the remote ones of the Buf registry are rate limited.
 plugins:
-  - remote: buf.build/protocolbuffers/go:v1.36.12
+  - local: ["go", "run", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12"]
     out: sdks/go/internal/gen/rpc
     opt: module=github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc
-  - remote: buf.build/connectrpc/go:v2.2.0
+  - local: ["go", "run", "connectrpc.com/connect/v2/cmd/protoc-gen-connect-go@v2.2.0"]
     out: sdks/go/internal/gen/rpc
     opt: module=github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc

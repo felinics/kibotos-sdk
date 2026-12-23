@@ -18,18 +18,20 @@ T = TypeVar("T", bound="WorkspaceNetworkCreateInput")
 
 @_attrs_define(kw_only=True)
 class WorkspaceNetworkCreateInput:
-    """
+    """The outbound network policy of a new workspace.
+
     Attributes:
-        allow (list[str] | None): Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
-            Example: ['203.0.113.0/24'].
-        deny (list[str] | None): Deny Canonical IP addresses or CIDRs refused for outbound traffic. Example:
+        allow (list[str] | None): IP addresses or CIDR ranges that are always allowed, even when `deny` covers them.
+            Private and local ranges stay blocked for traffic that leaves directly. Write them in canonical form: no host
+            bits, and IPv6 compressed and in lowercase. Example: ['203.0.113.0/24'].
+        deny (list[str] | None): IP addresses or CIDR ranges that are refused, whether traffic would leave directly or
+            through an egress. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase. Example:
             ['198.51.100.0/24'].
-        drain_seconds (int | None): DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing
-            route are cut immediately. Omit on create. Example: 60.
-        egresses (list[NetworkEgressRule] | None): Egresses At most one rule sending the listed destinations through an
-            egress.
+        drain_seconds (int | None): Deprecated. A new workspace has no connections to drain, so any value is rejected.
+            Example: 60.
+        egresses (list[NetworkEgressRule] | None): Destinations to send through an egress. At most one rule.
         mode (NetworkMode | str):
-        resolvers (list[NetworkResolverRule] | None): Resolvers At most one rule replacing the default DNS upstream.
+        resolvers (list[NetworkResolverRule] | None): Resolver to use instead of the default DNS. At most one rule.
     """
 
     mode: NetworkMode | str

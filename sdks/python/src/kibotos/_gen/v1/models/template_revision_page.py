@@ -15,10 +15,12 @@ T = TypeVar("T", bound="TemplateRevisionPage")
 
 @_attrs_define(kw_only=True)
 class TemplateRevisionPage:
-    """
+    """One page of the revisions of a template.
+
     Attributes:
-        data (list[TemplateRevision]):
-        next_page_token (None | str):
+        data (list[TemplateRevision]): Revisions on this page, including those no tag points to.
+        next_page_token (None | str): Pass it as `page_token`, with the same filters, to get the next page. Null on the
+            last page.
     """
 
     data: list[TemplateRevision]

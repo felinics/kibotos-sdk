@@ -11,11 +11,14 @@ T = TypeVar("T", bound="SetPackTagRequest")
 
 @_attrs_define(kw_only=True)
 class SetPackTagRequest:
-    """
+    """Points a Pack tag at a revision. Send exactly one of `expected_revision` and `expect_absent: true`.
+
     Attributes:
-        expect_absent (bool | None):
-        expected_revision (None | str):
-        revision (str):
+        expect_absent (bool | None): Set to true when the tag must not exist yet. It cannot be combined with
+            `expected_revision`.
+        expected_revision (None | str): Revision the tag points to now. The request fails with `409 conflict` when it
+            points elsewhere. Required unless `expect_absent` is true.
+        revision (str): Revision the tag should point to. It must be selectable.
     """
 
     revision: str

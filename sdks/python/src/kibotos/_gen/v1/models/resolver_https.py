@@ -11,9 +11,11 @@ T = TypeVar("T", bound="ResolverHTTPS")
 
 @_attrs_define(kw_only=True)
 class ResolverHTTPS:
-    """
+    """Address of a DNS-over-HTTPS server.
+
     Attributes:
-        url (str): URL Endpoint as https://host[:port]/path. Example: https://dns.example.com/dns-query.
+        url (str): URL of the server as `https://host[:port]/path`, without credentials, query or fragment. Example:
+            https://dns.example.com/dns-query.
     """
 
     url: str

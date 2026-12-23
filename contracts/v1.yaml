@@ -1,23 +1,30 @@
 components:
   schemas:
     APIError:
+      description: A failed request. Decide by `code`; for a code you do not know, decide by `status` and `retryable`.
       properties:
         code:
+          description: Stable machine-readable error code, such as `invalid_request` or `workspace_not_found`. New codes may be added.
           example: invalid_state
           type: string
         details:
           additionalProperties: {}
+          description: 'More information, depending on `code`: for example `field` for an invalid field, `required_scope` for a missing permission, or `current_status` for a state that does not allow the request. Empty when there is none.'
           type: object
         message:
+          description: Explanation for people. The text may change, so do not parse it.
           example: Human-readable message
           type: string
         request_id:
+          description: Identifier of the request, equal to the `Request-Id` response header. Include it when you report a problem.
           example: req_01jd8k3m9qv7x2n4p6r8t0w2y7
           type: string
         retryable:
+          description: Whether the same request may succeed when sent again. Repeat a `POST` with the same `Idempotency-Key`.
           example: false
           type: boolean
         status:
+          description: HTTP status code of the response.
           example: 409
           type: integer
       required:
@@ -28,75 +35,519 @@ components:
         - retryable
         - status
       type: object
+    Build:
+      description: A build of a template or Pack.
+      properties:
+        created_at:
+          description: When the build was created.
+          format: date-time
+          type: string
+        display_name:
+          description: Display name given to the template or Pack. Null when a new revision keeps the current one.
+          example: My app
+          type:
+            - string
+            - "null"
+        ended_at:
+          description: When the build succeeded, failed or was canceled. Null until then.
+          format: date-time
+          type:
+            - string
+            - "null"
+        failure:
+          anyOf:
+            - $ref: '#/components/schemas/BuildFailure'
+            - type: "null"
+          description: Why the build failed. Null unless the status is `failed`.
+        id:
+          description: ID of the build.
+          example: bld_01jd8k3m9qv7x2n4p6r8t0w2y5
+          type: string
+        kind:
+          $ref: '#/components/schemas/BuildKind'
+          description: What the build produces.
+          example: template
+        result:
+          anyOf:
+            - $ref: '#/components/schemas/BuildResult'
+            - type: "null"
+          description: What the build registered. Null unless the status is `succeeded`.
+        revision_of:
+          description: Template or Pack that gets a new revision. Null when the build creates a new one.
+          example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
+          type:
+            - string
+            - "null"
+        source:
+          $ref: '#/components/schemas/BuildSource'
+          description: Where the content comes from.
+        start_deadline_at:
+          description: When the build fails with `source_timeout` unless it has been started. Null for a build from an image.
+          format: date-time
+          type:
+            - string
+            - "null"
+        started_at:
+          description: When the build was started. Null until then.
+          format: date-time
+          type:
+            - string
+            - "null"
+        status:
+          $ref: '#/components/schemas/BuildStatus'
+          description: Status of the build. A build from an archive waits in `awaiting_source` until it is started.
+          example: building
+        tags:
+          description: Tags that move to the new revision.
+          example:
+            - latest
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        workspace_id:
+          description: Workspace the build runs in. It is deleted when the build ends. Null until it has been created.
+          example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
+          type:
+            - string
+            - "null"
+        zone:
+          description: Zone of the build and of the template or Pack.
+          example: global-1
+          type: string
+      required:
+        - created_at
+        - display_name
+        - ended_at
+        - failure
+        - id
+        - kind
+        - result
+        - revision_of
+        - source
+        - start_deadline_at
+        - started_at
+        - status
+        - tags
+        - workspace_id
+        - zone
+      type: object
+    BuildBaseImage:
+      description: An image a build started from, as its registry resolved it.
+      properties:
+        digest:
+          description: Digest the reference resolved to.
+          example: sha256:5f8c1b1e0d3c4a6e8b7f9a2d1c0b3e4f5a6978877665544332211000ffeeddcc
+          type: string
+        reference:
+          description: Reference of the image.
+          example: docker.io/library/debian:13
+          type: string
+      required:
+        - digest
+        - reference
+      type: object
+    BuildFailure:
+      description: Why a build failed.
+      properties:
+        code:
+          $ref: '#/components/schemas/BuildFailureCode'
+          description: What failed.
+          example: build_failed
+        message:
+          description: Explanation of the failure. Secrets in it are masked.
+          type: string
+        retryable:
+          description: True when the same build may succeed later, and false when something has to be changed first.
+          example: false
+          type: boolean
+      required:
+        - code
+        - message
+        - retryable
+      type: object
+    BuildFailureCode:
+      description: 'Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `source_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone has no room for that workspace at the moment. `platform_error`: Kibotos failed.'
+      enum:
+        - source_invalid
+        - source_timeout
+        - build_failed
+        - build_timeout
+        - image_invalid
+        - registration_rejected
+        - quota_exceeded
+        - capacity_unavailable
+        - platform_error
+      type: string
+    BuildKind:
+      description: 'What a build produces: a `template` or a `pack`.'
+      enum:
+        - template
+        - pack
+      type: string
+    BuildLogs:
+      description: A part of the log of a build.
+      properties:
+        complete:
+          description: True when the build has ended and the log has nothing after `next_offset`.
+          example: false
+          type: boolean
+        data:
+          description: Text of the log from `offset` on. Empty when there is nothing new.
+          type: string
+        next_offset:
+          description: The offset to request next.
+          example: 4096
+          minimum: 0
+          type: integer
+        offset:
+          description: Where `data` starts, in bytes of UTF-8 from the beginning of the log. It is larger than the requested offset when that part of the log is no longer kept.
+          example: 0
+          minimum: 0
+          type: integer
+      required:
+        - complete
+        - data
+        - next_offset
+        - offset
+      type: object
+    BuildPage:
+      description: A page of builds, newest first.
+      properties:
+        data:
+          description: The builds.
+          items:
+            $ref: '#/components/schemas/Build'
+          type: array
+          uniqueItems: false
+        next_page_token:
+          description: The `page_token` of the next page. Null on the last one.
+          type:
+            - string
+            - "null"
+      required:
+        - data
+        - next_page_token
+      type: object
+    BuildRegistryLoginInput:
+      description: An account of a registry that images are pulled from.
+      properties:
+        password:
+          description: Password or access token of the account.
+          format: password
+          minLength: 4
+          type: string
+        registry:
+          description: Host of the registry. Use `docker.io` for Docker Hub.
+          example: ghcr.io
+          minLength: 1
+          type: string
+        username:
+          description: Username of the account.
+          example: octocat
+          minLength: 1
+          type: string
+      required:
+        - password
+        - registry
+        - username
+      type: object
+    BuildResult:
+      description: What a build registered.
+      properties:
+        base_images:
+          description: Images the build started from.
+          items:
+            $ref: '#/components/schemas/BuildBaseImage'
+          type: array
+          uniqueItems: false
+        id:
+          description: ID of the template or Pack.
+          example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
+          type: string
+        revision:
+          description: Revision the build registered.
+          example: tmplrev-01jd8k3m9qv7x2n4p6r8t0w2y6
+          type: string
+      required:
+        - base_images
+        - id
+        - revision
+      type: object
+    BuildSource:
+      description: Where the content of a build comes from.
+      properties:
+        build_args:
+          additionalProperties:
+            type: string
+          description: Values of `ARG` instructions.
+          type: object
+        containerfile:
+          description: Path of the Containerfile in the archive. Null when it is looked up at the root.
+          example: deploy/Containerfile
+          type:
+            - string
+            - "null"
+        image:
+          description: Reference of the image that is converted. Null for an archive.
+          example: docker.io/library/python:3.12-slim
+          type:
+            - string
+            - "null"
+        no_cache:
+          description: Whether every step runs again.
+          example: false
+          type: boolean
+        target:
+          description: Stage to build. Null for the last one.
+          example: runtime
+          type:
+            - string
+            - "null"
+        type:
+          $ref: '#/components/schemas/BuildSourceType'
+          description: Type of the source.
+          example: archive
+      required:
+        - build_args
+        - containerfile
+        - image
+        - no_cache
+        - target
+        - type
+      type: object
+    BuildSourceInput:
+      description: Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile, then start the build. With `image`, an existing image is converted and the build starts by itself.
+      properties:
+        build_args:
+          additionalProperties:
+            type: string
+          description: Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` instead. Only for an archive.
+          type: object
+        containerfile:
+          description: Path of the Containerfile in the archive. Defaults to `Containerfile` or `Dockerfile` at its root. Only for an archive.
+          example: deploy/Containerfile
+          type: string
+        image:
+          description: Reference of the image to convert. Required for an image.
+          example: docker.io/library/python:3.12-slim
+          type: string
+        no_cache:
+          default: false
+          description: Whether to run every step again. Only for an archive.
+          type: boolean
+        target:
+          description: Stage of the Containerfile to build. Defaults to the last one. Only for an archive.
+          example: runtime
+          type: string
+        type:
+          $ref: '#/components/schemas/BuildSourceType'
+          description: Type of the source.
+          example: archive
+      required:
+        - type
+      type: object
+    BuildSourceType:
+      description: 'Where the content of a build comes from. `archive`: a tar archive you upload. `image`: an existing image in a registry.'
+      enum:
+        - archive
+        - image
+      type: string
+    BuildStatus:
+      description: 'Status of a build. `preparing`: its workspace is starting. `awaiting_source`: it waits for the archive and for the request to start. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.'
+      enum:
+        - preparing
+        - awaiting_source
+        - building
+        - publishing
+        - registering
+        - succeeded
+        - failed
+        - canceled
+      type: string
+    BuildUpload:
+      description: 'Where to upload the archive of a build. Send it as the body of a PUT request to `url`, with the header `Authorization: Bearer <credential>`. Any HTTP client can do that, for example `curl -T`.'
+      properties:
+        credential:
+          description: Bearer credential of the upload. Send it to the origin of `url` only and do not follow redirects.
+          format: password
+          type: string
+        expires_at:
+          description: When the credential stops working. Request another one to continue a resumable upload after that.
+          format: date-time
+          type: string
+        max_request_body_bytes:
+          description: Largest request body `url` accepts, in bytes. Send a larger archive as a resumable upload in smaller parts. 0 means no limit there.
+          minimum: 0
+          type: integer
+        url:
+          description: URL to send the archive to. For a resumable upload, create it with a POST to the same URL.
+          format: uri
+          type: string
+      required:
+        - credential
+        - expires_at
+        - max_request_body_bytes
+        - url
+      type: object
     CatalogOwner:
+      description: 'Who publishes a template or Pack. `platform`: Kibotos, for every organization. `organization`: your organization, for itself only.'
       enum:
         - platform
         - organization
       type: string
+    CreateBuildRequest:
+      description: What to build and where the content comes from.
+      properties:
+        add_user:
+          default: false
+          description: Whether to add the account `user` to an image that would run as root, which a template cannot. An image that names another account is left as it is. Only for a template.
+          type: boolean
+        builder_resources:
+          $ref: '#/components/schemas/WorkspaceResourcesInput'
+          description: Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
+        description:
+          description: Description of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+          example: Runs my app
+          maxLength: 1024
+          minLength: 1
+          type: string
+        display_name:
+          description: Display name of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+          example: My app
+          maxLength: 63
+          minLength: 1
+          type: string
+        kind:
+          $ref: '#/components/schemas/BuildKind'
+          description: What the build produces.
+          example: template
+        registry_logins:
+          description: Up to 16 accounts of private registries that images are pulled from. They are erased when the build ends.
+          items:
+            $ref: '#/components/schemas/BuildRegistryLoginInput'
+          maxItems: 16
+          type: array
+          uniqueItems: false
+        revision_of:
+          description: ID of a template or Pack of the organization that gets a new revision. Omit it to create a new template or Pack.
+          example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
+          type: string
+        secrets:
+          additionalProperties:
+            type: string
+          description: Secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned, are masked in the log and are erased when the build ends.
+          type: object
+        shell:
+          description: Absolute path of the shell of the template. Defaults to `/bin/sh`. Only for a template.
+          example: /bin/bash
+          type: string
+        source:
+          $ref: '#/components/schemas/BuildSourceInput'
+          description: Where the content comes from.
+        tags:
+          description: Up to 16 tags that move to the new revision once it is registered. The first revision of a template or Pack always gets the tag `latest`.
+          example:
+            - latest
+          items:
+            type: string
+          maxItems: 16
+          type: array
+          uniqueItems: false
+        user:
+          description: Account processes run as in the template. Defaults to the account the image names. Only for a template.
+          example: user
+          type: string
+        zone:
+          description: Zone where the template or Pack is created. Defaults to the default zone of the organization, or to the zone of `revision_of`.
+          example: global-1
+          type: string
+      required:
+        - kind
+        - source
+      type: object
     CreateEgressRequest:
+      description: Describes the egress to create.
       properties:
         icmp_enabled:
-          description: ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+          description: Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
           type: boolean
         labels:
           additionalProperties:
             type: string
+          description: 'Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.'
           type: object
         name:
+          description: Display name. It does not have to be unique.
           example: corp-socks5
           type: string
         protocol:
           $ref: '#/components/schemas/EgressProtocol'
+          description: Protocol of the egress. Send the settings under the field of the same name.
           example: socks5
         shadowsocks:
           $ref: '#/components/schemas/EgressShadowsocksInput'
+          description: Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
         socks5:
           $ref: '#/components/schemas/EgressSocks5Input'
+          description: SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
         udp_enabled:
-          description: UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+          description: Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on. Off by default.
           example: true
           type: boolean
         wireguard:
           $ref: '#/components/schemas/EgressWireGuardInput'
+          description: WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
         zone:
+          description: Zone to create it in. Defaults to the default zone of the organization.
           example: global-1
           type: string
       required:
         - protocol
       type: object
     CreateExposureRequest:
+      description: Describes the port to expose.
       properties:
         port:
+          description: TCP port in the workspace, from 1 to 65535.
           example: 8080
           type: integer
         ttl_seconds:
+          description: Seconds until the exposure expires, at least 1. Defaults to 3600, or to the limit of the organization if that is lower. The limit is at most 86400.
           example: 3600
           type: integer
       required:
         - port
       type: object
     CreatePackRequest:
+      description: Describes a new Pack and its first revision. Push the image first.
       properties:
         description:
+          description: What the Pack contains, at most 1024 characters.
           maxLength: 1024
           minLength: 1
           type: string
         digest:
+          description: Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
           pattern: ^sha256:[0-9a-f]{64}$
           type: string
         display_name:
+          description: Name to show to people, at most 63 characters.
           maxLength: 63
           minLength: 1
           type: string
         repository:
+          description: Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
           minLength: 1
           type: string
         tags:
+          description: Tags to point at the new revision. `latest` is added when the Pack does not have it yet.
           items:
             type: string
           type: array
           uniqueItems: false
         zone:
+          description: Zone to create it in. Defaults to the default zone of the organization.
           type: string
       required:
         - description
@@ -105,20 +556,26 @@ components:
         - repository
       type: object
     CreatePackRevisionRequest:
+      description: Describes a new revision of a Pack. Push the image first.
       properties:
         description:
+          description: New description of the Pack, at most 1024 characters. Omit it or leave it empty to keep the current one.
           maxLength: 1024
           type: string
         digest:
+          description: Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
           pattern: ^sha256:[0-9a-f]{64}$
           type: string
         display_name:
+          description: New name of the Pack, at most 63 characters. Omit it or leave it empty to keep the current one.
           maxLength: 63
           type: string
         repository:
+          description: Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
           minLength: 1
           type: string
         tags:
+          description: Tags to point at the new revision. `latest` is added when the Pack does not have it yet.
           items:
             type: string
           type: array
@@ -128,75 +585,96 @@ components:
         - repository
       type: object
     CreateRegistryCredentialRequest:
+      description: Selects the repository to push to.
       properties:
         lifetime_seconds:
           default: 3600
+          description: Seconds until the credential expires, from 60 to 3600.
           maximum: 3600
           minimum: 60
           type: integer
         repository:
-          description: Repository is a single OCI repository relative to the tenant prefix, without a tag or digest.
+          description: Name of one image repository of the organization, without prefix, tag or digest. It may contain slashes.
           example: images/runner
           maxLength: 255
           minLength: 1
           type: string
         zone:
+          description: Zone whose registry to push to. Defaults to the default zone of the organization.
           type: string
       required:
         - repository
       type: object
     CreateResolverRequest:
+      description: Describes the resolver to create.
       properties:
         https:
           $ref: '#/components/schemas/ResolverHTTPS'
+          description: DNS-over-HTTPS server. Required when `protocol` is `https`, and rejected otherwise.
         labels:
           additionalProperties:
             type: string
+          description: 'Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.'
           type: object
         name:
+          description: Display name. It does not have to be unique.
           example: corp-dns
           type: string
         protocol:
           $ref: '#/components/schemas/ResolverProtocol'
+          description: Protocol of the resolver. Send the address under the field of the same name.
           example: udp
         tcp:
           $ref: '#/components/schemas/ResolverAddress'
+          description: DNS server for queries over TCP. Required when `protocol` is `tcp`, and rejected otherwise.
         tls:
           $ref: '#/components/schemas/ResolverAddress'
+          description: DNS-over-TLS server. Required when `protocol` is `tls`, and rejected otherwise.
         udp:
           $ref: '#/components/schemas/ResolverAddress'
+          description: DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected otherwise.
         zone:
+          description: Zone to create it in. Defaults to the default zone of the organization.
           example: global-1
           type: string
       required:
         - protocol
       type: object
     CreateTemplateRequest:
+      description: Describes a new template and its first revision. Push the image first.
       properties:
         description:
+          description: What the template is for, at most 1024 characters.
           maxLength: 1024
           minLength: 1
           type: string
         digest:
+          description: Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
           pattern: ^sha256:[0-9a-f]{64}$
           type: string
         display_name:
+          description: Name to show to people, at most 63 characters.
           maxLength: 63
           minLength: 1
           type: string
         repository:
+          description: Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
           minLength: 1
           type: string
         shell:
+          description: Absolute path of the shell that runs commands. Defaults to `/bin/sh`.
           type: string
         tags:
+          description: Tags to point at the new revision. `latest` is added when the template does not have it yet.
           items:
             type: string
           type: array
           uniqueItems: false
         user:
+          description: Account that processes run as. Defaults to the `User` of the image, which must then name an account other than root.
           type: string
         zone:
+          description: Zone to create it in. Defaults to the default zone of the organization.
           type: string
       required:
         - description
@@ -205,54 +683,68 @@ components:
         - repository
       type: object
     CreateTemplateRevisionRequest:
+      description: Describes a new revision of a template. Push the image first.
       properties:
         description:
+          description: New description of the template, at most 1024 characters. Omit it or leave it empty to keep the current one.
           maxLength: 1024
           type: string
         digest:
+          description: Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
           pattern: ^sha256:[0-9a-f]{64}$
           type: string
         display_name:
+          description: New name of the template, at most 63 characters. Omit it or leave it empty to keep the current one.
           maxLength: 63
           type: string
         repository:
+          description: Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
           minLength: 1
           type: string
         shell:
+          description: Absolute path of the shell that runs commands. Defaults to `/bin/sh`.
           type: string
         tags:
+          description: Tags to point at the new revision. `latest` is added when the template does not have it yet.
           items:
             type: string
           type: array
           uniqueItems: false
         user:
+          description: Account that processes run as. Defaults to the `User` of the image, which must then name an account other than root.
           type: string
       required:
         - digest
         - repository
       type: object
     CreateVolumeRequest:
+      description: Describes the volume to create.
       properties:
         labels:
           additionalProperties:
             type: string
+          description: 'Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.'
           type: object
         name:
+          description: Display name. It does not have to be unique.
           example: datasets
           type: string
         size_gib:
+          description: Size in GiB, at least 1.
           example: 50
           type: integer
         zone:
+          description: Zone to create it in. Defaults to the default zone of the organization.
           example: global-1
           type: string
       required:
         - size_gib
       type: object
     CreateWorkspaceRequest:
+      description: Describes the workspace to create. Only `template` is required.
       properties:
         directories:
-          description: Directories adds up to 16 distinct, non-nested absolute paths on the writable layer.
+          description: Up to 16 absolute paths to mount from the writable layer, as `VOLUME` does in an image. They must differ and must not be nested.
           items:
             type: string
           maxItems: 16
@@ -261,13 +753,17 @@ components:
         labels:
           additionalProperties:
             type: string
+          description: 'Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.'
           type: object
         name:
+          description: Display name. It does not have to be unique.
           example: agent-runner
           type: string
         network:
           $ref: '#/components/schemas/WorkspaceNetworkCreateInput'
+          description: Outbound network policy. Defaults to `public_internet` without further rules.
         packs:
+          description: Up to four different Packs to mount, in this order.
           items:
             $ref: '#/components/schemas/WorkspacePackSelectorInput'
           maxItems: 4
@@ -275,18 +771,24 @@ components:
           uniqueItems: false
         resources:
           $ref: '#/components/schemas/WorkspaceResourcesInput'
+          description: Compute resources. Defaults apply to each one you omit.
         template:
           $ref: '#/components/schemas/WorkspaceTemplateInput'
+          description: Template to start from.
         timeout:
           $ref: '#/components/schemas/WorkspaceTimeoutInput'
+          description: When the workspace expires. Defaults to stopping it after one hour, or after the limit of the organization if that is shorter.
         volume:
           $ref: '#/components/schemas/WorkspaceVolumeInput'
+          description: A single volume to bind. It cannot be combined with `volumes`. Kept for existing clients; use `volumes` instead.
         volumes:
+          description: Volumes to bind, at most four. They must be in the same zone and not bound to another workspace.
           items:
             $ref: '#/components/schemas/WorkspaceVolumeInput'
           type: array
           uniqueItems: false
         zone:
+          description: Zone to create it in. Defaults to the default zone of the organization.
           example: global-1
           type: string
       required:
@@ -297,12 +799,12 @@ components:
       description: Send {} for a session on the current execution.
       properties:
         expected_generation:
-          description: ExpectedGeneration is the generation of the session being renewed. The request fails if the workspace has started a new execution since.
+          description: Generation of the session being renewed. The request fails if the workspace has started a new execution since.
           example: 12
           minimum: 1
           type: integer
         service_targets:
-          description: ServiceTargets lists the services inside the workspace the session may connect to.
+          description: Up to 16 services inside the workspace the session may connect to.
           items:
             $ref: '#/components/schemas/ServiceTarget'
           maxItems: 16
@@ -310,6 +812,7 @@ components:
           uniqueItems: false
       type: object
     DirectoryUnmountedReason:
+      description: 'Why a directory is not mounted. `removed`: neither the template nor the workspace lists it any more. `covered`: a volume or Pack is mounted at or above it. `not_a_directory`: the path leads through a symbolic link or to something other than a directory. `storage_full`: the writable layer has no space left for it. `unknown`: another reason.'
       enum:
         - removed
         - covered
@@ -318,46 +821,57 @@ components:
         - unknown
       type: string
     Egress:
+      description: A proxy or tunnel of the organization that workspaces can send traffic through.
       properties:
         created_at:
+          description: When the egress was created.
           format: date-time
           type: string
         icmp_enabled:
-          description: ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+          description: Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it.
           type: boolean
         id:
+          description: Identifier of the egress.
           example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
           type: string
         labels:
           additionalProperties:
             type: string
+          description: Your own key-value pairs, for filtering and bookkeeping. At most 64.
           type: object
         name:
+          description: Display name. It does not have to be unique. Null when not set.
           example: corp-socks5
           type:
             - string
             - "null"
         protocol:
           $ref: '#/components/schemas/EgressProtocol'
+          description: Protocol of the egress. It tells which one of `socks5`, `wireguard` and `shadowsocks` is present.
           example: socks5
         revision:
-          description: Revision Increases by one each time the configuration is replaced.
+          description: Number that goes up by one each time the configuration is replaced.
           example: 1
           type: integer
         shadowsocks:
           $ref: '#/components/schemas/EgressShadowsocks'
+          description: Shadowsocks server. Present only when `protocol` is `shadowsocks`.
         socks5:
           $ref: '#/components/schemas/EgressSocks5'
+          description: SOCKS5 server. Present only when `protocol` is `socks5`.
         udp_enabled:
-          description: UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+          description: Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on.
           example: true
           type: boolean
         updated_at:
+          description: When the egress last changed.
           format: date-time
           type: string
         wireguard:
           $ref: '#/components/schemas/EgressWireGuard'
+          description: WireGuard tunnel. Present only when `protocol` is `wireguard`.
         zone:
+          description: Zone the egress is in. Only workspaces in this zone can use it.
           example: global-1
           type: string
       required:
@@ -373,17 +887,21 @@ components:
         - zone
       type: object
     EgressPage:
+      description: One page of egresses, ordered by zone and then from oldest to newest.
       properties:
         data:
+          description: Egresses on this page. There can be fewer than `limit` although more pages follow.
           items:
             $ref: '#/components/schemas/Egress'
           type: array
           uniqueItems: false
         next_page_token:
+          description: Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
           type:
             - string
             - "null"
         unavailable_zones:
+          description: Zones that could not be reached. Their egresses are missing from the list; an empty array means the list is complete.
           items:
             type: string
           type: array
@@ -394,29 +912,36 @@ components:
         - unavailable_zones
       type: object
     EgressProtocol:
+      description: 'Protocol of an egress. `socks5`: a SOCKS5 proxy. `wireguard`: a WireGuard tunnel. `shadowsocks`: a Shadowsocks 2022 proxy.'
       enum:
         - socks5
         - wireguard
         - shadowsocks
       type: string
     EgressShadowsocks:
+      description: A Shadowsocks 2022 (SIP022) server. The password is never returned.
       properties:
         address:
+          description: Address of the server as `host:port`.
           type: string
         method:
           $ref: '#/components/schemas/ShadowsocksMethod'
+          description: Encryption method.
       required:
         - address
         - method
       type: object
     EgressShadowsocksInput:
+      description: The Shadowsocks 2022 (SIP022) server to use.
       properties:
         address:
+          description: Address of the server as `host:port`.
           type: string
         method:
           $ref: '#/components/schemas/ShadowsocksMethod'
+          description: Encryption method. It must match the server.
         password:
-          description: Password Standard base64 user key, optionally preceded by up to three colon-separated identity keys for AES methods.
+          description: 'Key of the user in standard base64: 16 bytes for `2022-blake3-aes-128-gcm`, 32 bytes for the others. The AES methods accept up to three identity keys before it, separated by colons. It is never returned, so send it again whenever you replace the configuration.'
           format: password
           type: string
           writeOnly: true
@@ -426,16 +951,19 @@ components:
         - password
       type: object
     EgressSocks5:
+      description: A SOCKS5 server. The password is never returned.
       properties:
         address:
-          description: Address SOCKS5 endpoint as host:port.
+          description: Address of the server as `host:port`.
           example: proxy.example.com:1080
           type: string
         tls:
           anyOf:
             - $ref: '#/components/schemas/EgressTLS'
             - type: "null"
+          description: TLS settings. Null when the connection does not use TLS.
         username:
+          description: User name to authenticate with. Null when there is none.
           example: kibotos
           type:
             - string
@@ -446,13 +974,14 @@ components:
         - username
       type: object
     EgressSocks5Input:
+      description: The SOCKS5 server to use.
       properties:
         address:
-          description: Address SOCKS5 endpoint as host:port.
+          description: Address of the server as `host:port`.
           example: proxy.example.com:1080
           type: string
         password:
-          description: Password Write-only. It is never returned, so a replacement must send it again.
+          description: Password to authenticate with, at most 255 bytes. It is never returned, so send it again whenever you replace the configuration.
           format: password
           maxLength: 255
           type:
@@ -463,7 +992,9 @@ components:
           anyOf:
             - $ref: '#/components/schemas/EgressTLSInput'
             - type: "null"
+          description: TLS settings. Omit it, or send null, to connect without TLS.
         username:
+          description: User name to authenticate with, at most 255 bytes.
           example: kibotos
           maxLength: 255
           type:
@@ -473,14 +1004,15 @@ components:
         - address
       type: object
     EgressTLS:
+      description: TLS settings for the connection to an egress server.
       properties:
         ca_cert:
-          description: CaCert PEM trust roots that replace the system roots for this endpoint.
+          description: PEM certificates to trust instead of the system's. Null when the system's are used.
           type:
             - string
             - "null"
         server_name:
-          description: ServerName Name sent as SNI and verified against the endpoint certificate.
+          description: Name to send and to verify against the certificate of the server. Null when the host of the address is used.
           example: proxy.example.com
           type:
             - string
@@ -490,35 +1022,40 @@ components:
         - server_name
       type: object
     EgressTLSInput:
+      description: TLS settings for the connection to an egress server. Send `{}` to use TLS with the defaults.
       properties:
         ca_cert:
-          description: CaCert PEM trust roots, at most 64 KiB. Replaces the system roots for this endpoint.
+          description: PEM certificates to trust instead of the system's. At most 64 KiB.
           type:
             - string
             - "null"
         server_name:
-          description: ServerName Name sent as SNI and verified against the endpoint certificate. Defaults to the endpoint host.
+          description: Name to send and to verify against the certificate of the server. Defaults to the host of the address.
           example: proxy.example.com
           type:
             - string
             - "null"
       type: object
     EgressWireGuard:
+      description: A WireGuard tunnel. The private and preshared keys are never returned.
       properties:
         addresses:
+          description: Addresses of the client inside the tunnel, at most one IPv4 and one IPv6 address.
           items:
             type: string
           type: array
           uniqueItems: false
         endpoint:
+          description: Address of the peer as `host:port`.
           type: string
         mtu:
+          description: MTU of the tunnel in bytes.
           type: integer
         peer_public_key:
-          description: PeerPublicKey The endpoint's public key, in standard base64.
+          description: Public key of the peer, the standard base64 encoding of 32 bytes.
           type: string
         public_key:
-          description: PublicKey The client public key derived by the server, in standard base64.
+          description: Public key that belongs to your private key, the standard base64 encoding of 32 bytes. Register it with the peer.
           type: string
       required:
         - addresses
@@ -528,9 +1065,10 @@ components:
         - public_key
       type: object
     EgressWireGuardInput:
+      description: The WireGuard tunnel to use. The keys are never returned, so send them again whenever you replace the configuration.
       properties:
         addresses:
-          description: Addresses Tunnel client IPs, one per address family, without prefix lengths.
+          description: 'Addresses of the client inside the tunnel: one IPv4 address, one IPv6 address or both, without a prefix length.'
           items:
             type: string
           maxItems: 2
@@ -538,19 +1076,23 @@ components:
           type: array
           uniqueItems: false
         endpoint:
+          description: Address of the peer as `host:port`.
           type: string
         mtu:
-          description: MTU Accepts 1280 to 1420. Zero or omission selects 1420.
+          description: MTU of the tunnel in bytes, from 1280 to 1420. 0 or omission selects 1420.
           type: integer
         peer_public_key:
+          description: Public key of the peer, the standard base64 encoding of 32 bytes.
           type: string
         preshared_key:
+          description: Preshared key, the standard base64 encoding of 32 bytes. Omit it when the peer uses none.
           format: password
           type:
             - string
             - "null"
           writeOnly: true
         private_key:
+          description: Private key of the client, the standard base64 encoding of 32 bytes.
           format: password
           type: string
           writeOnly: true
@@ -561,38 +1103,49 @@ components:
         - private_key
       type: object
     ErrorResponse:
+      description: Body of every error response.
       properties:
         error:
           $ref: '#/components/schemas/APIError'
+          description: What went wrong.
       required:
         - error
       type: object
     Exposure:
+      description: A public HTTPS address for a TCP port in a workspace. Anyone who has the address can use it.
       properties:
         created_at:
+          description: When the exposure was created.
           format: date-time
           type: string
         expires_at:
+          description: When the exposure expires. It cannot be extended; create a new one instead.
           format: date-time
           type: string
         id:
+          description: Identifier of the exposure.
           example: exp_01jd8k3m9qv7x2n4p6r8t0w2y6
           type: string
         port:
+          description: TCP port in the workspace that receives the requests.
           example: 8080
           type: integer
         revoked_at:
+          description: When the exposure was revoked or expired. Null while it is active.
           format: date-time
           type:
             - string
             - "null"
         status:
           $ref: '#/components/schemas/ExposureStatus'
+          description: Whether the exposure is still valid.
           example: active
         url:
+          description: Public HTTPS address.
           example: https://k7x2n4p6r8t0w2y6.kibo.run
           type: string
         workspace_id:
+          description: Workspace the exposure belongs to.
           example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
           type: string
       required:
@@ -606,13 +1159,16 @@ components:
         - workspace_id
       type: object
     ExposurePage:
+      description: One page of the exposures of a workspace, from oldest to newest.
       properties:
         data:
+          description: Exposures on this page. Revoked ones are included only with `include_revoked=true`.
           items:
             $ref: '#/components/schemas/Exposure'
           type: array
           uniqueItems: false
         next_page_token:
+          description: Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
           type:
             - string
             - "null"
@@ -621,17 +1177,22 @@ components:
         - next_page_token
       type: object
     ExposureStatus:
+      description: 'Status of an exposure. `active`: the address is valid; it answers while the workspace is running. `revoked`: it was revoked, it expired, or the workspace was deleted.'
       enum:
         - active
         - revoked
       type: string
     Failure:
+      description: Why an operation on a workspace or volume failed.
       properties:
         code:
+          description: Machine-readable reason, such as `template_unavailable`, `storage_full` or `volume_lost`. New reasons may be added.
           type: string
         message:
+          description: Explanation for people. The text may change, so do not parse it.
           type: string
         retryable:
+          description: Whether the operation may succeed when tried again.
           type: boolean
       required:
         - code
@@ -639,6 +1200,7 @@ components:
         - retryable
       type: object
     GuestAccountUnavailableReason:
+      description: 'Why the default account cannot be used. `not_found`: there is no such account. `lookup_failed`: the account database could not be read. `privileged`: the account has root privileges, which is not allowed. `no_home`: the account has no home directory.'
       enum:
         - not_found
         - lookup_failed
@@ -646,50 +1208,66 @@ components:
         - no_home
       type: string
     GuestCondition:
+      description: 'Whether the system inside a workspace answers health checks. `responding`: it does. `unresponsive`: it does not.'
       enum:
         - responding
         - unresponsive
       type: string
     GuestDefaultAccount:
+      description: The account that processes, file operations and the desktop use when a request names none.
       properties:
         available:
+          description: Whether the account can be used. When it cannot, requests that rely on it fail until you repair the account as root and restart the workspace.
           type: boolean
         name:
+          description: Name of the account.
           type: string
         unavailable_reason:
           anyOf:
             - $ref: '#/components/schemas/GuestAccountUnavailableReason'
             - type: "null"
+          description: Why the account cannot be used. Null when it can, or when the reason is not known.
       required:
         - available
         - name
         - unavailable_reason
       type: object
     GuestMemoryCondition:
+      description: 'Whether processes in a workspace are short of memory. `normal`: they are not. `saturated`: they spend most of their time waiting for memory and make little progress.'
       enum:
         - normal
         - saturated
       type: string
     GuestMemoryKill:
+      description: A group of processes that was ended to free memory.
       properties:
         anon_bytes:
+          description: Memory in bytes that ending the processes freed.
           type: integer
         command:
+          description: Name of that process, without arguments.
           type: string
         full_stall_permille:
+          description: Share of the preceding window, in thousandths, in which every process was waiting for memory.
           type: integer
         killed_at:
+          description: When the processes were ended.
           format: date-time
           type: string
         pid:
+          description: Process ID of the process that started the group, or of its largest process when the first had already exited.
           type: integer
         process_count:
+          description: Number of processes ended.
           type: integer
         rss_bytes:
+          description: Memory in bytes the processes occupied.
           type: integer
         saturated_for_ms:
+          description: How long processes had been short of memory, in milliseconds.
           type: integer
         window_ms:
+          description: Length of that window in milliseconds.
           type: integer
       required:
         - anon_bytes
@@ -703,14 +1281,18 @@ components:
         - window_ms
       type: object
     GuestObservation:
+      description: Health of the system inside a workspace.
       properties:
         condition:
           $ref: '#/components/schemas/GuestCondition'
+          description: Whether the system answers health checks.
         default_account:
           anyOf:
             - $ref: '#/components/schemas/GuestDefaultAccount'
             - type: "null"
+          description: Whether the account that processes run as by default can be used. Null when not known.
         error:
+          description: Explanation of the latest failed health check. Null while the system answers.
           type:
             - string
             - "null"
@@ -718,30 +1300,38 @@ components:
           anyOf:
             - $ref: '#/components/schemas/GuestMemoryKill'
             - type: "null"
+          description: The latest time processes were ended to free memory. Null when that has not happened.
         memory_condition:
           anyOf:
             - $ref: '#/components/schemas/GuestMemoryCondition'
             - type: "null"
+          description: Whether processes are short of memory. Null when not known, for example while the system does not answer.
         memory_kill_count:
+          description: How many times processes were ended to free memory since the latest start.
           type: integer
         memory_saturated_since:
+          description: When processes became short of memory. Null unless `memory_condition` is `saturated`.
           format: date-time
           type:
             - string
             - "null"
         observed_at:
+          description: When this report was recorded.
           format: date-time
           type: string
         process_limits:
           anyOf:
             - $ref: '#/components/schemas/GuestProcessLimits'
             - type: "null"
+          description: How often processes reached a limit since the latest start. Null when not known.
         tmpfs:
+          description: Usage of the file systems kept in memory, such as `/tmp`. Empty when not known.
           items:
             $ref: '#/components/schemas/GuestTmpfsUsage'
           type: array
           uniqueItems: false
         unresponsive_since:
+          description: When the system stopped answering. Null while it answers.
           format: date-time
           type:
             - string
@@ -760,14 +1350,19 @@ components:
         - unresponsive_since
       type: object
     GuestProcessLimits:
+      description: How often processes reached a limit since the latest start. A group is a process started in the workspace on request, with its children.
       properties:
         guest_oom_kills:
+          description: All processes that the kernel ended because memory ran out, including system services.
           type: integer
         managed_oom_kills:
+          description: Processes of these groups that the kernel ended because memory ran out.
           type: integer
         managed_task_limit_hits:
+          description: Times a process or thread could not start because all groups together had too many.
           type: integer
         session_task_limit_hits:
+          description: Times a process or thread could not start because its group of processes had too many.
           type: integer
       required:
         - guest_oom_kills
@@ -776,12 +1371,16 @@ components:
         - session_task_limit_hits
       type: object
     GuestTmpfsUsage:
+      description: Usage of a file system kept in memory. Its files count towards the memory of the workspace.
       properties:
         path:
+          description: Path the file system is mounted at.
           type: string
         size_bytes:
+          description: Largest size in bytes the file system can reach.
           type: integer
         used_bytes:
+          description: Used space in bytes.
           type: integer
       required:
         - path
@@ -789,24 +1388,29 @@ components:
         - used_bytes
       type: object
     LatestTemplateRevision:
+      description: The most recent revision of a template.
       properties:
         id:
+          description: Identifier of the revision.
           type: string
         status:
           $ref: '#/components/schemas/TemplateRevisionStatus'
+          description: Status of the revision.
       required:
         - id
         - status
       type: object
     LoopbackAddressFamily:
+      description: 'Loopback address of a service. `ipv4`: `127.0.0.1`. `ipv6`: `::1`.'
       enum:
         - ipv4
         - ipv6
       type: string
     NetworkEgressRule:
+      description: Sends traffic to some destinations through an egress. Other traffic leaves directly.
       properties:
         destinations:
-          description: Destinations Canonical IP addresses or CIDRs.
+          description: 1 to 256 IP addresses or CIDR ranges in canonical form. Private ranges are allowed. Traffic the egress cannot forward fails; it never leaves directly instead.
           example:
             - 10.0.0.0/8
           items:
@@ -816,7 +1420,7 @@ components:
           type: array
           uniqueItems: false
         egress_id:
-          description: EgressID Egress in the same zone and organization as the workspace.
+          description: Egress in the same zone and organization as the workspace. A WireGuard egress can serve only one workspace.
           example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
           type: string
       required:
@@ -824,28 +1428,33 @@ components:
         - egress_id
       type: object
     NetworkMode:
+      description: 'Basic rule of a network policy. `public_internet`: the public internet can be reached, narrowed by the other rules. `deny_all`: nothing can be reached.'
       enum:
         - public_internet
         - deny_all
       type: string
     NetworkResolverPath:
+      description: How DNS queries reach the resolver.
       properties:
         egress_id:
-          description: EgressID Required when type is egress. The egress must be listed in the same policy's egresses.
+          description: Egress that carries the queries. Present only when `type` is `egress`, and required then. It must be the one listed in `egresses` of the same policy, with `udp_enabled` on for a `udp` resolver.
           example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
           type: string
         type:
           $ref: '#/components/schemas/ResolverPathType'
+          description: Whether queries go directly or through an egress.
           example: egress
       required:
         - type
       type: object
     NetworkResolverRule:
+      description: Sends the DNS queries of a workspace to a resolver. When it does not answer, queries fail; the default DNS is not used.
       properties:
         path:
           $ref: '#/components/schemas/NetworkResolverPath'
+          description: How queries reach the resolver.
         resolver_id:
-          description: ResolverID Resolver in the same zone and organization as the workspace.
+          description: Resolver in the same zone and organization as the workspace.
           example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2
           type: string
       required:
@@ -853,44 +1462,58 @@ components:
         - resolver_id
       type: object
     Pack:
+      description: Read-only software that can be mounted into any workspace, on top of its template.
       properties:
         architecture:
+          description: The only entry of `architectures`. Empty when there are several; read `architectures` instead.
           type: string
         architectures:
+          description: CPU architectures that revision runs on.
           items:
             type: string
           type: array
           uniqueItems: false
         default_revision:
+          description: Same as the `latest` tag, but an empty string when there is no such tag or its revision cannot be selected. Kept for existing clients; read `tags` instead.
           type: string
         description:
+          description: What the Pack contains.
           type: string
         display_name:
+          description: Name to show to people.
           type: string
         guest_requirements:
+          description: Capabilities the template must provide for the Pack to work.
           items:
             type: string
           type: array
           uniqueItems: false
         id:
+          description: Identifier of the Pack.
           type: string
         owner:
           $ref: '#/components/schemas/CatalogOwner'
+          description: Who publishes the Pack.
         provided_capabilities:
+          description: Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop environment.
           items:
             type: string
           type: array
           uniqueItems: false
         published_at:
+          description: When that revision was registered. `0001-01-01T00:00:00Z` when the Pack has no revision.
           format: date-time
           type: string
         tags:
           additionalProperties:
             type: string
+          description: Tags of the Pack, each with the revision it points to. A workspace follows `latest` when it names neither a tag nor a revision.
           type: object
         version:
+          description: Version the publisher gave the revision of the `latest` tag, or without that tag the newest revision. Empty when there is none.
           type: string
         zones:
+          description: Zones that have the Pack. The other fields come from the first one.
           items:
             type: string
           type: array
@@ -911,17 +1534,21 @@ components:
         - zones
       type: object
     PackPage:
+      description: One page of Packs, ordered by identifier.
       properties:
         data:
+          description: Packs on this page.
           items:
             $ref: '#/components/schemas/Pack'
           type: array
           uniqueItems: false
         next_page_token:
+          description: Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
           type:
             - string
             - "null"
         unavailable_zones:
+          description: Zones that could not be reached. Their Packs are missing from the list; an empty array means the list is complete.
           items:
             type: string
           type: array
@@ -932,46 +1559,60 @@ components:
         - unavailable_zones
       type: object
     PackRevision:
+      description: One immutable version of a Pack.
       properties:
         architecture:
+          description: The only entry of `architectures`. Empty when there are several; read `architectures` instead.
           type: string
         architectures:
+          description: CPU architectures the revision runs on.
           items:
             type: string
           type: array
           uniqueItems: false
         delivery_reason:
+          description: 'Why `delivery_state` is not `ready`: `capability_mismatch` when nothing in the zone meets the requirements of the Pack, `no_supported_path` when the image must be registered again, `observation_stale` when nothing is known now. Null when there is no reason to report.'
           type:
             - string
             - "null"
         delivery_state:
           $ref: '#/components/schemas/RevisionDeliveryState'
+          description: Whether the zone can run the revision now.
         guest_requirements:
+          description: Capabilities the template must provide for the Pack to work.
           items:
             type: string
           type: array
           uniqueItems: false
         id:
+          description: Identifier of the revision.
           type: string
         pack_id:
+          description: Identifier of the Pack.
           type: string
         provided_capabilities:
+          description: Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop environment.
           items:
             type: string
           type: array
           uniqueItems: false
         published_at:
+          description: When the revision was registered.
           format: date-time
           type: string
         selection_reason:
+          description: 'Why the revision cannot be selected: `admin_disabled` when an administrator disabled it. Null otherwise.'
           type:
             - string
             - "null"
         selection_state:
           $ref: '#/components/schemas/RevisionSelectionState'
+          description: Whether workspaces can use the revision.
         version:
+          description: Version the publisher gave the revision. Empty when there is none.
           type: string
         zones:
+          description: Zones that have the revision.
           items:
             type: string
           type: array
@@ -992,20 +1633,26 @@ components:
         - zones
       type: object
     PackTag:
+      description: A tag of a Pack.
       properties:
         revision:
+          description: Revision the tag points to.
           type: string
         tag:
+          description: Name of the tag.
           type: string
       required:
         - revision
         - tag
       type: object
     PlatformDirectories:
+      description: Directories an image declares for one architecture.
       properties:
         architecture:
+          description: CPU architecture, such as `x86_64`.
           type: string
         directories:
+          description: Absolute paths of the directories.
           items:
             type: string
           type: array
@@ -1015,24 +1662,31 @@ components:
         - directories
       type: object
     RegistryCredential:
+      description: A short-lived credential for pushing images to one repository. Push to `<registry>/<repository_prefix>/<repository>`.
       properties:
         expires_at:
+          description: When the registry stops accepting the credential.
           format: date-time
           type: string
         password:
+          description: Password to log in with. It is returned only once.
           format: password
           type: string
         registry:
+          description: Host name of the registry, with the port when it is not 443.
           type: string
         repository:
-          description: Repository is the granted name relative to repository_prefix.
+          description: Repository the credential can push to, below `repository_prefix`.
           minLength: 1
           type: string
         repository_prefix:
+          description: Path all repositories of the organization are under.
           type: string
         username:
+          description: User name to log in with.
           type: string
         zone:
+          description: Zone the registry belongs to.
           type: string
       required:
         - expires_at
@@ -1044,93 +1698,118 @@ components:
         - zone
       type: object
     ReplaceEgressRequest:
+      description: The complete new configuration of an egress, passwords and keys included. While a workspace uses the egress, its protocol cannot change.
       properties:
         drain_seconds:
           deprecated: true
-          description: DrainSeconds Deprecated. Existing connections are cut when the new settings take effect. WireGuard accepts only zero or omission.
+          description: 'Deprecated and without effect: existing connections are cut when the new configuration takes effect. Still checked to be between 0 and 3600, and to be 0 for WireGuard.'
           example: 60
           maximum: 3600
           minimum: 0
           type: integer
         icmp_enabled:
-          description: ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+          description: Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
           type: boolean
         protocol:
           $ref: '#/components/schemas/EgressProtocol'
+          description: Protocol of the egress. Send the settings under the field of the same name.
           example: socks5
         shadowsocks:
           $ref: '#/components/schemas/EgressShadowsocksInput'
+          description: Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
         socks5:
           $ref: '#/components/schemas/EgressSocks5Input'
+          description: SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
         udp_enabled:
-          description: UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+          description: Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on. Off by default.
           example: true
           type: boolean
         wireguard:
           $ref: '#/components/schemas/EgressWireGuardInput'
+          description: WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
       required:
         - protocol
       type: object
     ReplaceResolverRequest:
+      description: The complete new configuration of a resolver.
       properties:
         https:
           $ref: '#/components/schemas/ResolverHTTPS'
+          description: DNS-over-HTTPS server. Required when `protocol` is `https`, and rejected otherwise.
         protocol:
           $ref: '#/components/schemas/ResolverProtocol'
+          description: Protocol of the resolver. Send the address under the field of the same name.
           example: udp
         tcp:
           $ref: '#/components/schemas/ResolverAddress'
+          description: DNS server for queries over TCP. Required when `protocol` is `tcp`, and rejected otherwise.
         tls:
           $ref: '#/components/schemas/ResolverAddress'
+          description: DNS-over-TLS server. Required when `protocol` is `tls`, and rejected otherwise.
         udp:
           $ref: '#/components/schemas/ResolverAddress'
+          description: DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected otherwise.
       required:
         - protocol
       type: object
     ResizeVolumeRequest:
+      description: The new size of a volume.
       properties:
         size_gib:
+          description: New size in GiB. A volume can only grow.
           example: 100
           type: integer
       required:
         - size_gib
       type: object
     Resolver:
+      description: A DNS server of the organization that workspaces can use.
       properties:
         created_at:
+          description: When the resolver was created.
           format: date-time
           type: string
         https:
           $ref: '#/components/schemas/ResolverHTTPS'
+          description: DNS-over-HTTPS server. Present only when `protocol` is `https`.
         id:
+          description: Identifier of the resolver.
           example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2
           type: string
         labels:
           additionalProperties:
             type: string
+          description: Your own key-value pairs, for filtering and bookkeeping. At most 64.
           type: object
         name:
+          description: Display name. It does not have to be unique. Null when not set.
           example: corp-dns
           type:
             - string
             - "null"
         protocol:
           $ref: '#/components/schemas/ResolverProtocol'
+          description: Protocol of the resolver. It tells which one of `udp`, `tcp`, `tls` and `https` is present.
           example: udp
         revision:
-          description: Revision Increases by one each time the configuration is replaced.
+          description: Number that goes up by one each time the configuration is replaced.
           example: 1
           type: integer
         tcp:
           $ref: '#/components/schemas/ResolverAddress'
+          description: DNS server for queries over TCP. Present only when `protocol` is `tcp`.
         tls:
           $ref: '#/components/schemas/ResolverAddress'
+          description: DNS-over-TLS server. Present only when `protocol` is `tls`.
         udp:
           $ref: '#/components/schemas/ResolverAddress'
+          description: DNS server for queries over UDP. Present only when `protocol` is `udp`.
         updated_at:
+          description: When the resolver last changed.
           format: date-time
           type: string
         zone:
+          description: Zone the resolver is in. Only workspaces in this zone can use it.
           example: global-1
           type: string
       required:
@@ -1144,35 +1823,41 @@ components:
         - zone
       type: object
     ResolverAddress:
+      description: Address of a DNS server.
       properties:
         address:
-          description: Address udp and tcp take IP or IP:port (default port 53); tls also accepts a hostname (default port 853).
+          description: For `udp` and `tcp`, an IP address with an optional port, 53 by default. For `tls`, a host name or IP address with an optional port, 853 by default.
           example: 10.0.0.53:53
           type: string
       required:
         - address
       type: object
     ResolverHTTPS:
+      description: Address of a DNS-over-HTTPS server.
       properties:
         url:
-          description: URL Endpoint as https://host[:port]/path.
+          description: URL of the server as `https://host[:port]/path`, without credentials, query or fragment.
           example: https://dns.example.com/dns-query
           type: string
       required:
         - url
       type: object
     ResolverPage:
+      description: One page of resolvers, ordered by zone and then from oldest to newest.
       properties:
         data:
+          description: Resolvers on this page. There can be fewer than `limit` although more pages follow.
           items:
             $ref: '#/components/schemas/Resolver'
           type: array
           uniqueItems: false
         next_page_token:
+          description: Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
           type:
             - string
             - "null"
         unavailable_zones:
+          description: Zones that could not be reached. Their resolvers are missing from the list; an empty array means the list is complete.
           items:
             type: string
           type: array
@@ -1183,11 +1868,13 @@ components:
         - unavailable_zones
       type: object
     ResolverPathType:
+      description: 'How DNS queries reach a resolver. `direct`: without an egress. `egress`: through an egress.'
       enum:
         - direct
         - egress
       type: string
     ResolverProtocol:
+      description: 'Protocol of a resolver. `udp` and `tcp`: plain DNS. `tls`: DNS over TLS. `https`: DNS over HTTPS.'
       enum:
         - udp
         - tcp
@@ -1195,66 +1882,82 @@ components:
         - https
       type: string
     RevisionDeliveryState:
+      description: 'Whether a zone can run a template or Pack revision. `ready`: it can. `not_ready`: it cannot at the moment. `unknown`: not known at the moment.'
       enum:
         - ready
         - not_ready
         - unknown
       type: string
     RevisionSelectionState:
+      description: 'Whether a template or Pack revision can be chosen for a workspace. `selectable`: it can. `not_selectable`: it cannot.'
       enum:
         - selectable
         - not_selectable
       type: string
     ServiceTarget:
       additionalProperties: false
-      description: Set tcp_family and tcp_port for a loopback TCP port, or unix_path for a Unix socket.
+      description: A service in the workspace to connect to. Set tcp_family and tcp_port for a loopback TCP port, or unix_path for a Unix socket.
       properties:
         tcp_family:
           $ref: '#/components/schemas/LoopbackAddressFamily'
+          description: Loopback address the service listens on. Set it together with `tcp_port`.
           example: ipv4
         tcp_port:
+          description: TCP port the service listens on.
           example: 5432
           maximum: 65535
           minimum: 1
           type: integer
         unix_path:
+          description: Absolute path of the Unix socket the service listens on, at most 107 bytes. It cannot be combined with the TCP fields.
           type: string
       type: object
     SetPackTagRequest:
+      description: 'Points a Pack tag at a revision. Send exactly one of `expected_revision` and `expect_absent: true`.'
       properties:
         expect_absent:
+          description: Set to true when the tag must not exist yet. It cannot be combined with `expected_revision`.
           type: boolean
         expected_revision:
+          description: Revision the tag points to now. The request fails with `409 conflict` when it points elsewhere. Required unless `expect_absent` is true.
           minLength: 1
           type: string
         revision:
+          description: Revision the tag should point to. It must be selectable.
           minLength: 1
           type: string
       required:
         - revision
       type: object
     SetTemplateTagRequest:
+      description: 'Points a template tag at a revision. Send exactly one of `expected_revision` and `expect_absent: true`.'
       properties:
         expect_absent:
+          description: Set to true when the tag must not exist yet. It cannot be combined with `expected_revision`.
           type: boolean
         expected_revision:
+          description: Revision the tag points to now. The request fails with `409 conflict` when it points elsewhere. Required unless `expect_absent` is true.
           minLength: 1
           type: string
         revision:
+          description: Revision the tag should point to. It must be selectable.
           minLength: 1
           type: string
       required:
         - revision
       type: object
     SetWorkspaceDirectoriesRequest:
+      description: The complete list of directories to set on a workspace.
       properties:
         directories:
+          description: Up to 16 absolute paths. They must differ and must not be nested. An empty array removes all.
           items:
             type: string
           maxItems: 16
           type: array
           uniqueItems: false
         expected_directories_revision:
+          description: Value of `directories_revision` you last read. The request fails with `409 conflict` when the list has changed since.
           minimum: 1
           type: integer
       required:
@@ -1262,8 +1965,10 @@ components:
         - expected_directories_revision
       type: object
     SetWorkspacePacksRequest:
+      description: The complete list of Packs to bind to a workspace.
       properties:
         packs:
+          description: Up to four different Packs, in mount order. An empty array removes all.
           items:
             $ref: '#/components/schemas/WorkspacePackSelectorInput'
           maxItems: 4
@@ -1273,8 +1978,10 @@ components:
         - packs
       type: object
     SetWorkspaceVolumesRequest:
+      description: The complete list of volumes to bind to a workspace.
       properties:
         volumes:
+          description: Volumes to bind, at most four. Volumes you leave out are unbound and keep their data; an empty array unbinds all.
           items:
             $ref: '#/components/schemas/WorkspaceVolumeInput'
           type: array
@@ -1283,30 +1990,39 @@ components:
         - volumes
       type: object
     ShadowsocksMethod:
+      description: Encryption method of a Shadowsocks 2022 server.
       enum:
         - 2022-blake3-aes-128-gcm
         - 2022-blake3-aes-256-gcm
         - 2022-blake3-chacha20-poly1305
       type: string
     StartWorkspaceRequest:
+      description: Options for a start.
       properties:
         timeout:
           $ref: '#/components/schemas/WorkspaceTimeoutInput'
+          description: When the workspace expires. Defaults to stopping it after one hour, or after the limit of the organization if that is shorter.
       type: object
     StopWorkspaceRequest:
+      description: Options for a stop.
       properties:
         force:
+          description: Stop at once instead of shutting down in order. Recent writes may be lost. Defaults to false.
           example: false
           type: boolean
       type: object
     StorageObservation:
+      description: A disk of a workspace that failed a read or write.
       properties:
         observed_at:
+          description: When the failure was first recorded.
           format: date-time
           type: string
         target:
           $ref: '#/components/schemas/StorageObservationTarget'
+          description: Which disk failed.
         volume_id:
+          description: Volume that failed. Null unless `target` is `volume`.
           type:
             - string
             - "null"
@@ -1316,53 +2032,66 @@ components:
         - volume_id
       type: object
     StorageObservationTarget:
+      description: 'A disk of a workspace. `writable_layer`: the disk that holds changes to the root file system. `volume`: a bound volume. Treat a value you do not know as another disk of the workspace.'
       enum:
         - writable_layer
         - volume
       type: string
     Template:
+      description: The root file system that workspaces start from, as a series of revisions.
       properties:
         created_at:
+          description: 'When the revision of the `latest` tag, or without that tag the newest revision, was published: the earliest time across `zones`. Null when there is no revision.'
           format: date-time
           type:
             - string
             - "null"
         default_revision:
+          description: Same as the `latest` tag, but null when there is no such tag or its revision cannot be selected. Kept for existing clients; read `tags` instead.
           example: r42
           type:
             - string
             - "null"
         description:
+          description: What the template is for. Null when there is no description.
           type:
             - string
             - "null"
         display_name:
+          description: Name to show to people.
           example: Python 3.12
           type: string
         id:
+          description: Identifier of the template.
           example: python-3.12
           type: string
         latest_revision:
           anyOf:
             - $ref: '#/components/schemas/LatestTemplateRevision'
             - type: "null"
+          description: Always null at present. List the revisions of the template instead.
         owner:
           $ref: '#/components/schemas/CatalogOwner'
+          description: Who publishes the template.
           example: platform
         tags:
           additionalProperties:
             type: string
+          description: Tags of the template, each with the revision it points to. A workspace uses `latest` when it names neither a tag nor a revision.
           type: object
         updated_at:
+          description: Like `created_at`, but the latest time across `zones`. Null when there is no revision.
           format: date-time
           type:
             - string
             - "null"
         zone:
+          description: Zone of an organization template. Null for a platform template, which `zones` places.
           type:
             - string
             - "null"
         zones:
+          description: Zones that have the template. A platform template takes its name, description and tags from the first one.
           items:
             type: string
           type: array
@@ -1381,17 +2110,21 @@ components:
         - zones
       type: object
     TemplatePage:
+      description: 'One page of templates: platform templates first, then organization templates by zone.'
       properties:
         data:
+          description: Templates on this page.
           items:
             $ref: '#/components/schemas/Template'
           type: array
           uniqueItems: false
         next_page_token:
+          description: Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
           type:
             - string
             - "null"
         unavailable_zones:
+          description: Zones that could not be reached. Their templates are missing from the list; an empty array means the list is complete.
           items:
             type: string
           type: array
@@ -1402,18 +2135,23 @@ components:
         - unavailable_zones
       type: object
     TemplateProcess:
+      description: 'Settings for processes started from a revision. Not reported at present: `env` is empty, `shell` is an empty string, and `user` and `working_dir` are null.'
       properties:
         env:
           additionalProperties:
             type: string
+          description: Environment variables that processes start with.
           type: object
         shell:
+          description: Path of the shell that runs commands. Empty when not reported.
           type: string
         user:
+          description: Account that processes run as. Null when not reported.
           type:
             - string
             - "null"
         working_dir:
+          description: Directory that processes start in. Null when not reported.
           type:
             - string
             - "null"
@@ -1424,63 +2162,79 @@ components:
         - working_dir
       type: object
     TemplateRevision:
+      description: One immutable version of a template.
       properties:
         created_at:
+          description: Same as `published_at`.
           format: date-time
           type: string
         delivery_reason:
+          description: 'Why `delivery_state` is not `ready`: `capability_mismatch` when nothing in the zone meets the requirements of the image, `no_supported_path` when the image must be registered again, `observation_stale` when nothing is known now. Null when there is no reason to report.'
           type:
             - string
             - "null"
         delivery_state:
           $ref: '#/components/schemas/RevisionDeliveryState'
+          description: Whether the zone can run the revision now.
         failure:
           anyOf:
             - $ref: '#/components/schemas/Failure'
             - type: "null"
+          description: 'Always null at present: a registration that fails creates no revision.'
         id:
+          description: Identifier of the revision.
           example: r42
           type: string
         platform_directories:
-          description: PlatformDirectories lists image-declared VOLUME paths by architecture.
+          description: Directories the image declares with `VOLUME`, for each architecture. Every workspace started from the revision mounts them.
           items:
             $ref: '#/components/schemas/PlatformDirectories'
           type: array
           uniqueItems: false
         process:
           $ref: '#/components/schemas/TemplateProcess'
+          description: Settings for processes started from the revision.
         published_at:
+          description: When the revision was registered. Null when not known.
           format: date-time
           type:
             - string
             - "null"
         ready_at:
+          description: Same as `published_at`, but null when the revision cannot be selected.
           format: date-time
           type:
             - string
             - "null"
         selection_reason:
+          description: 'Why the revision cannot be selected: `admin_disabled` when an administrator disabled it. Null otherwise.'
           type:
             - string
             - "null"
         selection_state:
           $ref: '#/components/schemas/RevisionSelectionState'
+          description: Whether new workspaces can use the revision.
         size_mib:
+          description: Always null at present.
           type:
             - integer
             - "null"
         source:
           additionalProperties: {}
+          description: Always null at present.
           type:
             - object
             - "null"
         status:
           $ref: '#/components/schemas/TemplateRevisionStatus'
+          description: Status of the revision. Use `selection_state` to decide whether it can be used.
           example: ready
         template_id:
+          description: Identifier of the template.
           example: python-3.12
           type: string
         zones:
+          description: Zones that have the revision.
           items:
             type: string
           type: array
@@ -1504,13 +2258,16 @@ components:
         - zones
       type: object
     TemplateRevisionPage:
+      description: One page of the revisions of a template.
       properties:
         data:
+          description: Revisions on this page, including those no tag points to.
           items:
             $ref: '#/components/schemas/TemplateRevision'
           type: array
           uniqueItems: false
         next_page_token:
+          description: Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
           type:
             - string
             - "null"
@@ -1519,6 +2276,7 @@ components:
         - next_page_token
       type: object
     TemplateRevisionStatus:
+      description: 'Status of a template revision. `ready`: new workspaces can use it. `disabled`: it cannot be selected. `publishing`: it is not known yet whether it can be selected. `pending`, `building`, `failed` and `deleting` are not returned at present.'
       enum:
         - building
         - deleting
@@ -1529,60 +2287,76 @@ components:
         - ready
       type: string
     TemplateTag:
+      description: A tag of a template.
       properties:
         revision:
+          description: Revision the tag points to.
           type: string
         tag:
+          description: Name of the tag.
           type: string
       required:
         - revision
         - tag
       type: object
     TemplateWithRevision:
+      description: A new template together with its first revision.
       properties:
         created_at:
+          description: 'When the revision of the `latest` tag, or without that tag the newest revision, was published: the earliest time across `zones`. Null when there is no revision.'
           format: date-time
           type:
             - string
             - "null"
         default_revision:
+          description: Same as the `latest` tag, but null when there is no such tag or its revision cannot be selected. Kept for existing clients; read `tags` instead.
           example: r42
           type:
             - string
             - "null"
         description:
+          description: What the template is for. Null when there is no description.
           type:
             - string
             - "null"
         display_name:
+          description: Name to show to people.
           example: Python 3.12
           type: string
         id:
+          description: Identifier of the template.
           example: python-3.12
           type: string
         latest_revision:
           anyOf:
             - $ref: '#/components/schemas/LatestTemplateRevision'
             - type: "null"
+          description: Always null at present. List the revisions of the template instead.
         owner:
           $ref: '#/components/schemas/CatalogOwner'
+          description: Who publishes the template.
           example: platform
         revision:
           $ref: '#/components/schemas/TemplateRevision'
+          description: The first revision of the template.
         tags:
           additionalProperties:
             type: string
+          description: Tags of the template, each with the revision it points to. A workspace uses `latest` when it names neither a tag nor a revision.
           type: object
         updated_at:
+          description: Like `created_at`, but the latest time across `zones`. Null when there is no revision.
           format: date-time
           type:
             - string
             - "null"
         zone:
+          description: Zone of an organization template. Null for a platform template, which `zones` places.
           type:
             - string
             - "null"
         zones:
+          description: Zones that have the template. A platform template takes its name, description and tags from the first one.
           items:
             type: string
           type: array
@@ -1602,103 +2376,124 @@ components:
         - zones
       type: object
     TimeoutAction:
+      description: 'What happens when a workspace expires. `stop`: it stops and keeps its files. `delete`: it is deleted.'
       enum:
         - stop
         - delete
       type: string
     UpdateEgressRequest:
+      description: Fields to change. Fields you omit keep their value.
       properties:
         labels:
           additionalProperties:
             type:
               - string
               - "null"
-          description: Labels Values replace existing labels. A null value deletes the label.
+          description: Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
           type: object
         name:
+          description: New display name. Null removes the name; omit it to keep the current one.
           type:
             - string
             - "null"
       type: object
     UpdateResolverRequest:
+      description: Fields to change. Fields you omit keep their value.
       properties:
         labels:
           additionalProperties:
             type:
               - string
               - "null"
-          description: Labels Values replace existing labels. A null value deletes the label.
+          description: Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
           type: object
         name:
+          description: New display name. Null removes the name; omit it to keep the current one.
           type:
             - string
             - "null"
       type: object
     UpdateVolumeRequest:
+      description: Fields to change. Fields you omit keep their value.
       properties:
         labels:
           additionalProperties:
             type:
               - string
               - "null"
-          description: Labels Values replace existing labels. A null value deletes the label.
+          description: Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
           type: object
         name:
+          description: New display name. Null removes the name; omit it to keep the current one.
           type:
             - string
             - "null"
       type: object
     UpdateWorkspaceRequest:
+      description: Fields to change. Fields you omit keep their value.
       properties:
         labels:
           additionalProperties:
             type:
               - string
               - "null"
-          description: Labels Values replace existing labels. A null value deletes the label.
+          description: Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
           type: object
         name:
+          description: New display name. Null removes the name; omit it to keep the current one.
           type:
             - string
             - "null"
         resources:
           $ref: '#/components/schemas/WorkspaceResourcesInput'
+          description: New compute resources. Accepted only while the workspace is `stopped` or `failed`; CPU and memory take effect on the next start.
       type: object
     Volume:
+      description: Persistent storage that outlives the workspaces it is bound to.
       properties:
         created_at:
+          description: When the volume was created.
           format: date-time
           type: string
         failure:
           anyOf:
             - $ref: '#/components/schemas/Failure'
             - type: "null"
+          description: Why the volume failed. Null unless `status` is `failed` or `lost`.
         id:
+          description: Identifier of the volume.
           example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
           type: string
         labels:
           additionalProperties:
             type: string
+          description: Your own key-value pairs, for filtering and bookkeeping. At most 64.
           type: object
         name:
+          description: Display name. It does not have to be unique. Null when not set.
           example: datasets
           type:
             - string
             - "null"
         size_gib:
+          description: Size in GiB. During a resize this is the old size until the new one is available.
           example: 50
           type: integer
         status:
           $ref: '#/components/schemas/VolumeStatus'
+          description: Current status of the volume. Read `workspace_id` to find out whether it is bound.
           example: available
         updated_at:
+          description: When the volume last changed.
           format: date-time
           type: string
         workspace_id:
+          description: Workspace the volume is bound to, running or not. Null when it is free.
           type:
             - string
             - "null"
         zone:
+          description: Zone the volume is in. Only workspaces in this zone can use it.
           example: global-1
           type: string
       required:
@@ -1714,17 +2509,21 @@ components:
         - zone
       type: object
     VolumePage:
+      description: One page of volumes, ordered by zone and then from oldest to newest.
       properties:
         data:
+          description: Volumes on this page. There can be fewer than `limit` although more pages follow.
           items:
             $ref: '#/components/schemas/Volume'
           type: array
           uniqueItems: false
         next_page_token:
+          description: Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
           type:
             - string
             - "null"
         unavailable_zones:
+          description: Zones that could not be reached. Their volumes are missing from the list; an empty array means the list is complete.
           items:
             type: string
           type: array
@@ -1735,6 +2534,7 @@ components:
         - unavailable_zones
       type: object
     VolumeStatus:
+      description: 'Status of a volume. `creating`, `resizing`, `deleting`: the operation is in progress. `available`: it is ready and no running workspace uses it, though one may be bound to it. `attached`: a running workspace uses it. `failed`: creating it failed. `lost`: its data cannot be recovered; it can only be read and deleted. `unknown`: its status cannot be determined at the moment. Treat a value you do not know as not ready.'
       enum:
         - creating
         - available
@@ -1746,21 +2546,24 @@ components:
         - unknown
       type: string
     Workspace:
+      description: An isolated Linux machine that runs from a template.
       properties:
         created_at:
+          description: When the workspace was created.
           format: date-time
           type: string
         directories:
-          description: Directories is the configured list for the next start, excluding directories added by the image.
+          description: Paths set on the workspace that the next start mounts from the writable layer. Directories the template declares are not listed here.
           items:
             type: string
           type: array
           uniqueItems: false
         directories_revision:
+          description: Revision of `directories`. Pass it as `expected_directories_revision` to change the list.
           minimum: 1
           type: integer
         directory_observations:
-          description: DirectoryObservations describes actual mounts at the last start, including image declarations and retained data.
+          description: What the latest start did with each directory, including those the template declares and those removed since. Empty before the first start.
           items:
             $ref: '#/components/schemas/WorkspaceDirectory'
           type: array
@@ -1769,62 +2572,79 @@ components:
           anyOf:
             - $ref: '#/components/schemas/Failure'
             - type: "null"
+          description: Why the workspace failed. Null unless `status` is `failed`.
         guest_observation:
           anyOf:
             - $ref: '#/components/schemas/GuestObservation'
             - type: "null"
+          description: Latest health report from inside the workspace. Null while the workspace is not running and before the first report.
         id:
+          description: Identifier of the workspace.
           example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
           type: string
         labels:
           additionalProperties:
             type: string
+          description: Your own key-value pairs, for filtering and bookkeeping. At most 64.
           type: object
         last_stop:
           anyOf:
             - $ref: '#/components/schemas/WorkspaceStop'
             - type: "null"
+          description: The latest stop, while it is in progress and until the next start. Null otherwise.
         name:
+          description: Display name. It does not have to be unique. Null when not set.
           example: agent-runner
           type:
             - string
             - "null"
         network:
           $ref: '#/components/schemas/WorkspaceNetwork'
+          description: Outbound network policy.
         packs:
+          description: Packs bound to the workspace, in mount order.
           items:
             $ref: '#/components/schemas/WorkspacePack'
           type: array
           uniqueItems: false
         resources:
           $ref: '#/components/schemas/WorkspaceResources'
+          description: Compute resources of the workspace.
         status:
           $ref: '#/components/schemas/WorkspaceStatus'
+          description: Current status of the workspace.
           example: available
         storage_observations:
+          description: 'Disks on which a read or write failed during the current run. Data written to them may be lost: stop the workspace, start it again and check the data. Empty when there was no failure.'
           items:
             $ref: '#/components/schemas/StorageObservation'
           type: array
           uniqueItems: false
         template:
           $ref: '#/components/schemas/WorkspaceTemplate'
+          description: Template revision the workspace runs from.
         timeout:
           anyOf:
             - $ref: '#/components/schemas/WorkspaceTimeout'
             - type: "null"
+          description: When the workspace expires. Null when it does not expire.
         updated_at:
+          description: When the workspace last changed.
           format: date-time
           type: string
         volume:
           anyOf:
             - $ref: '#/components/schemas/WorkspaceVolume'
             - type: "null"
+          description: The first entry of `volumes`, or null when there is none. Kept for existing clients; read `volumes` instead.
         volumes:
+          description: Volumes bound to the workspace.
           items:
             $ref: '#/components/schemas/WorkspaceVolume'
           type: array
           uniqueItems: false
         zone:
+          description: Zone the workspace is in. It cannot change.
           example: global-1
           type: string
       required:
@@ -1851,37 +2671,51 @@ components:
         - zone
       type: object
     WorkspaceDirectory:
+      description: What the latest start of a workspace did with one directory.
       properties:
         mounted:
+          description: Whether the directory is mounted.
           type: boolean
         path:
+          description: Absolute path of the directory.
           type: string
         retains_data:
+          description: Whether the directory is not mounted but its contents still take up space in the writable layer.
           type: boolean
         unmounted_reason:
           $ref: '#/components/schemas/DirectoryUnmountedReason'
+          description: Why the directory is not mounted. Present only when `mounted` is false.
       required:
         - mounted
         - path
         - retains_data
       type: object
     WorkspaceGuestMetricsPoint:
+      description: Usage in one step, measured inside the workspace. Each value is the highest one of the step.
       properties:
         cpu_count:
+          description: Number of CPUs.
           type: integer
         cpu_used_percent:
+          description: CPU usage across all CPUs, from 0 to 100.
           type: number
         disk_total_bytes:
+          description: Size of the root file system in bytes.
           type: integer
         disk_used_bytes:
+          description: Used space of the root file system in bytes.
           type: integer
         memory_cache_bytes:
+          description: Memory in bytes used to cache files.
           type: integer
         memory_total_bytes:
+          description: Total memory in bytes.
           type: integer
         memory_used_bytes:
+          description: Memory in bytes that is not available to new processes.
           type: integer
         time:
+          description: Start of the step.
           format: date-time
           type: string
       required:
@@ -1895,57 +2729,77 @@ components:
         - time
       type: object
     WorkspaceHostMetricsPoint:
+      description: Usage in one step, measured from outside the workspace. Only `time` is always present.
       properties:
         cpu_cores:
+          description: 'CPU time used per second, averaged over the step: 1.5 means one and a half cores were busy. Absent when not measured in this step.'
           type: number
         cpu_pressure_some_ratio:
+          description: Share of the time, from 0 to 1, in which some tasks were waiting for CPU. Absent when not measured in this step.
           type: number
         io_pressure_full_ratio:
+          description: Share of the time, from 0 to 1, in which all tasks were waiting for disk reads and writes. Absent when not measured in this step.
           type: number
         io_pressure_some_ratio:
+          description: Share of the time, from 0 to 1, in which some tasks were waiting for disk reads and writes. Absent when not measured in this step.
           type: number
         memory_bytes:
+          description: Highest amount of memory in use during the step, in bytes. It includes the file cache of the workspace. Absent when not measured in this step.
           type: integer
         memory_pressure_full_ratio:
+          description: Share of the time, from 0 to 1, in which all tasks were waiting for memory. Absent when not measured in this step.
           type: number
         memory_pressure_some_ratio:
+          description: Share of the time, from 0 to 1, in which some tasks were waiting for memory. Absent when not measured in this step.
           type: number
         network_receive_bytes_per_second:
+          description: Bytes received per second, averaged over the step. Absent when not measured in this step.
           type: number
         network_receive_dropped_per_second:
+          description: Incoming packets dropped per second, averaged over the step. Absent when not measured in this step.
           type: number
         network_receive_packets_per_second:
+          description: Packets received per second, averaged over the step. Absent when not measured in this step.
           type: number
         network_transmit_bytes_per_second:
+          description: Bytes sent per second, averaged over the step. Absent when not measured in this step.
           type: number
         network_transmit_dropped_per_second:
+          description: Outgoing packets dropped per second, averaged over the step. Absent when not measured in this step.
           type: number
         network_transmit_packets_per_second:
+          description: Packets sent per second, averaged over the step. Absent when not measured in this step.
           type: number
         time:
+          description: Start of the step.
           format: date-time
           type: string
       required:
         - time
       type: object
     WorkspaceMetrics:
+      description: Resource usage of a workspace over time, in steps of equal length. Either series can lack any step.
       properties:
         earliest_time:
+          description: Earliest time for which measurements are still kept. Null when there are none.
           format: date-time
           type:
             - string
             - "null"
         guest:
+          description: Usage measured inside the workspace, in ascending order. It has no points while the workspace does not respond.
           items:
             $ref: '#/components/schemas/WorkspaceGuestMetricsPoint'
           type: array
           uniqueItems: false
         host:
+          description: Usage measured from outside the workspace, in ascending order. Nothing in the workspace can change it.
           items:
             $ref: '#/components/schemas/WorkspaceHostMetricsPoint'
           type: array
           uniqueItems: false
         step_seconds:
+          description: Length of a step in seconds. It follows from the length of the requested range, from 5 seconds for less than an hour to 900 seconds for a week or more.
           type: integer
       required:
         - earliest_time
@@ -1954,9 +2808,10 @@ components:
         - step_seconds
       type: object
     WorkspaceNetwork:
+      description: Outbound network policy of a workspace.
       properties:
         allow:
-          description: Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+          description: IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private and local ranges stay blocked for traffic that leaves directly.
           example:
             - 203.0.113.0/24
           items:
@@ -1964,12 +2819,12 @@ components:
           type: array
           uniqueItems: false
         applied:
-          description: Applied True once the running workspace has confirmed the policy. Null while the workspace is not running.
+          description: Whether the running workspace has confirmed this policy. False right after a change and when applying it failed. Null while the workspace is not running.
           type:
             - boolean
             - "null"
         deny:
-          description: Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+          description: IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through an egress.
           example:
             - 198.51.100.0/24
           items:
@@ -1977,14 +2832,17 @@ components:
           type: array
           uniqueItems: false
         egresses:
+          description: Destinations that are sent through an egress. At most one rule; empty when all traffic leaves directly.
           items:
             $ref: '#/components/schemas/NetworkEgressRule'
           type: array
           uniqueItems: false
         mode:
           $ref: '#/components/schemas/NetworkMode'
+          description: What the workspace can reach.
           example: public_internet
         resolvers:
+          description: Resolver that answers the DNS queries of the workspace. At most one rule; empty when the default DNS is used.
           items:
             $ref: '#/components/schemas/NetworkResolverRule'
           type: array
@@ -2006,9 +2864,10 @@ components:
         - revision
       type: object
     WorkspaceNetworkCreateInput:
+      description: The outbound network policy of a new workspace.
       properties:
         allow:
-          description: Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+          description: 'IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private and local ranges stay blocked for traffic that leaves directly. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.'
           example:
             - 203.0.113.0/24
           items:
@@ -2016,7 +2875,7 @@ components:
           type: array
           uniqueItems: false
         deny:
-          description: Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+          description: 'IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through an egress. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.'
           example:
             - 198.51.100.0/24
           items:
@@ -2025,13 +2884,13 @@ components:
           uniqueItems: false
         drain_seconds:
           deprecated: true
-          description: DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing route are cut immediately. Omit on create.
+          description: Deprecated. A new workspace has no connections to drain, so any value is rejected.
           example: 60
           maximum: 3600
           minimum: 0
           type: integer
         egresses:
-          description: Egresses At most one rule sending the listed destinations through an egress.
+          description: Destinations to send through an egress. At most one rule.
           items:
             $ref: '#/components/schemas/NetworkEgressRule'
           maxItems: 1
@@ -2039,9 +2898,10 @@ components:
           uniqueItems: false
         mode:
           $ref: '#/components/schemas/NetworkMode'
+          description: What the workspace can reach. With `deny_all`, `allow`, `deny`, `egresses` and `resolvers` must be empty.
           example: public_internet
         resolvers:
-          description: Resolvers At most one rule replacing the default DNS upstream.
+          description: Resolver to use instead of the default DNS. At most one rule.
           items:
             $ref: '#/components/schemas/NetworkResolverRule'
           maxItems: 1
@@ -2051,9 +2911,10 @@ components:
         - mode
       type: object
     WorkspaceNetworkInput:
+      description: The complete outbound network policy to set. Fields you omit are cleared, not kept.
       properties:
         allow:
-          description: Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+          description: 'IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private and local ranges stay blocked for traffic that leaves directly. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.'
           example:
             - 203.0.113.0/24
           items:
@@ -2061,7 +2922,7 @@ components:
           type: array
           uniqueItems: false
         deny:
-          description: Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+          description: 'IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through an egress. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.'
           example:
             - 198.51.100.0/24
           items:
@@ -2070,13 +2931,13 @@ components:
           uniqueItems: false
         drain_seconds:
           deprecated: true
-          description: DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing route are cut immediately. Omit on create.
+          description: 'Deprecated and without effect: connections that change route are cut immediately. Still checked to be between 0 and 3600.'
           example: 60
           maximum: 3600
           minimum: 0
           type: integer
         egresses:
-          description: Egresses At most one rule sending the listed destinations through an egress.
+          description: Destinations to send through an egress. At most one rule.
           items:
             $ref: '#/components/schemas/NetworkEgressRule'
           maxItems: 1
@@ -2089,9 +2950,10 @@ components:
           type: integer
         mode:
           $ref: '#/components/schemas/NetworkMode'
+          description: What the workspace can reach. With `deny_all`, `allow`, `deny`, `egresses` and `resolvers` must be empty.
           example: public_internet
         resolvers:
-          description: Resolvers At most one rule replacing the default DNS upstream.
+          description: Resolver to use instead of the default DNS. At most one rule.
           items:
             $ref: '#/components/schemas/NetworkResolverRule'
           maxItems: 1
@@ -2101,17 +2963,22 @@ components:
         - mode
       type: object
     WorkspacePack:
+      description: A Pack bound to a workspace.
       properties:
         id:
+          description: Identifier of the Pack.
           type: string
         provided_capabilities:
+          description: Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop environment.
           items:
             type: string
           type: array
           uniqueItems: false
         revision:
+          description: Revision the next start mounts. A start requested through the API first updates it to the one `tag` points to.
           type: string
         tag:
+          description: Tag the workspace follows. Null when it is fixed to `revision`.
           type:
             - string
             - "null"
@@ -2122,40 +2989,47 @@ components:
         - tag
       type: object
     WorkspacePackSelectorInput:
+      description: Use a string ID to follow latest, or an object with id and an optional tag or revision.
       oneOf:
         - minLength: 1
           type: string
         - additionalProperties: false
-          description: Use a string ID to follow latest, or an object with id and an optional tag or revision.
           not:
             required:
               - tag
               - revision
           properties:
             id:
+              description: Identifier of the Pack.
               minLength: 1
               type: string
             revision:
+              description: Exact revision to use. It cannot be combined with `tag`.
               minLength: 1
               type: string
             tag:
+              description: Tag to follow. Each start requested through the API uses the revision the tag points to then. It cannot be combined with `revision`. Defaults to `latest`.
               minLength: 1
               type: string
           required:
             - id
           type: object
     WorkspacePage:
+      description: One page of workspaces, ordered by zone and then from oldest to newest.
       properties:
         data:
+          description: Workspaces on this page. There can be fewer than `limit` although more pages follow.
           items:
             $ref: '#/components/schemas/Workspace'
           type: array
           uniqueItems: false
         next_page_token:
+          description: Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
           type:
             - string
             - "null"
         unavailable_zones:
+          description: Zones that could not be reached. Their workspaces are missing from the list; an empty array means the list is complete.
           items:
             type: string
           type: array
@@ -2166,14 +3040,18 @@ components:
         - unavailable_zones
       type: object
     WorkspaceResources:
+      description: Compute resources of a workspace.
       properties:
         disk_mib:
+          description: Size in MiB of the writable layer over the template's files.
           example: 20480
           type: integer
         memory_mib:
+          description: Memory in MiB.
           example: 4096
           type: integer
         vcpus:
+          description: Number of virtual CPUs.
           example: 2
           type: integer
       required:
@@ -2182,40 +3060,49 @@ components:
         - vcpus
       type: object
     WorkspaceResourcesInput:
+      description: Compute resources to set. The zone may set upper limits.
       properties:
         disk_mib:
+          description: Size in MiB of the writable layer. It can only grow. A new workspace gets the default of the zone; an update keeps the current value when omitted.
           example: 20480
           type: integer
         memory_mib:
+          description: Memory in MiB, at least 128. A new workspace gets 1024 by default; an update keeps the current value when omitted.
           example: 4096
           type: integer
         vcpus:
+          description: Number of virtual CPUs, at least 1. A new workspace gets 1 by default; an update keeps the current value when omitted.
           example: 2
           type: integer
       type: object
     WorkspaceSession:
-      description: Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow redirects.
+      description: A short-lived credential for one execution of a workspace. Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow redirects.
       properties:
         credential:
+          description: Bearer token for `endpoint`. Keep it secret.
           format: password
           type: string
         endpoint:
+          description: HTTPS origin to send requests for files, processes, the desktop and services to.
           format: uri
           type: string
         expires_at:
+          description: When the credential expires. Create another session before then to continue.
           format: date-time
           type: string
         generation:
+          description: Number of the execution the session belongs to. It changes with every start; the session ends with the execution.
           minimum: 1
           type: integer
         id:
+          description: Identifier of the session. It is not secret and helps when you report a problem.
           type: string
         max_request_body_bytes:
-          description: MaxRequestBodyBytes is the limit at the public entry point. Zero means no limit there.
+          description: Largest request body `endpoint` accepts, in bytes. Send larger files in parts. 0 means no limit there.
           minimum: 0
           type: integer
         scopes:
-          description: Scopes lists what the credential allows, which may be less than the caller holds. Requests do not accept it.
+          description: What the credential allows, which may be less than the caller holds. Requests do not accept it.
           items:
             $ref: '#/components/schemas/WorkspaceSessionScope'
           minItems: 1
@@ -2223,6 +3110,7 @@ components:
           type: array
           uniqueItems: false
         workspace_id:
+          description: Workspace the session is for.
           type: string
       required:
         - credential
@@ -2235,6 +3123,7 @@ components:
         - workspace_id
       type: object
     WorkspaceSessionScope:
+      description: 'One permission of a workspace session. `files:read`: read and watch files. `files:write`: change files. `processes:execute`: run processes. `desktop:control`: see and control the desktop. `services:connect`: connect to the services named in the request.'
       enum:
         - files:read
         - files:write
@@ -2243,6 +3132,7 @@ components:
         - services:connect
       type: string
     WorkspaceStatus:
+      description: 'Status of a workspace. `creating`, `starting`, `stopping`, `deleting`: the operation is in progress. `available`: it is running and can be used. `stopped`: files and volumes are kept, memory and processes are not. `failed`: creating or starting it failed; it can be started again or deleted. `unknown`: its status cannot be determined at the moment. Treat a value you do not know as not ready.'
       enum:
         - creating
         - available
@@ -2254,14 +3144,18 @@ components:
         - unknown
       type: string
     WorkspaceStop:
+      description: How and why a workspace stopped.
       properties:
         cause:
           $ref: '#/components/schemas/WorkspaceStopCause'
+          description: What stopped the workspace.
         durability:
           anyOf:
             - $ref: '#/components/schemas/WorkspaceStopDurability'
             - type: "null"
+          description: Whether everything written was confirmed to be saved. Null while the stop is in progress.
         message:
+          description: Explanation for people. Null when there is none, as for a stop you requested.
           type:
             - string
             - "null"
@@ -2271,6 +3165,7 @@ components:
         - message
       type: object
     WorkspaceStopCause:
+      description: 'What stopped a workspace. `requested`: a stop request. `expired`: its timeout. `host_memory_exhausted`: the underlying machine ran out of memory. `guest_shutdown`: the workspace shut itself down. `guest_reset`: its system reset and did not come back. `machine_exited`: it ended unexpectedly. `host_isolated`: the underlying machine was taken out of service. `execution_lost`: the underlying machine no longer has it.'
       enum:
         - requested
         - expired
@@ -2282,16 +3177,20 @@ components:
         - execution_lost
       type: string
     WorkspaceStopDurability:
+      description: 'Whether a stop saved everything that was written. `confirmed`: it did. `unconfirmed`: the latest writes may be lost.'
       enum:
         - confirmed
         - unconfirmed
       type: string
     WorkspaceTemplate:
+      description: The template revision a workspace was created from.
       properties:
         id:
+          description: Identifier of the template.
           example: python-3.12
           type: string
         revision:
+          description: Exact revision in use. It stays the same when the tag it was chosen by moves.
           example: r42
           type: string
       required:
@@ -2299,29 +3198,36 @@ components:
         - revision
       type: object
     WorkspaceTemplateInput:
+      description: Selects a template revision by tag or by its identifier. With neither, the `latest` tag is used.
       not:
         required:
           - tag
           - revision
       properties:
         id:
+          description: Identifier of a platform template, or of an organization template in the same zone as the workspace.
           example: python-3.12
           type: string
         revision:
+          description: Exact revision to use. It cannot be combined with `tag`.
           example: r42
           type: string
         tag:
+          description: Tag to resolve now, once. It cannot be combined with `revision`. Defaults to `latest`.
           minLength: 1
           type: string
       required:
         - id
       type: object
     WorkspaceTimeout:
+      description: When a workspace expires, and what happens then.
       properties:
         action:
           $ref: '#/components/schemas/TimeoutAction'
+          description: What happens when the workspace expires.
           example: stop
         expires_at:
+          description: When the workspace expires.
           format: date-time
           type: string
       required:
@@ -2329,13 +3235,14 @@ components:
         - expires_at
       type: object
     WorkspaceTimeoutInput:
+      description: Sets when a workspace expires, counted from now.
       properties:
         action:
           $ref: '#/components/schemas/TimeoutAction'
-          description: Action taken when the timeout expires (stop or delete, default stop). Ignored when seconds is 0.
+          description: What happens when the workspace expires. Defaults to `stop`. Ignored when `seconds` is 0.
           example: stop
         seconds:
-          description: Seconds from now until the workspace expires. Pass 0 to disable automatic expiration (allowed by default; organizations may restrict it).
+          description: Seconds from now until the workspace expires. The organization sets the limit, 86400 by default. 0 turns expiration off, if the organization allows it.
           example: 3600
           minimum: 0
           type: integer
@@ -2343,14 +3250,18 @@ components:
         - seconds
       type: object
     WorkspaceVolume:
+      description: A volume bound to a workspace.
       properties:
         delete_with_workspace:
+          description: Whether deleting the workspace also deletes the volume and its data.
           example: false
           type: boolean
         id:
+          description: Identifier of the volume.
           example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
           type: string
         mount_path:
+          description: Absolute path the volume is mounted at.
           example: /data
           type: string
       required:
@@ -2359,22 +3270,28 @@ components:
         - mount_path
       type: object
     WorkspaceVolumeInput:
+      description: Binds an existing volume to a workspace in the same zone.
       properties:
         delete_with_workspace:
+          description: Whether deleting the workspace also deletes the volume and its data. Defaults to false.
           example: false
           type: boolean
         id:
+          description: Identifier of the volume. It must not be bound to another workspace.
           example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
           type: string
         mount_path:
+          description: Absolute path to mount the volume at. Defaults to `/data`. Paths of the volumes of one workspace must differ and must not be nested.
           example: /data
           type: string
       required:
         - id
       type: object
     Zone:
+      description: An availability zone. Resources are created in one zone and stay there.
       properties:
         country:
+          description: Country or territory as an ISO 3166-1 alpha-2 code. Null when not specified.
           example: JP
           maxLength: 2
           minLength: 2
@@ -2382,25 +3299,31 @@ components:
             - string
             - "null"
         default:
+          description: Whether this is the zone used when a request to create a resource names none. No zone is the default when the API key may not use the default zone of the organization; name a zone in every such request then.
           example: true
           type: boolean
         description:
+          description: Short description, such as the location. Null when there is none.
           example: Tokyo, Japan
           maxLength: 200
           type:
             - string
             - "null"
         display_name:
+          description: Name to show to people.
           example: Global 1
           type: string
         id:
+          description: Identifier of the zone, as used in every `zone` field and parameter.
           example: global-1
           type: string
         region:
+          description: Region the zone belongs to.
           example: global
           type: string
         status:
           $ref: '#/components/schemas/ZoneStatus'
+          description: Whether new resources can be created in the zone.
           example: available
       required:
         - country
@@ -2412,13 +3335,16 @@ components:
         - status
       type: object
     ZonePage:
+      description: One page of zones.
       properties:
         data:
+          description: Zones the API key may use.
           items:
             $ref: '#/components/schemas/Zone'
           type: array
           uniqueItems: false
         next_page_token:
+          description: Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
           type:
             - string
             - "null"
@@ -2427,6 +3353,7 @@ components:
         - next_page_token
       type: object
     ZoneStatus:
+      description: 'Status of a zone. `available`: new resources can be created. `draining`: existing resources keep working, but new ones cannot be created.'
       enum:
         - available
         - draining
@@ -2443,6 +3370,537 @@ info:
   version: 1.0.0
 openapi: 3.1.0
 paths:
+  /v1/builds:
+    get:
+      description: List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+      operationId: listBuilds
+      parameters:
+        - description: Filter by kind
+          in: query
+          name: kind
+          schema:
+            $ref: '#/components/schemas/BuildKind'
+        - description: Filter by build status
+          in: query
+          name: status
+          schema:
+            $ref: '#/components/schemas/BuildStatus'
+        - description: Filter by zone ID
+          in: query
+          name: zone
+          schema:
+            type: string
+        - description: Maximum items per page (default 20, max 100)
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Opaque pagination cursor
+          in: query
+          name: page_token
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildPage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: List builds
+      tags:
+        - Builds
+    post:
+      description: Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+      operationId: createBuild
+      parameters:
+        - description: Reuse only to retry this request. The values of secrets and passwords are not compared.
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBuildRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Build'
+          description: Accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Create a build
+      tags:
+        - Builds
+  /v1/builds/{id}:
+    get:
+      description: Requires templates:read for a template and packs:read for a Pack.
+      operationId: getBuild
+      parameters:
+        - description: Build ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Build'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+      security:
+        - BearerAuth: []
+      summary: Get a build
+      tags:
+        - Builds
+  /v1/builds/{id}/cancel:
+    post:
+      description: The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+      operationId: cancelBuild
+      parameters:
+        - description: Build ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Build'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+      security:
+        - BearerAuth: []
+      summary: Cancel a build
+      tags:
+        - Builds
+  /v1/builds/{id}/logs:
+    get:
+      description: Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+      operationId: getBuildLogs
+      parameters:
+        - description: Build ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Where to start, in bytes (default 0)
+          in: query
+          name: offset
+          schema:
+            type: integer
+        - description: Maximum seconds to wait for new text (default 0, max 60)
+          in: query
+          name: timeout
+          schema:
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildLogs'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Read the log of a build
+      tags:
+        - Builds
+  /v1/builds/{id}/start:
+    post:
+      description: Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+      operationId: startBuild
+      parameters:
+        - description: Build ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Build'
+          description: Accepted
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+      security:
+        - BearerAuth: []
+      summary: Start a build
+      tags:
+        - Builds
+  /v1/builds/{id}/upload:
+    post:
+      description: 'Returns where to send the archive: a tar file, plain or compressed with gzip, xz or zstd. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. Request another upload to replace the archive or to renew the credential. Requires templates:write for a template and packs:write for a Pack.'
+      operationId: createBuildUpload
+      parameters:
+        - description: Build ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Reuse only to retry this request.
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildUpload'
+          description: Created
+          headers:
+            Cache-Control:
+              description: no-store
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "408":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Request an upload for a build
+      tags:
+        - Builds
+  /v1/builds/{id}/wait:
+    get:
+      description: Block up to 60 seconds waiting for a build to enter one of the target statuses. A build that can no longer reach any of them answers 409 unexpected_status. Requires templates:read for a template and packs:read for a Pack.
+      operationId: waitBuild
+      parameters:
+        - description: Build ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Target build status (repeatable)
+          in: query
+          name: status
+          required: true
+          schema:
+            items:
+              $ref: '#/components/schemas/BuildStatus'
+            type: array
+        - description: Maximum seconds to wait (default 30, max 60)
+          in: query
+          name: timeout
+          schema:
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Build'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "408":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Wait for a build status
+      tags:
+        - Builds
   /v1/egresses:
     get:
       description: List egresses across zones permitted for the API key. Supports filtering by zone and label.<key>=<value>. Requires workspaces:read.

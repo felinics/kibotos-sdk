@@ -14,16 +14,17 @@ T = TypeVar("T", bound="Exposure")
 
 @_attrs_define(kw_only=True)
 class Exposure:
-    """
+    """A public HTTPS address for a TCP port in a workspace. Anyone who has the address can use it.
+
     Attributes:
-        created_at (datetime.datetime):
-        expires_at (datetime.datetime):
-        id (str):  Example: exp_01jd8k3m9qv7x2n4p6r8t0w2y6.
-        port (int):  Example: 8080.
-        revoked_at (datetime.datetime | None):
+        created_at (datetime.datetime): When the exposure was created.
+        expires_at (datetime.datetime): When the exposure expires. It cannot be extended; create a new one instead.
+        id (str): Identifier of the exposure. Example: exp_01jd8k3m9qv7x2n4p6r8t0w2y6.
+        port (int): TCP port in the workspace that receives the requests. Example: 8080.
+        revoked_at (datetime.datetime | None): When the exposure was revoked or expired. Null while it is active.
         status (ExposureStatus | str):
-        url (str):  Example: https://k7x2n4p6r8t0w2y6.kibo.run.
-        workspace_id (str):  Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4.
+        url (str): Public HTTPS address. Example: https://k7x2n4p6r8t0w2y6.kibo.run.
+        workspace_id (str): Workspace the exposure belongs to. Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4.
     """
 
     created_at: datetime.datetime

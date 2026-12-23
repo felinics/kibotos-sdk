@@ -17,11 +17,12 @@ T = TypeVar("T", bound="UpdateResolverRequest")
 
 @_attrs_define(kw_only=True)
 class UpdateResolverRequest:
-    """
+    """Fields to change. Fields you omit keep their value.
+
     Attributes:
-        labels (None | UpdateResolverRequestLabelsType0): Labels Values replace existing labels. A null value deletes
-            the label.
-        name (None | str | Unset):
+        labels (None | UpdateResolverRequestLabelsType0): Labels to change. Each value given replaces the stored one,
+            labels not named stay, and a null value deletes the label.
+        name (None | str | Unset): New display name. Null removes the name; omit it to keep the current one.
     """
 
     labels: None | UpdateResolverRequestLabelsType0 = None

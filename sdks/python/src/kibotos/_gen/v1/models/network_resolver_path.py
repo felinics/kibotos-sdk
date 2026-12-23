@@ -13,10 +13,12 @@ T = TypeVar("T", bound="NetworkResolverPath")
 
 @_attrs_define(kw_only=True)
 class NetworkResolverPath:
-    """
+    """How DNS queries reach the resolver.
+
     Attributes:
-        egress_id (None | str): EgressID Required when type is egress. The egress must be listed in the same policy's
-            egresses. Example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1.
+        egress_id (None | str): Egress that carries the queries. Present only when `type` is `egress`, and required
+            then. It must be the one listed in `egresses` of the same policy, with `udp_enabled` on for a `udp` resolver.
+            Example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1.
         type_ (ResolverPathType | str):
     """
 

@@ -14,20 +14,21 @@ T = TypeVar("T", bound="WorkspaceSession")
 
 @_attrs_define(kw_only=True)
 class WorkspaceSession:
-    """Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow
-    redirects.
+    """A short-lived credential for one execution of a workspace. Send the bearer credential only to the returned HTTPS
+    origin. Never forward platform credentials or follow redirects.
 
         Attributes:
-            credential (str):
-            endpoint (str):
-            expires_at (datetime.datetime):
-            generation (int):
-            id (str):
-            max_request_body_bytes (int): MaxRequestBodyBytes is the limit at the public entry point. Zero means no limit
-                there.
-            scopes (list[str | WorkspaceSessionScope]): Scopes lists what the credential allows, which may be less than the
-                caller holds. Requests do not accept it.
-            workspace_id (str):
+            credential (str): Bearer token for `endpoint`. Keep it secret.
+            endpoint (str): HTTPS origin to send requests for files, processes, the desktop and services to.
+            expires_at (datetime.datetime): When the credential expires. Create another session before then to continue.
+            generation (int): Number of the execution the session belongs to. It changes with every start; the session ends
+                with the execution.
+            id (str): Identifier of the session. It is not secret and helps when you report a problem.
+            max_request_body_bytes (int): Largest request body `endpoint` accepts, in bytes. Send larger files in parts. 0
+                means no limit there.
+            scopes (list[str | WorkspaceSessionScope]): What the credential allows, which may be less than the caller holds.
+                Requests do not accept it.
+            workspace_id (str): Workspace the session is for.
     """
 
     credential: str

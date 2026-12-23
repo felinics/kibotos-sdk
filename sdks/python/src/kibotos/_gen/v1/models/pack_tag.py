@@ -11,10 +11,11 @@ T = TypeVar("T", bound="PackTag")
 
 @_attrs_define(kw_only=True)
 class PackTag:
-    """
+    """A tag of a Pack.
+
     Attributes:
-        revision (str):
-        tag (str):
+        revision (str): Revision the tag points to.
+        tag (str): Name of the tag.
     """
 
     revision: str

@@ -4,129 +4,696 @@ export type ClientOptions = {
     baseUrl: 'https://api.kibo.to' | (string & {});
 };
 
+/**
+ * A failed request. Decide by `code`; for a code you do not know, decide by `status` and `retryable`.
+ */
 export type ApiError = {
+    /**
+     * Stable machine-readable error code, such as `invalid_request` or `workspace_not_found`. New codes may be added.
+     */
     code: string;
+    /**
+     * More information, depending on `code`: for example `field` for an invalid field, `required_scope` for a missing permission, or `current_status` for a state that does not allow the request. Empty when there is none.
+     */
     details: {
         [key: string]: unknown;
     };
+    /**
+     * Explanation for people. The text may change, so do not parse it.
+     */
     message: string;
+    /**
+     * Identifier of the request, equal to the `Request-Id` response header. Include it when you report a problem.
+     */
     request_id: string;
+    /**
+     * Whether the same request may succeed when sent again. Repeat a `POST` with the same `Idempotency-Key`.
+     */
     retryable: boolean;
+    /**
+     * HTTP status code of the response.
+     */
     status: number;
 };
 
-export type CatalogOwner = 'platform' | 'organization';
-
-export type CreateEgressRequest = {
+/**
+ * A build of a template or Pack.
+ */
+export type Build = {
     /**
-     * ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+     * When the build was created.
      */
-    icmp_enabled?: boolean;
-    labels?: {
+    created_at: string;
+    /**
+     * Display name given to the template or Pack. Null when a new revision keeps the current one.
+     */
+    display_name: string | null;
+    /**
+     * When the build succeeded, failed or was canceled. Null until then.
+     */
+    ended_at: string | null;
+    /**
+     * Why the build failed. Null unless the status is `failed`.
+     */
+    failure: BuildFailure | null;
+    /**
+     * ID of the build.
+     */
+    id: string;
+    /**
+     * What the build produces.
+     */
+    kind: BuildKind;
+    /**
+     * What the build registered. Null unless the status is `succeeded`.
+     */
+    result: BuildResult | null;
+    /**
+     * Template or Pack that gets a new revision. Null when the build creates a new one.
+     */
+    revision_of: string | null;
+    /**
+     * Where the content comes from.
+     */
+    source: BuildSource;
+    /**
+     * When the build fails with `source_timeout` unless it has been started. Null for a build from an image.
+     */
+    start_deadline_at: string | null;
+    /**
+     * When the build was started. Null until then.
+     */
+    started_at: string | null;
+    /**
+     * Status of the build. A build from an archive waits in `awaiting_source` until it is started.
+     */
+    status: BuildStatus;
+    /**
+     * Tags that move to the new revision.
+     */
+    tags: Array<string>;
+    /**
+     * Workspace the build runs in. It is deleted when the build ends. Null until it has been created.
+     */
+    workspace_id: string | null;
+    /**
+     * Zone of the build and of the template or Pack.
+     */
+    zone: string;
+};
+
+/**
+ * An image a build started from, as its registry resolved it.
+ */
+export type BuildBaseImage = {
+    /**
+     * Digest the reference resolved to.
+     */
+    digest: string;
+    /**
+     * Reference of the image.
+     */
+    reference: string;
+};
+
+/**
+ * Why a build failed.
+ */
+export type BuildFailure = {
+    /**
+     * What failed.
+     */
+    code: BuildFailureCode;
+    /**
+     * Explanation of the failure. Secrets in it are masked.
+     */
+    message: string;
+    /**
+     * True when the same build may succeed later, and false when something has to be changed first.
+     */
+    retryable: boolean;
+};
+
+/**
+ * Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `source_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone has no room for that workspace at the moment. `platform_error`: Kibotos failed.
+ */
+export type BuildFailureCode = 'source_invalid' | 'source_timeout' | 'build_failed' | 'build_timeout' | 'image_invalid' | 'registration_rejected' | 'quota_exceeded' | 'capacity_unavailable' | 'platform_error';
+
+/**
+ * What a build produces: a `template` or a `pack`.
+ */
+export type BuildKind = 'template' | 'pack';
+
+/**
+ * A part of the log of a build.
+ */
+export type BuildLogs = {
+    /**
+     * True when the build has ended and the log has nothing after `next_offset`.
+     */
+    complete: boolean;
+    /**
+     * Text of the log from `offset` on. Empty when there is nothing new.
+     */
+    data: string;
+    /**
+     * The offset to request next.
+     */
+    next_offset: number;
+    /**
+     * Where `data` starts, in bytes of UTF-8 from the beginning of the log. It is larger than the requested offset when that part of the log is no longer kept.
+     */
+    offset: number;
+};
+
+/**
+ * A page of builds, newest first.
+ */
+export type BuildPage = {
+    /**
+     * The builds.
+     */
+    data: Array<Build>;
+    /**
+     * The `page_token` of the next page. Null on the last one.
+     */
+    next_page_token: string | null;
+};
+
+/**
+ * An account of a registry that images are pulled from.
+ */
+export type BuildRegistryLoginInput = {
+    /**
+     * Password or access token of the account.
+     */
+    password: string;
+    /**
+     * Host of the registry. Use `docker.io` for Docker Hub.
+     */
+    registry: string;
+    /**
+     * Username of the account.
+     */
+    username: string;
+};
+
+/**
+ * What a build registered.
+ */
+export type BuildResult = {
+    /**
+     * Images the build started from.
+     */
+    base_images: Array<BuildBaseImage>;
+    /**
+     * ID of the template or Pack.
+     */
+    id: string;
+    /**
+     * Revision the build registered.
+     */
+    revision: string;
+};
+
+/**
+ * Where the content of a build comes from.
+ */
+export type BuildSource = {
+    /**
+     * Values of `ARG` instructions.
+     */
+    build_args: {
         [key: string]: string;
     };
-    name?: string;
-    protocol: EgressProtocol;
-    shadowsocks?: EgressShadowsocksInput;
-    socks5?: EgressSocks5Input;
     /**
-     * UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+     * Path of the Containerfile in the archive. Null when it is looked up at the root.
      */
-    udp_enabled?: boolean;
-    wireguard?: EgressWireGuardInput;
+    containerfile: string | null;
+    /**
+     * Reference of the image that is converted. Null for an archive.
+     */
+    image: string | null;
+    /**
+     * Whether every step runs again.
+     */
+    no_cache: boolean;
+    /**
+     * Stage to build. Null for the last one.
+     */
+    target: string | null;
+    /**
+     * Type of the source.
+     */
+    type: BuildSourceType;
+};
+
+/**
+ * Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile, then start the build. With `image`, an existing image is converted and the build starts by itself.
+ */
+export type BuildSourceInput = {
+    /**
+     * Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` instead. Only for an archive.
+     */
+    build_args?: {
+        [key: string]: string;
+    };
+    /**
+     * Path of the Containerfile in the archive. Defaults to `Containerfile` or `Dockerfile` at its root. Only for an archive.
+     */
+    containerfile?: string;
+    /**
+     * Reference of the image to convert. Required for an image.
+     */
+    image?: string;
+    /**
+     * Whether to run every step again. Only for an archive.
+     */
+    no_cache?: boolean;
+    /**
+     * Stage of the Containerfile to build. Defaults to the last one. Only for an archive.
+     */
+    target?: string;
+    /**
+     * Type of the source.
+     */
+    type: BuildSourceType;
+};
+
+/**
+ * Where the content of a build comes from. `archive`: a tar archive you upload. `image`: an existing image in a registry.
+ */
+export type BuildSourceType = 'archive' | 'image';
+
+/**
+ * Status of a build. `preparing`: its workspace is starting. `awaiting_source`: it waits for the archive and for the request to start. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
+ */
+export type BuildStatus = 'preparing' | 'awaiting_source' | 'building' | 'publishing' | 'registering' | 'succeeded' | 'failed' | 'canceled';
+
+/**
+ * Where to upload the archive of a build. Send it as the body of a PUT request to `url`, with the header `Authorization: Bearer <credential>`. Any HTTP client can do that, for example `curl -T`.
+ */
+export type BuildUpload = {
+    /**
+     * Bearer credential of the upload. Send it to the origin of `url` only and do not follow redirects.
+     */
+    credential: string;
+    /**
+     * When the credential stops working. Request another one to continue a resumable upload after that.
+     */
+    expires_at: string;
+    /**
+     * Largest request body `url` accepts, in bytes. Send a larger archive as a resumable upload in smaller parts. 0 means no limit there.
+     */
+    max_request_body_bytes: number;
+    /**
+     * URL to send the archive to. For a resumable upload, create it with a POST to the same URL.
+     */
+    url: string;
+};
+
+/**
+ * Who publishes a template or Pack. `platform`: Kibotos, for every organization. `organization`: your organization, for itself only.
+ */
+export type CatalogOwner = 'platform' | 'organization';
+
+/**
+ * What to build and where the content comes from.
+ */
+export type CreateBuildRequest = {
+    /**
+     * Whether to add the account `user` to an image that would run as root, which a template cannot. An image that names another account is left as it is. Only for a template.
+     */
+    add_user?: boolean;
+    /**
+     * Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
+     */
+    builder_resources?: WorkspaceResourcesInput;
+    /**
+     * Description of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+     */
+    description?: string;
+    /**
+     * Display name of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+     */
+    display_name?: string;
+    /**
+     * What the build produces.
+     */
+    kind: BuildKind;
+    /**
+     * Up to 16 accounts of private registries that images are pulled from. They are erased when the build ends.
+     */
+    registry_logins?: Array<BuildRegistryLoginInput>;
+    /**
+     * ID of a template or Pack of the organization that gets a new revision. Omit it to create a new template or Pack.
+     */
+    revision_of?: string;
+    /**
+     * Secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned, are masked in the log and are erased when the build ends.
+     */
+    secrets?: {
+        [key: string]: string;
+    };
+    /**
+     * Absolute path of the shell of the template. Defaults to `/bin/sh`. Only for a template.
+     */
+    shell?: string;
+    /**
+     * Where the content comes from.
+     */
+    source: BuildSourceInput;
+    /**
+     * Up to 16 tags that move to the new revision once it is registered. The first revision of a template or Pack always gets the tag `latest`.
+     */
+    tags?: Array<string>;
+    /**
+     * Account processes run as in the template. Defaults to the account the image names. Only for a template.
+     */
+    user?: string;
+    /**
+     * Zone where the template or Pack is created. Defaults to the default zone of the organization, or to the zone of `revision_of`.
+     */
     zone?: string;
 };
 
+/**
+ * Describes the egress to create.
+ */
+export type CreateEgressRequest = {
+    /**
+     * Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
+     */
+    icmp_enabled?: boolean;
+    /**
+     * Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
+     */
+    labels?: {
+        [key: string]: string;
+    };
+    /**
+     * Display name. It does not have to be unique.
+     */
+    name?: string;
+    /**
+     * Protocol of the egress. Send the settings under the field of the same name.
+     */
+    protocol: EgressProtocol;
+    /**
+     * Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
+     */
+    shadowsocks?: EgressShadowsocksInput;
+    /**
+     * SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
+     */
+    socks5?: EgressSocks5Input;
+    /**
+     * Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on. Off by default.
+     */
+    udp_enabled?: boolean;
+    /**
+     * WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
+     */
+    wireguard?: EgressWireGuardInput;
+    /**
+     * Zone to create it in. Defaults to the default zone of the organization.
+     */
+    zone?: string;
+};
+
+/**
+ * Describes the port to expose.
+ */
 export type CreateExposureRequest = {
+    /**
+     * TCP port in the workspace, from 1 to 65535.
+     */
     port: number;
+    /**
+     * Seconds until the exposure expires, at least 1. Defaults to 3600, or to the limit of the organization if that is lower. The limit is at most 86400.
+     */
     ttl_seconds?: number;
 };
 
+/**
+ * Describes a new Pack and its first revision. Push the image first.
+ */
 export type CreatePackRequest = {
+    /**
+     * What the Pack contains, at most 1024 characters.
+     */
     description: string;
+    /**
+     * Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+     */
     digest: string;
+    /**
+     * Name to show to people, at most 63 characters.
+     */
     display_name: string;
+    /**
+     * Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
+     */
     repository: string;
+    /**
+     * Tags to point at the new revision. `latest` is added when the Pack does not have it yet.
+     */
     tags?: Array<string>;
+    /**
+     * Zone to create it in. Defaults to the default zone of the organization.
+     */
     zone?: string;
 };
 
+/**
+ * Describes a new revision of a Pack. Push the image first.
+ */
 export type CreatePackRevisionRequest = {
+    /**
+     * New description of the Pack, at most 1024 characters. Omit it or leave it empty to keep the current one.
+     */
     description?: string;
+    /**
+     * Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+     */
     digest: string;
+    /**
+     * New name of the Pack, at most 63 characters. Omit it or leave it empty to keep the current one.
+     */
     display_name?: string;
+    /**
+     * Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
+     */
     repository: string;
+    /**
+     * Tags to point at the new revision. `latest` is added when the Pack does not have it yet.
+     */
     tags?: Array<string>;
 };
 
+/**
+ * Selects the repository to push to.
+ */
 export type CreateRegistryCredentialRequest = {
+    /**
+     * Seconds until the credential expires, from 60 to 3600.
+     */
     lifetime_seconds?: number;
     /**
-     * Repository is a single OCI repository relative to the tenant prefix, without a tag or digest.
+     * Name of one image repository of the organization, without prefix, tag or digest. It may contain slashes.
      */
     repository: string;
+    /**
+     * Zone whose registry to push to. Defaults to the default zone of the organization.
+     */
     zone?: string;
 };
 
+/**
+ * Describes the resolver to create.
+ */
 export type CreateResolverRequest = {
+    /**
+     * DNS-over-HTTPS server. Required when `protocol` is `https`, and rejected otherwise.
+     */
     https?: ResolverHttps;
+    /**
+     * Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
+     */
     labels?: {
         [key: string]: string;
     };
+    /**
+     * Display name. It does not have to be unique.
+     */
     name?: string;
+    /**
+     * Protocol of the resolver. Send the address under the field of the same name.
+     */
     protocol: ResolverProtocol;
+    /**
+     * DNS server for queries over TCP. Required when `protocol` is `tcp`, and rejected otherwise.
+     */
     tcp?: ResolverAddress;
+    /**
+     * DNS-over-TLS server. Required when `protocol` is `tls`, and rejected otherwise.
+     */
     tls?: ResolverAddress;
+    /**
+     * DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected otherwise.
+     */
     udp?: ResolverAddress;
+    /**
+     * Zone to create it in. Defaults to the default zone of the organization.
+     */
     zone?: string;
 };
 
+/**
+ * Describes a new template and its first revision. Push the image first.
+ */
 export type CreateTemplateRequest = {
+    /**
+     * What the template is for, at most 1024 characters.
+     */
     description: string;
+    /**
+     * Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+     */
     digest: string;
+    /**
+     * Name to show to people, at most 63 characters.
+     */
     display_name: string;
+    /**
+     * Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
+     */
     repository: string;
+    /**
+     * Absolute path of the shell that runs commands. Defaults to `/bin/sh`.
+     */
     shell?: string;
+    /**
+     * Tags to point at the new revision. `latest` is added when the template does not have it yet.
+     */
     tags?: Array<string>;
+    /**
+     * Account that processes run as. Defaults to the `User` of the image, which must then name an account other than root.
+     */
     user?: string;
+    /**
+     * Zone to create it in. Defaults to the default zone of the organization.
+     */
     zone?: string;
 };
 
+/**
+ * Describes a new revision of a template. Push the image first.
+ */
 export type CreateTemplateRevisionRequest = {
+    /**
+     * New description of the template, at most 1024 characters. Omit it or leave it empty to keep the current one.
+     */
     description?: string;
+    /**
+     * Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+     */
     digest: string;
+    /**
+     * New name of the template, at most 63 characters. Omit it or leave it empty to keep the current one.
+     */
     display_name?: string;
+    /**
+     * Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
+     */
     repository: string;
+    /**
+     * Absolute path of the shell that runs commands. Defaults to `/bin/sh`.
+     */
     shell?: string;
+    /**
+     * Tags to point at the new revision. `latest` is added when the template does not have it yet.
+     */
     tags?: Array<string>;
+    /**
+     * Account that processes run as. Defaults to the `User` of the image, which must then name an account other than root.
+     */
     user?: string;
 };
 
+/**
+ * Describes the volume to create.
+ */
 export type CreateVolumeRequest = {
+    /**
+     * Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
+     */
     labels?: {
         [key: string]: string;
     };
+    /**
+     * Display name. It does not have to be unique.
+     */
     name?: string;
+    /**
+     * Size in GiB, at least 1.
+     */
     size_gib: number;
+    /**
+     * Zone to create it in. Defaults to the default zone of the organization.
+     */
     zone?: string;
 };
 
+/**
+ * Describes the workspace to create. Only `template` is required.
+ */
 export type CreateWorkspaceRequest = {
     /**
-     * Directories adds up to 16 distinct, non-nested absolute paths on the writable layer.
+     * Up to 16 absolute paths to mount from the writable layer, as `VOLUME` does in an image. They must differ and must not be nested.
      */
     directories?: Array<string>;
+    /**
+     * Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
+     */
     labels?: {
         [key: string]: string;
     };
+    /**
+     * Display name. It does not have to be unique.
+     */
     name?: string;
+    /**
+     * Outbound network policy. Defaults to `public_internet` without further rules.
+     */
     network?: WorkspaceNetworkCreateInput;
+    /**
+     * Up to four different Packs to mount, in this order.
+     */
     packs?: Array<WorkspacePackSelectorInput>;
+    /**
+     * Compute resources. Defaults apply to each one you omit.
+     */
     resources?: WorkspaceResourcesInput;
+    /**
+     * Template to start from.
+     */
     template: WorkspaceTemplateInput;
+    /**
+     * When the workspace expires. Defaults to stopping it after one hour, or after the limit of the organization if that is shorter.
+     */
     timeout?: WorkspaceTimeoutInput;
+    /**
+     * A single volume to bind. It cannot be combined with `volumes`. Kept for existing clients; use `volumes` instead.
+     */
     volume?: WorkspaceVolumeInput;
+    /**
+     * Volumes to bind, at most four. They must be in the same zone and not bound to another workspace.
+     */
     volumes?: Array<WorkspaceVolumeInput>;
+    /**
+     * Zone to create it in. Defaults to the default zone of the organization.
+     */
     zone?: string;
 };
 
@@ -135,679 +702,1741 @@ export type CreateWorkspaceRequest = {
  */
 export type CreateWorkspaceSessionRequest = {
     /**
-     * ExpectedGeneration is the generation of the session being renewed. The request fails if the workspace has started a new execution since.
+     * Generation of the session being renewed. The request fails if the workspace has started a new execution since.
      */
     expected_generation?: number;
     /**
-     * ServiceTargets lists the services inside the workspace the session may connect to.
+     * Up to 16 services inside the workspace the session may connect to.
      */
     service_targets?: Array<ServiceTarget>;
 };
 
+/**
+ * Why a directory is not mounted. `removed`: neither the template nor the workspace lists it any more. `covered`: a volume or Pack is mounted at or above it. `not_a_directory`: the path leads through a symbolic link or to something other than a directory. `storage_full`: the writable layer has no space left for it. `unknown`: another reason.
+ */
 export type DirectoryUnmountedReason = 'removed' | 'covered' | 'not_a_directory' | 'storage_full' | 'unknown';
 
+/**
+ * A proxy or tunnel of the organization that workspaces can send traffic through.
+ */
 export type Egress = {
+    /**
+     * When the egress was created.
+     */
     created_at: string;
     /**
-     * ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+     * Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it.
      */
     icmp_enabled: boolean;
+    /**
+     * Identifier of the egress.
+     */
     id: string;
+    /**
+     * Your own key-value pairs, for filtering and bookkeeping. At most 64.
+     */
     labels: {
         [key: string]: string;
     };
+    /**
+     * Display name. It does not have to be unique. Null when not set.
+     */
     name: string | null;
+    /**
+     * Protocol of the egress. It tells which one of `socks5`, `wireguard` and `shadowsocks` is present.
+     */
     protocol: EgressProtocol;
     /**
-     * Revision Increases by one each time the configuration is replaced.
+     * Number that goes up by one each time the configuration is replaced.
      */
     revision: number;
+    /**
+     * Shadowsocks server. Present only when `protocol` is `shadowsocks`.
+     */
     shadowsocks?: EgressShadowsocks;
+    /**
+     * SOCKS5 server. Present only when `protocol` is `socks5`.
+     */
     socks5?: EgressSocks5;
     /**
-     * UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+     * Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on.
      */
     udp_enabled: boolean;
+    /**
+     * When the egress last changed.
+     */
     updated_at: string;
+    /**
+     * WireGuard tunnel. Present only when `protocol` is `wireguard`.
+     */
     wireguard?: EgressWireGuard;
+    /**
+     * Zone the egress is in. Only workspaces in this zone can use it.
+     */
     zone: string;
 };
 
+/**
+ * One page of egresses, ordered by zone and then from oldest to newest.
+ */
 export type EgressPage = {
+    /**
+     * Egresses on this page. There can be fewer than `limit` although more pages follow.
+     */
     data: Array<Egress>;
+    /**
+     * Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+     */
     next_page_token: string | null;
+    /**
+     * Zones that could not be reached. Their egresses are missing from the list; an empty array means the list is complete.
+     */
     unavailable_zones: Array<string>;
 };
 
+/**
+ * Protocol of an egress. `socks5`: a SOCKS5 proxy. `wireguard`: a WireGuard tunnel. `shadowsocks`: a Shadowsocks 2022 proxy.
+ */
 export type EgressProtocol = 'socks5' | 'wireguard' | 'shadowsocks';
 
+/**
+ * A Shadowsocks 2022 (SIP022) server. The password is never returned.
+ */
 export type EgressShadowsocks = {
-    address: string;
-    method: ShadowsocksMethod;
-};
-
-export type EgressShadowsocksInput = {
-    address: string;
-    method: ShadowsocksMethod;
-};
-
-export type EgressSocks5 = {
     /**
-     * Address SOCKS5 endpoint as host:port.
+     * Address of the server as `host:port`.
      */
     address: string;
+    /**
+     * Encryption method.
+     */
+    method: ShadowsocksMethod;
+};
+
+/**
+ * The Shadowsocks 2022 (SIP022) server to use.
+ */
+export type EgressShadowsocksInput = {
+    /**
+     * Address of the server as `host:port`.
+     */
+    address: string;
+    /**
+     * Encryption method. It must match the server.
+     */
+    method: ShadowsocksMethod;
+};
+
+/**
+ * A SOCKS5 server. The password is never returned.
+ */
+export type EgressSocks5 = {
+    /**
+     * Address of the server as `host:port`.
+     */
+    address: string;
+    /**
+     * TLS settings. Null when the connection does not use TLS.
+     */
     tls: EgressTls | null;
+    /**
+     * User name to authenticate with. Null when there is none.
+     */
     username: string | null;
 };
 
+/**
+ * The SOCKS5 server to use.
+ */
 export type EgressSocks5Input = {
     /**
-     * Address SOCKS5 endpoint as host:port.
+     * Address of the server as `host:port`.
      */
     address: string;
+    /**
+     * TLS settings. Omit it, or send null, to connect without TLS.
+     */
     tls?: EgressTlsInput | null;
+    /**
+     * User name to authenticate with, at most 255 bytes.
+     */
     username?: string | null;
 };
 
+/**
+ * TLS settings for the connection to an egress server.
+ */
 export type EgressTls = {
     /**
-     * CaCert PEM trust roots that replace the system roots for this endpoint.
+     * PEM certificates to trust instead of the system's. Null when the system's are used.
      */
     ca_cert: string | null;
     /**
-     * ServerName Name sent as SNI and verified against the endpoint certificate.
+     * Name to send and to verify against the certificate of the server. Null when the host of the address is used.
      */
     server_name: string | null;
 };
 
+/**
+ * TLS settings for the connection to an egress server. Send `{}` to use TLS with the defaults.
+ */
 export type EgressTlsInput = {
     /**
-     * CaCert PEM trust roots, at most 64 KiB. Replaces the system roots for this endpoint.
+     * PEM certificates to trust instead of the system's. At most 64 KiB.
      */
     ca_cert?: string | null;
     /**
-     * ServerName Name sent as SNI and verified against the endpoint certificate. Defaults to the endpoint host.
+     * Name to send and to verify against the certificate of the server. Defaults to the host of the address.
      */
     server_name?: string | null;
 };
 
+/**
+ * A WireGuard tunnel. The private and preshared keys are never returned.
+ */
 export type EgressWireGuard = {
+    /**
+     * Addresses of the client inside the tunnel, at most one IPv4 and one IPv6 address.
+     */
     addresses: Array<string>;
+    /**
+     * Address of the peer as `host:port`.
+     */
     endpoint: string;
+    /**
+     * MTU of the tunnel in bytes.
+     */
     mtu: number;
     /**
-     * PeerPublicKey The endpoint's public key, in standard base64.
+     * Public key of the peer, the standard base64 encoding of 32 bytes.
      */
     peer_public_key: string;
     /**
-     * PublicKey The client public key derived by the server, in standard base64.
+     * Public key that belongs to your private key, the standard base64 encoding of 32 bytes. Register it with the peer.
      */
     public_key: string;
 };
 
+/**
+ * The WireGuard tunnel to use. The keys are never returned, so send them again whenever you replace the configuration.
+ */
 export type EgressWireGuardInput = {
     /**
-     * Addresses Tunnel client IPs, one per address family, without prefix lengths.
+     * Addresses of the client inside the tunnel: one IPv4 address, one IPv6 address or both, without a prefix length.
      */
     addresses: Array<string>;
+    /**
+     * Address of the peer as `host:port`.
+     */
     endpoint: string;
     /**
-     * MTU Accepts 1280 to 1420. Zero or omission selects 1420.
+     * MTU of the tunnel in bytes, from 1280 to 1420. 0 or omission selects 1420.
      */
     mtu?: number;
+    /**
+     * Public key of the peer, the standard base64 encoding of 32 bytes.
+     */
     peer_public_key: string;
 };
 
+/**
+ * Body of every error response.
+ */
 export type ErrorResponse = {
+    /**
+     * What went wrong.
+     */
     error: ApiError;
 };
 
+/**
+ * A public HTTPS address for a TCP port in a workspace. Anyone who has the address can use it.
+ */
 export type Exposure = {
+    /**
+     * When the exposure was created.
+     */
     created_at: string;
+    /**
+     * When the exposure expires. It cannot be extended; create a new one instead.
+     */
     expires_at: string;
+    /**
+     * Identifier of the exposure.
+     */
     id: string;
+    /**
+     * TCP port in the workspace that receives the requests.
+     */
     port: number;
+    /**
+     * When the exposure was revoked or expired. Null while it is active.
+     */
     revoked_at: string | null;
+    /**
+     * Whether the exposure is still valid.
+     */
     status: ExposureStatus;
+    /**
+     * Public HTTPS address.
+     */
     url: string;
+    /**
+     * Workspace the exposure belongs to.
+     */
     workspace_id: string;
 };
 
+/**
+ * One page of the exposures of a workspace, from oldest to newest.
+ */
 export type ExposurePage = {
+    /**
+     * Exposures on this page. Revoked ones are included only with `include_revoked=true`.
+     */
     data: Array<Exposure>;
+    /**
+     * Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+     */
     next_page_token: string | null;
 };
 
+/**
+ * Status of an exposure. `active`: the address is valid; it answers while the workspace is running. `revoked`: it was revoked, it expired, or the workspace was deleted.
+ */
 export type ExposureStatus = 'active' | 'revoked';
 
+/**
+ * Why an operation on a workspace or volume failed.
+ */
 export type Failure = {
+    /**
+     * Machine-readable reason, such as `template_unavailable`, `storage_full` or `volume_lost`. New reasons may be added.
+     */
     code: string;
+    /**
+     * Explanation for people. The text may change, so do not parse it.
+     */
     message: string;
+    /**
+     * Whether the operation may succeed when tried again.
+     */
     retryable: boolean;
 };
 
+/**
+ * Why the default account cannot be used. `not_found`: there is no such account. `lookup_failed`: the account database could not be read. `privileged`: the account has root privileges, which is not allowed. `no_home`: the account has no home directory.
+ */
 export type GuestAccountUnavailableReason = 'not_found' | 'lookup_failed' | 'privileged' | 'no_home';
 
+/**
+ * Whether the system inside a workspace answers health checks. `responding`: it does. `unresponsive`: it does not.
+ */
 export type GuestCondition = 'responding' | 'unresponsive';
 
+/**
+ * The account that processes, file operations and the desktop use when a request names none.
+ */
 export type GuestDefaultAccount = {
+    /**
+     * Whether the account can be used. When it cannot, requests that rely on it fail until you repair the account as root and restart the workspace.
+     */
     available: boolean;
+    /**
+     * Name of the account.
+     */
     name: string;
+    /**
+     * Why the account cannot be used. Null when it can, or when the reason is not known.
+     */
     unavailable_reason: GuestAccountUnavailableReason | null;
 };
 
+/**
+ * Whether processes in a workspace are short of memory. `normal`: they are not. `saturated`: they spend most of their time waiting for memory and make little progress.
+ */
 export type GuestMemoryCondition = 'normal' | 'saturated';
 
+/**
+ * A group of processes that was ended to free memory.
+ */
 export type GuestMemoryKill = {
+    /**
+     * Memory in bytes that ending the processes freed.
+     */
     anon_bytes: number;
+    /**
+     * Name of that process, without arguments.
+     */
     command: string;
+    /**
+     * Share of the preceding window, in thousandths, in which every process was waiting for memory.
+     */
     full_stall_permille: number;
+    /**
+     * When the processes were ended.
+     */
     killed_at: string;
+    /**
+     * Process ID of the process that started the group, or of its largest process when the first had already exited.
+     */
     pid: number;
+    /**
+     * Number of processes ended.
+     */
     process_count: number;
+    /**
+     * Memory in bytes the processes occupied.
+     */
     rss_bytes: number;
+    /**
+     * How long processes had been short of memory, in milliseconds.
+     */
     saturated_for_ms: number;
+    /**
+     * Length of that window in milliseconds.
+     */
     window_ms: number;
 };
 
+/**
+ * Health of the system inside a workspace.
+ */
 export type GuestObservation = {
+    /**
+     * Whether the system answers health checks.
+     */
     condition: GuestCondition;
+    /**
+     * Whether the account that processes run as by default can be used. Null when not known.
+     */
     default_account: GuestDefaultAccount | null;
+    /**
+     * Explanation of the latest failed health check. Null while the system answers.
+     */
     error: string | null;
+    /**
+     * The latest time processes were ended to free memory. Null when that has not happened.
+     */
     latest_memory_kill: GuestMemoryKill | null;
+    /**
+     * Whether processes are short of memory. Null when not known, for example while the system does not answer.
+     */
     memory_condition: GuestMemoryCondition | null;
+    /**
+     * How many times processes were ended to free memory since the latest start.
+     */
     memory_kill_count: number;
+    /**
+     * When processes became short of memory. Null unless `memory_condition` is `saturated`.
+     */
     memory_saturated_since: string | null;
+    /**
+     * When this report was recorded.
+     */
     observed_at: string;
+    /**
+     * How often processes reached a limit since the latest start. Null when not known.
+     */
     process_limits: GuestProcessLimits | null;
+    /**
+     * Usage of the file systems kept in memory, such as `/tmp`. Empty when not known.
+     */
     tmpfs: Array<GuestTmpfsUsage>;
+    /**
+     * When the system stopped answering. Null while it answers.
+     */
     unresponsive_since: string | null;
 };
 
+/**
+ * How often processes reached a limit since the latest start. A group is a process started in the workspace on request, with its children.
+ */
 export type GuestProcessLimits = {
+    /**
+     * All processes that the kernel ended because memory ran out, including system services.
+     */
     guest_oom_kills: number;
+    /**
+     * Processes of these groups that the kernel ended because memory ran out.
+     */
     managed_oom_kills: number;
+    /**
+     * Times a process or thread could not start because all groups together had too many.
+     */
     managed_task_limit_hits: number;
+    /**
+     * Times a process or thread could not start because its group of processes had too many.
+     */
     session_task_limit_hits: number;
 };
 
+/**
+ * Usage of a file system kept in memory. Its files count towards the memory of the workspace.
+ */
 export type GuestTmpfsUsage = {
+    /**
+     * Path the file system is mounted at.
+     */
     path: string;
+    /**
+     * Largest size in bytes the file system can reach.
+     */
     size_bytes: number;
+    /**
+     * Used space in bytes.
+     */
     used_bytes: number;
 };
 
+/**
+ * The most recent revision of a template.
+ */
 export type LatestTemplateRevision = {
+    /**
+     * Identifier of the revision.
+     */
     id: string;
+    /**
+     * Status of the revision.
+     */
     status: TemplateRevisionStatus;
 };
 
+/**
+ * Loopback address of a service. `ipv4`: `127.0.0.1`. `ipv6`: `::1`.
+ */
 export type LoopbackAddressFamily = 'ipv4' | 'ipv6';
 
+/**
+ * Sends traffic to some destinations through an egress. Other traffic leaves directly.
+ */
 export type NetworkEgressRule = {
     /**
-     * Destinations Canonical IP addresses or CIDRs.
+     * 1 to 256 IP addresses or CIDR ranges in canonical form. Private ranges are allowed. Traffic the egress cannot forward fails; it never leaves directly instead.
      */
     destinations: Array<string>;
     /**
-     * EgressID Egress in the same zone and organization as the workspace.
+     * Egress in the same zone and organization as the workspace. A WireGuard egress can serve only one workspace.
      */
     egress_id: string;
 };
 
+/**
+ * Basic rule of a network policy. `public_internet`: the public internet can be reached, narrowed by the other rules. `deny_all`: nothing can be reached.
+ */
 export type NetworkMode = 'public_internet' | 'deny_all';
 
+/**
+ * How DNS queries reach the resolver.
+ */
 export type NetworkResolverPath = {
     /**
-     * EgressID Required when type is egress. The egress must be listed in the same policy's egresses.
+     * Egress that carries the queries. Present only when `type` is `egress`, and required then. It must be the one listed in `egresses` of the same policy, with `udp_enabled` on for a `udp` resolver.
      */
     egress_id?: string;
+    /**
+     * Whether queries go directly or through an egress.
+     */
     type: ResolverPathType;
 };
 
+/**
+ * Sends the DNS queries of a workspace to a resolver. When it does not answer, queries fail; the default DNS is not used.
+ */
 export type NetworkResolverRule = {
+    /**
+     * How queries reach the resolver.
+     */
     path: NetworkResolverPath;
     /**
-     * ResolverID Resolver in the same zone and organization as the workspace.
+     * Resolver in the same zone and organization as the workspace.
      */
     resolver_id: string;
 };
 
+/**
+ * Read-only software that can be mounted into any workspace, on top of its template.
+ */
 export type Pack = {
+    /**
+     * The only entry of `architectures`. Empty when there are several; read `architectures` instead.
+     */
     architecture: string;
+    /**
+     * CPU architectures that revision runs on.
+     */
     architectures: Array<string>;
+    /**
+     * Same as the `latest` tag, but an empty string when there is no such tag or its revision cannot be selected. Kept for existing clients; read `tags` instead.
+     */
     default_revision: string;
+    /**
+     * What the Pack contains.
+     */
     description: string;
+    /**
+     * Name to show to people.
+     */
     display_name: string;
+    /**
+     * Capabilities the template must provide for the Pack to work.
+     */
     guest_requirements: Array<string>;
+    /**
+     * Identifier of the Pack.
+     */
     id: string;
+    /**
+     * Who publishes the Pack.
+     */
     owner: CatalogOwner;
+    /**
+     * Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop environment.
+     */
     provided_capabilities: Array<string>;
+    /**
+     * When that revision was registered. `0001-01-01T00:00:00Z` when the Pack has no revision.
+     */
     published_at: string;
+    /**
+     * Tags of the Pack, each with the revision it points to. A workspace follows `latest` when it names neither a tag nor a revision.
+     */
     tags: {
         [key: string]: string;
     };
+    /**
+     * Version the publisher gave the revision of the `latest` tag, or without that tag the newest revision. Empty when there is none.
+     */
     version: string;
+    /**
+     * Zones that have the Pack. The other fields come from the first one.
+     */
     zones: Array<string>;
 };
 
+/**
+ * One page of Packs, ordered by identifier.
+ */
 export type PackPage = {
+    /**
+     * Packs on this page.
+     */
     data: Array<Pack>;
+    /**
+     * Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+     */
     next_page_token: string | null;
+    /**
+     * Zones that could not be reached. Their Packs are missing from the list; an empty array means the list is complete.
+     */
     unavailable_zones: Array<string>;
 };
 
+/**
+ * One immutable version of a Pack.
+ */
 export type PackRevision = {
+    /**
+     * The only entry of `architectures`. Empty when there are several; read `architectures` instead.
+     */
     architecture: string;
+    /**
+     * CPU architectures the revision runs on.
+     */
     architectures: Array<string>;
+    /**
+     * Why `delivery_state` is not `ready`: `capability_mismatch` when nothing in the zone meets the requirements of the Pack, `no_supported_path` when the image must be registered again, `observation_stale` when nothing is known now. Null when there is no reason to report.
+     */
     delivery_reason: string | null;
+    /**
+     * Whether the zone can run the revision now.
+     */
     delivery_state: RevisionDeliveryState;
+    /**
+     * Capabilities the template must provide for the Pack to work.
+     */
     guest_requirements: Array<string>;
+    /**
+     * Identifier of the revision.
+     */
     id: string;
+    /**
+     * Identifier of the Pack.
+     */
     pack_id: string;
+    /**
+     * Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop environment.
+     */
     provided_capabilities: Array<string>;
+    /**
+     * When the revision was registered.
+     */
     published_at: string;
+    /**
+     * Why the revision cannot be selected: `admin_disabled` when an administrator disabled it. Null otherwise.
+     */
     selection_reason: string | null;
+    /**
+     * Whether workspaces can use the revision.
+     */
     selection_state: RevisionSelectionState;
+    /**
+     * Version the publisher gave the revision. Empty when there is none.
+     */
     version: string;
+    /**
+     * Zones that have the revision.
+     */
     zones: Array<string>;
 };
 
+/**
+ * A tag of a Pack.
+ */
 export type PackTag = {
+    /**
+     * Revision the tag points to.
+     */
     revision: string;
+    /**
+     * Name of the tag.
+     */
     tag: string;
 };
 
+/**
+ * Directories an image declares for one architecture.
+ */
 export type PlatformDirectories = {
+    /**
+     * CPU architecture, such as `x86_64`.
+     */
     architecture: string;
+    /**
+     * Absolute paths of the directories.
+     */
     directories: Array<string>;
 };
 
+/**
+ * A short-lived credential for pushing images to one repository. Push to `<registry>/<repository_prefix>/<repository>`.
+ */
 export type RegistryCredential = {
+    /**
+     * When the registry stops accepting the credential.
+     */
     expires_at: string;
+    /**
+     * Password to log in with. It is returned only once.
+     */
     password: string;
+    /**
+     * Host name of the registry, with the port when it is not 443.
+     */
     registry: string;
     /**
-     * Repository is the granted name relative to repository_prefix.
+     * Repository the credential can push to, below `repository_prefix`.
      */
     repository: string;
+    /**
+     * Path all repositories of the organization are under.
+     */
     repository_prefix: string;
+    /**
+     * User name to log in with.
+     */
     username: string;
+    /**
+     * Zone the registry belongs to.
+     */
     zone: string;
 };
 
+/**
+ * The complete new configuration of an egress, passwords and keys included. While a workspace uses the egress, its protocol cannot change.
+ */
 export type ReplaceEgressRequest = {
     /**
-     * DrainSeconds Deprecated. Existing connections are cut when the new settings take effect. WireGuard accepts only zero or omission.
+     * Deprecated and without effect: existing connections are cut when the new configuration takes effect. Still checked to be between 0 and 3600, and to be 0 for WireGuard.
      *
      * @deprecated
      */
     drain_seconds?: number;
     /**
-     * ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+     * Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
      */
     icmp_enabled?: boolean;
+    /**
+     * Protocol of the egress. Send the settings under the field of the same name.
+     */
     protocol: EgressProtocol;
+    /**
+     * Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
+     */
     shadowsocks?: EgressShadowsocksInput;
+    /**
+     * SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
+     */
     socks5?: EgressSocks5Input;
     /**
-     * UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+     * Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on. Off by default.
      */
     udp_enabled?: boolean;
+    /**
+     * WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
+     */
     wireguard?: EgressWireGuardInput;
 };
 
+/**
+ * The complete new configuration of a resolver.
+ */
 export type ReplaceResolverRequest = {
+    /**
+     * DNS-over-HTTPS server. Required when `protocol` is `https`, and rejected otherwise.
+     */
     https?: ResolverHttps;
+    /**
+     * Protocol of the resolver. Send the address under the field of the same name.
+     */
     protocol: ResolverProtocol;
+    /**
+     * DNS server for queries over TCP. Required when `protocol` is `tcp`, and rejected otherwise.
+     */
     tcp?: ResolverAddress;
+    /**
+     * DNS-over-TLS server. Required when `protocol` is `tls`, and rejected otherwise.
+     */
     tls?: ResolverAddress;
+    /**
+     * DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected otherwise.
+     */
     udp?: ResolverAddress;
 };
 
+/**
+ * The new size of a volume.
+ */
 export type ResizeVolumeRequest = {
+    /**
+     * New size in GiB. A volume can only grow.
+     */
     size_gib: number;
 };
 
+/**
+ * A DNS server of the organization that workspaces can use.
+ */
 export type Resolver = {
+    /**
+     * When the resolver was created.
+     */
     created_at: string;
+    /**
+     * DNS-over-HTTPS server. Present only when `protocol` is `https`.
+     */
     https?: ResolverHttps;
+    /**
+     * Identifier of the resolver.
+     */
     id: string;
+    /**
+     * Your own key-value pairs, for filtering and bookkeeping. At most 64.
+     */
     labels: {
         [key: string]: string;
     };
+    /**
+     * Display name. It does not have to be unique. Null when not set.
+     */
     name: string | null;
+    /**
+     * Protocol of the resolver. It tells which one of `udp`, `tcp`, `tls` and `https` is present.
+     */
     protocol: ResolverProtocol;
     /**
-     * Revision Increases by one each time the configuration is replaced.
+     * Number that goes up by one each time the configuration is replaced.
      */
     revision: number;
+    /**
+     * DNS server for queries over TCP. Present only when `protocol` is `tcp`.
+     */
     tcp?: ResolverAddress;
+    /**
+     * DNS-over-TLS server. Present only when `protocol` is `tls`.
+     */
     tls?: ResolverAddress;
+    /**
+     * DNS server for queries over UDP. Present only when `protocol` is `udp`.
+     */
     udp?: ResolverAddress;
+    /**
+     * When the resolver last changed.
+     */
     updated_at: string;
+    /**
+     * Zone the resolver is in. Only workspaces in this zone can use it.
+     */
     zone: string;
 };
 
+/**
+ * Address of a DNS server.
+ */
 export type ResolverAddress = {
     /**
-     * Address udp and tcp take IP or IP:port (default port 53); tls also accepts a hostname (default port 853).
+     * For `udp` and `tcp`, an IP address with an optional port, 53 by default. For `tls`, a host name or IP address with an optional port, 853 by default.
      */
     address: string;
 };
 
+/**
+ * Address of a DNS-over-HTTPS server.
+ */
 export type ResolverHttps = {
     /**
-     * URL Endpoint as https://host[:port]/path.
+     * URL of the server as `https://host[:port]/path`, without credentials, query or fragment.
      */
     url: string;
 };
 
+/**
+ * One page of resolvers, ordered by zone and then from oldest to newest.
+ */
 export type ResolverPage = {
+    /**
+     * Resolvers on this page. There can be fewer than `limit` although more pages follow.
+     */
     data: Array<Resolver>;
+    /**
+     * Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+     */
     next_page_token: string | null;
+    /**
+     * Zones that could not be reached. Their resolvers are missing from the list; an empty array means the list is complete.
+     */
     unavailable_zones: Array<string>;
 };
 
+/**
+ * How DNS queries reach a resolver. `direct`: without an egress. `egress`: through an egress.
+ */
 export type ResolverPathType = 'direct' | 'egress';
 
+/**
+ * Protocol of a resolver. `udp` and `tcp`: plain DNS. `tls`: DNS over TLS. `https`: DNS over HTTPS.
+ */
 export type ResolverProtocol = 'udp' | 'tcp' | 'tls' | 'https';
 
+/**
+ * Whether a zone can run a template or Pack revision. `ready`: it can. `not_ready`: it cannot at the moment. `unknown`: not known at the moment.
+ */
 export type RevisionDeliveryState = 'ready' | 'not_ready' | 'unknown';
 
+/**
+ * Whether a template or Pack revision can be chosen for a workspace. `selectable`: it can. `not_selectable`: it cannot.
+ */
 export type RevisionSelectionState = 'selectable' | 'not_selectable';
 
 /**
- * Set tcp_family and tcp_port for a loopback TCP port, or unix_path for a Unix socket.
+ * A service in the workspace to connect to. Set tcp_family and tcp_port for a loopback TCP port, or unix_path for a Unix socket.
  */
 export type ServiceTarget = {
+    /**
+     * Loopback address the service listens on. Set it together with `tcp_port`.
+     */
     tcp_family?: LoopbackAddressFamily;
+    /**
+     * TCP port the service listens on.
+     */
     tcp_port?: number;
+    /**
+     * Absolute path of the Unix socket the service listens on, at most 107 bytes. It cannot be combined with the TCP fields.
+     */
     unix_path?: string;
 };
 
+/**
+ * Points a Pack tag at a revision. Send exactly one of `expected_revision` and `expect_absent: true`.
+ */
 export type SetPackTagRequest = {
+    /**
+     * Set to true when the tag must not exist yet. It cannot be combined with `expected_revision`.
+     */
     expect_absent?: boolean;
+    /**
+     * Revision the tag points to now. The request fails with `409 conflict` when it points elsewhere. Required unless `expect_absent` is true.
+     */
     expected_revision?: string;
+    /**
+     * Revision the tag should point to. It must be selectable.
+     */
     revision: string;
 };
 
+/**
+ * Points a template tag at a revision. Send exactly one of `expected_revision` and `expect_absent: true`.
+ */
 export type SetTemplateTagRequest = {
+    /**
+     * Set to true when the tag must not exist yet. It cannot be combined with `expected_revision`.
+     */
     expect_absent?: boolean;
+    /**
+     * Revision the tag points to now. The request fails with `409 conflict` when it points elsewhere. Required unless `expect_absent` is true.
+     */
     expected_revision?: string;
+    /**
+     * Revision the tag should point to. It must be selectable.
+     */
     revision: string;
 };
 
+/**
+ * The complete list of directories to set on a workspace.
+ */
 export type SetWorkspaceDirectoriesRequest = {
+    /**
+     * Up to 16 absolute paths. They must differ and must not be nested. An empty array removes all.
+     */
     directories: Array<string>;
+    /**
+     * Value of `directories_revision` you last read. The request fails with `409 conflict` when the list has changed since.
+     */
     expected_directories_revision: number;
 };
 
+/**
+ * The complete list of Packs to bind to a workspace.
+ */
 export type SetWorkspacePacksRequest = {
+    /**
+     * Up to four different Packs, in mount order. An empty array removes all.
+     */
     packs: Array<WorkspacePackSelectorInput>;
 };
 
+/**
+ * The complete list of volumes to bind to a workspace.
+ */
 export type SetWorkspaceVolumesRequest = {
+    /**
+     * Volumes to bind, at most four. Volumes you leave out are unbound and keep their data; an empty array unbinds all.
+     */
     volumes: Array<WorkspaceVolumeInput>;
 };
 
+/**
+ * Encryption method of a Shadowsocks 2022 server.
+ */
 export type ShadowsocksMethod = '2022-blake3-aes-128-gcm' | '2022-blake3-aes-256-gcm' | '2022-blake3-chacha20-poly1305';
 
+/**
+ * Options for a start.
+ */
 export type StartWorkspaceRequest = {
+    /**
+     * When the workspace expires. Defaults to stopping it after one hour, or after the limit of the organization if that is shorter.
+     */
     timeout?: WorkspaceTimeoutInput;
 };
 
+/**
+ * Options for a stop.
+ */
 export type StopWorkspaceRequest = {
+    /**
+     * Stop at once instead of shutting down in order. Recent writes may be lost. Defaults to false.
+     */
     force?: boolean;
 };
 
+/**
+ * A disk of a workspace that failed a read or write.
+ */
 export type StorageObservation = {
+    /**
+     * When the failure was first recorded.
+     */
     observed_at: string;
+    /**
+     * Which disk failed.
+     */
     target: StorageObservationTarget;
+    /**
+     * Volume that failed. Null unless `target` is `volume`.
+     */
     volume_id: string | null;
 };
 
+/**
+ * A disk of a workspace. `writable_layer`: the disk that holds changes to the root file system. `volume`: a bound volume. Treat a value you do not know as another disk of the workspace.
+ */
 export type StorageObservationTarget = 'writable_layer' | 'volume';
 
+/**
+ * The root file system that workspaces start from, as a series of revisions.
+ */
 export type Template = {
+    /**
+     * When the revision of the `latest` tag, or without that tag the newest revision, was published: the earliest time across `zones`. Null when there is no revision.
+     */
     created_at: string | null;
+    /**
+     * Same as the `latest` tag, but null when there is no such tag or its revision cannot be selected. Kept for existing clients; read `tags` instead.
+     */
     default_revision: string | null;
+    /**
+     * What the template is for. Null when there is no description.
+     */
     description: string | null;
+    /**
+     * Name to show to people.
+     */
     display_name: string;
+    /**
+     * Identifier of the template.
+     */
     id: string;
+    /**
+     * Always null at present. List the revisions of the template instead.
+     */
     latest_revision: LatestTemplateRevision | null;
+    /**
+     * Who publishes the template.
+     */
     owner: CatalogOwner;
+    /**
+     * Tags of the template, each with the revision it points to. A workspace uses `latest` when it names neither a tag nor a revision.
+     */
     tags: {
         [key: string]: string;
     };
+    /**
+     * Like `created_at`, but the latest time across `zones`. Null when there is no revision.
+     */
     updated_at: string | null;
+    /**
+     * Zone of an organization template. Null for a platform template, which `zones` places.
+     */
     zone: string | null;
+    /**
+     * Zones that have the template. A platform template takes its name, description and tags from the first one.
+     */
     zones: Array<string>;
 };
 
+/**
+ * One page of templates: platform templates first, then organization templates by zone.
+ */
 export type TemplatePage = {
+    /**
+     * Templates on this page.
+     */
     data: Array<Template>;
+    /**
+     * Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+     */
     next_page_token: string | null;
+    /**
+     * Zones that could not be reached. Their templates are missing from the list; an empty array means the list is complete.
+     */
     unavailable_zones: Array<string>;
 };
 
+/**
+ * Settings for processes started from a revision. Not reported at present: `env` is empty, `shell` is an empty string, and `user` and `working_dir` are null.
+ */
 export type TemplateProcess = {
+    /**
+     * Environment variables that processes start with.
+     */
     env: {
         [key: string]: string;
     };
+    /**
+     * Path of the shell that runs commands. Empty when not reported.
+     */
     shell: string;
+    /**
+     * Account that processes run as. Null when not reported.
+     */
     user: string | null;
+    /**
+     * Directory that processes start in. Null when not reported.
+     */
     working_dir: string | null;
 };
 
+/**
+ * One immutable version of a template.
+ */
 export type TemplateRevision = {
+    /**
+     * Same as `published_at`.
+     */
     created_at: string;
+    /**
+     * Why `delivery_state` is not `ready`: `capability_mismatch` when nothing in the zone meets the requirements of the image, `no_supported_path` when the image must be registered again, `observation_stale` when nothing is known now. Null when there is no reason to report.
+     */
     delivery_reason: string | null;
+    /**
+     * Whether the zone can run the revision now.
+     */
     delivery_state: RevisionDeliveryState;
+    /**
+     * Always null at present: a registration that fails creates no revision.
+     */
     failure: Failure | null;
+    /**
+     * Identifier of the revision.
+     */
     id: string;
     /**
-     * PlatformDirectories lists image-declared VOLUME paths by architecture.
+     * Directories the image declares with `VOLUME`, for each architecture. Every workspace started from the revision mounts them.
      */
     platform_directories: Array<PlatformDirectories>;
+    /**
+     * Settings for processes started from the revision.
+     */
     process: TemplateProcess;
+    /**
+     * When the revision was registered. Null when not known.
+     */
     published_at: string | null;
+    /**
+     * Same as `published_at`, but null when the revision cannot be selected.
+     */
     ready_at: string | null;
+    /**
+     * Why the revision cannot be selected: `admin_disabled` when an administrator disabled it. Null otherwise.
+     */
     selection_reason: string | null;
+    /**
+     * Whether new workspaces can use the revision.
+     */
     selection_state: RevisionSelectionState;
+    /**
+     * Always null at present.
+     */
     size_mib: number | null;
+    /**
+     * Always null at present.
+     */
     source: {
         [key: string]: unknown;
     } | null;
+    /**
+     * Status of the revision. Use `selection_state` to decide whether it can be used.
+     */
     status: TemplateRevisionStatus;
+    /**
+     * Identifier of the template.
+     */
     template_id: string;
+    /**
+     * Zones that have the revision.
+     */
     zones: Array<string>;
 };
 
+/**
+ * One page of the revisions of a template.
+ */
 export type TemplateRevisionPage = {
+    /**
+     * Revisions on this page, including those no tag points to.
+     */
     data: Array<TemplateRevision>;
+    /**
+     * Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+     */
     next_page_token: string | null;
 };
 
+/**
+ * Status of a template revision. `ready`: new workspaces can use it. `disabled`: it cannot be selected. `publishing`: it is not known yet whether it can be selected. `pending`, `building`, `failed` and `deleting` are not returned at present.
+ */
 export type TemplateRevisionStatus = 'building' | 'deleting' | 'disabled' | 'failed' | 'pending' | 'publishing' | 'ready';
 
+/**
+ * A tag of a template.
+ */
 export type TemplateTag = {
+    /**
+     * Revision the tag points to.
+     */
     revision: string;
+    /**
+     * Name of the tag.
+     */
     tag: string;
 };
 
+/**
+ * A new template together with its first revision.
+ */
 export type TemplateWithRevision = {
+    /**
+     * When the revision of the `latest` tag, or without that tag the newest revision, was published: the earliest time across `zones`. Null when there is no revision.
+     */
     created_at: string | null;
+    /**
+     * Same as the `latest` tag, but null when there is no such tag or its revision cannot be selected. Kept for existing clients; read `tags` instead.
+     */
     default_revision: string | null;
+    /**
+     * What the template is for. Null when there is no description.
+     */
     description: string | null;
+    /**
+     * Name to show to people.
+     */
     display_name: string;
+    /**
+     * Identifier of the template.
+     */
     id: string;
+    /**
+     * Always null at present. List the revisions of the template instead.
+     */
     latest_revision: LatestTemplateRevision | null;
+    /**
+     * Who publishes the template.
+     */
     owner: CatalogOwner;
+    /**
+     * The first revision of the template.
+     */
     revision: TemplateRevision;
+    /**
+     * Tags of the template, each with the revision it points to. A workspace uses `latest` when it names neither a tag nor a revision.
+     */
     tags: {
         [key: string]: string;
     };
+    /**
+     * Like `created_at`, but the latest time across `zones`. Null when there is no revision.
+     */
     updated_at: string | null;
+    /**
+     * Zone of an organization template. Null for a platform template, which `zones` places.
+     */
     zone: string | null;
+    /**
+     * Zones that have the template. A platform template takes its name, description and tags from the first one.
+     */
     zones: Array<string>;
 };
 
+/**
+ * What happens when a workspace expires. `stop`: it stops and keeps its files. `delete`: it is deleted.
+ */
 export type TimeoutAction = 'stop' | 'delete';
 
+/**
+ * Fields to change. Fields you omit keep their value.
+ */
 export type UpdateEgressRequest = {
     /**
-     * Labels Values replace existing labels. A null value deletes the label.
+     * Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
      */
     labels?: {
         [key: string]: string | null;
     };
+    /**
+     * New display name. Null removes the name; omit it to keep the current one.
+     */
     name?: string | null;
 };
 
+/**
+ * Fields to change. Fields you omit keep their value.
+ */
 export type UpdateResolverRequest = {
     /**
-     * Labels Values replace existing labels. A null value deletes the label.
+     * Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
      */
     labels?: {
         [key: string]: string | null;
     };
+    /**
+     * New display name. Null removes the name; omit it to keep the current one.
+     */
     name?: string | null;
 };
 
+/**
+ * Fields to change. Fields you omit keep their value.
+ */
 export type UpdateVolumeRequest = {
     /**
-     * Labels Values replace existing labels. A null value deletes the label.
+     * Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
      */
     labels?: {
         [key: string]: string | null;
     };
+    /**
+     * New display name. Null removes the name; omit it to keep the current one.
+     */
     name?: string | null;
 };
 
+/**
+ * Fields to change. Fields you omit keep their value.
+ */
 export type UpdateWorkspaceRequest = {
     /**
-     * Labels Values replace existing labels. A null value deletes the label.
+     * Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
      */
     labels?: {
         [key: string]: string | null;
     };
+    /**
+     * New display name. Null removes the name; omit it to keep the current one.
+     */
     name?: string | null;
+    /**
+     * New compute resources. Accepted only while the workspace is `stopped` or `failed`; CPU and memory take effect on the next start.
+     */
     resources?: WorkspaceResourcesInput;
 };
 
+/**
+ * Persistent storage that outlives the workspaces it is bound to.
+ */
 export type Volume = {
+    /**
+     * When the volume was created.
+     */
     created_at: string;
+    /**
+     * Why the volume failed. Null unless `status` is `failed` or `lost`.
+     */
     failure: Failure | null;
+    /**
+     * Identifier of the volume.
+     */
     id: string;
+    /**
+     * Your own key-value pairs, for filtering and bookkeeping. At most 64.
+     */
     labels: {
         [key: string]: string;
     };
+    /**
+     * Display name. It does not have to be unique. Null when not set.
+     */
     name: string | null;
+    /**
+     * Size in GiB. During a resize this is the old size until the new one is available.
+     */
     size_gib: number;
+    /**
+     * Current status of the volume. Read `workspace_id` to find out whether it is bound.
+     */
     status: VolumeStatus;
+    /**
+     * When the volume last changed.
+     */
     updated_at: string;
+    /**
+     * Workspace the volume is bound to, running or not. Null when it is free.
+     */
     workspace_id: string | null;
+    /**
+     * Zone the volume is in. Only workspaces in this zone can use it.
+     */
     zone: string;
 };
 
+/**
+ * One page of volumes, ordered by zone and then from oldest to newest.
+ */
 export type VolumePage = {
+    /**
+     * Volumes on this page. There can be fewer than `limit` although more pages follow.
+     */
     data: Array<Volume>;
+    /**
+     * Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+     */
     next_page_token: string | null;
+    /**
+     * Zones that could not be reached. Their volumes are missing from the list; an empty array means the list is complete.
+     */
     unavailable_zones: Array<string>;
 };
 
+/**
+ * Status of a volume. `creating`, `resizing`, `deleting`: the operation is in progress. `available`: it is ready and no running workspace uses it, though one may be bound to it. `attached`: a running workspace uses it. `failed`: creating it failed. `lost`: its data cannot be recovered; it can only be read and deleted. `unknown`: its status cannot be determined at the moment. Treat a value you do not know as not ready.
+ */
 export type VolumeStatus = 'creating' | 'available' | 'attached' | 'resizing' | 'deleting' | 'failed' | 'lost' | 'unknown';
 
+/**
+ * An isolated Linux machine that runs from a template.
+ */
 export type Workspace = {
+    /**
+     * When the workspace was created.
+     */
     created_at: string;
     /**
-     * Directories is the configured list for the next start, excluding directories added by the image.
+     * Paths set on the workspace that the next start mounts from the writable layer. Directories the template declares are not listed here.
      */
     directories: Array<string>;
+    /**
+     * Revision of `directories`. Pass it as `expected_directories_revision` to change the list.
+     */
     directories_revision: number;
     /**
-     * DirectoryObservations describes actual mounts at the last start, including image declarations and retained data.
+     * What the latest start did with each directory, including those the template declares and those removed since. Empty before the first start.
      */
     directory_observations: Array<WorkspaceDirectory>;
+    /**
+     * Why the workspace failed. Null unless `status` is `failed`.
+     */
     failure: Failure | null;
+    /**
+     * Latest health report from inside the workspace. Null while the workspace is not running and before the first report.
+     */
     guest_observation: GuestObservation | null;
+    /**
+     * Identifier of the workspace.
+     */
     id: string;
+    /**
+     * Your own key-value pairs, for filtering and bookkeeping. At most 64.
+     */
     labels: {
         [key: string]: string;
     };
+    /**
+     * The latest stop, while it is in progress and until the next start. Null otherwise.
+     */
     last_stop: WorkspaceStop | null;
+    /**
+     * Display name. It does not have to be unique. Null when not set.
+     */
     name: string | null;
+    /**
+     * Outbound network policy.
+     */
     network: WorkspaceNetwork;
+    /**
+     * Packs bound to the workspace, in mount order.
+     */
     packs: Array<WorkspacePack>;
+    /**
+     * Compute resources of the workspace.
+     */
     resources: WorkspaceResources;
+    /**
+     * Current status of the workspace.
+     */
     status: WorkspaceStatus;
+    /**
+     * Disks on which a read or write failed during the current run. Data written to them may be lost: stop the workspace, start it again and check the data. Empty when there was no failure.
+     */
     storage_observations: Array<StorageObservation>;
+    /**
+     * Template revision the workspace runs from.
+     */
     template: WorkspaceTemplate;
+    /**
+     * When the workspace expires. Null when it does not expire.
+     */
     timeout: WorkspaceTimeout | null;
+    /**
+     * When the workspace last changed.
+     */
     updated_at: string;
+    /**
+     * The first entry of `volumes`, or null when there is none. Kept for existing clients; read `volumes` instead.
+     */
     volume: WorkspaceVolume | null;
+    /**
+     * Volumes bound to the workspace.
+     */
     volumes: Array<WorkspaceVolume>;
+    /**
+     * Zone the workspace is in. It cannot change.
+     */
     zone: string;
 };
 
+/**
+ * What the latest start of a workspace did with one directory.
+ */
 export type WorkspaceDirectory = {
+    /**
+     * Whether the directory is mounted.
+     */
     mounted: boolean;
+    /**
+     * Absolute path of the directory.
+     */
     path: string;
+    /**
+     * Whether the directory is not mounted but its contents still take up space in the writable layer.
+     */
     retains_data: boolean;
+    /**
+     * Why the directory is not mounted. Present only when `mounted` is false.
+     */
     unmounted_reason?: DirectoryUnmountedReason;
 };
 
+/**
+ * Usage in one step, measured inside the workspace. Each value is the highest one of the step.
+ */
 export type WorkspaceGuestMetricsPoint = {
+    /**
+     * Number of CPUs.
+     */
     cpu_count: number;
+    /**
+     * CPU usage across all CPUs, from 0 to 100.
+     */
     cpu_used_percent: number;
+    /**
+     * Size of the root file system in bytes.
+     */
     disk_total_bytes: number;
+    /**
+     * Used space of the root file system in bytes.
+     */
     disk_used_bytes: number;
+    /**
+     * Memory in bytes used to cache files.
+     */
     memory_cache_bytes: number;
+    /**
+     * Total memory in bytes.
+     */
     memory_total_bytes: number;
+    /**
+     * Memory in bytes that is not available to new processes.
+     */
     memory_used_bytes: number;
+    /**
+     * Start of the step.
+     */
     time: string;
 };
 
+/**
+ * Usage in one step, measured from outside the workspace. Only `time` is always present.
+ */
 export type WorkspaceHostMetricsPoint = {
+    /**
+     * CPU time used per second, averaged over the step: 1.5 means one and a half cores were busy. Absent when not measured in this step.
+     */
     cpu_cores?: number;
+    /**
+     * Share of the time, from 0 to 1, in which some tasks were waiting for CPU. Absent when not measured in this step.
+     */
     cpu_pressure_some_ratio?: number;
+    /**
+     * Share of the time, from 0 to 1, in which all tasks were waiting for disk reads and writes. Absent when not measured in this step.
+     */
     io_pressure_full_ratio?: number;
+    /**
+     * Share of the time, from 0 to 1, in which some tasks were waiting for disk reads and writes. Absent when not measured in this step.
+     */
     io_pressure_some_ratio?: number;
+    /**
+     * Highest amount of memory in use during the step, in bytes. It includes the file cache of the workspace. Absent when not measured in this step.
+     */
     memory_bytes?: number;
+    /**
+     * Share of the time, from 0 to 1, in which all tasks were waiting for memory. Absent when not measured in this step.
+     */
     memory_pressure_full_ratio?: number;
+    /**
+     * Share of the time, from 0 to 1, in which some tasks were waiting for memory. Absent when not measured in this step.
+     */
     memory_pressure_some_ratio?: number;
+    /**
+     * Bytes received per second, averaged over the step. Absent when not measured in this step.
+     */
     network_receive_bytes_per_second?: number;
+    /**
+     * Incoming packets dropped per second, averaged over the step. Absent when not measured in this step.
+     */
     network_receive_dropped_per_second?: number;
+    /**
+     * Packets received per second, averaged over the step. Absent when not measured in this step.
+     */
     network_receive_packets_per_second?: number;
+    /**
+     * Bytes sent per second, averaged over the step. Absent when not measured in this step.
+     */
     network_transmit_bytes_per_second?: number;
+    /**
+     * Outgoing packets dropped per second, averaged over the step. Absent when not measured in this step.
+     */
     network_transmit_dropped_per_second?: number;
+    /**
+     * Packets sent per second, averaged over the step. Absent when not measured in this step.
+     */
     network_transmit_packets_per_second?: number;
+    /**
+     * Start of the step.
+     */
     time: string;
 };
 
+/**
+ * Resource usage of a workspace over time, in steps of equal length. Either series can lack any step.
+ */
 export type WorkspaceMetrics = {
+    /**
+     * Earliest time for which measurements are still kept. Null when there are none.
+     */
     earliest_time: string | null;
+    /**
+     * Usage measured inside the workspace, in ascending order. It has no points while the workspace does not respond.
+     */
     guest: Array<WorkspaceGuestMetricsPoint>;
+    /**
+     * Usage measured from outside the workspace, in ascending order. Nothing in the workspace can change it.
+     */
     host: Array<WorkspaceHostMetricsPoint>;
+    /**
+     * Length of a step in seconds. It follows from the length of the requested range, from 5 seconds for less than an hour to 900 seconds for a week or more.
+     */
     step_seconds: number;
 };
 
+/**
+ * Outbound network policy of a workspace.
+ */
 export type WorkspaceNetwork = {
     /**
-     * Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+     * IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private and local ranges stay blocked for traffic that leaves directly.
      */
     allow: Array<string>;
     /**
-     * Applied True once the running workspace has confirmed the policy. Null while the workspace is not running.
+     * Whether the running workspace has confirmed this policy. False right after a change and when applying it failed. Null while the workspace is not running.
      */
     applied: boolean | null;
     /**
-     * Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+     * IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through an egress.
      */
     deny: Array<string>;
+    /**
+     * Destinations that are sent through an egress. At most one rule; empty when all traffic leaves directly.
+     */
     egresses: Array<NetworkEgressRule>;
+    /**
+     * What the workspace can reach.
+     */
     mode: NetworkMode;
+    /**
+     * Resolver that answers the DNS queries of the workspace. At most one rule; empty when the default DNS is used.
+     */
     resolvers: Array<NetworkResolverRule>;
     /**
      * Revision of the network policy. It changes on every policy update. Pass it as `expected_revision` to update the policy only if nobody changed it since you read it. It is null when the workspace has no stored policy yet; omit `expected_revision` then.
@@ -815,276 +2444,1020 @@ export type WorkspaceNetwork = {
     revision: number | null;
 };
 
+/**
+ * The outbound network policy of a new workspace.
+ */
 export type WorkspaceNetworkCreateInput = {
     /**
-     * Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+     * IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private and local ranges stay blocked for traffic that leaves directly. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
      */
     allow?: Array<string>;
     /**
-     * Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+     * IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through an egress. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
      */
     deny?: Array<string>;
     /**
-     * DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing route are cut immediately. Omit on create.
+     * Deprecated. A new workspace has no connections to drain, so any value is rejected.
      *
      * @deprecated
      */
     drain_seconds?: number;
     /**
-     * Egresses At most one rule sending the listed destinations through an egress.
+     * Destinations to send through an egress. At most one rule.
      */
     egresses?: Array<NetworkEgressRule>;
+    /**
+     * What the workspace can reach. With `deny_all`, `allow`, `deny`, `egresses` and `resolvers` must be empty.
+     */
     mode: NetworkMode;
     /**
-     * Resolvers At most one rule replacing the default DNS upstream.
+     * Resolver to use instead of the default DNS. At most one rule.
      */
     resolvers?: Array<NetworkResolverRule>;
 };
 
+/**
+ * The complete outbound network policy to set. Fields you omit are cleared, not kept.
+ */
 export type WorkspaceNetworkInput = {
     /**
-     * Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+     * IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private and local ranges stay blocked for traffic that leaves directly. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
      */
     allow?: Array<string>;
     /**
-     * Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+     * IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through an egress. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
      */
     deny?: Array<string>;
     /**
-     * DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing route are cut immediately. Omit on create.
+     * Deprecated and without effect: connections that change route are cut immediately. Still checked to be between 0 and 3600.
      *
      * @deprecated
      */
     drain_seconds?: number;
     /**
-     * Egresses At most one rule sending the listed destinations through an egress.
+     * Destinations to send through an egress. At most one rule.
      */
     egresses?: Array<NetworkEgressRule>;
     /**
      * Update the policy only when its current revision equals this value; otherwise the request fails with `409 conflict` and nothing changes. Omit it to replace the policy unconditionally. Send an `Idempotency-Key` with it so automatic retries are safe.
      */
     expected_revision?: number;
+    /**
+     * What the workspace can reach. With `deny_all`, `allow`, `deny`, `egresses` and `resolvers` must be empty.
+     */
     mode: NetworkMode;
     /**
-     * Resolvers At most one rule replacing the default DNS upstream.
+     * Resolver to use instead of the default DNS. At most one rule.
      */
     resolvers?: Array<NetworkResolverRule>;
 };
 
+/**
+ * A Pack bound to a workspace.
+ */
 export type WorkspacePack = {
+    /**
+     * Identifier of the Pack.
+     */
     id: string;
+    /**
+     * Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop environment.
+     */
     provided_capabilities: Array<string>;
+    /**
+     * Revision the next start mounts. A start requested through the API first updates it to the one `tag` points to.
+     */
     revision: string;
+    /**
+     * Tag the workspace follows. Null when it is fixed to `revision`.
+     */
     tag: string | null;
 };
 
+/**
+ * Use a string ID to follow latest, or an object with id and an optional tag or revision.
+ */
 export type WorkspacePackSelectorInput = string | {
+    /**
+     * Identifier of the Pack.
+     */
     id: string;
+    /**
+     * Exact revision to use. It cannot be combined with `tag`.
+     */
     revision?: string;
+    /**
+     * Tag to follow. Each start requested through the API uses the revision the tag points to then. It cannot be combined with `revision`. Defaults to `latest`.
+     */
     tag?: string;
 };
 
+/**
+ * One page of workspaces, ordered by zone and then from oldest to newest.
+ */
 export type WorkspacePage = {
+    /**
+     * Workspaces on this page. There can be fewer than `limit` although more pages follow.
+     */
     data: Array<Workspace>;
+    /**
+     * Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+     */
     next_page_token: string | null;
+    /**
+     * Zones that could not be reached. Their workspaces are missing from the list; an empty array means the list is complete.
+     */
     unavailable_zones: Array<string>;
 };
 
+/**
+ * Compute resources of a workspace.
+ */
 export type WorkspaceResources = {
+    /**
+     * Size in MiB of the writable layer over the template's files.
+     */
     disk_mib: number;
+    /**
+     * Memory in MiB.
+     */
     memory_mib: number;
+    /**
+     * Number of virtual CPUs.
+     */
     vcpus: number;
 };
 
+/**
+ * Compute resources to set. The zone may set upper limits.
+ */
 export type WorkspaceResourcesInput = {
+    /**
+     * Size in MiB of the writable layer. It can only grow. A new workspace gets the default of the zone; an update keeps the current value when omitted.
+     */
     disk_mib?: number;
+    /**
+     * Memory in MiB, at least 128. A new workspace gets 1024 by default; an update keeps the current value when omitted.
+     */
     memory_mib?: number;
+    /**
+     * Number of virtual CPUs, at least 1. A new workspace gets 1 by default; an update keeps the current value when omitted.
+     */
     vcpus?: number;
 };
 
 /**
- * Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow redirects.
+ * A short-lived credential for one execution of a workspace. Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow redirects.
  */
 export type WorkspaceSession = {
+    /**
+     * Bearer token for `endpoint`. Keep it secret.
+     */
     credential: string;
+    /**
+     * HTTPS origin to send requests for files, processes, the desktop and services to.
+     */
     endpoint: string;
+    /**
+     * When the credential expires. Create another session before then to continue.
+     */
     expires_at: string;
+    /**
+     * Number of the execution the session belongs to. It changes with every start; the session ends with the execution.
+     */
     generation: number;
+    /**
+     * Identifier of the session. It is not secret and helps when you report a problem.
+     */
     id: string;
     /**
-     * MaxRequestBodyBytes is the limit at the public entry point. Zero means no limit there.
+     * Largest request body `endpoint` accepts, in bytes. Send larger files in parts. 0 means no limit there.
      */
     max_request_body_bytes: number;
     /**
-     * Scopes lists what the credential allows, which may be less than the caller holds. Requests do not accept it.
+     * What the credential allows, which may be less than the caller holds. Requests do not accept it.
      */
     readonly scopes: Array<WorkspaceSessionScope>;
+    /**
+     * Workspace the session is for.
+     */
     workspace_id: string;
 };
 
+/**
+ * One permission of a workspace session. `files:read`: read and watch files. `files:write`: change files. `processes:execute`: run processes. `desktop:control`: see and control the desktop. `services:connect`: connect to the services named in the request.
+ */
 export type WorkspaceSessionScope = 'files:read' | 'files:write' | 'processes:execute' | 'desktop:control' | 'services:connect';
 
+/**
+ * Status of a workspace. `creating`, `starting`, `stopping`, `deleting`: the operation is in progress. `available`: it is running and can be used. `stopped`: files and volumes are kept, memory and processes are not. `failed`: creating or starting it failed; it can be started again or deleted. `unknown`: its status cannot be determined at the moment. Treat a value you do not know as not ready.
+ */
 export type WorkspaceStatus = 'creating' | 'available' | 'stopping' | 'stopped' | 'starting' | 'deleting' | 'failed' | 'unknown';
 
+/**
+ * How and why a workspace stopped.
+ */
 export type WorkspaceStop = {
+    /**
+     * What stopped the workspace.
+     */
     cause: WorkspaceStopCause;
+    /**
+     * Whether everything written was confirmed to be saved. Null while the stop is in progress.
+     */
     durability: WorkspaceStopDurability | null;
+    /**
+     * Explanation for people. Null when there is none, as for a stop you requested.
+     */
     message: string | null;
 };
 
+/**
+ * What stopped a workspace. `requested`: a stop request. `expired`: its timeout. `host_memory_exhausted`: the underlying machine ran out of memory. `guest_shutdown`: the workspace shut itself down. `guest_reset`: its system reset and did not come back. `machine_exited`: it ended unexpectedly. `host_isolated`: the underlying machine was taken out of service. `execution_lost`: the underlying machine no longer has it.
+ */
 export type WorkspaceStopCause = 'requested' | 'expired' | 'host_memory_exhausted' | 'guest_shutdown' | 'guest_reset' | 'machine_exited' | 'host_isolated' | 'execution_lost';
 
+/**
+ * Whether a stop saved everything that was written. `confirmed`: it did. `unconfirmed`: the latest writes may be lost.
+ */
 export type WorkspaceStopDurability = 'confirmed' | 'unconfirmed';
 
+/**
+ * The template revision a workspace was created from.
+ */
 export type WorkspaceTemplate = {
+    /**
+     * Identifier of the template.
+     */
     id: string;
+    /**
+     * Exact revision in use. It stays the same when the tag it was chosen by moves.
+     */
     revision: string;
 };
 
+/**
+ * Selects a template revision by tag or by its identifier. With neither, the `latest` tag is used.
+ */
 export type WorkspaceTemplateInput = {
+    /**
+     * Identifier of a platform template, or of an organization template in the same zone as the workspace.
+     */
     id: string;
+    /**
+     * Exact revision to use. It cannot be combined with `tag`.
+     */
     revision?: string;
+    /**
+     * Tag to resolve now, once. It cannot be combined with `revision`. Defaults to `latest`.
+     */
     tag?: string;
 };
 
+/**
+ * When a workspace expires, and what happens then.
+ */
 export type WorkspaceTimeout = {
+    /**
+     * What happens when the workspace expires.
+     */
     action: TimeoutAction;
+    /**
+     * When the workspace expires.
+     */
     expires_at: string;
 };
 
+/**
+ * Sets when a workspace expires, counted from now.
+ */
 export type WorkspaceTimeoutInput = {
     /**
-     * Action taken when the timeout expires (stop or delete, default stop). Ignored when seconds is 0.
+     * What happens when the workspace expires. Defaults to `stop`. Ignored when `seconds` is 0.
      */
     action?: TimeoutAction;
     /**
-     * Seconds from now until the workspace expires. Pass 0 to disable automatic expiration (allowed by default; organizations may restrict it).
+     * Seconds from now until the workspace expires. The organization sets the limit, 86400 by default. 0 turns expiration off, if the organization allows it.
      */
     seconds: number;
 };
 
+/**
+ * A volume bound to a workspace.
+ */
 export type WorkspaceVolume = {
+    /**
+     * Whether deleting the workspace also deletes the volume and its data.
+     */
     delete_with_workspace: boolean;
+    /**
+     * Identifier of the volume.
+     */
     id: string;
+    /**
+     * Absolute path the volume is mounted at.
+     */
     mount_path: string;
 };
 
+/**
+ * Binds an existing volume to a workspace in the same zone.
+ */
 export type WorkspaceVolumeInput = {
+    /**
+     * Whether deleting the workspace also deletes the volume and its data. Defaults to false.
+     */
     delete_with_workspace?: boolean;
+    /**
+     * Identifier of the volume. It must not be bound to another workspace.
+     */
     id: string;
+    /**
+     * Absolute path to mount the volume at. Defaults to `/data`. Paths of the volumes of one workspace must differ and must not be nested.
+     */
     mount_path?: string;
 };
 
+/**
+ * An availability zone. Resources are created in one zone and stay there.
+ */
 export type Zone = {
+    /**
+     * Country or territory as an ISO 3166-1 alpha-2 code. Null when not specified.
+     */
     country: string | null;
+    /**
+     * Whether this is the zone used when a request to create a resource names none. No zone is the default when the API key may not use the default zone of the organization; name a zone in every such request then.
+     */
     default: boolean;
+    /**
+     * Short description, such as the location. Null when there is none.
+     */
     description: string | null;
+    /**
+     * Name to show to people.
+     */
     display_name: string;
+    /**
+     * Identifier of the zone, as used in every `zone` field and parameter.
+     */
     id: string;
+    /**
+     * Region the zone belongs to.
+     */
     region: string;
+    /**
+     * Whether new resources can be created in the zone.
+     */
     status: ZoneStatus;
 };
 
+/**
+ * One page of zones.
+ */
 export type ZonePage = {
+    /**
+     * Zones the API key may use.
+     */
     data: Array<Zone>;
+    /**
+     * Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+     */
     next_page_token: string | null;
 };
 
+/**
+ * Status of a zone. `available`: new resources can be created. `draining`: existing resources keep working, but new ones cannot be created.
+ */
 export type ZoneStatus = 'available' | 'draining';
 
+/**
+ * Describes the egress to create.
+ */
 export type CreateEgressRequestWritable = {
     /**
-     * ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+     * Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
      */
     icmp_enabled?: boolean;
+    /**
+     * Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
+     */
     labels?: {
         [key: string]: string;
     };
+    /**
+     * Display name. It does not have to be unique.
+     */
     name?: string;
+    /**
+     * Protocol of the egress. Send the settings under the field of the same name.
+     */
     protocol: EgressProtocol;
+    /**
+     * Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
+     */
     shadowsocks?: EgressShadowsocksInputWritable;
+    /**
+     * SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
+     */
     socks5?: EgressSocks5InputWritable;
     /**
-     * UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+     * Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on. Off by default.
      */
     udp_enabled?: boolean;
+    /**
+     * WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
+     */
     wireguard?: EgressWireGuardInputWritable;
+    /**
+     * Zone to create it in. Defaults to the default zone of the organization.
+     */
     zone?: string;
 };
 
+/**
+ * The Shadowsocks 2022 (SIP022) server to use.
+ */
 export type EgressShadowsocksInputWritable = {
+    /**
+     * Address of the server as `host:port`.
+     */
     address: string;
+    /**
+     * Encryption method. It must match the server.
+     */
     method: ShadowsocksMethod;
     /**
-     * Password Standard base64 user key, optionally preceded by up to three colon-separated identity keys for AES methods.
+     * Key of the user in standard base64: 16 bytes for `2022-blake3-aes-128-gcm`, 32 bytes for the others. The AES methods accept up to three identity keys before it, separated by colons. It is never returned, so send it again whenever you replace the configuration.
      */
     password: string;
 };
 
+/**
+ * The SOCKS5 server to use.
+ */
 export type EgressSocks5InputWritable = {
     /**
-     * Address SOCKS5 endpoint as host:port.
+     * Address of the server as `host:port`.
      */
     address: string;
     /**
-     * Password Write-only. It is never returned, so a replacement must send it again.
+     * Password to authenticate with, at most 255 bytes. It is never returned, so send it again whenever you replace the configuration.
      */
     password?: string | null;
+    /**
+     * TLS settings. Omit it, or send null, to connect without TLS.
+     */
     tls?: EgressTlsInput | null;
+    /**
+     * User name to authenticate with, at most 255 bytes.
+     */
     username?: string | null;
 };
 
+/**
+ * The WireGuard tunnel to use. The keys are never returned, so send them again whenever you replace the configuration.
+ */
 export type EgressWireGuardInputWritable = {
     /**
-     * Addresses Tunnel client IPs, one per address family, without prefix lengths.
+     * Addresses of the client inside the tunnel: one IPv4 address, one IPv6 address or both, without a prefix length.
      */
     addresses: Array<string>;
+    /**
+     * Address of the peer as `host:port`.
+     */
     endpoint: string;
     /**
-     * MTU Accepts 1280 to 1420. Zero or omission selects 1420.
+     * MTU of the tunnel in bytes, from 1280 to 1420. 0 or omission selects 1420.
      */
     mtu?: number;
+    /**
+     * Public key of the peer, the standard base64 encoding of 32 bytes.
+     */
     peer_public_key: string;
+    /**
+     * Preshared key, the standard base64 encoding of 32 bytes. Omit it when the peer uses none.
+     */
     preshared_key?: string | null;
+    /**
+     * Private key of the client, the standard base64 encoding of 32 bytes.
+     */
     private_key: string;
 };
 
+/**
+ * The complete new configuration of an egress, passwords and keys included. While a workspace uses the egress, its protocol cannot change.
+ */
 export type ReplaceEgressRequestWritable = {
     /**
-     * DrainSeconds Deprecated. Existing connections are cut when the new settings take effect. WireGuard accepts only zero or omission.
+     * Deprecated and without effect: existing connections are cut when the new configuration takes effect. Still checked to be between 0 and 3600, and to be 0 for WireGuard.
      *
      * @deprecated
      */
     drain_seconds?: number;
     /**
-     * ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+     * Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
      */
     icmp_enabled?: boolean;
+    /**
+     * Protocol of the egress. Send the settings under the field of the same name.
+     */
     protocol: EgressProtocol;
+    /**
+     * Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
+     */
     shadowsocks?: EgressShadowsocksInputWritable;
+    /**
+     * SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
+     */
     socks5?: EgressSocks5InputWritable;
     /**
-     * UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+     * Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on. Off by default.
      */
     udp_enabled?: boolean;
+    /**
+     * WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
+     */
     wireguard?: EgressWireGuardInputWritable;
 };
 
 /**
- * Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow redirects.
+ * A short-lived credential for one execution of a workspace. Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow redirects.
  */
 export type WorkspaceSessionWritable = {
+    /**
+     * Bearer token for `endpoint`. Keep it secret.
+     */
     credential: string;
+    /**
+     * HTTPS origin to send requests for files, processes, the desktop and services to.
+     */
     endpoint: string;
+    /**
+     * When the credential expires. Create another session before then to continue.
+     */
     expires_at: string;
+    /**
+     * Number of the execution the session belongs to. It changes with every start; the session ends with the execution.
+     */
     generation: number;
+    /**
+     * Identifier of the session. It is not secret and helps when you report a problem.
+     */
     id: string;
     /**
-     * MaxRequestBodyBytes is the limit at the public entry point. Zero means no limit there.
+     * Largest request body `endpoint` accepts, in bytes. Send larger files in parts. 0 means no limit there.
      */
     max_request_body_bytes: number;
+    /**
+     * Workspace the session is for.
+     */
     workspace_id: string;
 };
+
+export type ListBuildsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Filter by kind
+         */
+        kind?: BuildKind;
+        /**
+         * Filter by build status
+         */
+        status?: BuildStatus;
+        /**
+         * Filter by zone ID
+         */
+        zone?: string;
+        /**
+         * Maximum items per page (default 20, max 100)
+         */
+        limit?: number;
+        /**
+         * Opaque pagination cursor
+         */
+        page_token?: string;
+    };
+    url: '/v1/builds';
+};
+
+export type ListBuildsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    401: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    403: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    503: ErrorResponse;
+};
+
+export type ListBuildsError = ListBuildsErrors[keyof ListBuildsErrors];
+
+export type ListBuildsResponses = {
+    /**
+     * OK
+     */
+    200: BuildPage;
+};
+
+export type ListBuildsResponse = ListBuildsResponses[keyof ListBuildsResponses];
+
+export type CreateBuildData = {
+    /**
+     * Request payload
+     */
+    body: CreateBuildRequest;
+    headers?: {
+        /**
+         * Reuse only to retry this request. The values of secrets and passwords are not compared.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/builds';
+};
+
+export type CreateBuildErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    401: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    403: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    404: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    409: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    501: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    503: ErrorResponse;
+};
+
+export type CreateBuildError = CreateBuildErrors[keyof CreateBuildErrors];
+
+export type CreateBuildResponses = {
+    /**
+     * Accepted
+     */
+    202: Build;
+};
+
+export type CreateBuildResponse = CreateBuildResponses[keyof CreateBuildResponses];
+
+export type GetBuildData = {
+    body?: never;
+    path: {
+        /**
+         * Build ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/builds/{id}';
+};
+
+export type GetBuildErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    403: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    404: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    503: ErrorResponse;
+};
+
+export type GetBuildError = GetBuildErrors[keyof GetBuildErrors];
+
+export type GetBuildResponses = {
+    /**
+     * OK
+     */
+    200: Build;
+};
+
+export type GetBuildResponse = GetBuildResponses[keyof GetBuildResponses];
+
+export type CancelBuildData = {
+    body?: never;
+    headers?: {
+        /**
+         * Idempotency key
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        /**
+         * Build ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/builds/{id}/cancel';
+};
+
+export type CancelBuildErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    403: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    404: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    409: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    503: ErrorResponse;
+};
+
+export type CancelBuildError = CancelBuildErrors[keyof CancelBuildErrors];
+
+export type CancelBuildResponses = {
+    /**
+     * OK
+     */
+    200: Build;
+};
+
+export type CancelBuildResponse = CancelBuildResponses[keyof CancelBuildResponses];
+
+export type GetBuildLogsData = {
+    body?: never;
+    path: {
+        /**
+         * Build ID
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Where to start, in bytes (default 0)
+         */
+        offset?: number;
+        /**
+         * Maximum seconds to wait for new text (default 0, max 60)
+         */
+        timeout?: number;
+    };
+    url: '/v1/builds/{id}/logs';
+};
+
+export type GetBuildLogsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    401: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    403: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    404: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    503: ErrorResponse;
+};
+
+export type GetBuildLogsError = GetBuildLogsErrors[keyof GetBuildLogsErrors];
+
+export type GetBuildLogsResponses = {
+    /**
+     * OK
+     */
+    200: BuildLogs;
+};
+
+export type GetBuildLogsResponse = GetBuildLogsResponses[keyof GetBuildLogsResponses];
+
+export type StartBuildData = {
+    body?: never;
+    headers?: {
+        /**
+         * Idempotency key
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        /**
+         * Build ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/builds/{id}/start';
+};
+
+export type StartBuildErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    403: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    404: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    409: ErrorResponse;
+    /**
+     * Unauthorized
+     */
+    503: ErrorResponse;
+};
+
+export type StartBuildError = StartBuildErrors[keyof StartBuildErrors];
+
+export type StartBuildResponses = {
+    /**
+     * Accepted
+     */
+    202: Build;
+};
+
+export type StartBuildResponse = StartBuildResponses[keyof StartBuildResponses];
+
+export type CreateBuildUploadData = {
+    body?: never;
+    headers?: {
+        /**
+         * Reuse only to retry this request.
+         */
+        'Idempotency-Key'?: string;
+    };
+    path: {
+        /**
+         * Build ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/builds/{id}/upload';
+};
+
+export type CreateBuildUploadErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    401: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    403: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    404: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    408: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    409: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    501: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    503: ErrorResponse;
+};
+
+export type CreateBuildUploadError = CreateBuildUploadErrors[keyof CreateBuildUploadErrors];
+
+export type CreateBuildUploadResponses = {
+    /**
+     * Created
+     */
+    201: BuildUpload;
+};
+
+export type CreateBuildUploadResponse = CreateBuildUploadResponses[keyof CreateBuildUploadResponses];
+
+export type WaitBuildData = {
+    body?: never;
+    path: {
+        /**
+         * Build ID
+         */
+        id: string;
+    };
+    query: {
+        /**
+         * Target build status (repeatable)
+         */
+        status: Array<BuildStatus>;
+        /**
+         * Maximum seconds to wait (default 30, max 60)
+         */
+        timeout?: number;
+    };
+    url: '/v1/builds/{id}/wait';
+};
+
+export type WaitBuildErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    401: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    403: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    404: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    408: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    409: ErrorResponse;
+    /**
+     * Bad Request
+     */
+    503: ErrorResponse;
+};
+
+export type WaitBuildError = WaitBuildErrors[keyof WaitBuildErrors];
+
+export type WaitBuildResponses = {
+    /**
+     * OK
+     */
+    200: Build;
+};
+
+export type WaitBuildResponse = WaitBuildResponses[keyof WaitBuildResponses];
 
 export type ListEgressesData = {
     body?: never;

@@ -15,12 +15,15 @@ T = TypeVar("T", bound="CreateVolumeRequest")
 
 @_attrs_define(kw_only=True)
 class CreateVolumeRequest:
-    """
+    """Describes the volume to create.
+
     Attributes:
-        labels (CreateVolumeRequestLabelsType0 | None):
-        name (None | str):  Example: datasets.
-        size_gib (int):  Example: 50.
-        zone (None | str):  Example: global-1.
+        labels (CreateVolumeRequestLabelsType0 | None): Your own key-value pairs: at most 64. Keys have 1 to 63
+            lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be
+            empty. Both start and end with a letter or digit.
+        name (None | str): Display name. It does not have to be unique. Example: datasets.
+        size_gib (int): Size in GiB, at least 1. Example: 50.
+        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: global-1.
     """
 
     size_gib: int

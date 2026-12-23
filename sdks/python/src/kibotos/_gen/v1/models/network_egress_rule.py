@@ -11,11 +11,13 @@ T = TypeVar("T", bound="NetworkEgressRule")
 
 @_attrs_define(kw_only=True)
 class NetworkEgressRule:
-    """
+    """Sends traffic to some destinations through an egress. Other traffic leaves directly.
+
     Attributes:
-        destinations (list[str]): Destinations Canonical IP addresses or CIDRs. Example: ['10.0.0.0/8'].
-        egress_id (str): EgressID Egress in the same zone and organization as the workspace. Example:
-            egr_01jd8k3m9qv7x2n4p6r8t0w2z1.
+        destinations (list[str]): 1 to 256 IP addresses or CIDR ranges in canonical form. Private ranges are allowed.
+            Traffic the egress cannot forward fails; it never leaves directly instead. Example: ['10.0.0.0/8'].
+        egress_id (str): Egress in the same zone and organization as the workspace. A WireGuard egress can serve only
+            one workspace. Example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1.
     """
 
     destinations: list[str]

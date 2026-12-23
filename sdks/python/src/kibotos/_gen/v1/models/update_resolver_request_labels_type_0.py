@@ -7,7 +7,10 @@ T = TypeVar("T", bound="UpdateResolverRequestLabelsType0")
 
 
 class UpdateResolverRequestLabelsType0(dict[str, None | str]):
-    """Labels Values replace existing labels. A null value deletes the label."""
+    """Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the
+    label.
+
+    """
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self)

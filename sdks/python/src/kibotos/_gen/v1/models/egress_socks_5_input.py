@@ -15,12 +15,14 @@ T = TypeVar("T", bound="EgressSocks5Input")
 
 @_attrs_define(kw_only=True)
 class EgressSocks5Input:
-    """
+    """The SOCKS5 server to use.
+
     Attributes:
-        address (str): Address SOCKS5 endpoint as host:port. Example: proxy.example.com:1080.
-        password (None | str): Password Write-only. It is never returned, so a replacement must send it again.
-        tls (EgressTLSInput | None):
-        username (None | str):  Example: kibotos.
+        address (str): Address of the server as `host:port`. Example: proxy.example.com:1080.
+        password (None | str): Password to authenticate with, at most 255 bytes. It is never returned, so send it again
+            whenever you replace the configuration.
+        tls (EgressTLSInput | None): TLS settings. Omit it, or send null, to connect without TLS.
+        username (None | str): User name to authenticate with, at most 255 bytes. Example: kibotos.
     """
 
     address: str

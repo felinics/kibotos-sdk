@@ -15,11 +15,13 @@ T = TypeVar("T", bound="NetworkResolverRule")
 
 @_attrs_define(kw_only=True)
 class NetworkResolverRule:
-    """
-    Attributes:
-        path (NetworkResolverPath):
-        resolver_id (str): ResolverID Resolver in the same zone and organization as the workspace. Example:
-            rsv_01jd8k3m9qv7x2n4p6r8t0w2z2.
+    """Sends the DNS queries of a workspace to a resolver. When it does not answer, queries fail; the default DNS is not
+    used.
+
+        Attributes:
+            path (NetworkResolverPath): How DNS queries reach the resolver.
+            resolver_id (str): Resolver in the same zone and organization as the workspace. Example:
+                rsv_01jd8k3m9qv7x2n4p6r8t0w2z2.
     """
 
     path: NetworkResolverPath

@@ -19,16 +19,22 @@ T = TypeVar("T", bound="CreateResolverRequest")
 
 @_attrs_define(kw_only=True)
 class CreateResolverRequest:
-    """
+    """Describes the resolver to create.
+
     Attributes:
-        https (None | ResolverHTTPS):
-        labels (CreateResolverRequestLabelsType0 | None):
-        name (None | str):  Example: corp-dns.
+        https (None | ResolverHTTPS): DNS-over-HTTPS server. Required when `protocol` is `https`, and rejected
+            otherwise.
+        labels (CreateResolverRequestLabelsType0 | None): Your own key-value pairs: at most 64. Keys have 1 to 63
+            lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be
+            empty. Both start and end with a letter or digit.
+        name (None | str): Display name. It does not have to be unique. Example: corp-dns.
         protocol (ResolverProtocol | str):
-        tcp (None | ResolverAddress):
-        tls (None | ResolverAddress):
-        udp (None | ResolverAddress):
-        zone (None | str):  Example: global-1.
+        tcp (None | ResolverAddress): DNS server for queries over TCP. Required when `protocol` is `tcp`, and rejected
+            otherwise.
+        tls (None | ResolverAddress): DNS-over-TLS server. Required when `protocol` is `tls`, and rejected otherwise.
+        udp (None | ResolverAddress): DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected
+            otherwise.
+        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: global-1.
     """
 
     protocol: ResolverProtocol | str

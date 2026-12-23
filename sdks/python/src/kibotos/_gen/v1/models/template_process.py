@@ -15,12 +15,14 @@ T = TypeVar("T", bound="TemplateProcess")
 
 @_attrs_define(kw_only=True)
 class TemplateProcess:
-    """
-    Attributes:
-        env (TemplateProcessEnv):
-        shell (str):
-        user (None | str):
-        working_dir (None | str):
+    """Settings for processes started from a revision. Not reported at present: `env` is empty, `shell` is an empty string,
+    and `user` and `working_dir` are null.
+
+        Attributes:
+            env (TemplateProcessEnv): Environment variables that processes start with.
+            shell (str): Path of the shell that runs commands. Empty when not reported.
+            user (None | str): Account that processes run as. Null when not reported.
+            working_dir (None | str): Directory that processes start in. Null when not reported.
     """
 
     env: TemplateProcessEnv

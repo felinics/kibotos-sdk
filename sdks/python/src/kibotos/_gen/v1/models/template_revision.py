@@ -23,25 +23,30 @@ T = TypeVar("T", bound="TemplateRevision")
 
 @_attrs_define(kw_only=True)
 class TemplateRevision:
-    """
+    """One immutable version of a template.
+
     Attributes:
-        created_at (datetime.datetime):
-        delivery_reason (None | str):
+        created_at (datetime.datetime): Same as `published_at`.
+        delivery_reason (None | str): Why `delivery_state` is not `ready`: `capability_mismatch` when nothing in the
+            zone meets the requirements of the image, `no_supported_path` when the image must be registered again,
+            `observation_stale` when nothing is known now. Null when there is no reason to report.
         delivery_state (RevisionDeliveryState | str):
-        failure (Failure | None):
-        id (str):  Example: r42.
-        platform_directories (list[PlatformDirectories]): PlatformDirectories lists image-declared VOLUME paths by
-            architecture.
-        process (TemplateProcess):
-        published_at (datetime.datetime | None):
-        ready_at (datetime.datetime | None):
-        selection_reason (None | str):
+        failure (Failure | None): Always null at present: a registration that fails creates no revision.
+        id (str): Identifier of the revision. Example: r42.
+        platform_directories (list[PlatformDirectories]): Directories the image declares with `VOLUME`, for each
+            architecture. Every workspace started from the revision mounts them.
+        process (TemplateProcess): Settings for processes started from a revision. Not reported at present: `env` is
+            empty, `shell` is an empty string, and `user` and `working_dir` are null.
+        published_at (datetime.datetime | None): When the revision was registered. Null when not known.
+        ready_at (datetime.datetime | None): Same as `published_at`, but null when the revision cannot be selected.
+        selection_reason (None | str): Why the revision cannot be selected: `admin_disabled` when an administrator
+            disabled it. Null otherwise.
         selection_state (RevisionSelectionState | str):
-        size_mib (int | None):
-        source (None | TemplateRevisionSource):
+        size_mib (int | None): Always null at present.
+        source (None | TemplateRevisionSource): Always null at present.
         status (str | TemplateRevisionStatus):
-        template_id (str):  Example: python-3.12.
-        zones (list[str]):
+        template_id (str): Identifier of the template. Example: python-3.12.
+        zones (list[str]): Zones that have the revision.
     """
 
     created_at: datetime.datetime

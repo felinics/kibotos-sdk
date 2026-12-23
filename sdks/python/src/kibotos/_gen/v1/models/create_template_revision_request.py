@@ -11,15 +11,21 @@ T = TypeVar("T", bound="CreateTemplateRevisionRequest")
 
 @_attrs_define(kw_only=True)
 class CreateTemplateRevisionRequest:
-    """
+    """Describes a new revision of a template. Push the image first.
+
     Attributes:
-        description (None | str):
-        digest (str):
-        display_name (None | str):
-        repository (str):
-        shell (None | str):
-        tags (list[str] | None):
-        user (None | str):
+        description (None | str): New description of the template, at most 1024 characters. Omit it or leave it empty to
+            keep the current one.
+        digest (str): Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+        display_name (None | str): New name of the template, at most 63 characters. Omit it or leave it empty to keep
+            the current one.
+        repository (str): Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>`
+            from the registry credential.
+        shell (None | str): Absolute path of the shell that runs commands. Defaults to `/bin/sh`.
+        tags (list[str] | None): Tags to point at the new revision. `latest` is added when the template does not have it
+            yet.
+        user (None | str): Account that processes run as. Defaults to the `User` of the image, which must then name an
+            account other than root.
     """
 
     digest: str

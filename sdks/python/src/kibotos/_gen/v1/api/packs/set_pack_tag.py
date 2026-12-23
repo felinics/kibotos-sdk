@@ -115,7 +115,8 @@ def sync_detailed(
         id (str):
         tag (str):
         idempotency_key (str | Unset):
-        body (SetPackTagRequest):
+        body (SetPackTagRequest): Points a Pack tag at a revision. Send exactly one of
+            `expected_revision` and `expect_absent: true`.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -155,7 +156,8 @@ def sync(
         id (str):
         tag (str):
         idempotency_key (str | Unset):
-        body (SetPackTagRequest):
+        body (SetPackTagRequest): Points a Pack tag at a revision. Send exactly one of
+            `expected_revision` and `expect_absent: true`.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -190,7 +192,8 @@ async def asyncio_detailed(
         id (str):
         tag (str):
         idempotency_key (str | Unset):
-        body (SetPackTagRequest):
+        body (SetPackTagRequest): Points a Pack tag at a revision. Send exactly one of
+            `expected_revision` and `expect_absent: true`.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -228,7 +231,8 @@ async def asyncio(
         id (str):
         tag (str):
         idempotency_key (str | Unset):
-        body (SetPackTagRequest):
+        body (SetPackTagRequest): Points a Pack tag at a revision. Send exactly one of
+            `expected_revision` and `expect_absent: true`.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

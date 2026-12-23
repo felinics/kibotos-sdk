@@ -11,10 +11,11 @@ T = TypeVar("T", bound="ResolverAddress")
 
 @_attrs_define(kw_only=True)
 class ResolverAddress:
-    """
+    """Address of a DNS server.
+
     Attributes:
-        address (str): Address udp and tcp take IP or IP:port (default port 53); tls also accepts a hostname (default
-            port 853). Example: 10.0.0.53:53.
+        address (str): For `udp` and `tcp`, an IP address with an optional port, 53 by default. For `tls`, a host name
+            or IP address with an optional port, 853 by default. Example: 10.0.0.53:53.
     """
 
     address: str

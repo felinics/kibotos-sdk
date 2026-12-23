@@ -21,22 +21,25 @@ T = TypeVar("T", bound="Egress")
 
 @_attrs_define(kw_only=True)
 class Egress:
-    """
+    """A proxy or tunnel of the organization that workspaces can send traffic through.
+
     Attributes:
-        created_at (datetime.datetime):
-        icmp_enabled (bool): ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
-        id (str):  Example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1.
-        labels (EgressLabels):
-        name (None | str):  Example: corp-socks5.
+        created_at (datetime.datetime): When the egress was created.
+        icmp_enabled (bool): Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard
+            supports it.
+        id (str): Identifier of the egress. Example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1.
+        labels (EgressLabels): Your own key-value pairs, for filtering and bookkeeping. At most 64.
+        name (None | str): Display name. It does not have to be unique. Null when not set. Example: corp-socks5.
         protocol (EgressProtocol | str):
-        revision (int): Revision Increases by one each time the configuration is replaced. Example: 1.
-        shadowsocks (EgressShadowsocks | None):
-        socks5 (EgressSocks5 | None):
-        udp_enabled (bool): UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries.
-            SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled. Example: True.
-        updated_at (datetime.datetime):
-        wireguard (EgressWireGuard | None):
-        zone (str):  Example: global-1.
+        revision (int): Number that goes up by one each time the configuration is replaced. Example: 1.
+        shadowsocks (EgressShadowsocks | None): Shadowsocks server. Present only when `protocol` is `shadowsocks`.
+        socks5 (EgressSocks5 | None): SOCKS5 server. Present only when `protocol` is `socks5`.
+        udp_enabled (bool): Whether UDP traffic to the destinations in a network policy, including queries to a `udp`
+            resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on.
+            Example: True.
+        updated_at (datetime.datetime): When the egress last changed.
+        wireguard (EgressWireGuard | None): WireGuard tunnel. Present only when `protocol` is `wireguard`.
+        zone (str): Zone the egress is in. Only workspaces in this zone can use it. Example: global-1.
     """
 
     created_at: datetime.datetime

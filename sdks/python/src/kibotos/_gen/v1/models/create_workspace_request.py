@@ -21,20 +21,28 @@ T = TypeVar("T", bound="CreateWorkspaceRequest")
 
 @_attrs_define(kw_only=True)
 class CreateWorkspaceRequest:
-    """
+    """Describes the workspace to create. Only `template` is required.
+
     Attributes:
-        directories (list[str] | None): Directories adds up to 16 distinct, non-nested absolute paths on the writable
-            layer.
-        labels (CreateWorkspaceRequestLabelsType0 | None):
-        name (None | str):  Example: agent-runner.
-        network (None | WorkspaceNetworkCreateInput):
-        packs (list[str | WorkspacePackSelectorInput] | None):
-        resources (None | WorkspaceResourcesInput):
-        template (WorkspaceTemplateInput):
-        timeout (None | WorkspaceTimeoutInput):
-        volume (None | WorkspaceVolumeInput):
-        volumes (list[WorkspaceVolumeInput] | None):
-        zone (None | str):  Example: global-1.
+        directories (list[str] | None): Up to 16 absolute paths to mount from the writable layer, as `VOLUME` does in an
+            image. They must differ and must not be nested.
+        labels (CreateWorkspaceRequestLabelsType0 | None): Your own key-value pairs: at most 64. Keys have 1 to 63
+            lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be
+            empty. Both start and end with a letter or digit.
+        name (None | str): Display name. It does not have to be unique. Example: agent-runner.
+        network (None | WorkspaceNetworkCreateInput): Outbound network policy. Defaults to `public_internet` without
+            further rules.
+        packs (list[str | WorkspacePackSelectorInput] | None): Up to four different Packs to mount, in this order.
+        resources (None | WorkspaceResourcesInput): Compute resources. Defaults apply to each one you omit.
+        template (WorkspaceTemplateInput): Selects a template revision by tag or by its identifier. With neither, the
+            `latest` tag is used.
+        timeout (None | WorkspaceTimeoutInput): When the workspace expires. Defaults to stopping it after one hour, or
+            after the limit of the organization if that is shorter.
+        volume (None | WorkspaceVolumeInput): A single volume to bind. It cannot be combined with `volumes`. Kept for
+            existing clients; use `volumes` instead.
+        volumes (list[WorkspaceVolumeInput] | None): Volumes to bind, at most four. They must be in the same zone and
+            not bound to another workspace.
+        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: global-1.
     """
 
     template: WorkspaceTemplateInput

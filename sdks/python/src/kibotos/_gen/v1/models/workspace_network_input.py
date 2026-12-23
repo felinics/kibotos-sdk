@@ -18,21 +18,23 @@ T = TypeVar("T", bound="WorkspaceNetworkInput")
 
 @_attrs_define(kw_only=True)
 class WorkspaceNetworkInput:
-    """
+    """The complete outbound network policy to set. Fields you omit are cleared, not kept.
+
     Attributes:
-        allow (list[str] | None): Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
-            Example: ['203.0.113.0/24'].
-        deny (list[str] | None): Deny Canonical IP addresses or CIDRs refused for outbound traffic. Example:
+        allow (list[str] | None): IP addresses or CIDR ranges that are always allowed, even when `deny` covers them.
+            Private and local ranges stay blocked for traffic that leaves directly. Write them in canonical form: no host
+            bits, and IPv6 compressed and in lowercase. Example: ['203.0.113.0/24'].
+        deny (list[str] | None): IP addresses or CIDR ranges that are refused, whether traffic would leave directly or
+            through an egress. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase. Example:
             ['198.51.100.0/24'].
-        drain_seconds (int | None): DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing
-            route are cut immediately. Omit on create. Example: 60.
-        egresses (list[NetworkEgressRule] | None): Egresses At most one rule sending the listed destinations through an
-            egress.
+        drain_seconds (int | None): Deprecated and without effect: connections that change route are cut immediately.
+            Still checked to be between 0 and 3600. Example: 60.
+        egresses (list[NetworkEgressRule] | None): Destinations to send through an egress. At most one rule.
         expected_revision (int | None): Update the policy only when its current revision equals this value; otherwise
             the request fails with `409 conflict` and nothing changes. Omit it to replace the policy unconditionally. Send
             an `Idempotency-Key` with it so automatic retries are safe. Example: 3.
         mode (NetworkMode | str):
-        resolvers (list[NetworkResolverRule] | None): Resolvers At most one rule replacing the default DNS upstream.
+        resolvers (list[NetworkResolverRule] | None): Resolver to use instead of the default DNS. At most one rule.
     """
 
     mode: NetworkMode | str

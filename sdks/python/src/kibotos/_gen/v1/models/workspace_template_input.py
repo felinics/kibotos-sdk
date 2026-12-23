@@ -11,11 +11,13 @@ T = TypeVar("T", bound="WorkspaceTemplateInput")
 
 @_attrs_define(kw_only=True)
 class WorkspaceTemplateInput:
-    """
+    """Selects a template revision by tag or by its identifier. With neither, the `latest` tag is used.
+
     Attributes:
-        id (str):  Example: python-3.12.
-        revision (None | str):  Example: r42.
-        tag (None | str):
+        id (str): Identifier of a platform template, or of an organization template in the same zone as the workspace.
+            Example: python-3.12.
+        revision (None | str): Exact revision to use. It cannot be combined with `tag`. Example: r42.
+        tag (None | str): Tag to resolve now, once. It cannot be combined with `revision`. Defaults to `latest`.
     """
 
     id: str

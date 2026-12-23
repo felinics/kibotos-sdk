@@ -11,10 +11,11 @@ T = TypeVar("T", bound="TemplateTag")
 
 @_attrs_define(kw_only=True)
 class TemplateTag:
-    """
+    """A tag of a template.
+
     Attributes:
-        revision (str):
-        tag (str):
+        revision (str): Revision the tag points to.
+        tag (str): Name of the tag.
     """
 
     revision: str

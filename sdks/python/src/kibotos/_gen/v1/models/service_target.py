@@ -12,12 +12,14 @@ T = TypeVar("T", bound="ServiceTarget")
 
 @_attrs_define(kw_only=True)
 class ServiceTarget:
-    """Set tcp_family and tcp_port for a loopback TCP port, or unix_path for a Unix socket.
+    """A service in the workspace to connect to. Set tcp_family and tcp_port for a loopback TCP port, or unix_path for a
+    Unix socket.
 
-    Attributes:
-        tcp_family (LoopbackAddressFamily | None | str):
-        tcp_port (int | None):  Example: 5432.
-        unix_path (None | str):
+        Attributes:
+            tcp_family (LoopbackAddressFamily | None | str):
+            tcp_port (int | None): TCP port the service listens on. Example: 5432.
+            unix_path (None | str): Absolute path of the Unix socket the service listens on, at most 107 bytes. It cannot be
+                combined with the TCP fields.
     """
 
     tcp_family: LoopbackAddressFamily | None | str = None

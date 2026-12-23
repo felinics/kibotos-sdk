@@ -11,11 +11,13 @@ T = TypeVar("T", bound="WorkspaceVolume")
 
 @_attrs_define(kw_only=True)
 class WorkspaceVolume:
-    """
+    """A volume bound to a workspace.
+
     Attributes:
-        delete_with_workspace (bool):  Example: False.
-        id (str):  Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5.
-        mount_path (str):  Example: /data.
+        delete_with_workspace (bool): Whether deleting the workspace also deletes the volume and its data. Example:
+            False.
+        id (str): Identifier of the volume. Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5.
+        mount_path (str): Absolute path the volume is mounted at. Example: /data.
     """
 
     delete_with_workspace: bool

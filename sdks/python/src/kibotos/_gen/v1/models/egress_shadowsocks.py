@@ -13,9 +13,10 @@ T = TypeVar("T", bound="EgressShadowsocks")
 
 @_attrs_define(kw_only=True)
 class EgressShadowsocks:
-    """
+    """A Shadowsocks 2022 (SIP022) server. The password is never returned.
+
     Attributes:
-        address (str):
+        address (str): Address of the server as `host:port`.
         method (ShadowsocksMethod | str):
     """
 

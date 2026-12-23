@@ -7,6 +7,11 @@ T = TypeVar("T", bound="TemplateTags")
 
 
 class TemplateTags(dict[str, str]):
+    """Tags of the template, each with the revision it points to. A workspace uses `latest` when it names neither a tag nor
+    a revision.
+
+    """
+
     def to_dict(self) -> dict[str, Any]:
         return dict(self)
 

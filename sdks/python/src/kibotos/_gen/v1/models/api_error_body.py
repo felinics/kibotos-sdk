@@ -15,14 +15,20 @@ T = TypeVar("T", bound="APIErrorBody")
 
 @_attrs_define(kw_only=True)
 class APIErrorBody:
-    """
+    """A failed request. Decide by `code`; for a code you do not know, decide by `status` and `retryable`.
+
     Attributes:
-        code (str):  Example: invalid_state.
-        details (APIErrorBodyDetails):
-        message (str):  Example: Human-readable message.
-        request_id (str):  Example: req_01jd8k3m9qv7x2n4p6r8t0w2y7.
-        retryable (bool):  Example: False.
-        status (int):  Example: 409.
+        code (str): Stable machine-readable error code, such as `invalid_request` or `workspace_not_found`. New codes
+            may be added. Example: invalid_state.
+        details (APIErrorBodyDetails): More information, depending on `code`: for example `field` for an invalid field,
+            `required_scope` for a missing permission, or `current_status` for a state that does not allow the request.
+            Empty when there is none.
+        message (str): Explanation for people. The text may change, so do not parse it. Example: Human-readable message.
+        request_id (str): Identifier of the request, equal to the `Request-Id` response header. Include it when you
+            report a problem. Example: req_01jd8k3m9qv7x2n4p6r8t0w2y7.
+        retryable (bool): Whether the same request may succeed when sent again. Repeat a `POST` with the same
+            `Idempotency-Key`. Example: False.
+        status (int): HTTP status code of the response. Example: 409.
     """
 
     code: str

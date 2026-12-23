@@ -15,11 +15,14 @@ T = TypeVar("T", bound="ResolverPage")
 
 @_attrs_define(kw_only=True)
 class ResolverPage:
-    """
+    """One page of resolvers, ordered by zone and then from oldest to newest.
+
     Attributes:
-        data (list[Resolver]):
-        next_page_token (None | str):
-        unavailable_zones (list[str]):
+        data (list[Resolver]): Resolvers on this page. There can be fewer than `limit` although more pages follow.
+        next_page_token (None | str): Pass it as `page_token`, with the same filters, to get the next page. Null on the
+            last page.
+        unavailable_zones (list[str]): Zones that could not be reached. Their resolvers are missing from the list; an
+            empty array means the list is complete.
     """
 
     data: list[Resolver]

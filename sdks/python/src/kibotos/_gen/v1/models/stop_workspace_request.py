@@ -11,9 +11,11 @@ T = TypeVar("T", bound="StopWorkspaceRequest")
 
 @_attrs_define(kw_only=True)
 class StopWorkspaceRequest:
-    """
+    """Options for a stop.
+
     Attributes:
-        force (bool | None):  Example: False.
+        force (bool | None): Stop at once instead of shutting down in order. Recent writes may be lost. Defaults to
+            false. Example: False.
     """
 
     force: bool | None = None

@@ -15,9 +15,11 @@ T = TypeVar("T", bound="SetWorkspaceVolumesRequest")
 
 @_attrs_define(kw_only=True)
 class SetWorkspaceVolumesRequest:
-    """
+    """The complete list of volumes to bind to a workspace.
+
     Attributes:
-        volumes (list[WorkspaceVolumeInput]):
+        volumes (list[WorkspaceVolumeInput]): Volumes to bind, at most four. Volumes you leave out are unbound and keep
+            their data; an empty array unbinds all.
     """
 
     volumes: list[WorkspaceVolumeInput]

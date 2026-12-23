@@ -11,9 +11,10 @@ T = TypeVar("T", bound="ResizeVolumeRequest")
 
 @_attrs_define(kw_only=True)
 class ResizeVolumeRequest:
-    """
+    """The new size of a volume.
+
     Attributes:
-        size_gib (int):  Example: 100.
+        size_gib (int): New size in GiB. A volume can only grow. Example: 100.
     """
 
     size_gib: int

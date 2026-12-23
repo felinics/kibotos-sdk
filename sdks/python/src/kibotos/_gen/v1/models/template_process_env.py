@@ -7,6 +7,8 @@ T = TypeVar("T", bound="TemplateProcessEnv")
 
 
 class TemplateProcessEnv(dict[str, str]):
+    """Environment variables that processes start with."""
+
     def to_dict(self) -> dict[str, Any]:
         return dict(self)
 
