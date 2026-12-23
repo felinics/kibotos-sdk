@@ -94,7 +94,7 @@ What failed in a way that can pass is repeated, up to three times, with a growin
 
 Set `maxRetries` of the client to change how often. `0` turns retries off.
 
-No change is made twice:
+No change is made twice, except that a second set of [registry credentials](./templates-and-zones.mdx) can be created, which expires by itself:
 
 - Changes through the API carry an `Idempotency-Key`, which is the same for every attempt. Pass your own `idempotencyKey` to repeat a call safely from another run of your program.
 - The output of a process and its input go on where the connection broke, if it comes back within two minutes. Large uploads do if it comes back within 30 seconds.

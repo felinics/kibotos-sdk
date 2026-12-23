@@ -275,7 +275,7 @@ await ws.desktop.press('enter');
 | `wait(durationMs)` | Waits in the workspace. |
 | `perform(actions)` | Performs several steps in one request. |
 
-Positions are pixels from the top left corner. If the workspace has no desktop, the methods throw a `CapabilityUnavailableError`.
+Positions are pixels from the top left corner. If the workspace has no desktop, the methods throw a `KibotosAPIError` with the code `unavailable`.
 
 ### Keys
 
