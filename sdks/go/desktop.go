@@ -235,8 +235,8 @@ func cutText(text string, limit int) (part, rest string) {
 }
 
 func (a WriteClipboard) steps() ([]*ctrlv1.DesktopAction, error) {
-	if len(a.Text) > maxClipboard {
-		return nil, fmt.Errorf("a text of %d bytes is too long for the clipboard, the limit is %d", len(a.Text), maxClipboard)
+	if a.Text == "" || len(a.Text) > maxClipboard {
+		return nil, fmt.Errorf("a text of %d bytes cannot be put on the clipboard, it takes 1 to %d", len(a.Text), maxClipboard)
 	}
 	if !utf8.ValidString(a.Text) {
 		return nil, errors.New("the text is not valid UTF-8")

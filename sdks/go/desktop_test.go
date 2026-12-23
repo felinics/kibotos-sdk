@@ -111,7 +111,7 @@ func TestDesktopPerform(t *testing.T) {
 	for _, action := range []DesktopAction{
 		nil, MouseMove{Point{-1, 0}}, MouseClick{Button: "side"}, MouseClick{Count: -1}, MouseClick{Count: 4}, MouseScroll{}, Pause{-time.Second},
 		MouseScroll{Direction: ScrollUp, Amount: 1025}, Pause{10*time.Second + 1}, KeyPress{}, KeyPress{make([]string, 9)},
-		TypeText{}, TypeText{"\xff"}, TypeText{strings.Repeat("x", 4097)}, WriteClipboard{strings.Repeat("x", 65537)}, WriteClipboard{"\xff"},
+		TypeText{}, TypeText{"\xff"}, TypeText{strings.Repeat("x", 4097)}, WriteClipboard{}, WriteClipboard{strings.Repeat("x", 65537)}, WriteClipboard{"\xff"},
 	} {
 		if _, err := f.ws.Desktop.Perform(t.Context(), action); err == nil {
 			t.Errorf("%#v was accepted", action)
