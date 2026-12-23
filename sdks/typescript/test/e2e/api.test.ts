@@ -561,24 +561,35 @@ describe.concurrent('templates and Packs', () => {
     if (pack.default_revision) expect((await kibotos.packs.getRevision(pack.id, pack.default_revision)).pack_id).toBe(pack.id);
   });
 
-  it('can be registered from an image', async (context) => {
-    if (!settings.image) {
-      const methods = ['create', 'createRevision'].flatMap((name) => [`TemplatesResource.${name}`, `PacksResource.${name}`]);
-      skip(context, 'KIBOTOS_E2E_IMAGE is not set', methods);
-    }
-    const [repository, digest] = settings.image!.split('@') as [string, string];
-    const image = { repository, digest, display_name: run, description: 'Made by a test of the SDK' };
-    const { templates, packs } = kibotos;
-    const template = await templates.create(image);
-    atTheEnd(`template ${template.id}`, () => removeCatalogItem('templates', template.id));
-    const revision = await templates.createRevision(template.id, { repository, digest });
-    expect(revision.template_id).toBe(template.id);
+  /** What to register for an image that is given as `<repository>@<digest>`. */
+  const registration = (image: string) => {
+    const [repository, digest] = image.split('@') as [string, string];
+    return { repository, digest, display_name: run, description: 'Made by a test of the SDK' };
+  };
 
+  it('can be registered from an image', async (context) => {
+    if (!settings.templateImage) {
+      skip(context, 'KIBOTOS_E2E_TEMPLATE_IMAGE is not set', ['TemplatesResource.create', 'TemplatesResource.createRevision']);
+    }
+    const { templates } = kibotos;
+    const image = registration(settings.templateImage!);
+    const { id } = await templates.create(image);
+    atTheEnd(`template ${id}`, () => removeCatalogItem('templates', id));
+    const revision = await templates.createRevision(id, { repository: image.repository, digest: image.digest });
+    expect(revision.template_id).toBe(id);
+  });
+
+  it('can be registered from an image as Packs', async (context) => {
+    if (!settings.packImage) {
+      skip(context, 'KIBOTOS_E2E_PACK_IMAGE is not set', ['PacksResource.create', 'PacksResource.createRevision']);
+    }
+    const { packs } = kibotos;
+    const image = registration(settings.packImage!);
     const { pack_id } = await packs.create(image);
     atTheEnd(`pack ${pack_id}`, () => removeCatalogItem('packs', pack_id));
-    const packRevision = await packs.createRevision(pack_id, { repository, digest });
-    expect(packRevision.pack_id).toBe(pack_id);
-    await packs.deleteRevision(pack_id, packRevision.id);
+    const revision = await packs.createRevision(pack_id, { repository: image.repository, digest: image.digest });
+    expect(revision.pack_id).toBe(pack_id);
+    await packs.deleteRevision(pack_id, revision.id);
   });
 
   it('need credentials to push', async (context) => {
@@ -631,12 +642,12 @@ describe.concurrent('builds', () => {
   });
 
   it('make a Pack from an image', async (testContext) => {
-    if (!settings.packImage) {
+    if (!settings.packSource) {
       const methods = ['build', 'getRevision', 'setTag', 'deleteTag', 'deleteRevision', 'delete'];
-      skip(testContext, 'KIBOTOS_E2E_PACK_IMAGE is not set', methods.map((name) => `PacksResource.${name}`));
+      skip(testContext, 'KIBOTOS_E2E_PACK_SOURCE is not set', methods.map((name) => `PacksResource.${name}`));
     }
     const { packs } = kibotos;
-    const pack = await packs.build({ image: settings.packImage!, display_name: run, description: 'Made by a test of the SDK' });
+    const pack = await packs.build({ image: settings.packSource!, display_name: run, description: 'Made by a test of the SDK' });
     atTheEnd(`pack ${pack.id}`, () => removeCatalogItem('packs', pack.id));
     const { id: revision } = pack.revision;
     await packs.setTag(pack.id, 'beta', { revision, expect_absent: true });

@@ -33,10 +33,15 @@ export const controlUrl = env['KIBOTOS_CONTROL_URL'];
 
 export const settings = {
   template: env['KIBOTOS_E2E_TEMPLATE'] ?? 'python-3.12',
-  /** An image in the registry of the default zone, as `<repository>@sha256:<digest>`. */
-  image: env['KIBOTOS_E2E_IMAGE'] ?? (controlUrl ? `prefix/app@sha256:${'ab'.repeat(32)}` : undefined),
-  /** An image anywhere that can become a Pack. */
-  packImage: env['KIBOTOS_E2E_PACK_IMAGE'] ?? (controlUrl ? 'registry.example.com/pack:1' : undefined),
+  /** An image in the registry of the default zone for a template, as `<repository>@sha256:<digest>`. */
+  templateImage: env['KIBOTOS_E2E_TEMPLATE_IMAGE'] ?? (controlUrl ? `prefix/app@sha256:${'ab'.repeat(32)}` : undefined),
+  /**
+   * The same for a Pack. It needs the label `app.kibotos.pack.schema=v1`, with which an image is
+   * refused as a template.
+   */
+  packImage: env['KIBOTOS_E2E_PACK_IMAGE'] ?? (controlUrl ? `prefix/pack@sha256:${'cd'.repeat(32)}` : undefined),
+  /** The reference of an image for a Pack that a build can pull. */
+  packSource: env['KIBOTOS_E2E_PACK_SOURCE'] ?? (controlUrl ? 'registry.example.com/pack:1' : undefined),
 };
 
 export const kibotos = new Kibotos({ apiKey: env['KIBOTOS_API_KEY'], baseUrl: env['KIBOTOS_API_URL'] });
