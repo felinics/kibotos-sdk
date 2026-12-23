@@ -11,6 +11,8 @@ T = TypeVar("T", bound="EgressLabels")
 
 @_attrs_define
 class EgressLabels:
+    """Your own key-value pairs, for filtering and bookkeeping. At most 64."""
+
     additional_properties: dict[str, str] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:

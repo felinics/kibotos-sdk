@@ -22,19 +22,25 @@ T = TypeVar("T", bound="GuestObservation")
 
 @_attrs_define
 class GuestObservation:
-    """
+    """Health of the system inside a workspace.
+
     Attributes:
         condition (GuestCondition | str):
-        default_account (GuestDefaultAccount | None):
-        error (None | str):
-        latest_memory_kill (GuestMemoryKill | None):
-        memory_condition (GuestMemoryCondition | None | str):
-        memory_kill_count (int):
-        memory_saturated_since (datetime.datetime | None):
-        observed_at (datetime.datetime):
-        process_limits (GuestProcessLimits | None):
-        tmpfs (list[GuestTmpfsUsage]):
-        unresponsive_since (datetime.datetime | None):
+        default_account (GuestDefaultAccount | None): Whether the account that processes run as by default can be used.
+            Null when not known.
+        error (None | str): Explanation of the latest failed health check. Null while the system answers.
+        latest_memory_kill (GuestMemoryKill | None): The latest time processes were ended to free memory. Null when that
+            has not happened.
+        memory_condition (GuestMemoryCondition | None | str): Whether processes are short of memory. Null when not
+            known, for example while the system does not answer.
+        memory_kill_count (int): How many times processes were ended to free memory since the latest start.
+        memory_saturated_since (datetime.datetime | None): When processes became short of memory. Null unless
+            `memory_condition` is `saturated`.
+        observed_at (datetime.datetime): When this report was recorded.
+        process_limits (GuestProcessLimits | None): How often processes reached a limit since the latest start. Null
+            when not known.
+        tmpfs (list[GuestTmpfsUsage]): Usage of the file systems kept in memory, such as `/tmp`. Empty when not known.
+        unresponsive_since (datetime.datetime | None): When the system stopped answering. Null while it answers.
     """
 
     condition: GuestCondition | str

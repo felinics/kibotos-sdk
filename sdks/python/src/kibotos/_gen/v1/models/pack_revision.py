@@ -15,21 +15,27 @@ T = TypeVar("T", bound="PackRevision")
 
 @_attrs_define
 class PackRevision:
-    """
+    """One immutable version of a Pack.
+
     Attributes:
-        architecture (str):
-        architectures (list[str]):
-        delivery_reason (None | str):
+        architecture (str): The only entry of `architectures`. Empty when there are several; read `architectures`
+            instead.
+        architectures (list[str]): CPU architectures the revision runs on.
+        delivery_reason (None | str): Why `delivery_state` is not `ready`: `capability_mismatch` when nothing in the
+            zone meets the requirements of the Pack, `no_supported_path` when the image must be registered again,
+            `observation_stale` when nothing is known now. Null when there is no reason to report.
         delivery_state (RevisionDeliveryState | str):
-        guest_requirements (list[str]):
-        id (str):
-        pack_id (str):
-        provided_capabilities (list[str]):
-        published_at (datetime.datetime):
-        selection_reason (None | str):
+        guest_requirements (list[str]): Capabilities the template must provide for the Pack to work.
+        id (str): Identifier of the revision.
+        pack_id (str): Identifier of the Pack.
+        provided_capabilities (list[str]): Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop
+            environment.
+        published_at (datetime.datetime): When the revision was registered.
+        selection_reason (None | str): Why the revision cannot be selected: `admin_disabled` when an administrator
+            disabled it. Null otherwise.
         selection_state (RevisionSelectionState | str):
-        version (str):
-        zones (list[str]):
+        version (str): Version the publisher gave the revision. Empty when there is none.
+        zones (list[str]): Zones that have the revision.
     """
 
     architecture: str

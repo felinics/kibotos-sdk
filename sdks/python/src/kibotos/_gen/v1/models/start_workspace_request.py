@@ -17,9 +17,10 @@ T = TypeVar("T", bound="StartWorkspaceRequest")
 
 @_attrs_define
 class StartWorkspaceRequest:
-    """
+    """Options for a start.
+
     Attributes:
-        timeout (WorkspaceTimeoutInput | Unset):
+        timeout (WorkspaceTimeoutInput | Unset): Sets when a workspace expires, counted from now.
     """
 
     timeout: WorkspaceTimeoutInput | Unset = UNSET

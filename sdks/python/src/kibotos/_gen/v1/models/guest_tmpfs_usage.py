@@ -11,11 +11,12 @@ T = TypeVar("T", bound="GuestTmpfsUsage")
 
 @_attrs_define
 class GuestTmpfsUsage:
-    """
+    """Usage of a file system kept in memory. Its files count towards the memory of the workspace.
+
     Attributes:
-        path (str):
-        size_bytes (int):
-        used_bytes (int):
+        path (str): Path the file system is mounted at.
+        size_bytes (int): Largest size in bytes the file system can reach.
+        used_bytes (int): Used space in bytes.
     """
 
     path: str

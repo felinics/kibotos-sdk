@@ -11,11 +11,12 @@ T = TypeVar("T", bound="WorkspaceResources")
 
 @_attrs_define
 class WorkspaceResources:
-    """
+    """Compute resources of a workspace.
+
     Attributes:
-        disk_mib (int):  Example: 20480.
-        memory_mib (int):  Example: 4096.
-        vcpus (int):  Example: 2.
+        disk_mib (int): Size in MiB of the writable layer over the template's files. Example: 20480.
+        memory_mib (int): Memory in MiB. Example: 4096.
+        vcpus (int): Number of virtual CPUs. Example: 2.
     """
 
     disk_mib: int

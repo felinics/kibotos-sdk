@@ -17,11 +17,12 @@ T = TypeVar("T", bound="UpdateVolumeRequest")
 
 @_attrs_define
 class UpdateVolumeRequest:
-    """
+    """Fields to change. Fields you omit keep their value.
+
     Attributes:
-        labels (UpdateVolumeRequestLabels | Unset): Labels Values replace existing labels. A null value deletes the
-            label.
-        name (None | str | Unset):
+        labels (UpdateVolumeRequestLabels | Unset): Labels to change. Each value given replaces the stored one, labels
+            not named stay, and a null value deletes the label.
+        name (None | str | Unset): New display name. Null removes the name; omit it to keep the current one.
     """
 
     labels: UpdateVolumeRequestLabels | Unset = UNSET

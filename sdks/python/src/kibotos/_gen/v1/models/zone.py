@@ -13,14 +13,18 @@ T = TypeVar("T", bound="Zone")
 
 @_attrs_define
 class Zone:
-    """
+    """An availability zone. Resources are created in one zone and stay there.
+
     Attributes:
-        country (None | str):  Example: JP.
-        default (bool):  Example: True.
-        description (None | str):  Example: Tokyo, Japan.
-        display_name (str):  Example: Global 1.
-        id (str):  Example: global-1.
-        region (str):  Example: global.
+        country (None | str): Country or territory as an ISO 3166-1 alpha-2 code. Null when not specified. Example: JP.
+        default (bool): Whether this is the zone used when a request to create a resource names none. No zone is the
+            default when the API key may not use the default zone of the organization; name a zone in every such request
+            then. Example: True.
+        description (None | str): Short description, such as the location. Null when there is none. Example: Tokyo,
+            Japan.
+        display_name (str): Name to show to people. Example: Global 1.
+        id (str): Identifier of the zone, as used in every `zone` field and parameter. Example: global-1.
+        region (str): Region the zone belongs to. Example: global.
         status (str | ZoneStatus):
     """
 

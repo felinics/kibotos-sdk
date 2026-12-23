@@ -13,11 +13,15 @@ T = TypeVar("T", bound="WorkspaceResourcesInput")
 
 @_attrs_define
 class WorkspaceResourcesInput:
-    """
+    """Compute resources to set. The zone may set upper limits.
+
     Attributes:
-        disk_mib (int | Unset):  Example: 20480.
-        memory_mib (int | Unset):  Example: 4096.
-        vcpus (int | Unset):  Example: 2.
+        disk_mib (int | Unset): Size in MiB of the writable layer. It can only grow. A new workspace gets the default of
+            the zone; an update keeps the current value when omitted. Example: 20480.
+        memory_mib (int | Unset): Memory in MiB, at least 128. A new workspace gets 1024 by default; an update keeps the
+            current value when omitted. Example: 4096.
+        vcpus (int | Unset): Number of virtual CPUs, at least 1. A new workspace gets 1 by default; an update keeps the
+            current value when omitted. Example: 2.
     """
 
     disk_mib: int | Unset = UNSET

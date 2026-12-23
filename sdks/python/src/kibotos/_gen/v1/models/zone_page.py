@@ -15,10 +15,12 @@ T = TypeVar("T", bound="ZonePage")
 
 @_attrs_define
 class ZonePage:
-    """
+    """One page of zones.
+
     Attributes:
-        data (list[Zone]):
-        next_page_token (None | str):
+        data (list[Zone]): Zones the API key may use.
+        next_page_token (None | str): Pass it as `page_token`, with the same filters, to get the next page. Null on the
+            last page.
     """
 
     data: list[Zone]

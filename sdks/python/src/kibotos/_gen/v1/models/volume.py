@@ -19,18 +19,19 @@ T = TypeVar("T", bound="Volume")
 
 @_attrs_define
 class Volume:
-    """
+    """Persistent storage that outlives the workspaces it is bound to.
+
     Attributes:
-        created_at (datetime.datetime):
-        failure (Failure | None):
-        id (str):  Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5.
-        labels (VolumeLabels):
-        name (None | str):  Example: datasets.
-        size_gib (int):  Example: 50.
+        created_at (datetime.datetime): When the volume was created.
+        failure (Failure | None): Why the volume failed. Null unless `status` is `failed` or `lost`.
+        id (str): Identifier of the volume. Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5.
+        labels (VolumeLabels): Your own key-value pairs, for filtering and bookkeeping. At most 64.
+        name (None | str): Display name. It does not have to be unique. Null when not set. Example: datasets.
+        size_gib (int): Size in GiB. During a resize this is the old size until the new one is available. Example: 50.
         status (str | VolumeStatus):
-        updated_at (datetime.datetime):
-        workspace_id (None | str):
-        zone (str):  Example: global-1.
+        updated_at (datetime.datetime): When the volume last changed.
+        workspace_id (None | str): Workspace the volume is bound to, running or not. Null when it is free.
+        zone (str): Zone the volume is in. Only workspaces in this zone can use it. Example: global-1.
     """
 
     created_at: datetime.datetime

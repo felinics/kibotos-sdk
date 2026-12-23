@@ -20,17 +20,22 @@ T = TypeVar("T", bound="ReplaceEgressRequest")
 
 @_attrs_define
 class ReplaceEgressRequest:
-    """
-    Attributes:
-        protocol (EgressProtocol | str):
-        drain_seconds (int | Unset): DrainSeconds Deprecated. Existing connections are cut when the new settings take
-            effect. WireGuard accepts only zero or omission. Example: 60.
-        icmp_enabled (bool | Unset): ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
-        shadowsocks (EgressShadowsocksInput | Unset):
-        socks5 (EgressSocks5Input | Unset):
-        udp_enabled (bool | Unset): UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver
-            queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled. Example: True.
-        wireguard (EgressWireGuardInput | Unset):
+    """The complete new configuration of an egress, passwords and keys included. While a workspace uses the egress, its
+    protocol cannot change.
+
+        Attributes:
+            protocol (EgressProtocol | str):
+            drain_seconds (int | Unset): Deprecated and without effect: existing connections are cut when the new
+                configuration takes effect. Still checked to be between 0 and 3600, and to be 0 for WireGuard. Example: 60.
+            icmp_enabled (bool | Unset): Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard
+                supports it. Off by default.
+            shadowsocks (EgressShadowsocksInput | Unset): The Shadowsocks 2022 (SIP022) server to use.
+            socks5 (EgressSocks5Input | Unset): The SOCKS5 server to use.
+            udp_enabled (bool | Unset): Whether UDP traffic to the destinations in a network policy, including queries to a
+                `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on.
+                Off by default. Example: True.
+            wireguard (EgressWireGuardInput | Unset): The WireGuard tunnel to use. The keys are never returned, so send them
+                again whenever you replace the configuration.
     """
 
     protocol: EgressProtocol | str

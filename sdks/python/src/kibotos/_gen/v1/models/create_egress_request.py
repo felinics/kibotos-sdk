@@ -21,18 +21,24 @@ T = TypeVar("T", bound="CreateEgressRequest")
 
 @_attrs_define
 class CreateEgressRequest:
-    """
+    """Describes the egress to create.
+
     Attributes:
         protocol (EgressProtocol | str):
-        icmp_enabled (bool | Unset): ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
-        labels (CreateEgressRequestLabels | Unset):
-        name (str | Unset):  Example: corp-socks5.
-        shadowsocks (EgressShadowsocksInput | Unset):
-        socks5 (EgressSocks5Input | Unset):
-        udp_enabled (bool | Unset): UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver
-            queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled. Example: True.
-        wireguard (EgressWireGuardInput | Unset):
-        zone (str | Unset):  Example: global-1.
+        icmp_enabled (bool | Unset): Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard
+            supports it. Off by default.
+        labels (CreateEgressRequestLabels | Unset): Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase
+            letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both
+            start and end with a letter or digit.
+        name (str | Unset): Display name. It does not have to be unique. Example: corp-socks5.
+        shadowsocks (EgressShadowsocksInput | Unset): The Shadowsocks 2022 (SIP022) server to use.
+        socks5 (EgressSocks5Input | Unset): The SOCKS5 server to use.
+        udp_enabled (bool | Unset): Whether UDP traffic to the destinations in a network policy, including queries to a
+            `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on.
+            Off by default. Example: True.
+        wireguard (EgressWireGuardInput | Unset): The WireGuard tunnel to use. The keys are never returned, so send them
+            again whenever you replace the configuration.
+        zone (str | Unset): Zone to create it in. Defaults to the default zone of the organization. Example: global-1.
     """
 
     protocol: EgressProtocol | str

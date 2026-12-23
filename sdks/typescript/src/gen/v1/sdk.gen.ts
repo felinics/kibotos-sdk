@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AttachWorkspaceVolumeData, AttachWorkspaceVolumeErrors, AttachWorkspaceVolumeResponses, CreateEgressData, CreateEgressErrors, CreateEgressResponses, CreateExposureData, CreateExposureErrors, CreateExposureResponses, CreatePackData, CreatePackErrors, CreatePackResponses, CreatePackRevisionData, CreatePackRevisionErrors, CreatePackRevisionResponses, CreateRegistryCredentialData, CreateRegistryCredentialErrors, CreateRegistryCredentialResponses, CreateResolverData, CreateResolverErrors, CreateResolverResponses, CreateTemplateData, CreateTemplateErrors, CreateTemplateResponses, CreateTemplateRevisionData, CreateTemplateRevisionErrors, CreateTemplateRevisionResponses, CreateVolumeData, CreateVolumeErrors, CreateVolumeResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, CreateWorkspaceSessionData, CreateWorkspaceSessionErrors, CreateWorkspaceSessionResponses, DeleteEgressData, DeleteEgressErrors, DeleteEgressResponses, DeletePackData, DeletePackErrors, DeletePackResponses, DeletePackRevisionData, DeletePackRevisionErrors, DeletePackRevisionResponses, DeletePackTagData, DeletePackTagErrors, DeletePackTagResponses, DeleteResolverData, DeleteResolverErrors, DeleteResolverResponses, DeleteTemplateData, DeleteTemplateErrors, DeleteTemplateResponses, DeleteTemplateRevisionData, DeleteTemplateRevisionErrors, DeleteTemplateRevisionResponses, DeleteTemplateTagData, DeleteTemplateTagErrors, DeleteTemplateTagResponses, DeleteVolumeData, DeleteVolumeErrors, DeleteVolumeResponses, DeleteWorkspaceData, DeleteWorkspaceErrors, DeleteWorkspaceResponses, DetachWorkspaceVolumeData, DetachWorkspaceVolumeErrors, DetachWorkspaceVolumeResponses, GetEgressData, GetEgressErrors, GetEgressResponses, GetExposureData, GetExposureErrors, GetExposureResponses, GetPackData, GetPackErrors, GetPackResponses, GetPackRevisionData, GetPackRevisionErrors, GetPackRevisionResponses, GetResolverData, GetResolverErrors, GetResolverResponses, GetTemplateData, GetTemplateErrors, GetTemplateResponses, GetTemplateRevisionData, GetTemplateRevisionErrors, GetTemplateRevisionResponses, GetVolumeData, GetVolumeErrors, GetVolumeResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceMetricsData, GetWorkspaceMetricsErrors, GetWorkspaceMetricsResponses, GetWorkspaceResponses, ListEgressesData, ListEgressesErrors, ListEgressesResponses, ListExposuresData, ListExposuresErrors, ListExposuresResponses, ListPacksData, ListPacksErrors, ListPacksResponses, ListResolversData, ListResolversErrors, ListResolversResponses, ListTemplateRevisionsData, ListTemplateRevisionsErrors, ListTemplateRevisionsResponses, ListTemplatesData, ListTemplatesErrors, ListTemplatesResponses, ListVolumesData, ListVolumesErrors, ListVolumesResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, ListZonesData, ListZonesErrors, ListZonesResponses, ReplaceEgressData, ReplaceEgressErrors, ReplaceEgressResponses, ReplaceResolverData, ReplaceResolverErrors, ReplaceResolverResponses, ResizeVolumeData, ResizeVolumeErrors, ResizeVolumeResponses, RevokeExposureData, RevokeExposureErrors, RevokeExposureResponses, SetPackTagData, SetPackTagErrors, SetPackTagResponses, SetTemplateTagData, SetTemplateTagErrors, SetTemplateTagResponses, SetWorkspaceDirectoriesData, SetWorkspaceDirectoriesErrors, SetWorkspaceDirectoriesResponses, SetWorkspaceNetworkData, SetWorkspaceNetworkErrors, SetWorkspaceNetworkResponses, SetWorkspacePacksData, SetWorkspacePacksErrors, SetWorkspacePacksResponses, SetWorkspaceTimeoutData, SetWorkspaceTimeoutErrors, SetWorkspaceTimeoutResponses, SetWorkspaceVolumesData, SetWorkspaceVolumesErrors, SetWorkspaceVolumesResponses, StartWorkspaceData, StartWorkspaceErrors, StartWorkspaceResponses, StopWorkspaceData, StopWorkspaceErrors, StopWorkspaceResponses, UpdateEgressData, UpdateEgressErrors, UpdateEgressResponses, UpdateResolverData, UpdateResolverErrors, UpdateResolverResponses, UpdateVolumeData, UpdateVolumeErrors, UpdateVolumeResponses, UpdateWorkspaceData, UpdateWorkspaceErrors, UpdateWorkspaceResponses, WaitVolumeData, WaitVolumeErrors, WaitVolumeResponses, WaitWorkspaceData, WaitWorkspaceErrors, WaitWorkspaceResponses } from './types.gen';
+import type { AttachWorkspaceVolumeData, AttachWorkspaceVolumeErrors, AttachWorkspaceVolumeResponses, CancelBuildData, CancelBuildErrors, CancelBuildResponses, CreateBuildData, CreateBuildErrors, CreateBuildResponses, CreateBuildUploadData, CreateBuildUploadErrors, CreateBuildUploadResponses, CreateEgressData, CreateEgressErrors, CreateEgressResponses, CreateExposureData, CreateExposureErrors, CreateExposureResponses, CreatePackData, CreatePackErrors, CreatePackResponses, CreatePackRevisionData, CreatePackRevisionErrors, CreatePackRevisionResponses, CreateRegistryCredentialData, CreateRegistryCredentialErrors, CreateRegistryCredentialResponses, CreateResolverData, CreateResolverErrors, CreateResolverResponses, CreateTemplateData, CreateTemplateErrors, CreateTemplateResponses, CreateTemplateRevisionData, CreateTemplateRevisionErrors, CreateTemplateRevisionResponses, CreateVolumeData, CreateVolumeErrors, CreateVolumeResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, CreateWorkspaceSessionData, CreateWorkspaceSessionErrors, CreateWorkspaceSessionResponses, DeleteEgressData, DeleteEgressErrors, DeleteEgressResponses, DeletePackData, DeletePackErrors, DeletePackResponses, DeletePackRevisionData, DeletePackRevisionErrors, DeletePackRevisionResponses, DeletePackTagData, DeletePackTagErrors, DeletePackTagResponses, DeleteResolverData, DeleteResolverErrors, DeleteResolverResponses, DeleteTemplateData, DeleteTemplateErrors, DeleteTemplateResponses, DeleteTemplateRevisionData, DeleteTemplateRevisionErrors, DeleteTemplateRevisionResponses, DeleteTemplateTagData, DeleteTemplateTagErrors, DeleteTemplateTagResponses, DeleteVolumeData, DeleteVolumeErrors, DeleteVolumeResponses, DeleteWorkspaceData, DeleteWorkspaceErrors, DeleteWorkspaceResponses, DetachWorkspaceVolumeData, DetachWorkspaceVolumeErrors, DetachWorkspaceVolumeResponses, GetBuildData, GetBuildErrors, GetBuildLogsData, GetBuildLogsErrors, GetBuildLogsResponses, GetBuildResponses, GetEgressData, GetEgressErrors, GetEgressResponses, GetExposureData, GetExposureErrors, GetExposureResponses, GetPackData, GetPackErrors, GetPackResponses, GetPackRevisionData, GetPackRevisionErrors, GetPackRevisionResponses, GetResolverData, GetResolverErrors, GetResolverResponses, GetTemplateData, GetTemplateErrors, GetTemplateResponses, GetTemplateRevisionData, GetTemplateRevisionErrors, GetTemplateRevisionResponses, GetVolumeData, GetVolumeErrors, GetVolumeResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceMetricsData, GetWorkspaceMetricsErrors, GetWorkspaceMetricsResponses, GetWorkspaceResponses, ListBuildsData, ListBuildsErrors, ListBuildsResponses, ListEgressesData, ListEgressesErrors, ListEgressesResponses, ListExposuresData, ListExposuresErrors, ListExposuresResponses, ListPacksData, ListPacksErrors, ListPacksResponses, ListResolversData, ListResolversErrors, ListResolversResponses, ListTemplateRevisionsData, ListTemplateRevisionsErrors, ListTemplateRevisionsResponses, ListTemplatesData, ListTemplatesErrors, ListTemplatesResponses, ListVolumesData, ListVolumesErrors, ListVolumesResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, ListZonesData, ListZonesErrors, ListZonesResponses, ReplaceEgressData, ReplaceEgressErrors, ReplaceEgressResponses, ReplaceResolverData, ReplaceResolverErrors, ReplaceResolverResponses, ResizeVolumeData, ResizeVolumeErrors, ResizeVolumeResponses, RevokeExposureData, RevokeExposureErrors, RevokeExposureResponses, SetPackTagData, SetPackTagErrors, SetPackTagResponses, SetTemplateTagData, SetTemplateTagErrors, SetTemplateTagResponses, SetWorkspaceDirectoriesData, SetWorkspaceDirectoriesErrors, SetWorkspaceDirectoriesResponses, SetWorkspaceNetworkData, SetWorkspaceNetworkErrors, SetWorkspaceNetworkResponses, SetWorkspacePacksData, SetWorkspacePacksErrors, SetWorkspacePacksResponses, SetWorkspaceTimeoutData, SetWorkspaceTimeoutErrors, SetWorkspaceTimeoutResponses, SetWorkspaceVolumesData, SetWorkspaceVolumesErrors, SetWorkspaceVolumesResponses, StartBuildData, StartBuildErrors, StartBuildResponses, StartWorkspaceData, StartWorkspaceErrors, StartWorkspaceResponses, StopWorkspaceData, StopWorkspaceErrors, StopWorkspaceResponses, UpdateEgressData, UpdateEgressErrors, UpdateEgressResponses, UpdateResolverData, UpdateResolverErrors, UpdateResolverResponses, UpdateVolumeData, UpdateVolumeErrors, UpdateVolumeResponses, UpdateWorkspaceData, UpdateWorkspaceErrors, UpdateWorkspaceResponses, WaitBuildData, WaitBuildErrors, WaitBuildResponses, WaitVolumeData, WaitVolumeErrors, WaitVolumeResponses, WaitWorkspaceData, WaitWorkspaceErrors, WaitWorkspaceResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,98 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * List builds
+ *
+ * List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+ */
+export const listBuilds = <ThrowOnError extends boolean = false>(options?: Options<ListBuildsData, ThrowOnError>): RequestResult<ListBuildsResponses, ListBuildsErrors, ThrowOnError> => (options?.client ?? client).get<ListBuildsResponses, ListBuildsErrors, ThrowOnError>({
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/v1/builds',
+    ...options
+});
+
+/**
+ * Create a build
+ *
+ * Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+ */
+export const createBuild = <ThrowOnError extends boolean = false>(options: Options<CreateBuildData, ThrowOnError>): RequestResult<CreateBuildResponses, CreateBuildErrors, ThrowOnError> => (options.client ?? client).post<CreateBuildResponses, CreateBuildErrors, ThrowOnError>({
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/v1/builds',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get a build
+ *
+ * Requires templates:read for a template and packs:read for a Pack.
+ */
+export const getBuild = <ThrowOnError extends boolean = false>(options: Options<GetBuildData, ThrowOnError>): RequestResult<GetBuildResponses, GetBuildErrors, ThrowOnError> => (options.client ?? client).get<GetBuildResponses, GetBuildErrors, ThrowOnError>({
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/v1/builds/{id}',
+    ...options
+});
+
+/**
+ * Cancel a build
+ *
+ * The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+ */
+export const cancelBuild = <ThrowOnError extends boolean = false>(options: Options<CancelBuildData, ThrowOnError>): RequestResult<CancelBuildResponses, CancelBuildErrors, ThrowOnError> => (options.client ?? client).post<CancelBuildResponses, CancelBuildErrors, ThrowOnError>({
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/v1/builds/{id}/cancel',
+    ...options
+});
+
+/**
+ * Read the log of a build
+ *
+ * Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+ */
+export const getBuildLogs = <ThrowOnError extends boolean = false>(options: Options<GetBuildLogsData, ThrowOnError>): RequestResult<GetBuildLogsResponses, GetBuildLogsErrors, ThrowOnError> => (options.client ?? client).get<GetBuildLogsResponses, GetBuildLogsErrors, ThrowOnError>({
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/v1/builds/{id}/logs',
+    ...options
+});
+
+/**
+ * Start a build
+ *
+ * Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+ */
+export const startBuild = <ThrowOnError extends boolean = false>(options: Options<StartBuildData, ThrowOnError>): RequestResult<StartBuildResponses, StartBuildErrors, ThrowOnError> => (options.client ?? client).post<StartBuildResponses, StartBuildErrors, ThrowOnError>({
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/v1/builds/{id}/start',
+    ...options
+});
+
+/**
+ * Request an upload for a build
+ *
+ * Returns where to send the archive: a tar file, plain or compressed with gzip, xz or zstd. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. Request another upload to replace the archive or to renew the credential. Requires templates:write for a template and packs:write for a Pack.
+ */
+export const createBuildUpload = <ThrowOnError extends boolean = false>(options: Options<CreateBuildUploadData, ThrowOnError>): RequestResult<CreateBuildUploadResponses, CreateBuildUploadErrors, ThrowOnError> => (options.client ?? client).post<CreateBuildUploadResponses, CreateBuildUploadErrors, ThrowOnError>({
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/v1/builds/{id}/upload',
+    ...options
+});
+
+/**
+ * Wait for a build status
+ *
+ * Block up to 60 seconds waiting for a build to enter one of the target statuses. A build that can no longer reach any of them answers 409 unexpected_status. Requires templates:read for a template and packs:read for a Pack.
+ */
+export const waitBuild = <ThrowOnError extends boolean = false>(options: Options<WaitBuildData, ThrowOnError>): RequestResult<WaitBuildResponses, WaitBuildErrors, ThrowOnError> => (options.client ?? client).get<WaitBuildResponses, WaitBuildErrors, ThrowOnError>({
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/v1/builds/{id}/wait',
+    ...options
+});
 
 /**
  * List egresses

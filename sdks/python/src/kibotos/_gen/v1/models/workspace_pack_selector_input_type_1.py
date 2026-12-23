@@ -12,12 +12,12 @@ T = TypeVar("T", bound="WorkspacePackSelectorInputType1")
 
 @_attrs_define
 class WorkspacePackSelectorInputType1:
-    """Use a string ID to follow latest, or an object with id and an optional tag or revision.
-
+    """
     Attributes:
-        id (str):
-        revision (str | Unset):
-        tag (str | Unset):
+        id (str): Identifier of the Pack.
+        revision (str | Unset): Exact revision to use. It cannot be combined with `tag`.
+        tag (str | Unset): Tag to follow. Each start requested through the API uses the revision the tag points to then.
+            It cannot be combined with `revision`. Defaults to `latest`.
     """
 
     id: str

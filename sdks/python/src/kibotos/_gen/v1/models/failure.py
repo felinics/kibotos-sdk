@@ -11,11 +11,13 @@ T = TypeVar("T", bound="Failure")
 
 @_attrs_define
 class Failure:
-    """
+    """Why an operation on a workspace or volume failed.
+
     Attributes:
-        code (str):
-        message (str):
-        retryable (bool):
+        code (str): Machine-readable reason, such as `template_unavailable`, `storage_full` or `volume_lost`. New
+            reasons may be added.
+        message (str): Explanation for people. The text may change, so do not parse it.
+        retryable (bool): Whether the operation may succeed when tried again.
     """
 
     code: str

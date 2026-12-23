@@ -23,20 +23,25 @@ T = TypeVar("T", bound="CreateWorkspaceRequest")
 
 @_attrs_define
 class CreateWorkspaceRequest:
-    """
+    """Describes the workspace to create. Only `template` is required.
+
     Attributes:
-        template (WorkspaceTemplateInput):
-        directories (list[str] | Unset): Directories adds up to 16 distinct, non-nested absolute paths on the writable
-            layer.
-        labels (CreateWorkspaceRequestLabels | Unset):
-        name (str | Unset):  Example: agent-runner.
-        network (WorkspaceNetworkCreateInput | Unset):
-        packs (list[str | WorkspacePackSelectorInputType1] | Unset):
-        resources (WorkspaceResourcesInput | Unset):
-        timeout (WorkspaceTimeoutInput | Unset):
-        volume (WorkspaceVolumeInput | Unset):
-        volumes (list[WorkspaceVolumeInput] | Unset):
-        zone (str | Unset):  Example: global-1.
+        template (WorkspaceTemplateInput): Selects a template revision by tag or by its identifier. With neither, the
+            `latest` tag is used.
+        directories (list[str] | Unset): Up to 16 absolute paths to mount from the writable layer, as `VOLUME` does in
+            an image. They must differ and must not be nested.
+        labels (CreateWorkspaceRequestLabels | Unset): Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase
+            letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both
+            start and end with a letter or digit.
+        name (str | Unset): Display name. It does not have to be unique. Example: agent-runner.
+        network (WorkspaceNetworkCreateInput | Unset): The outbound network policy of a new workspace.
+        packs (list[str | WorkspacePackSelectorInputType1] | Unset): Up to four different Packs to mount, in this order.
+        resources (WorkspaceResourcesInput | Unset): Compute resources to set. The zone may set upper limits.
+        timeout (WorkspaceTimeoutInput | Unset): Sets when a workspace expires, counted from now.
+        volume (WorkspaceVolumeInput | Unset): Binds an existing volume to a workspace in the same zone.
+        volumes (list[WorkspaceVolumeInput] | Unset): Volumes to bind, at most four. They must be in the same zone and
+            not bound to another workspace.
+        zone (str | Unset): Zone to create it in. Defaults to the default zone of the organization. Example: global-1.
     """
 
     template: WorkspaceTemplateInput

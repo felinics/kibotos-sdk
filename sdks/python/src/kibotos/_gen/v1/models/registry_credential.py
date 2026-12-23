@@ -12,15 +12,17 @@ T = TypeVar("T", bound="RegistryCredential")
 
 @_attrs_define
 class RegistryCredential:
-    """
-    Attributes:
-        expires_at (datetime.datetime):
-        password (str):
-        registry (str):
-        repository (str): Repository is the granted name relative to repository_prefix.
-        repository_prefix (str):
-        username (str):
-        zone (str):
+    """A short-lived credential for pushing images to one repository. Push to
+    `<registry>/<repository_prefix>/<repository>`.
+
+        Attributes:
+            expires_at (datetime.datetime): When the registry stops accepting the credential.
+            password (str): Password to log in with. It is returned only once.
+            registry (str): Host name of the registry, with the port when it is not 443.
+            repository (str): Repository the credential can push to, below `repository_prefix`.
+            repository_prefix (str): Path all repositories of the organization are under.
+            username (str): User name to log in with.
+            zone (str): Zone the registry belongs to.
     """
 
     expires_at: datetime.datetime

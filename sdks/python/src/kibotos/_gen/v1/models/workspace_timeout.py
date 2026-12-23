@@ -14,10 +14,11 @@ T = TypeVar("T", bound="WorkspaceTimeout")
 
 @_attrs_define
 class WorkspaceTimeout:
-    """
+    """When a workspace expires, and what happens then.
+
     Attributes:
         action (str | TimeoutAction):
-        expires_at (datetime.datetime):
+        expires_at (datetime.datetime): When the workspace expires.
     """
 
     action: str | TimeoutAction

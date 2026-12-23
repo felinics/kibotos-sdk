@@ -17,12 +17,17 @@ T = TypeVar("T", bound="WorkspaceMetrics")
 
 @_attrs_define
 class WorkspaceMetrics:
-    """
+    """Resource usage of a workspace over time, in steps of equal length. Either series can lack any step.
+
     Attributes:
-        earliest_time (datetime.datetime | None):
-        guest (list[WorkspaceGuestMetricsPoint]):
-        host (list[WorkspaceHostMetricsPoint]):
-        step_seconds (int):
+        earliest_time (datetime.datetime | None): Earliest time for which measurements are still kept. Null when there
+            are none.
+        guest (list[WorkspaceGuestMetricsPoint]): Usage measured inside the workspace, in ascending order. It has no
+            points while the workspace does not respond.
+        host (list[WorkspaceHostMetricsPoint]): Usage measured from outside the workspace, in ascending order. Nothing
+            in the workspace can change it.
+        step_seconds (int): Length of a step in seconds. It follows from the length of the requested range, from 5
+            seconds for less than an hour to 900 seconds for a week or more.
     """
 
     earliest_time: datetime.datetime | None

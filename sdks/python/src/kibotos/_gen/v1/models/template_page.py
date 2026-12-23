@@ -15,11 +15,14 @@ T = TypeVar("T", bound="TemplatePage")
 
 @_attrs_define
 class TemplatePage:
-    """
+    """One page of templates: platform templates first, then organization templates by zone.
+
     Attributes:
-        data (list[Template]):
-        next_page_token (None | str):
-        unavailable_zones (list[str]):
+        data (list[Template]): Templates on this page.
+        next_page_token (None | str): Pass it as `page_token`, with the same filters, to get the next page. Null on the
+            last page.
+        unavailable_zones (list[str]): Zones that could not be reached. Their templates are missing from the list; an
+            empty array means the list is complete.
     """
 
     data: list[Template]

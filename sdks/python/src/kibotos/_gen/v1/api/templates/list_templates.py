@@ -104,7 +104,8 @@ def sync_detailed(
     templates:read.
 
     Args:
-        owner (CatalogOwner | Unset):
+        owner (CatalogOwner | Unset): Who publishes a template or Pack. `platform`: Kibotos, for
+            every organization. `organization`: your organization, for itself only.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):
@@ -146,7 +147,8 @@ def sync(
     templates:read.
 
     Args:
-        owner (CatalogOwner | Unset):
+        owner (CatalogOwner | Unset): Who publishes a template or Pack. `platform`: Kibotos, for
+            every organization. `organization`: your organization, for itself only.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):
@@ -183,7 +185,8 @@ async def asyncio_detailed(
     templates:read.
 
     Args:
-        owner (CatalogOwner | Unset):
+        owner (CatalogOwner | Unset): Who publishes a template or Pack. `platform`: Kibotos, for
+            every organization. `organization`: your organization, for itself only.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):
@@ -223,7 +226,8 @@ async def asyncio(
     templates:read.
 
     Args:
-        owner (CatalogOwner | Unset):
+        owner (CatalogOwner | Unset): Who publishes a template or Pack. `platform`: Kibotos, for
+            every organization. `organization`: your organization, for itself only.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):

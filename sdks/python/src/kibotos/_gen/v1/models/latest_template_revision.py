@@ -13,9 +13,10 @@ T = TypeVar("T", bound="LatestTemplateRevision")
 
 @_attrs_define
 class LatestTemplateRevision:
-    """
+    """The most recent revision of a template.
+
     Attributes:
-        id (str):
+        id (str): Identifier of the revision.
         status (str | TemplateRevisionStatus):
     """
 

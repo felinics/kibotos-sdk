@@ -12,17 +12,20 @@ T = TypeVar("T", bound="GuestMemoryKill")
 
 @_attrs_define
 class GuestMemoryKill:
-    """
+    """A group of processes that was ended to free memory.
+
     Attributes:
-        anon_bytes (int):
-        command (str):
-        full_stall_permille (int):
-        killed_at (datetime.datetime):
-        pid (int):
-        process_count (int):
-        rss_bytes (int):
-        saturated_for_ms (int):
-        window_ms (int):
+        anon_bytes (int): Memory in bytes that ending the processes freed.
+        command (str): Name of that process, without arguments.
+        full_stall_permille (int): Share of the preceding window, in thousandths, in which every process was waiting for
+            memory.
+        killed_at (datetime.datetime): When the processes were ended.
+        pid (int): Process ID of the process that started the group, or of its largest process when the first had
+            already exited.
+        process_count (int): Number of processes ended.
+        rss_bytes (int): Memory in bytes the processes occupied.
+        saturated_for_ms (int): How long processes had been short of memory, in milliseconds.
+        window_ms (int): Length of that window in milliseconds.
     """
 
     anon_bytes: int

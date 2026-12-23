@@ -114,7 +114,8 @@ def sync_detailed(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (ReplaceEgressRequest):
+        body (ReplaceEgressRequest): The complete new configuration of an egress, passwords and
+            keys included. While a workspace uses the egress, its protocol cannot change.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -154,7 +155,8 @@ def sync(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (ReplaceEgressRequest):
+        body (ReplaceEgressRequest): The complete new configuration of an egress, passwords and
+            keys included. While a workspace uses the egress, its protocol cannot change.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -189,7 +191,8 @@ async def asyncio_detailed(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (ReplaceEgressRequest):
+        body (ReplaceEgressRequest): The complete new configuration of an egress, passwords and
+            keys included. While a workspace uses the egress, its protocol cannot change.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -227,7 +230,8 @@ async def asyncio(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (ReplaceEgressRequest):
+        body (ReplaceEgressRequest): The complete new configuration of an egress, passwords and
+            keys included. While a workspace uses the egress, its protocol cannot change.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

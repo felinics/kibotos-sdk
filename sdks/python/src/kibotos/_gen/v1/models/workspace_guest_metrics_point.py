@@ -12,16 +12,17 @@ T = TypeVar("T", bound="WorkspaceGuestMetricsPoint")
 
 @_attrs_define
 class WorkspaceGuestMetricsPoint:
-    """
+    """Usage in one step, measured inside the workspace. Each value is the highest one of the step.
+
     Attributes:
-        cpu_count (int):
-        cpu_used_percent (float):
-        disk_total_bytes (int):
-        disk_used_bytes (int):
-        memory_cache_bytes (int):
-        memory_total_bytes (int):
-        memory_used_bytes (int):
-        time (datetime.datetime):
+        cpu_count (int): Number of CPUs.
+        cpu_used_percent (float): CPU usage across all CPUs, from 0 to 100.
+        disk_total_bytes (int): Size of the root file system in bytes.
+        disk_used_bytes (int): Used space of the root file system in bytes.
+        memory_cache_bytes (int): Memory in bytes used to cache files.
+        memory_total_bytes (int): Total memory in bytes.
+        memory_used_bytes (int): Memory in bytes that is not available to new processes.
+        time (datetime.datetime): Start of the step.
     """
 
     cpu_count: int

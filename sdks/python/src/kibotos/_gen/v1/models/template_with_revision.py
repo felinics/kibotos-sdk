@@ -20,20 +20,27 @@ T = TypeVar("T", bound="TemplateWithRevision")
 
 @_attrs_define
 class TemplateWithRevision:
-    """
+    """A new template together with its first revision.
+
     Attributes:
-        created_at (datetime.datetime | None):
-        default_revision (None | str):  Example: r42.
-        description (None | str):
-        display_name (str):  Example: Python 3.12.
-        id (str):  Example: python-3.12.
-        latest_revision (LatestTemplateRevision | None):
+        created_at (datetime.datetime | None): When the revision of the `latest` tag, or without that tag the newest
+            revision, was published: the earliest time across `zones`. Null when there is no revision.
+        default_revision (None | str): Same as the `latest` tag, but null when there is no such tag or its revision
+            cannot be selected. Kept for existing clients; read `tags` instead. Example: r42.
+        description (None | str): What the template is for. Null when there is no description.
+        display_name (str): Name to show to people. Example: Python 3.12.
+        id (str): Identifier of the template. Example: python-3.12.
+        latest_revision (LatestTemplateRevision | None): Always null at present. List the revisions of the template
+            instead.
         owner (CatalogOwner | str):
-        revision (TemplateRevision):
-        tags (TemplateWithRevisionTags):
-        updated_at (datetime.datetime | None):
-        zone (None | str):
-        zones (list[str]):
+        revision (TemplateRevision): One immutable version of a template.
+        tags (TemplateWithRevisionTags): Tags of the template, each with the revision it points to. A workspace uses
+            `latest` when it names neither a tag nor a revision.
+        updated_at (datetime.datetime | None): Like `created_at`, but the latest time across `zones`. Null when there is
+            no revision.
+        zone (None | str): Zone of an organization template. Null for a platform template, which `zones` places.
+        zones (list[str]): Zones that have the template. A platform template takes its name, description and tags from
+            the first one.
     """
 
     created_at: datetime.datetime | None

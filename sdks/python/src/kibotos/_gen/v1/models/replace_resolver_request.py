@@ -19,13 +19,14 @@ T = TypeVar("T", bound="ReplaceResolverRequest")
 
 @_attrs_define
 class ReplaceResolverRequest:
-    """
+    """The complete new configuration of a resolver.
+
     Attributes:
         protocol (ResolverProtocol | str):
-        https (ResolverHTTPS | Unset):
-        tcp (ResolverAddress | Unset):
-        tls (ResolverAddress | Unset):
-        udp (ResolverAddress | Unset):
+        https (ResolverHTTPS | Unset): Address of a DNS-over-HTTPS server.
+        tcp (ResolverAddress | Unset): Address of a DNS server.
+        tls (ResolverAddress | Unset): Address of a DNS server.
+        udp (ResolverAddress | Unset): Address of a DNS server.
     """
 
     protocol: ResolverProtocol | str

@@ -13,14 +13,17 @@ T = TypeVar("T", bound="EgressWireGuardInput")
 
 @_attrs_define
 class EgressWireGuardInput:
-    """
+    """The WireGuard tunnel to use. The keys are never returned, so send them again whenever you replace the configuration.
+
     Attributes:
-        addresses (list[str]): Addresses Tunnel client IPs, one per address family, without prefix lengths.
-        endpoint (str):
-        peer_public_key (str):
-        private_key (str):
-        mtu (int | Unset): MTU Accepts 1280 to 1420. Zero or omission selects 1420.
-        preshared_key (None | str | Unset):
+        addresses (list[str]): Addresses of the client inside the tunnel: one IPv4 address, one IPv6 address or both,
+            without a prefix length.
+        endpoint (str): Address of the peer as `host:port`.
+        peer_public_key (str): Public key of the peer, the standard base64 encoding of 32 bytes.
+        private_key (str): Private key of the client, the standard base64 encoding of 32 bytes.
+        mtu (int | Unset): MTU of the tunnel in bytes, from 1280 to 1420. 0 or omission selects 1420.
+        preshared_key (None | str | Unset): Preshared key, the standard base64 encoding of 32 bytes. Omit it when the
+            peer uses none.
     """
 
     addresses: list[str]

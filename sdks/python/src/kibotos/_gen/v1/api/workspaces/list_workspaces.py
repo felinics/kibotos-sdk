@@ -112,8 +112,13 @@ def sync_detailed(
     guest_condition, zone, and label.<key>=<value>.
 
     Args:
-        status (WorkspaceStatus | Unset):
-        guest_condition (GuestCondition | Unset):
+        status (WorkspaceStatus | Unset): Status of a workspace. `creating`, `starting`,
+            `stopping`, `deleting`: the operation is in progress. `available`: it is running and can
+            be used. `stopped`: files and volumes are kept, memory and processes are not. `failed`:
+            creating or starting it failed; it can be started again or deleted. `unknown`: its status
+            cannot be determined at the moment. Treat a value you do not know as not ready.
+        guest_condition (GuestCondition | Unset): Whether the system inside a workspace answers
+            health checks. `responding`: it does. `unresponsive`: it does not.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):
@@ -156,8 +161,13 @@ def sync(
     guest_condition, zone, and label.<key>=<value>.
 
     Args:
-        status (WorkspaceStatus | Unset):
-        guest_condition (GuestCondition | Unset):
+        status (WorkspaceStatus | Unset): Status of a workspace. `creating`, `starting`,
+            `stopping`, `deleting`: the operation is in progress. `available`: it is running and can
+            be used. `stopped`: files and volumes are kept, memory and processes are not. `failed`:
+            creating or starting it failed; it can be started again or deleted. `unknown`: its status
+            cannot be determined at the moment. Treat a value you do not know as not ready.
+        guest_condition (GuestCondition | Unset): Whether the system inside a workspace answers
+            health checks. `responding`: it does. `unresponsive`: it does not.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):
@@ -195,8 +205,13 @@ async def asyncio_detailed(
     guest_condition, zone, and label.<key>=<value>.
 
     Args:
-        status (WorkspaceStatus | Unset):
-        guest_condition (GuestCondition | Unset):
+        status (WorkspaceStatus | Unset): Status of a workspace. `creating`, `starting`,
+            `stopping`, `deleting`: the operation is in progress. `available`: it is running and can
+            be used. `stopped`: files and volumes are kept, memory and processes are not. `failed`:
+            creating or starting it failed; it can be started again or deleted. `unknown`: its status
+            cannot be determined at the moment. Treat a value you do not know as not ready.
+        guest_condition (GuestCondition | Unset): Whether the system inside a workspace answers
+            health checks. `responding`: it does. `unresponsive`: it does not.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):
@@ -237,8 +252,13 @@ async def asyncio(
     guest_condition, zone, and label.<key>=<value>.
 
     Args:
-        status (WorkspaceStatus | Unset):
-        guest_condition (GuestCondition | Unset):
+        status (WorkspaceStatus | Unset): Status of a workspace. `creating`, `starting`,
+            `stopping`, `deleting`: the operation is in progress. `available`: it is running and can
+            be used. `stopped`: files and volumes are kept, memory and processes are not. `failed`:
+            creating or starting it failed; it can be started again or deleted. `unknown`: its status
+            cannot be determined at the moment. Treat a value you do not know as not ready.
+        guest_condition (GuestCondition | Unset): Whether the system inside a workspace answers
+            health checks. `responding`: it does. `unresponsive`: it does not.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):

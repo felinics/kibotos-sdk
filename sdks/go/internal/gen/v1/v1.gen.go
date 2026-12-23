@@ -16,6 +16,117 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for BuildFailureCode.
+const (
+	BuildFailed          BuildFailureCode = "build_failed"
+	BuildTimeout         BuildFailureCode = "build_timeout"
+	CapacityUnavailable  BuildFailureCode = "capacity_unavailable"
+	ImageInvalid         BuildFailureCode = "image_invalid"
+	PlatformError        BuildFailureCode = "platform_error"
+	QuotaExceeded        BuildFailureCode = "quota_exceeded"
+	RegistrationRejected BuildFailureCode = "registration_rejected"
+	SourceInvalid        BuildFailureCode = "source_invalid"
+	SourceTimeout        BuildFailureCode = "source_timeout"
+)
+
+// Valid indicates whether the value is a known member of the BuildFailureCode enum.
+func (e BuildFailureCode) Valid() bool {
+	switch e {
+	case BuildFailed:
+		return true
+	case BuildTimeout:
+		return true
+	case CapacityUnavailable:
+		return true
+	case ImageInvalid:
+		return true
+	case PlatformError:
+		return true
+	case QuotaExceeded:
+		return true
+	case RegistrationRejected:
+		return true
+	case SourceInvalid:
+		return true
+	case SourceTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BuildKind.
+const (
+	BuildKindPack     BuildKind = "pack"
+	BuildKindTemplate BuildKind = "template"
+)
+
+// Valid indicates whether the value is a known member of the BuildKind enum.
+func (e BuildKind) Valid() bool {
+	switch e {
+	case BuildKindPack:
+		return true
+	case BuildKindTemplate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BuildSourceType.
+const (
+	Archive BuildSourceType = "archive"
+	Image   BuildSourceType = "image"
+)
+
+// Valid indicates whether the value is a known member of the BuildSourceType enum.
+func (e BuildSourceType) Valid() bool {
+	switch e {
+	case Archive:
+		return true
+	case Image:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BuildStatus.
+const (
+	BuildStatusAwaitingSource BuildStatus = "awaiting_source"
+	BuildStatusBuilding       BuildStatus = "building"
+	BuildStatusCanceled       BuildStatus = "canceled"
+	BuildStatusFailed         BuildStatus = "failed"
+	BuildStatusPreparing      BuildStatus = "preparing"
+	BuildStatusPublishing     BuildStatus = "publishing"
+	BuildStatusRegistering    BuildStatus = "registering"
+	BuildStatusSucceeded      BuildStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the BuildStatus enum.
+func (e BuildStatus) Valid() bool {
+	switch e {
+	case BuildStatusAwaitingSource:
+		return true
+	case BuildStatusBuilding:
+		return true
+	case BuildStatusCanceled:
+		return true
+	case BuildStatusFailed:
+		return true
+	case BuildStatusPreparing:
+		return true
+	case BuildStatusPublishing:
+		return true
+	case BuildStatusRegistering:
+		return true
+	case BuildStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CatalogOwner.
 const (
 	Organization CatalogOwner = "organization"
@@ -538,968 +649,1897 @@ func (e ZoneStatus) Valid() bool {
 	}
 }
 
-// APIError defines model for APIError.
+// APIError A failed request. Decide by `code`; for a code you do not know, decide by `status` and `retryable`.
 type APIError struct {
-	// Code Example: invalid_state
-	Code    string         `json:"code"`
+	// Code Stable machine-readable error code, such as `invalid_request` or `workspace_not_found`. New codes may be added.
+	//
+	// Example: invalid_state
+	Code string `json:"code"`
+
+	// Details More information, depending on `code`: for example `field` for an invalid field, `required_scope` for a missing permission, or `current_status` for a state that does not allow the request. Empty when there is none.
 	Details map[string]any `json:"details"`
 
-	// Message Example: Human-readable message
+	// Message Explanation for people. The text may change, so do not parse it.
+	//
+	// Example: Human-readable message
 	Message string `json:"message"`
 
-	// RequestID Example: req_01jd8k3m9qv7x2n4p6r8t0w2y7
+	// RequestID Identifier of the request, equal to the `Request-Id` response header. Include it when you report a problem.
+	//
+	// Example: req_01jd8k3m9qv7x2n4p6r8t0w2y7
 	RequestID string `json:"request_id"`
 
-	// Retryable Example: false
+	// Retryable Whether the same request may succeed when sent again. Repeat a `POST` with the same `Idempotency-Key`.
+	//
+	// Example: false
 	Retryable bool `json:"retryable"`
 
-	// Status Example: 409
+	// Status HTTP status code of the response.
+	//
+	// Example: 409
 	Status int `json:"status"`
 }
 
-// CatalogOwner defines model for CatalogOwner.
+// Build A build of a template or Pack.
+type Build struct {
+	// CreatedAt When the build was created.
+	CreatedAt time.Time `json:"created_at"`
+
+	// DisplayName Display name given to the template or Pack. Null when a new revision keeps the current one.
+	//
+	// Example: My app
+	DisplayName *string `json:"display_name"`
+
+	// EndedAt When the build succeeded, failed or was canceled. Null until then.
+	EndedAt *time.Time `json:"ended_at"`
+
+	// Failure Why the build failed. Null unless the status is `failed`.
+	Failure *BuildFailure `json:"failure"`
+
+	// ID ID of the build.
+	//
+	// Example: bld_01jd8k3m9qv7x2n4p6r8t0w2y5
+	ID string `json:"id"`
+
+	// Kind What the build produces.
+	//
+	// Example: template
+	Kind BuildKind `json:"kind"`
+
+	// Result What the build registered. Null unless the status is `succeeded`.
+	Result *BuildResult `json:"result"`
+
+	// RevisionOf Template or Pack that gets a new revision. Null when the build creates a new one.
+	//
+	// Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
+	RevisionOf *string `json:"revision_of"`
+
+	// Source Where the content comes from.
+	Source BuildSource `json:"source"`
+
+	// StartDeadlineAt When the build fails with `source_timeout` unless it has been started. Null for a build from an image.
+	StartDeadlineAt *time.Time `json:"start_deadline_at"`
+
+	// StartedAt When the build was started. Null until then.
+	StartedAt *time.Time `json:"started_at"`
+
+	// Status Status of the build. A build from an archive waits in `awaiting_source` until it is started.
+	//
+	// Example: building
+	Status BuildStatus `json:"status"`
+
+	// Tags Tags that move to the new revision.
+	//
+	// Example: ["latest"]
+	Tags []string `json:"tags"`
+
+	// WorkspaceID Workspace the build runs in. It is deleted when the build ends. Null until it has been created.
+	//
+	// Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
+	WorkspaceID *string `json:"workspace_id"`
+
+	// Zone Zone of the build and of the template or Pack.
+	//
+	// Example: global-1
+	Zone string `json:"zone"`
+}
+
+// BuildBaseImage An image a build started from, as its registry resolved it.
+type BuildBaseImage struct {
+	// Digest Digest the reference resolved to.
+	//
+	// Example: sha256:5f8c1b1e0d3c4a6e8b7f9a2d1c0b3e4f5a6978877665544332211000ffeeddcc
+	Digest string `json:"digest"`
+
+	// Reference Reference of the image.
+	//
+	// Example: docker.io/library/debian:13
+	Reference string `json:"reference"`
+}
+
+// BuildFailure Why a build failed.
+type BuildFailure struct {
+	// Code What failed.
+	//
+	// Example: build_failed
+	Code BuildFailureCode `json:"code"`
+
+	// Message Explanation of the failure. Secrets in it are masked.
+	Message string `json:"message"`
+
+	// Retryable True when the same build may succeed later, and false when something has to be changed first.
+	//
+	// Example: false
+	Retryable bool `json:"retryable"`
+}
+
+// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `source_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone has no room for that workspace at the moment. `platform_error`: Kibotos failed.
+type BuildFailureCode string
+
+// BuildKind What a build produces: a `template` or a `pack`.
+type BuildKind string
+
+// BuildLogs A part of the log of a build.
+type BuildLogs struct {
+	// Complete True when the build has ended and the log has nothing after `next_offset`.
+	//
+	// Example: false
+	Complete bool `json:"complete"`
+
+	// Data Text of the log from `offset` on. Empty when there is nothing new.
+	Data string `json:"data"`
+
+	// NextOffset The offset to request next.
+	//
+	// Example: 4096
+	NextOffset int `json:"next_offset"`
+
+	// Offset Where `data` starts, in bytes of UTF-8 from the beginning of the log. It is larger than the requested offset when that part of the log is no longer kept.
+	//
+	// Example: 0
+	Offset int `json:"offset"`
+}
+
+// BuildPage A page of builds, newest first.
+type BuildPage struct {
+	// Data The builds.
+	Data []Build `json:"data"`
+
+	// NextPageToken The `page_token` of the next page. Null on the last one.
+	NextPageToken *string `json:"next_page_token"`
+}
+
+// BuildRegistryLoginInput An account of a registry that images are pulled from.
+type BuildRegistryLoginInput struct {
+	// Password Password or access token of the account.
+	Password string `json:"password"`
+
+	// Registry Host of the registry. Use `docker.io` for Docker Hub.
+	//
+	// Example: ghcr.io
+	Registry string `json:"registry"`
+
+	// Username Username of the account.
+	//
+	// Example: octocat
+	Username string `json:"username"`
+}
+
+// BuildResult What a build registered.
+type BuildResult struct {
+	// BaseImages Images the build started from.
+	BaseImages []BuildBaseImage `json:"base_images"`
+
+	// ID ID of the template or Pack.
+	//
+	// Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
+	ID string `json:"id"`
+
+	// Revision Revision the build registered.
+	//
+	// Example: tmplrev-01jd8k3m9qv7x2n4p6r8t0w2y6
+	Revision string `json:"revision"`
+}
+
+// BuildSource Where the content of a build comes from.
+type BuildSource struct {
+	// BuildArgs Values of `ARG` instructions.
+	BuildArgs map[string]string `json:"build_args"`
+
+	// Containerfile Path of the Containerfile in the archive. Null when it is looked up at the root.
+	//
+	// Example: deploy/Containerfile
+	Containerfile *string `json:"containerfile"`
+
+	// Image Reference of the image that is converted. Null for an archive.
+	//
+	// Example: docker.io/library/python:3.12-slim
+	Image *string `json:"image"`
+
+	// NoCache Whether every step runs again.
+	//
+	// Example: false
+	NoCache bool `json:"no_cache"`
+
+	// Target Stage to build. Null for the last one.
+	//
+	// Example: runtime
+	Target *string `json:"target"`
+
+	// Type Type of the source.
+	//
+	// Example: archive
+	Type BuildSourceType `json:"type"`
+}
+
+// BuildSourceInput Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile, then start the build. With `image`, an existing image is converted and the build starts by itself.
+type BuildSourceInput struct {
+	// BuildArgs Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` instead. Only for an archive.
+	BuildArgs *map[string]string `json:"build_args,omitempty"`
+
+	// Containerfile Path of the Containerfile in the archive. Defaults to `Containerfile` or `Dockerfile` at its root. Only for an archive.
+	//
+	// Example: deploy/Containerfile
+	Containerfile *string `json:"containerfile,omitempty"`
+
+	// Image Reference of the image to convert. Required for an image.
+	//
+	// Example: docker.io/library/python:3.12-slim
+	Image *string `json:"image,omitempty"`
+
+	// NoCache Whether to run every step again. Only for an archive.
+	NoCache *bool `json:"no_cache,omitempty"`
+
+	// Target Stage of the Containerfile to build. Defaults to the last one. Only for an archive.
+	//
+	// Example: runtime
+	Target *string `json:"target,omitempty"`
+
+	// Type Type of the source.
+	//
+	// Example: archive
+	Type BuildSourceType `json:"type"`
+}
+
+// BuildSourceType Where the content of a build comes from. `archive`: a tar archive you upload. `image`: an existing image in a registry.
+type BuildSourceType string
+
+// BuildStatus Status of a build. `preparing`: its workspace is starting. `awaiting_source`: it waits for the archive and for the request to start. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
+type BuildStatus string
+
+// BuildUpload Where to upload the archive of a build. Send it as the body of a PUT request to `url`, with the header `Authorization: Bearer <credential>`. Any HTTP client can do that, for example `curl -T`.
+type BuildUpload struct {
+	// Credential Bearer credential of the upload. Send it to the origin of `url` only and do not follow redirects.
+	Credential string `json:"credential"`
+
+	// ExpiresAt When the credential stops working. Request another one to continue a resumable upload after that.
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// MaxRequestBodyBytes Largest request body `url` accepts, in bytes. Send a larger archive as a resumable upload in smaller parts. 0 means no limit there.
+	MaxRequestBodyBytes int `json:"max_request_body_bytes"`
+
+	// URL URL to send the archive to. For a resumable upload, create it with a POST to the same URL.
+	URL string `json:"url"`
+}
+
+// CatalogOwner Who publishes a template or Pack. `platform`: Kibotos, for every organization. `organization`: your organization, for itself only.
 type CatalogOwner string
 
-// CreateEgressRequest defines model for CreateEgressRequest.
-type CreateEgressRequest struct {
-	// IcmpEnabled ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
-	IcmpEnabled *bool              `json:"icmp_enabled,omitempty"`
-	Labels      *map[string]string `json:"labels,omitempty"`
+// CreateBuildRequest What to build and where the content comes from.
+type CreateBuildRequest struct {
+	// AddUser Whether to add the account `user` to an image that would run as root, which a template cannot. An image that names another account is left as it is. Only for a template.
+	AddUser *bool `json:"add_user,omitempty"`
 
-	// Name Example: corp-socks5
-	Name *string `json:"name,omitempty"`
+	// BuilderResources Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
+	BuilderResources *WorkspaceResourcesInput `json:"builder_resources,omitempty"`
 
-	// Protocol Example: socks5
-	Protocol    EgressProtocol          `json:"protocol"`
-	Shadowsocks *EgressShadowsocksInput `json:"shadowsocks,omitempty"`
-	Socks5      *EgressSocks5Input      `json:"socks5,omitempty"`
-
-	// UDPEnabled UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+	// Description Description of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
-	// Example: true
-	UDPEnabled *bool                 `json:"udp_enabled,omitempty"`
-	Wireguard  *EgressWireGuardInput `json:"wireguard,omitempty"`
+	// Example: Runs my app
+	Description *string `json:"description,omitempty"`
 
-	// Zone Example: global-1
+	// DisplayName Display name of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+	//
+	// Example: My app
+	DisplayName *string `json:"display_name,omitempty"`
+
+	// Kind What the build produces.
+	//
+	// Example: template
+	Kind BuildKind `json:"kind"`
+
+	// RegistryLogins Up to 16 accounts of private registries that images are pulled from. They are erased when the build ends.
+	RegistryLogins *[]BuildRegistryLoginInput `json:"registry_logins,omitempty"`
+
+	// RevisionOf ID of a template or Pack of the organization that gets a new revision. Omit it to create a new template or Pack.
+	//
+	// Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
+	RevisionOf *string `json:"revision_of,omitempty"`
+
+	// Secrets Secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned, are masked in the log and are erased when the build ends.
+	Secrets *map[string]string `json:"secrets,omitempty"`
+
+	// Shell Absolute path of the shell of the template. Defaults to `/bin/sh`. Only for a template.
+	//
+	// Example: /bin/bash
+	Shell *string `json:"shell,omitempty"`
+
+	// Source Where the content comes from.
+	Source BuildSourceInput `json:"source"`
+
+	// Tags Up to 16 tags that move to the new revision once it is registered. The first revision of a template or Pack always gets the tag `latest`.
+	//
+	// Example: ["latest"]
+	Tags *[]string `json:"tags,omitempty"`
+
+	// User Account processes run as in the template. Defaults to the account the image names. Only for a template.
+	//
+	// Example: user
+	User *string `json:"user,omitempty"`
+
+	// Zone Zone where the template or Pack is created. Defaults to the default zone of the organization, or to the zone of `revision_of`.
+	//
+	// Example: global-1
 	Zone *string `json:"zone,omitempty"`
 }
 
-// CreateExposureRequest defines model for CreateExposureRequest.
+// CreateEgressRequest Describes the egress to create.
+type CreateEgressRequest struct {
+	// IcmpEnabled Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
+	IcmpEnabled *bool `json:"icmp_enabled,omitempty"`
+
+	// Labels Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
+	Labels *map[string]string `json:"labels,omitempty"`
+
+	// Name Display name. It does not have to be unique.
+	//
+	// Example: corp-socks5
+	Name *string `json:"name,omitempty"`
+
+	// Protocol Protocol of the egress. Send the settings under the field of the same name.
+	//
+	// Example: socks5
+	Protocol EgressProtocol `json:"protocol"`
+
+	// Shadowsocks Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
+	Shadowsocks *EgressShadowsocksInput `json:"shadowsocks,omitempty"`
+
+	// Socks5 SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
+	Socks5 *EgressSocks5Input `json:"socks5,omitempty"`
+
+	// UDPEnabled Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on. Off by default.
+	//
+	// Example: true
+	UDPEnabled *bool `json:"udp_enabled,omitempty"`
+
+	// Wireguard WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
+	Wireguard *EgressWireGuardInput `json:"wireguard,omitempty"`
+
+	// Zone Zone to create it in. Defaults to the default zone of the organization.
+	//
+	// Example: global-1
+	Zone *string `json:"zone,omitempty"`
+}
+
+// CreateExposureRequest Describes the port to expose.
 type CreateExposureRequest struct {
-	// Port Example: 8080
+	// Port TCP port in the workspace, from 1 to 65535.
+	//
+	// Example: 8080
 	Port int `json:"port"`
 
-	// TTLSeconds Example: 3600
+	// TTLSeconds Seconds until the exposure expires, at least 1. Defaults to 3600, or to the limit of the organization if that is lower. The limit is at most 86400.
+	//
+	// Example: 3600
 	TTLSeconds *int `json:"ttl_seconds,omitempty"`
 }
 
-// CreatePackRequest defines model for CreatePackRequest.
+// CreatePackRequest Describes a new Pack and its first revision. Push the image first.
 type CreatePackRequest struct {
-	Description string    `json:"description"`
-	Digest      string    `json:"digest"`
-	DisplayName string    `json:"display_name"`
-	Repository  string    `json:"repository"`
-	Tags        *[]string `json:"tags,omitempty"`
-	Zone        *string   `json:"zone,omitempty"`
+	// Description What the Pack contains, at most 1024 characters.
+	Description string `json:"description"`
+
+	// Digest Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+	Digest string `json:"digest"`
+
+	// DisplayName Name to show to people, at most 63 characters.
+	DisplayName string `json:"display_name"`
+
+	// Repository Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
+	Repository string `json:"repository"`
+
+	// Tags Tags to point at the new revision. `latest` is added when the Pack does not have it yet.
+	Tags *[]string `json:"tags,omitempty"`
+
+	// Zone Zone to create it in. Defaults to the default zone of the organization.
+	Zone *string `json:"zone,omitempty"`
 }
 
-// CreatePackRevisionRequest defines model for CreatePackRevisionRequest.
+// CreatePackRevisionRequest Describes a new revision of a Pack. Push the image first.
 type CreatePackRevisionRequest struct {
-	Description *string   `json:"description,omitempty"`
-	Digest      string    `json:"digest"`
-	DisplayName *string   `json:"display_name,omitempty"`
-	Repository  string    `json:"repository"`
-	Tags        *[]string `json:"tags,omitempty"`
+	// Description New description of the Pack, at most 1024 characters. Omit it or leave it empty to keep the current one.
+	Description *string `json:"description,omitempty"`
+
+	// Digest Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+	Digest string `json:"digest"`
+
+	// DisplayName New name of the Pack, at most 63 characters. Omit it or leave it empty to keep the current one.
+	DisplayName *string `json:"display_name,omitempty"`
+
+	// Repository Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
+	Repository string `json:"repository"`
+
+	// Tags Tags to point at the new revision. `latest` is added when the Pack does not have it yet.
+	Tags *[]string `json:"tags,omitempty"`
 }
 
-// CreateRegistryCredentialRequest defines model for CreateRegistryCredentialRequest.
+// CreateRegistryCredentialRequest Selects the repository to push to.
 type CreateRegistryCredentialRequest struct {
+	// LifetimeSeconds Seconds until the credential expires, from 60 to 3600.
 	LifetimeSeconds *int `json:"lifetime_seconds,omitempty"`
 
-	// Repository Repository is a single OCI repository relative to the tenant prefix, without a tag or digest.
+	// Repository Name of one image repository of the organization, without prefix, tag or digest. It may contain slashes.
 	//
 	// Example: images/runner
-	Repository string  `json:"repository"`
-	Zone       *string `json:"zone,omitempty"`
-}
+	Repository string `json:"repository"`
 
-// CreateResolverRequest defines model for CreateResolverRequest.
-type CreateResolverRequest struct {
-	HTTPS  *ResolverHTTPS     `json:"https,omitempty"`
-	Labels *map[string]string `json:"labels,omitempty"`
-
-	// Name Example: corp-dns
-	Name *string `json:"name,omitempty"`
-
-	// Protocol Example: udp
-	Protocol ResolverProtocol `json:"protocol"`
-	TCP      *ResolverAddress `json:"tcp,omitempty"`
-	TLS      *ResolverAddress `json:"tls,omitempty"`
-	UDP      *ResolverAddress `json:"udp,omitempty"`
-
-	// Zone Example: global-1
+	// Zone Zone whose registry to push to. Defaults to the default zone of the organization.
 	Zone *string `json:"zone,omitempty"`
 }
 
-// CreateTemplateRequest defines model for CreateTemplateRequest.
-type CreateTemplateRequest struct {
-	Description string    `json:"description"`
-	Digest      string    `json:"digest"`
-	DisplayName string    `json:"display_name"`
-	Repository  string    `json:"repository"`
-	Shell       *string   `json:"shell,omitempty"`
-	Tags        *[]string `json:"tags,omitempty"`
-	User        *string   `json:"user,omitempty"`
-	Zone        *string   `json:"zone,omitempty"`
-}
+// CreateResolverRequest Describes the resolver to create.
+type CreateResolverRequest struct {
+	// HTTPS DNS-over-HTTPS server. Required when `protocol` is `https`, and rejected otherwise.
+	HTTPS *ResolverHTTPS `json:"https,omitempty"`
 
-// CreateTemplateRevisionRequest defines model for CreateTemplateRevisionRequest.
-type CreateTemplateRevisionRequest struct {
-	Description *string   `json:"description,omitempty"`
-	Digest      string    `json:"digest"`
-	DisplayName *string   `json:"display_name,omitempty"`
-	Repository  string    `json:"repository"`
-	Shell       *string   `json:"shell,omitempty"`
-	Tags        *[]string `json:"tags,omitempty"`
-	User        *string   `json:"user,omitempty"`
-}
-
-// CreateVolumeRequest defines model for CreateVolumeRequest.
-type CreateVolumeRequest struct {
+	// Labels Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
 	Labels *map[string]string `json:"labels,omitempty"`
 
-	// Name Example: datasets
+	// Name Display name. It does not have to be unique.
+	//
+	// Example: corp-dns
 	Name *string `json:"name,omitempty"`
 
-	// SizeGib Example: 50
+	// Protocol Protocol of the resolver. Send the address under the field of the same name.
+	//
+	// Example: udp
+	Protocol ResolverProtocol `json:"protocol"`
+
+	// TCP DNS server for queries over TCP. Required when `protocol` is `tcp`, and rejected otherwise.
+	TCP *ResolverAddress `json:"tcp,omitempty"`
+
+	// TLS DNS-over-TLS server. Required when `protocol` is `tls`, and rejected otherwise.
+	TLS *ResolverAddress `json:"tls,omitempty"`
+
+	// UDP DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected otherwise.
+	UDP *ResolverAddress `json:"udp,omitempty"`
+
+	// Zone Zone to create it in. Defaults to the default zone of the organization.
+	//
+	// Example: global-1
+	Zone *string `json:"zone,omitempty"`
+}
+
+// CreateTemplateRequest Describes a new template and its first revision. Push the image first.
+type CreateTemplateRequest struct {
+	// Description What the template is for, at most 1024 characters.
+	Description string `json:"description"`
+
+	// Digest Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+	Digest string `json:"digest"`
+
+	// DisplayName Name to show to people, at most 63 characters.
+	DisplayName string `json:"display_name"`
+
+	// Repository Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
+	Repository string `json:"repository"`
+
+	// Shell Absolute path of the shell that runs commands. Defaults to `/bin/sh`.
+	Shell *string `json:"shell,omitempty"`
+
+	// Tags Tags to point at the new revision. `latest` is added when the template does not have it yet.
+	Tags *[]string `json:"tags,omitempty"`
+
+	// User Account that processes run as. Defaults to the `User` of the image, which must then name an account other than root.
+	User *string `json:"user,omitempty"`
+
+	// Zone Zone to create it in. Defaults to the default zone of the organization.
+	Zone *string `json:"zone,omitempty"`
+}
+
+// CreateTemplateRevisionRequest Describes a new revision of a template. Push the image first.
+type CreateTemplateRevisionRequest struct {
+	// Description New description of the template, at most 1024 characters. Omit it or leave it empty to keep the current one.
+	Description *string `json:"description,omitempty"`
+
+	// Digest Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+	Digest string `json:"digest"`
+
+	// DisplayName New name of the template, at most 63 characters. Omit it or leave it empty to keep the current one.
+	DisplayName *string `json:"display_name,omitempty"`
+
+	// Repository Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
+	Repository string `json:"repository"`
+
+	// Shell Absolute path of the shell that runs commands. Defaults to `/bin/sh`.
+	Shell *string `json:"shell,omitempty"`
+
+	// Tags Tags to point at the new revision. `latest` is added when the template does not have it yet.
+	Tags *[]string `json:"tags,omitempty"`
+
+	// User Account that processes run as. Defaults to the `User` of the image, which must then name an account other than root.
+	User *string `json:"user,omitempty"`
+}
+
+// CreateVolumeRequest Describes the volume to create.
+type CreateVolumeRequest struct {
+	// Labels Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
+	Labels *map[string]string `json:"labels,omitempty"`
+
+	// Name Display name. It does not have to be unique.
+	//
+	// Example: datasets
+	Name *string `json:"name,omitempty"`
+
+	// SizeGib Size in GiB, at least 1.
+	//
+	// Example: 50
 	SizeGib int `json:"size_gib"`
 
-	// Zone Example: global-1
+	// Zone Zone to create it in. Defaults to the default zone of the organization.
+	//
+	// Example: global-1
 	Zone *string `json:"zone,omitempty"`
 }
 
-// CreateWorkspaceRequest defines model for CreateWorkspaceRequest.
+// CreateWorkspaceRequest Describes the workspace to create. Only `template` is required.
 type CreateWorkspaceRequest struct {
-	// Directories Directories adds up to 16 distinct, non-nested absolute paths on the writable layer.
-	Directories *[]string          `json:"directories,omitempty"`
-	Labels      *map[string]string `json:"labels,omitempty"`
+	// Directories Up to 16 absolute paths to mount from the writable layer, as `VOLUME` does in an image. They must differ and must not be nested.
+	Directories *[]string `json:"directories,omitempty"`
 
-	// Name Example: agent-runner
-	Name      *string                       `json:"name,omitempty"`
-	Network   *WorkspaceNetworkCreateInput  `json:"network,omitempty"`
-	Packs     *[]WorkspacePackSelectorInput `json:"packs,omitempty"`
-	Resources *WorkspaceResourcesInput      `json:"resources,omitempty"`
-	Template  WorkspaceTemplateInput        `json:"template"`
-	Timeout   *WorkspaceTimeoutInput        `json:"timeout,omitempty"`
-	Volume    *WorkspaceVolumeInput         `json:"volume,omitempty"`
-	Volumes   *[]WorkspaceVolumeInput       `json:"volumes,omitempty"`
+	// Labels Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
+	Labels *map[string]string `json:"labels,omitempty"`
 
-	// Zone Example: global-1
+	// Name Display name. It does not have to be unique.
+	//
+	// Example: agent-runner
+	Name *string `json:"name,omitempty"`
+
+	// Network Outbound network policy. Defaults to `public_internet` without further rules.
+	Network *WorkspaceNetworkCreateInput `json:"network,omitempty"`
+
+	// Packs Up to four different Packs to mount, in this order.
+	Packs *[]WorkspacePackSelectorInput `json:"packs,omitempty"`
+
+	// Resources Compute resources. Defaults apply to each one you omit.
+	Resources *WorkspaceResourcesInput `json:"resources,omitempty"`
+
+	// Template Template to start from.
+	Template WorkspaceTemplateInput `json:"template"`
+
+	// Timeout When the workspace expires. Defaults to stopping it after one hour, or after the limit of the organization if that is shorter.
+	Timeout *WorkspaceTimeoutInput `json:"timeout,omitempty"`
+
+	// Volume A single volume to bind. It cannot be combined with `volumes`. Kept for existing clients; use `volumes` instead.
+	Volume *WorkspaceVolumeInput `json:"volume,omitempty"`
+
+	// Volumes Volumes to bind, at most four. They must be in the same zone and not bound to another workspace.
+	Volumes *[]WorkspaceVolumeInput `json:"volumes,omitempty"`
+
+	// Zone Zone to create it in. Defaults to the default zone of the organization.
+	//
+	// Example: global-1
 	Zone *string `json:"zone,omitempty"`
 }
 
 // CreateWorkspaceSessionRequest Send {} for a session on the current execution.
 type CreateWorkspaceSessionRequest struct {
-	// ExpectedGeneration ExpectedGeneration is the generation of the session being renewed. The request fails if the workspace has started a new execution since.
+	// ExpectedGeneration Generation of the session being renewed. The request fails if the workspace has started a new execution since.
 	//
 	// Example: 12
 	ExpectedGeneration *int `json:"expected_generation,omitempty"`
 
-	// ServiceTargets ServiceTargets lists the services inside the workspace the session may connect to.
+	// ServiceTargets Up to 16 services inside the workspace the session may connect to.
 	ServiceTargets *[]ServiceTarget `json:"service_targets,omitempty"`
 }
 
-// DirectoryUnmountedReason defines model for DirectoryUnmountedReason.
+// DirectoryUnmountedReason Why a directory is not mounted. `removed`: neither the template nor the workspace lists it any more. `covered`: a volume or Pack is mounted at or above it. `not_a_directory`: the path leads through a symbolic link or to something other than a directory. `storage_full`: the writable layer has no space left for it. `unknown`: another reason.
 type DirectoryUnmountedReason string
 
-// Egress defines model for Egress.
+// Egress A proxy or tunnel of the organization that workspaces can send traffic through.
 type Egress struct {
+	// CreatedAt When the egress was created.
 	CreatedAt time.Time `json:"created_at"`
 
-	// IcmpEnabled ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+	// IcmpEnabled Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it.
 	IcmpEnabled bool `json:"icmp_enabled"`
 
-	// ID Example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
-	ID     string            `json:"id"`
+	// ID Identifier of the egress.
+	//
+	// Example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
+	ID string `json:"id"`
+
+	// Labels Your own key-value pairs, for filtering and bookkeeping. At most 64.
 	Labels map[string]string `json:"labels"`
 
-	// Name Example: corp-socks5
+	// Name Display name. It does not have to be unique. Null when not set.
+	//
+	// Example: corp-socks5
 	Name *string `json:"name"`
 
-	// Protocol Example: socks5
+	// Protocol Protocol of the egress. It tells which one of `socks5`, `wireguard` and `shadowsocks` is present.
+	//
+	// Example: socks5
 	Protocol EgressProtocol `json:"protocol"`
 
-	// Revision Revision Increases by one each time the configuration is replaced.
+	// Revision Number that goes up by one each time the configuration is replaced.
 	//
 	// Example: 1
-	Revision    int                `json:"revision"`
-	Shadowsocks *EgressShadowsocks `json:"shadowsocks,omitempty"`
-	Socks5      *EgressSocks5      `json:"socks5,omitempty"`
+	Revision int `json:"revision"`
 
-	// UDPEnabled UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+	// Shadowsocks Shadowsocks server. Present only when `protocol` is `shadowsocks`.
+	Shadowsocks *EgressShadowsocks `json:"shadowsocks,omitempty"`
+
+	// Socks5 SOCKS5 server. Present only when `protocol` is `socks5`.
+	Socks5 *EgressSocks5 `json:"socks5,omitempty"`
+
+	// UDPEnabled Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on.
 	//
 	// Example: true
-	UDPEnabled bool             `json:"udp_enabled"`
-	UpdatedAt  time.Time        `json:"updated_at"`
-	Wireguard  *EgressWireGuard `json:"wireguard,omitempty"`
+	UDPEnabled bool `json:"udp_enabled"`
 
-	// Zone Example: global-1
+	// UpdatedAt When the egress last changed.
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// Wireguard WireGuard tunnel. Present only when `protocol` is `wireguard`.
+	Wireguard *EgressWireGuard `json:"wireguard,omitempty"`
+
+	// Zone Zone the egress is in. Only workspaces in this zone can use it.
+	//
+	// Example: global-1
 	Zone string `json:"zone"`
 }
 
-// EgressPage defines model for EgressPage.
+// EgressPage One page of egresses, ordered by zone and then from oldest to newest.
 type EgressPage struct {
-	Data             []Egress `json:"data"`
-	NextPageToken    *string  `json:"next_page_token"`
+	// Data Egresses on this page. There can be fewer than `limit` although more pages follow.
+	Data []Egress `json:"data"`
+
+	// NextPageToken Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+	NextPageToken *string `json:"next_page_token"`
+
+	// UnavailableZones Zones that could not be reached. Their egresses are missing from the list; an empty array means the list is complete.
 	UnavailableZones []string `json:"unavailable_zones"`
 }
 
-// EgressProtocol defines model for EgressProtocol.
+// EgressProtocol Protocol of an egress. `socks5`: a SOCKS5 proxy. `wireguard`: a WireGuard tunnel. `shadowsocks`: a Shadowsocks 2022 proxy.
 type EgressProtocol string
 
-// EgressShadowsocks defines model for EgressShadowsocks.
+// EgressShadowsocks A Shadowsocks 2022 (SIP022) server. The password is never returned.
 type EgressShadowsocks struct {
-	Address string            `json:"address"`
-	Method  ShadowsocksMethod `json:"method"`
+	// Address Address of the server as `host:port`.
+	Address string `json:"address"`
+
+	// Method Encryption method.
+	Method ShadowsocksMethod `json:"method"`
 }
 
-// EgressShadowsocksInput defines model for EgressShadowsocksInput.
+// EgressShadowsocksInput The Shadowsocks 2022 (SIP022) server to use.
 type EgressShadowsocksInput struct {
-	Address string            `json:"address"`
-	Method  ShadowsocksMethod `json:"method"`
+	// Address Address of the server as `host:port`.
+	Address string `json:"address"`
 
-	// Password Password Standard base64 user key, optionally preceded by up to three colon-separated identity keys for AES methods.
+	// Method Encryption method. It must match the server.
+	Method ShadowsocksMethod `json:"method"`
+
+	// Password Key of the user in standard base64: 16 bytes for `2022-blake3-aes-128-gcm`, 32 bytes for the others. The AES methods accept up to three identity keys before it, separated by colons. It is never returned, so send it again whenever you replace the configuration.
 	Password *string `json:"password,omitempty"`
 }
 
-// EgressSocks5 defines model for EgressSocks5.
+// EgressSocks5 A SOCKS5 server. The password is never returned.
 type EgressSocks5 struct {
-	// Address Address SOCKS5 endpoint as host:port.
-	//
-	// Example: proxy.example.com:1080
-	Address string     `json:"address"`
-	TLS     *EgressTLS `json:"tls"`
-
-	// Username Example: kibotos
-	Username *string `json:"username"`
-}
-
-// EgressSocks5Input defines model for EgressSocks5Input.
-type EgressSocks5Input struct {
-	// Address Address SOCKS5 endpoint as host:port.
+	// Address Address of the server as `host:port`.
 	//
 	// Example: proxy.example.com:1080
 	Address string `json:"address"`
 
-	// Password Password Write-only. It is never returned, so a replacement must send it again.
-	Password *string         `json:"password"`
-	TLS      *EgressTLSInput `json:"tls"`
+	// TLS TLS settings. Null when the connection does not use TLS.
+	TLS *EgressTLS `json:"tls"`
 
-	// Username Example: kibotos
+	// Username User name to authenticate with. Null when there is none.
+	//
+	// Example: kibotos
 	Username *string `json:"username"`
 }
 
-// EgressTLS defines model for EgressTLS.
+// EgressSocks5Input The SOCKS5 server to use.
+type EgressSocks5Input struct {
+	// Address Address of the server as `host:port`.
+	//
+	// Example: proxy.example.com:1080
+	Address string `json:"address"`
+
+	// Password Password to authenticate with, at most 255 bytes. It is never returned, so send it again whenever you replace the configuration.
+	Password *string `json:"password"`
+
+	// TLS TLS settings. Omit it, or send null, to connect without TLS.
+	TLS *EgressTLSInput `json:"tls"`
+
+	// Username User name to authenticate with, at most 255 bytes.
+	//
+	// Example: kibotos
+	Username *string `json:"username"`
+}
+
+// EgressTLS TLS settings for the connection to an egress server.
 type EgressTLS struct {
-	// CaCert CaCert PEM trust roots that replace the system roots for this endpoint.
+	// CaCert PEM certificates to trust instead of the system's. Null when the system's are used.
 	CaCert *string `json:"ca_cert"`
 
-	// ServerName ServerName Name sent as SNI and verified against the endpoint certificate.
+	// ServerName Name to send and to verify against the certificate of the server. Null when the host of the address is used.
 	//
 	// Example: proxy.example.com
 	ServerName *string `json:"server_name"`
 }
 
-// EgressTLSInput defines model for EgressTLSInput.
+// EgressTLSInput TLS settings for the connection to an egress server. Send `{}` to use TLS with the defaults.
 type EgressTLSInput struct {
-	// CaCert CaCert PEM trust roots, at most 64 KiB. Replaces the system roots for this endpoint.
+	// CaCert PEM certificates to trust instead of the system's. At most 64 KiB.
 	CaCert *string `json:"ca_cert"`
 
-	// ServerName ServerName Name sent as SNI and verified against the endpoint certificate. Defaults to the endpoint host.
+	// ServerName Name to send and to verify against the certificate of the server. Defaults to the host of the address.
 	//
 	// Example: proxy.example.com
 	ServerName *string `json:"server_name"`
 }
 
-// EgressWireGuard defines model for EgressWireGuard.
+// EgressWireGuard A WireGuard tunnel. The private and preshared keys are never returned.
 type EgressWireGuard struct {
+	// Addresses Addresses of the client inside the tunnel, at most one IPv4 and one IPv6 address.
 	Addresses []string `json:"addresses"`
-	Endpoint  string   `json:"endpoint"`
-	Mtu       int      `json:"mtu"`
 
-	// PeerPublicKey PeerPublicKey The endpoint's public key, in standard base64.
+	// Endpoint Address of the peer as `host:port`.
+	Endpoint string `json:"endpoint"`
+
+	// Mtu MTU of the tunnel in bytes.
+	Mtu int `json:"mtu"`
+
+	// PeerPublicKey Public key of the peer, the standard base64 encoding of 32 bytes.
 	PeerPublicKey string `json:"peer_public_key"`
 
-	// PublicKey PublicKey The client public key derived by the server, in standard base64.
+	// PublicKey Public key that belongs to your private key, the standard base64 encoding of 32 bytes. Register it with the peer.
 	PublicKey string `json:"public_key"`
 }
 
-// EgressWireGuardInput defines model for EgressWireGuardInput.
+// EgressWireGuardInput The WireGuard tunnel to use. The keys are never returned, so send them again whenever you replace the configuration.
 type EgressWireGuardInput struct {
-	// Addresses Addresses Tunnel client IPs, one per address family, without prefix lengths.
+	// Addresses Addresses of the client inside the tunnel: one IPv4 address, one IPv6 address or both, without a prefix length.
 	Addresses []string `json:"addresses"`
-	Endpoint  string   `json:"endpoint"`
 
-	// Mtu MTU Accepts 1280 to 1420. Zero or omission selects 1420.
-	Mtu           *int    `json:"mtu,omitempty"`
-	PeerPublicKey string  `json:"peer_public_key"`
-	PresharedKey  *string `json:"preshared_key"`
-	PrivateKey    *string `json:"private_key,omitempty"`
+	// Endpoint Address of the peer as `host:port`.
+	Endpoint string `json:"endpoint"`
+
+	// Mtu MTU of the tunnel in bytes, from 1280 to 1420. 0 or omission selects 1420.
+	Mtu *int `json:"mtu,omitempty"`
+
+	// PeerPublicKey Public key of the peer, the standard base64 encoding of 32 bytes.
+	PeerPublicKey string `json:"peer_public_key"`
+
+	// PresharedKey Preshared key, the standard base64 encoding of 32 bytes. Omit it when the peer uses none.
+	PresharedKey *string `json:"preshared_key"`
+
+	// PrivateKey Private key of the client, the standard base64 encoding of 32 bytes.
+	PrivateKey *string `json:"private_key,omitempty"`
 }
 
-// ErrorResponse defines model for ErrorResponse.
+// ErrorResponse Body of every error response.
 type ErrorResponse struct {
+	// Error What went wrong.
 	Error APIError `json:"error"`
 }
 
-// Exposure defines model for Exposure.
+// Exposure A public HTTPS address for a TCP port in a workspace. Anyone who has the address can use it.
 type Exposure struct {
+	// CreatedAt When the exposure was created.
 	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt When the exposure expires. It cannot be extended; create a new one instead.
 	ExpiresAt time.Time `json:"expires_at"`
 
-	// ID Example: exp_01jd8k3m9qv7x2n4p6r8t0w2y6
+	// ID Identifier of the exposure.
+	//
+	// Example: exp_01jd8k3m9qv7x2n4p6r8t0w2y6
 	ID string `json:"id"`
 
-	// Port Example: 8080
-	Port      int        `json:"port"`
+	// Port TCP port in the workspace that receives the requests.
+	//
+	// Example: 8080
+	Port int `json:"port"`
+
+	// RevokedAt When the exposure was revoked or expired. Null while it is active.
 	RevokedAt *time.Time `json:"revoked_at"`
 
-	// Status Example: active
+	// Status Whether the exposure is still valid.
+	//
+	// Example: active
 	Status ExposureStatus `json:"status"`
 
-	// URL Example: https://k7x2n4p6r8t0w2y6.kibo.run
+	// URL Public HTTPS address.
+	//
+	// Example: https://k7x2n4p6r8t0w2y6.kibo.run
 	URL string `json:"url"`
 
-	// WorkspaceID Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
+	// WorkspaceID Workspace the exposure belongs to.
+	//
+	// Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
 	WorkspaceID string `json:"workspace_id"`
 }
 
-// ExposurePage defines model for ExposurePage.
+// ExposurePage One page of the exposures of a workspace, from oldest to newest.
 type ExposurePage struct {
-	Data          []Exposure `json:"data"`
-	NextPageToken *string    `json:"next_page_token"`
+	// Data Exposures on this page. Revoked ones are included only with `include_revoked=true`.
+	Data []Exposure `json:"data"`
+
+	// NextPageToken Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+	NextPageToken *string `json:"next_page_token"`
 }
 
-// ExposureStatus defines model for ExposureStatus.
+// ExposureStatus Status of an exposure. `active`: the address is valid; it answers while the workspace is running. `revoked`: it was revoked, it expired, or the workspace was deleted.
 type ExposureStatus string
 
-// Failure defines model for Failure.
+// Failure Why an operation on a workspace or volume failed.
 type Failure struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	Retryable bool   `json:"retryable"`
+	// Code Machine-readable reason, such as `template_unavailable`, `storage_full` or `volume_lost`. New reasons may be added.
+	Code string `json:"code"`
+
+	// Message Explanation for people. The text may change, so do not parse it.
+	Message string `json:"message"`
+
+	// Retryable Whether the operation may succeed when tried again.
+	Retryable bool `json:"retryable"`
 }
 
-// GuestAccountUnavailableReason defines model for GuestAccountUnavailableReason.
+// GuestAccountUnavailableReason Why the default account cannot be used. `not_found`: there is no such account. `lookup_failed`: the account database could not be read. `privileged`: the account has root privileges, which is not allowed. `no_home`: the account has no home directory.
 type GuestAccountUnavailableReason string
 
-// GuestCondition defines model for GuestCondition.
+// GuestCondition Whether the system inside a workspace answers health checks. `responding`: it does. `unresponsive`: it does not.
 type GuestCondition string
 
-// GuestDefaultAccount defines model for GuestDefaultAccount.
+// GuestDefaultAccount The account that processes, file operations and the desktop use when a request names none.
 type GuestDefaultAccount struct {
-	Available         bool                           `json:"available"`
-	Name              string                         `json:"name"`
+	// Available Whether the account can be used. When it cannot, requests that rely on it fail until you repair the account as root and restart the workspace.
+	Available bool `json:"available"`
+
+	// Name Name of the account.
+	Name string `json:"name"`
+
+	// UnavailableReason Why the account cannot be used. Null when it can, or when the reason is not known.
 	UnavailableReason *GuestAccountUnavailableReason `json:"unavailable_reason"`
 }
 
-// GuestMemoryCondition defines model for GuestMemoryCondition.
+// GuestMemoryCondition Whether processes in a workspace are short of memory. `normal`: they are not. `saturated`: they spend most of their time waiting for memory and make little progress.
 type GuestMemoryCondition string
 
-// GuestMemoryKill defines model for GuestMemoryKill.
+// GuestMemoryKill A group of processes that was ended to free memory.
 type GuestMemoryKill struct {
-	AnonBytes         int       `json:"anon_bytes"`
-	Command           string    `json:"command"`
-	FullStallPermille int       `json:"full_stall_permille"`
-	KilledAt          time.Time `json:"killed_at"`
-	Pid               int       `json:"pid"`
-	ProcessCount      int       `json:"process_count"`
-	RssBytes          int       `json:"rss_bytes"`
-	SaturatedForMs    int       `json:"saturated_for_ms"`
-	WindowMs          int       `json:"window_ms"`
+	// AnonBytes Memory in bytes that ending the processes freed.
+	AnonBytes int `json:"anon_bytes"`
+
+	// Command Name of that process, without arguments.
+	Command string `json:"command"`
+
+	// FullStallPermille Share of the preceding window, in thousandths, in which every process was waiting for memory.
+	FullStallPermille int `json:"full_stall_permille"`
+
+	// KilledAt When the processes were ended.
+	KilledAt time.Time `json:"killed_at"`
+
+	// Pid Process ID of the process that started the group, or of its largest process when the first had already exited.
+	Pid int `json:"pid"`
+
+	// ProcessCount Number of processes ended.
+	ProcessCount int `json:"process_count"`
+
+	// RssBytes Memory in bytes the processes occupied.
+	RssBytes int `json:"rss_bytes"`
+
+	// SaturatedForMs How long processes had been short of memory, in milliseconds.
+	SaturatedForMs int `json:"saturated_for_ms"`
+
+	// WindowMs Length of that window in milliseconds.
+	WindowMs int `json:"window_ms"`
 }
 
-// GuestObservation defines model for GuestObservation.
+// GuestObservation Health of the system inside a workspace.
 type GuestObservation struct {
-	Condition            GuestCondition        `json:"condition"`
-	DefaultAccount       *GuestDefaultAccount  `json:"default_account"`
-	Error                *string               `json:"error"`
-	LatestMemoryKill     *GuestMemoryKill      `json:"latest_memory_kill"`
-	MemoryCondition      *GuestMemoryCondition `json:"memory_condition"`
-	MemoryKillCount      int                   `json:"memory_kill_count"`
-	MemorySaturatedSince *time.Time            `json:"memory_saturated_since"`
-	ObservedAt           time.Time             `json:"observed_at"`
-	ProcessLimits        *GuestProcessLimits   `json:"process_limits"`
-	Tmpfs                []GuestTmpfsUsage     `json:"tmpfs"`
-	UnresponsiveSince    *time.Time            `json:"unresponsive_since"`
+	// Condition Whether the system answers health checks.
+	Condition GuestCondition `json:"condition"`
+
+	// DefaultAccount Whether the account that processes run as by default can be used. Null when not known.
+	DefaultAccount *GuestDefaultAccount `json:"default_account"`
+
+	// Error Explanation of the latest failed health check. Null while the system answers.
+	Error *string `json:"error"`
+
+	// LatestMemoryKill The latest time processes were ended to free memory. Null when that has not happened.
+	LatestMemoryKill *GuestMemoryKill `json:"latest_memory_kill"`
+
+	// MemoryCondition Whether processes are short of memory. Null when not known, for example while the system does not answer.
+	MemoryCondition *GuestMemoryCondition `json:"memory_condition"`
+
+	// MemoryKillCount How many times processes were ended to free memory since the latest start.
+	MemoryKillCount int `json:"memory_kill_count"`
+
+	// MemorySaturatedSince When processes became short of memory. Null unless `memory_condition` is `saturated`.
+	MemorySaturatedSince *time.Time `json:"memory_saturated_since"`
+
+	// ObservedAt When this report was recorded.
+	ObservedAt time.Time `json:"observed_at"`
+
+	// ProcessLimits How often processes reached a limit since the latest start. Null when not known.
+	ProcessLimits *GuestProcessLimits `json:"process_limits"`
+
+	// Tmpfs Usage of the file systems kept in memory, such as `/tmp`. Empty when not known.
+	Tmpfs []GuestTmpfsUsage `json:"tmpfs"`
+
+	// UnresponsiveSince When the system stopped answering. Null while it answers.
+	UnresponsiveSince *time.Time `json:"unresponsive_since"`
 }
 
-// GuestProcessLimits defines model for GuestProcessLimits.
+// GuestProcessLimits How often processes reached a limit since the latest start. A group is a process started in the workspace on request, with its children.
 type GuestProcessLimits struct {
-	GuestOomKills        int `json:"guest_oom_kills"`
-	ManagedOomKills      int `json:"managed_oom_kills"`
+	// GuestOomKills All processes that the kernel ended because memory ran out, including system services.
+	GuestOomKills int `json:"guest_oom_kills"`
+
+	// ManagedOomKills Processes of these groups that the kernel ended because memory ran out.
+	ManagedOomKills int `json:"managed_oom_kills"`
+
+	// ManagedTaskLimitHits Times a process or thread could not start because all groups together had too many.
 	ManagedTaskLimitHits int `json:"managed_task_limit_hits"`
+
+	// SessionTaskLimitHits Times a process or thread could not start because its group of processes had too many.
 	SessionTaskLimitHits int `json:"session_task_limit_hits"`
 }
 
-// GuestTmpfsUsage defines model for GuestTmpfsUsage.
+// GuestTmpfsUsage Usage of a file system kept in memory. Its files count towards the memory of the workspace.
 type GuestTmpfsUsage struct {
-	Path      string `json:"path"`
-	SizeBytes int    `json:"size_bytes"`
-	UsedBytes int    `json:"used_bytes"`
+	// Path Path the file system is mounted at.
+	Path string `json:"path"`
+
+	// SizeBytes Largest size in bytes the file system can reach.
+	SizeBytes int `json:"size_bytes"`
+
+	// UsedBytes Used space in bytes.
+	UsedBytes int `json:"used_bytes"`
 }
 
-// LatestTemplateRevision defines model for LatestTemplateRevision.
+// LatestTemplateRevision The most recent revision of a template.
 type LatestTemplateRevision struct {
-	ID     string                 `json:"id"`
+	// ID Identifier of the revision.
+	ID string `json:"id"`
+
+	// Status Status of the revision.
 	Status TemplateRevisionStatus `json:"status"`
 }
 
-// LoopbackAddressFamily defines model for LoopbackAddressFamily.
+// LoopbackAddressFamily Loopback address of a service. `ipv4`: `127.0.0.1`. `ipv6`: `::1`.
 type LoopbackAddressFamily string
 
-// NetworkEgressRule defines model for NetworkEgressRule.
+// NetworkEgressRule Sends traffic to some destinations through an egress. Other traffic leaves directly.
 type NetworkEgressRule struct {
-	// Destinations Destinations Canonical IP addresses or CIDRs.
+	// Destinations 1 to 256 IP addresses or CIDR ranges in canonical form. Private ranges are allowed. Traffic the egress cannot forward fails; it never leaves directly instead.
 	//
 	// Example: ["10.0.0.0/8"]
 	Destinations []string `json:"destinations"`
 
-	// EgressID EgressID Egress in the same zone and organization as the workspace.
+	// EgressID Egress in the same zone and organization as the workspace. A WireGuard egress can serve only one workspace.
 	//
 	// Example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
 	EgressID string `json:"egress_id"`
 }
 
-// NetworkMode defines model for NetworkMode.
+// NetworkMode Basic rule of a network policy. `public_internet`: the public internet can be reached, narrowed by the other rules. `deny_all`: nothing can be reached.
 type NetworkMode string
 
-// NetworkResolverPath defines model for NetworkResolverPath.
+// NetworkResolverPath How DNS queries reach the resolver.
 type NetworkResolverPath struct {
-	// EgressID EgressID Required when type is egress. The egress must be listed in the same policy's egresses.
+	// EgressID Egress that carries the queries. Present only when `type` is `egress`, and required then. It must be the one listed in `egresses` of the same policy, with `udp_enabled` on for a `udp` resolver.
 	//
 	// Example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
 	EgressID *string `json:"egress_id,omitempty"`
 
-	// Type Example: egress
+	// Type Whether queries go directly or through an egress.
+	//
+	// Example: egress
 	Type ResolverPathType `json:"type"`
 }
 
-// NetworkResolverRule defines model for NetworkResolverRule.
+// NetworkResolverRule Sends the DNS queries of a workspace to a resolver. When it does not answer, queries fail; the default DNS is not used.
 type NetworkResolverRule struct {
+	// Path How queries reach the resolver.
 	Path NetworkResolverPath `json:"path"`
 
-	// ResolverID ResolverID Resolver in the same zone and organization as the workspace.
+	// ResolverID Resolver in the same zone and organization as the workspace.
 	//
 	// Example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2
 	ResolverID string `json:"resolver_id"`
 }
 
-// Pack defines model for Pack.
+// Pack Read-only software that can be mounted into any workspace, on top of its template.
 type Pack struct {
-	Architecture         string            `json:"architecture"`
-	Architectures        []string          `json:"architectures"`
-	DefaultRevision      string            `json:"default_revision"`
-	Description          string            `json:"description"`
-	DisplayName          string            `json:"display_name"`
-	GuestRequirements    []string          `json:"guest_requirements"`
-	ID                   string            `json:"id"`
-	Owner                CatalogOwner      `json:"owner"`
-	ProvidedCapabilities []string          `json:"provided_capabilities"`
-	PublishedAt          time.Time         `json:"published_at"`
-	Tags                 map[string]string `json:"tags"`
-	Version              string            `json:"version"`
-	Zones                []string          `json:"zones"`
+	// Architecture The only entry of `architectures`. Empty when there are several; read `architectures` instead.
+	Architecture string `json:"architecture"`
+
+	// Architectures CPU architectures that revision runs on.
+	Architectures []string `json:"architectures"`
+
+	// DefaultRevision Same as the `latest` tag, but an empty string when there is no such tag or its revision cannot be selected. Kept for existing clients; read `tags` instead.
+	DefaultRevision string `json:"default_revision"`
+
+	// Description What the Pack contains.
+	Description string `json:"description"`
+
+	// DisplayName Name to show to people.
+	DisplayName string `json:"display_name"`
+
+	// GuestRequirements Capabilities the template must provide for the Pack to work.
+	GuestRequirements []string `json:"guest_requirements"`
+
+	// ID Identifier of the Pack.
+	ID string `json:"id"`
+
+	// Owner Who publishes the Pack.
+	Owner CatalogOwner `json:"owner"`
+
+	// ProvidedCapabilities Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop environment.
+	ProvidedCapabilities []string `json:"provided_capabilities"`
+
+	// PublishedAt When that revision was registered. `0001-01-01T00:00:00Z` when the Pack has no revision.
+	PublishedAt time.Time `json:"published_at"`
+
+	// Tags Tags of the Pack, each with the revision it points to. A workspace follows `latest` when it names neither a tag nor a revision.
+	Tags map[string]string `json:"tags"`
+
+	// Version Version the publisher gave the revision of the `latest` tag, or without that tag the newest revision. Empty when there is none.
+	Version string `json:"version"`
+
+	// Zones Zones that have the Pack. The other fields come from the first one.
+	Zones []string `json:"zones"`
 }
 
-// PackPage defines model for PackPage.
+// PackPage One page of Packs, ordered by identifier.
 type PackPage struct {
-	Data             []Pack   `json:"data"`
-	NextPageToken    *string  `json:"next_page_token"`
+	// Data Packs on this page.
+	Data []Pack `json:"data"`
+
+	// NextPageToken Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+	NextPageToken *string `json:"next_page_token"`
+
+	// UnavailableZones Zones that could not be reached. Their Packs are missing from the list; an empty array means the list is complete.
 	UnavailableZones []string `json:"unavailable_zones"`
 }
 
-// PackRevision defines model for PackRevision.
+// PackRevision One immutable version of a Pack.
 type PackRevision struct {
-	Architecture         string                 `json:"architecture"`
-	Architectures        []string               `json:"architectures"`
-	DeliveryReason       *string                `json:"delivery_reason"`
-	DeliveryState        RevisionDeliveryState  `json:"delivery_state"`
-	GuestRequirements    []string               `json:"guest_requirements"`
-	ID                   string                 `json:"id"`
-	PackID               string                 `json:"pack_id"`
-	ProvidedCapabilities []string               `json:"provided_capabilities"`
-	PublishedAt          time.Time              `json:"published_at"`
-	SelectionReason      *string                `json:"selection_reason"`
-	SelectionState       RevisionSelectionState `json:"selection_state"`
-	Version              string                 `json:"version"`
-	Zones                []string               `json:"zones"`
+	// Architecture The only entry of `architectures`. Empty when there are several; read `architectures` instead.
+	Architecture string `json:"architecture"`
+
+	// Architectures CPU architectures the revision runs on.
+	Architectures []string `json:"architectures"`
+
+	// DeliveryReason Why `delivery_state` is not `ready`: `capability_mismatch` when nothing in the zone meets the requirements of the Pack, `no_supported_path` when the image must be registered again, `observation_stale` when nothing is known now. Null when there is no reason to report.
+	DeliveryReason *string `json:"delivery_reason"`
+
+	// DeliveryState Whether the zone can run the revision now.
+	DeliveryState RevisionDeliveryState `json:"delivery_state"`
+
+	// GuestRequirements Capabilities the template must provide for the Pack to work.
+	GuestRequirements []string `json:"guest_requirements"`
+
+	// ID Identifier of the revision.
+	ID string `json:"id"`
+
+	// PackID Identifier of the Pack.
+	PackID string `json:"pack_id"`
+
+	// ProvidedCapabilities Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop environment.
+	ProvidedCapabilities []string `json:"provided_capabilities"`
+
+	// PublishedAt When the revision was registered.
+	PublishedAt time.Time `json:"published_at"`
+
+	// SelectionReason Why the revision cannot be selected: `admin_disabled` when an administrator disabled it. Null otherwise.
+	SelectionReason *string `json:"selection_reason"`
+
+	// SelectionState Whether workspaces can use the revision.
+	SelectionState RevisionSelectionState `json:"selection_state"`
+
+	// Version Version the publisher gave the revision. Empty when there is none.
+	Version string `json:"version"`
+
+	// Zones Zones that have the revision.
+	Zones []string `json:"zones"`
 }
 
-// PackTag defines model for PackTag.
+// PackTag A tag of a Pack.
 type PackTag struct {
+	// Revision Revision the tag points to.
 	Revision string `json:"revision"`
-	Tag      string `json:"tag"`
+
+	// Tag Name of the tag.
+	Tag string `json:"tag"`
 }
 
-// PlatformDirectories defines model for PlatformDirectories.
+// PlatformDirectories Directories an image declares for one architecture.
 type PlatformDirectories struct {
-	Architecture string   `json:"architecture"`
-	Directories  []string `json:"directories"`
+	// Architecture CPU architecture, such as `x86_64`.
+	Architecture string `json:"architecture"`
+
+	// Directories Absolute paths of the directories.
+	Directories []string `json:"directories"`
 }
 
-// RegistryCredential defines model for RegistryCredential.
+// RegistryCredential A short-lived credential for pushing images to one repository. Push to `<registry>/<repository_prefix>/<repository>`.
 type RegistryCredential struct {
+	// ExpiresAt When the registry stops accepting the credential.
 	ExpiresAt time.Time `json:"expires_at"`
-	Password  string    `json:"password"`
-	Registry  string    `json:"registry"`
 
-	// Repository Repository is the granted name relative to repository_prefix.
-	Repository       string `json:"repository"`
+	// Password Password to log in with. It is returned only once.
+	Password string `json:"password"`
+
+	// Registry Host name of the registry, with the port when it is not 443.
+	Registry string `json:"registry"`
+
+	// Repository Repository the credential can push to, below `repository_prefix`.
+	Repository string `json:"repository"`
+
+	// RepositoryPrefix Path all repositories of the organization are under.
 	RepositoryPrefix string `json:"repository_prefix"`
-	Username         string `json:"username"`
-	Zone             string `json:"zone"`
+
+	// Username User name to log in with.
+	Username string `json:"username"`
+
+	// Zone Zone the registry belongs to.
+	Zone string `json:"zone"`
 }
 
-// ReplaceEgressRequest defines model for ReplaceEgressRequest.
+// ReplaceEgressRequest The complete new configuration of an egress, passwords and keys included. While a workspace uses the egress, its protocol cannot change.
 type ReplaceEgressRequest struct {
-	// DrainSeconds DrainSeconds Deprecated. Existing connections are cut when the new settings take effect. WireGuard accepts only zero or omission.
+	// DrainSeconds Deprecated and without effect: existing connections are cut when the new configuration takes effect. Still checked to be between 0 and 3600, and to be 0 for WireGuard.
 	//
 	// Example: 60
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	DrainSeconds *int `json:"drain_seconds,omitempty"`
 
-	// IcmpEnabled ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+	// IcmpEnabled Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
 	IcmpEnabled *bool `json:"icmp_enabled,omitempty"`
 
-	// Protocol Example: socks5
-	Protocol    EgressProtocol          `json:"protocol"`
-	Shadowsocks *EgressShadowsocksInput `json:"shadowsocks,omitempty"`
-	Socks5      *EgressSocks5Input      `json:"socks5,omitempty"`
+	// Protocol Protocol of the egress. Send the settings under the field of the same name.
+	//
+	// Example: socks5
+	Protocol EgressProtocol `json:"protocol"`
 
-	// UDPEnabled UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+	// Shadowsocks Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
+	Shadowsocks *EgressShadowsocksInput `json:"shadowsocks,omitempty"`
+
+	// Socks5 SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
+	Socks5 *EgressSocks5Input `json:"socks5,omitempty"`
+
+	// UDPEnabled Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on. Off by default.
 	//
 	// Example: true
-	UDPEnabled *bool                 `json:"udp_enabled,omitempty"`
-	Wireguard  *EgressWireGuardInput `json:"wireguard,omitempty"`
+	UDPEnabled *bool `json:"udp_enabled,omitempty"`
+
+	// Wireguard WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
+	Wireguard *EgressWireGuardInput `json:"wireguard,omitempty"`
 }
 
-// ReplaceResolverRequest defines model for ReplaceResolverRequest.
+// ReplaceResolverRequest The complete new configuration of a resolver.
 type ReplaceResolverRequest struct {
+	// HTTPS DNS-over-HTTPS server. Required when `protocol` is `https`, and rejected otherwise.
 	HTTPS *ResolverHTTPS `json:"https,omitempty"`
 
-	// Protocol Example: udp
+	// Protocol Protocol of the resolver. Send the address under the field of the same name.
+	//
+	// Example: udp
 	Protocol ResolverProtocol `json:"protocol"`
-	TCP      *ResolverAddress `json:"tcp,omitempty"`
-	TLS      *ResolverAddress `json:"tls,omitempty"`
-	UDP      *ResolverAddress `json:"udp,omitempty"`
+
+	// TCP DNS server for queries over TCP. Required when `protocol` is `tcp`, and rejected otherwise.
+	TCP *ResolverAddress `json:"tcp,omitempty"`
+
+	// TLS DNS-over-TLS server. Required when `protocol` is `tls`, and rejected otherwise.
+	TLS *ResolverAddress `json:"tls,omitempty"`
+
+	// UDP DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected otherwise.
+	UDP *ResolverAddress `json:"udp,omitempty"`
 }
 
-// ResizeVolumeRequest defines model for ResizeVolumeRequest.
+// ResizeVolumeRequest The new size of a volume.
 type ResizeVolumeRequest struct {
-	// SizeGib Example: 100
+	// SizeGib New size in GiB. A volume can only grow.
+	//
+	// Example: 100
 	SizeGib int `json:"size_gib"`
 }
 
-// Resolver defines model for Resolver.
+// Resolver A DNS server of the organization that workspaces can use.
 type Resolver struct {
-	CreatedAt time.Time      `json:"created_at"`
-	HTTPS     *ResolverHTTPS `json:"https,omitempty"`
+	// CreatedAt When the resolver was created.
+	CreatedAt time.Time `json:"created_at"`
 
-	// ID Example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2
-	ID     string            `json:"id"`
+	// HTTPS DNS-over-HTTPS server. Present only when `protocol` is `https`.
+	HTTPS *ResolverHTTPS `json:"https,omitempty"`
+
+	// ID Identifier of the resolver.
+	//
+	// Example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2
+	ID string `json:"id"`
+
+	// Labels Your own key-value pairs, for filtering and bookkeeping. At most 64.
 	Labels map[string]string `json:"labels"`
 
-	// Name Example: corp-dns
+	// Name Display name. It does not have to be unique. Null when not set.
+	//
+	// Example: corp-dns
 	Name *string `json:"name"`
 
-	// Protocol Example: udp
+	// Protocol Protocol of the resolver. It tells which one of `udp`, `tcp`, `tls` and `https` is present.
+	//
+	// Example: udp
 	Protocol ResolverProtocol `json:"protocol"`
 
-	// Revision Revision Increases by one each time the configuration is replaced.
+	// Revision Number that goes up by one each time the configuration is replaced.
 	//
 	// Example: 1
-	Revision  int              `json:"revision"`
-	TCP       *ResolverAddress `json:"tcp,omitempty"`
-	TLS       *ResolverAddress `json:"tls,omitempty"`
-	UDP       *ResolverAddress `json:"udp,omitempty"`
-	UpdatedAt time.Time        `json:"updated_at"`
+	Revision int `json:"revision"`
 
-	// Zone Example: global-1
+	// TCP DNS server for queries over TCP. Present only when `protocol` is `tcp`.
+	TCP *ResolverAddress `json:"tcp,omitempty"`
+
+	// TLS DNS-over-TLS server. Present only when `protocol` is `tls`.
+	TLS *ResolverAddress `json:"tls,omitempty"`
+
+	// UDP DNS server for queries over UDP. Present only when `protocol` is `udp`.
+	UDP *ResolverAddress `json:"udp,omitempty"`
+
+	// UpdatedAt When the resolver last changed.
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// Zone Zone the resolver is in. Only workspaces in this zone can use it.
+	//
+	// Example: global-1
 	Zone string `json:"zone"`
 }
 
-// ResolverAddress defines model for ResolverAddress.
+// ResolverAddress Address of a DNS server.
 type ResolverAddress struct {
-	// Address Address udp and tcp take IP or IP:port (default port 53); tls also accepts a hostname (default port 853).
+	// Address For `udp` and `tcp`, an IP address with an optional port, 53 by default. For `tls`, a host name or IP address with an optional port, 853 by default.
 	//
 	// Example: 10.0.0.53:53
 	Address string `json:"address"`
 }
 
-// ResolverHTTPS defines model for ResolverHTTPS.
+// ResolverHTTPS Address of a DNS-over-HTTPS server.
 type ResolverHTTPS struct {
-	// URL URL Endpoint as https://host[:port]/path.
+	// URL URL of the server as `https://host[:port]/path`, without credentials, query or fragment.
 	//
 	// Example: https://dns.example.com/dns-query
 	URL string `json:"url"`
 }
 
-// ResolverPage defines model for ResolverPage.
+// ResolverPage One page of resolvers, ordered by zone and then from oldest to newest.
 type ResolverPage struct {
-	Data             []Resolver `json:"data"`
-	NextPageToken    *string    `json:"next_page_token"`
-	UnavailableZones []string   `json:"unavailable_zones"`
-}
+	// Data Resolvers on this page. There can be fewer than `limit` although more pages follow.
+	Data []Resolver `json:"data"`
 
-// ResolverPathType defines model for ResolverPathType.
-type ResolverPathType string
+	// NextPageToken Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+	NextPageToken *string `json:"next_page_token"`
 
-// ResolverProtocol defines model for ResolverProtocol.
-type ResolverProtocol string
-
-// RevisionDeliveryState defines model for RevisionDeliveryState.
-type RevisionDeliveryState string
-
-// RevisionSelectionState defines model for RevisionSelectionState.
-type RevisionSelectionState string
-
-// ServiceTarget Set tcp_family and tcp_port for a loopback TCP port, or unix_path for a Unix socket.
-type ServiceTarget struct {
-	// TCPFamily Example: ipv4
-	TCPFamily *LoopbackAddressFamily `json:"tcp_family,omitempty"`
-
-	// TCPPort Example: 5432
-	TCPPort  *int    `json:"tcp_port,omitempty"`
-	UnixPath *string `json:"unix_path,omitempty"`
-}
-
-// SetPackTagRequest defines model for SetPackTagRequest.
-type SetPackTagRequest struct {
-	ExpectAbsent     *bool   `json:"expect_absent,omitempty"`
-	ExpectedRevision *string `json:"expected_revision,omitempty"`
-	Revision         string  `json:"revision"`
-}
-
-// SetTemplateTagRequest defines model for SetTemplateTagRequest.
-type SetTemplateTagRequest struct {
-	ExpectAbsent     *bool   `json:"expect_absent,omitempty"`
-	ExpectedRevision *string `json:"expected_revision,omitempty"`
-	Revision         string  `json:"revision"`
-}
-
-// SetWorkspaceDirectoriesRequest defines model for SetWorkspaceDirectoriesRequest.
-type SetWorkspaceDirectoriesRequest struct {
-	Directories                 []string `json:"directories"`
-	ExpectedDirectoriesRevision int      `json:"expected_directories_revision"`
-}
-
-// SetWorkspacePacksRequest defines model for SetWorkspacePacksRequest.
-type SetWorkspacePacksRequest struct {
-	Packs []WorkspacePackSelectorInput `json:"packs"`
-}
-
-// SetWorkspaceVolumesRequest defines model for SetWorkspaceVolumesRequest.
-type SetWorkspaceVolumesRequest struct {
-	Volumes []WorkspaceVolumeInput `json:"volumes"`
-}
-
-// ShadowsocksMethod defines model for ShadowsocksMethod.
-type ShadowsocksMethod string
-
-// StartWorkspaceRequest defines model for StartWorkspaceRequest.
-type StartWorkspaceRequest struct {
-	Timeout *WorkspaceTimeoutInput `json:"timeout,omitempty"`
-}
-
-// StopWorkspaceRequest defines model for StopWorkspaceRequest.
-type StopWorkspaceRequest struct {
-	// Force Example: false
-	Force *bool `json:"force,omitempty"`
-}
-
-// StorageObservation defines model for StorageObservation.
-type StorageObservation struct {
-	ObservedAt time.Time                `json:"observed_at"`
-	Target     StorageObservationTarget `json:"target"`
-	VolumeID   *string                  `json:"volume_id"`
-}
-
-// StorageObservationTarget defines model for StorageObservationTarget.
-type StorageObservationTarget string
-
-// Template defines model for Template.
-type Template struct {
-	CreatedAt *time.Time `json:"created_at"`
-
-	// DefaultRevision Example: r42
-	DefaultRevision *string `json:"default_revision"`
-	Description     *string `json:"description"`
-
-	// DisplayName Example: Python 3.12
-	DisplayName string `json:"display_name"`
-
-	// ID Example: python-3.12
-	ID             string                  `json:"id"`
-	LatestRevision *LatestTemplateRevision `json:"latest_revision"`
-
-	// Owner Example: platform
-	Owner     CatalogOwner      `json:"owner"`
-	Tags      map[string]string `json:"tags"`
-	UpdatedAt *time.Time        `json:"updated_at"`
-	Zone      *string           `json:"zone"`
-	Zones     []string          `json:"zones"`
-}
-
-// TemplatePage defines model for TemplatePage.
-type TemplatePage struct {
-	Data             []Template `json:"data"`
-	NextPageToken    *string    `json:"next_page_token"`
-	UnavailableZones []string   `json:"unavailable_zones"`
-}
-
-// TemplateProcess defines model for TemplateProcess.
-type TemplateProcess struct {
-	Env        map[string]string `json:"env"`
-	Shell      string            `json:"shell"`
-	User       *string           `json:"user"`
-	WorkingDir *string           `json:"working_dir"`
-}
-
-// TemplateRevision defines model for TemplateRevision.
-type TemplateRevision struct {
-	CreatedAt      time.Time             `json:"created_at"`
-	DeliveryReason *string               `json:"delivery_reason"`
-	DeliveryState  RevisionDeliveryState `json:"delivery_state"`
-	Failure        *Failure              `json:"failure"`
-
-	// ID Example: r42
-	ID string `json:"id"`
-
-	// PlatformDirectories PlatformDirectories lists image-declared VOLUME paths by architecture.
-	PlatformDirectories []PlatformDirectories  `json:"platform_directories"`
-	Process             TemplateProcess        `json:"process"`
-	PublishedAt         *time.Time             `json:"published_at"`
-	ReadyAt             *time.Time             `json:"ready_at"`
-	SelectionReason     *string                `json:"selection_reason"`
-	SelectionState      RevisionSelectionState `json:"selection_state"`
-	SizeMib             *int                   `json:"size_mib"`
-	Source              *map[string]any        `json:"source"`
-
-	// Status Example: ready
-	Status TemplateRevisionStatus `json:"status"`
-
-	// TemplateID Example: python-3.12
-	TemplateID string   `json:"template_id"`
-	Zones      []string `json:"zones"`
-}
-
-// TemplateRevisionPage defines model for TemplateRevisionPage.
-type TemplateRevisionPage struct {
-	Data          []TemplateRevision `json:"data"`
-	NextPageToken *string            `json:"next_page_token"`
-}
-
-// TemplateRevisionStatus defines model for TemplateRevisionStatus.
-type TemplateRevisionStatus string
-
-// TemplateTag defines model for TemplateTag.
-type TemplateTag struct {
-	Revision string `json:"revision"`
-	Tag      string `json:"tag"`
-}
-
-// TemplateWithRevision defines model for TemplateWithRevision.
-type TemplateWithRevision struct {
-	CreatedAt *time.Time `json:"created_at"`
-
-	// DefaultRevision Example: r42
-	DefaultRevision *string `json:"default_revision"`
-	Description     *string `json:"description"`
-
-	// DisplayName Example: Python 3.12
-	DisplayName string `json:"display_name"`
-
-	// ID Example: python-3.12
-	ID             string                  `json:"id"`
-	LatestRevision *LatestTemplateRevision `json:"latest_revision"`
-
-	// Owner Example: platform
-	Owner     CatalogOwner      `json:"owner"`
-	Revision  TemplateRevision  `json:"revision"`
-	Tags      map[string]string `json:"tags"`
-	UpdatedAt *time.Time        `json:"updated_at"`
-	Zone      *string           `json:"zone"`
-	Zones     []string          `json:"zones"`
-}
-
-// TimeoutAction defines model for TimeoutAction.
-type TimeoutAction string
-
-// UpdateEgressRequest defines model for UpdateEgressRequest.
-type UpdateEgressRequest struct {
-	// Labels Labels Values replace existing labels. A null value deletes the label.
-	Labels *map[string]*string `json:"labels,omitempty"`
-	Name   *string             `json:"name"`
-}
-
-// UpdateResolverRequest defines model for UpdateResolverRequest.
-type UpdateResolverRequest struct {
-	// Labels Labels Values replace existing labels. A null value deletes the label.
-	Labels *map[string]*string `json:"labels,omitempty"`
-	Name   *string             `json:"name"`
-}
-
-// UpdateVolumeRequest defines model for UpdateVolumeRequest.
-type UpdateVolumeRequest struct {
-	// Labels Labels Values replace existing labels. A null value deletes the label.
-	Labels *map[string]*string `json:"labels,omitempty"`
-	Name   *string             `json:"name"`
-}
-
-// UpdateWorkspaceRequest defines model for UpdateWorkspaceRequest.
-type UpdateWorkspaceRequest struct {
-	// Labels Labels Values replace existing labels. A null value deletes the label.
-	Labels    *map[string]*string      `json:"labels,omitempty"`
-	Name      *string                  `json:"name"`
-	Resources *WorkspaceResourcesInput `json:"resources,omitempty"`
-}
-
-// Volume defines model for Volume.
-type Volume struct {
-	CreatedAt time.Time `json:"created_at"`
-	Failure   *Failure  `json:"failure"`
-
-	// ID Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
-	ID     string            `json:"id"`
-	Labels map[string]string `json:"labels"`
-
-	// Name Example: datasets
-	Name *string `json:"name"`
-
-	// SizeGib Example: 50
-	SizeGib int `json:"size_gib"`
-
-	// Status Example: available
-	Status      VolumeStatus `json:"status"`
-	UpdatedAt   time.Time    `json:"updated_at"`
-	WorkspaceID *string      `json:"workspace_id"`
-
-	// Zone Example: global-1
-	Zone string `json:"zone"`
-}
-
-// VolumePage defines model for VolumePage.
-type VolumePage struct {
-	Data             []Volume `json:"data"`
-	NextPageToken    *string  `json:"next_page_token"`
+	// UnavailableZones Zones that could not be reached. Their resolvers are missing from the list; an empty array means the list is complete.
 	UnavailableZones []string `json:"unavailable_zones"`
 }
 
-// VolumeStatus defines model for VolumeStatus.
-type VolumeStatus string
+// ResolverPathType How DNS queries reach a resolver. `direct`: without an egress. `egress`: through an egress.
+type ResolverPathType string
 
-// Workspace defines model for Workspace.
-type Workspace struct {
+// ResolverProtocol Protocol of a resolver. `udp` and `tcp`: plain DNS. `tls`: DNS over TLS. `https`: DNS over HTTPS.
+type ResolverProtocol string
+
+// RevisionDeliveryState Whether a zone can run a template or Pack revision. `ready`: it can. `not_ready`: it cannot at the moment. `unknown`: not known at the moment.
+type RevisionDeliveryState string
+
+// RevisionSelectionState Whether a template or Pack revision can be chosen for a workspace. `selectable`: it can. `not_selectable`: it cannot.
+type RevisionSelectionState string
+
+// ServiceTarget A service in the workspace to connect to. Set tcp_family and tcp_port for a loopback TCP port, or unix_path for a Unix socket.
+type ServiceTarget struct {
+	// TCPFamily Loopback address the service listens on. Set it together with `tcp_port`.
+	//
+	// Example: ipv4
+	TCPFamily *LoopbackAddressFamily `json:"tcp_family,omitempty"`
+
+	// TCPPort TCP port the service listens on.
+	//
+	// Example: 5432
+	TCPPort *int `json:"tcp_port,omitempty"`
+
+	// UnixPath Absolute path of the Unix socket the service listens on, at most 107 bytes. It cannot be combined with the TCP fields.
+	UnixPath *string `json:"unix_path,omitempty"`
+}
+
+// SetPackTagRequest Points a Pack tag at a revision. Send exactly one of `expected_revision` and `expect_absent: true`.
+type SetPackTagRequest struct {
+	// ExpectAbsent Set to true when the tag must not exist yet. It cannot be combined with `expected_revision`.
+	ExpectAbsent *bool `json:"expect_absent,omitempty"`
+
+	// ExpectedRevision Revision the tag points to now. The request fails with `409 conflict` when it points elsewhere. Required unless `expect_absent` is true.
+	ExpectedRevision *string `json:"expected_revision,omitempty"`
+
+	// Revision Revision the tag should point to. It must be selectable.
+	Revision string `json:"revision"`
+}
+
+// SetTemplateTagRequest Points a template tag at a revision. Send exactly one of `expected_revision` and `expect_absent: true`.
+type SetTemplateTagRequest struct {
+	// ExpectAbsent Set to true when the tag must not exist yet. It cannot be combined with `expected_revision`.
+	ExpectAbsent *bool `json:"expect_absent,omitempty"`
+
+	// ExpectedRevision Revision the tag points to now. The request fails with `409 conflict` when it points elsewhere. Required unless `expect_absent` is true.
+	ExpectedRevision *string `json:"expected_revision,omitempty"`
+
+	// Revision Revision the tag should point to. It must be selectable.
+	Revision string `json:"revision"`
+}
+
+// SetWorkspaceDirectoriesRequest The complete list of directories to set on a workspace.
+type SetWorkspaceDirectoriesRequest struct {
+	// Directories Up to 16 absolute paths. They must differ and must not be nested. An empty array removes all.
+	Directories []string `json:"directories"`
+
+	// ExpectedDirectoriesRevision Value of `directories_revision` you last read. The request fails with `409 conflict` when the list has changed since.
+	ExpectedDirectoriesRevision int `json:"expected_directories_revision"`
+}
+
+// SetWorkspacePacksRequest The complete list of Packs to bind to a workspace.
+type SetWorkspacePacksRequest struct {
+	// Packs Up to four different Packs, in mount order. An empty array removes all.
+	Packs []WorkspacePackSelectorInput `json:"packs"`
+}
+
+// SetWorkspaceVolumesRequest The complete list of volumes to bind to a workspace.
+type SetWorkspaceVolumesRequest struct {
+	// Volumes Volumes to bind, at most four. Volumes you leave out are unbound and keep their data; an empty array unbinds all.
+	Volumes []WorkspaceVolumeInput `json:"volumes"`
+}
+
+// ShadowsocksMethod Encryption method of a Shadowsocks 2022 server.
+type ShadowsocksMethod string
+
+// StartWorkspaceRequest Options for a start.
+type StartWorkspaceRequest struct {
+	// Timeout When the workspace expires. Defaults to stopping it after one hour, or after the limit of the organization if that is shorter.
+	Timeout *WorkspaceTimeoutInput `json:"timeout,omitempty"`
+}
+
+// StopWorkspaceRequest Options for a stop.
+type StopWorkspaceRequest struct {
+	// Force Stop at once instead of shutting down in order. Recent writes may be lost. Defaults to false.
+	//
+	// Example: false
+	Force *bool `json:"force,omitempty"`
+}
+
+// StorageObservation A disk of a workspace that failed a read or write.
+type StorageObservation struct {
+	// ObservedAt When the failure was first recorded.
+	ObservedAt time.Time `json:"observed_at"`
+
+	// Target Which disk failed.
+	Target StorageObservationTarget `json:"target"`
+
+	// VolumeID Volume that failed. Null unless `target` is `volume`.
+	VolumeID *string `json:"volume_id"`
+}
+
+// StorageObservationTarget A disk of a workspace. `writable_layer`: the disk that holds changes to the root file system. `volume`: a bound volume. Treat a value you do not know as another disk of the workspace.
+type StorageObservationTarget string
+
+// Template The root file system that workspaces start from, as a series of revisions.
+type Template struct {
+	// CreatedAt When the revision of the `latest` tag, or without that tag the newest revision, was published: the earliest time across `zones`. Null when there is no revision.
+	CreatedAt *time.Time `json:"created_at"`
+
+	// DefaultRevision Same as the `latest` tag, but null when there is no such tag or its revision cannot be selected. Kept for existing clients; read `tags` instead.
+	//
+	// Example: r42
+	DefaultRevision *string `json:"default_revision"`
+
+	// Description What the template is for. Null when there is no description.
+	Description *string `json:"description"`
+
+	// DisplayName Name to show to people.
+	//
+	// Example: Python 3.12
+	DisplayName string `json:"display_name"`
+
+	// ID Identifier of the template.
+	//
+	// Example: python-3.12
+	ID string `json:"id"`
+
+	// LatestRevision Always null at present. List the revisions of the template instead.
+	LatestRevision *LatestTemplateRevision `json:"latest_revision"`
+
+	// Owner Who publishes the template.
+	//
+	// Example: platform
+	Owner CatalogOwner `json:"owner"`
+
+	// Tags Tags of the template, each with the revision it points to. A workspace uses `latest` when it names neither a tag nor a revision.
+	Tags map[string]string `json:"tags"`
+
+	// UpdatedAt Like `created_at`, but the latest time across `zones`. Null when there is no revision.
+	UpdatedAt *time.Time `json:"updated_at"`
+
+	// Zone Zone of an organization template. Null for a platform template, which `zones` places.
+	Zone *string `json:"zone"`
+
+	// Zones Zones that have the template. A platform template takes its name, description and tags from the first one.
+	Zones []string `json:"zones"`
+}
+
+// TemplatePage One page of templates: platform templates first, then organization templates by zone.
+type TemplatePage struct {
+	// Data Templates on this page.
+	Data []Template `json:"data"`
+
+	// NextPageToken Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+	NextPageToken *string `json:"next_page_token"`
+
+	// UnavailableZones Zones that could not be reached. Their templates are missing from the list; an empty array means the list is complete.
+	UnavailableZones []string `json:"unavailable_zones"`
+}
+
+// TemplateProcess Settings for processes started from a revision. Not reported at present: `env` is empty, `shell` is an empty string, and `user` and `working_dir` are null.
+type TemplateProcess struct {
+	// Env Environment variables that processes start with.
+	Env map[string]string `json:"env"`
+
+	// Shell Path of the shell that runs commands. Empty when not reported.
+	Shell string `json:"shell"`
+
+	// User Account that processes run as. Null when not reported.
+	User *string `json:"user"`
+
+	// WorkingDir Directory that processes start in. Null when not reported.
+	WorkingDir *string `json:"working_dir"`
+}
+
+// TemplateRevision One immutable version of a template.
+type TemplateRevision struct {
+	// CreatedAt Same as `published_at`.
 	CreatedAt time.Time `json:"created_at"`
 
-	// Directories Directories is the configured list for the next start, excluding directories added by the image.
-	Directories         []string `json:"directories"`
-	DirectoriesRevision int      `json:"directories_revision"`
+	// DeliveryReason Why `delivery_state` is not `ready`: `capability_mismatch` when nothing in the zone meets the requirements of the image, `no_supported_path` when the image must be registered again, `observation_stale` when nothing is known now. Null when there is no reason to report.
+	DeliveryReason *string `json:"delivery_reason"`
 
-	// DirectoryObservations DirectoryObservations describes actual mounts at the last start, including image declarations and retained data.
-	DirectoryObservations []WorkspaceDirectory `json:"directory_observations"`
-	Failure               *Failure             `json:"failure"`
-	GuestObservation      *GuestObservation    `json:"guest_observation"`
+	// DeliveryState Whether the zone can run the revision now.
+	DeliveryState RevisionDeliveryState `json:"delivery_state"`
 
-	// ID Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
-	ID       string            `json:"id"`
-	Labels   map[string]string `json:"labels"`
-	LastStop *WorkspaceStop    `json:"last_stop"`
+	// Failure Always null at present: a registration that fails creates no revision.
+	Failure *Failure `json:"failure"`
 
-	// Name Example: agent-runner
-	Name      *string            `json:"name"`
-	Network   WorkspaceNetwork   `json:"network"`
-	Packs     []WorkspacePack    `json:"packs"`
-	Resources WorkspaceResources `json:"resources"`
+	// ID Identifier of the revision.
+	//
+	// Example: r42
+	ID string `json:"id"`
 
-	// Status Example: available
-	Status              WorkspaceStatus      `json:"status"`
-	StorageObservations []StorageObservation `json:"storage_observations"`
-	Template            WorkspaceTemplate    `json:"template"`
-	Timeout             *WorkspaceTimeout    `json:"timeout"`
-	UpdatedAt           time.Time            `json:"updated_at"`
-	Volume              *WorkspaceVolume     `json:"volume"`
-	Volumes             []WorkspaceVolume    `json:"volumes"`
+	// PlatformDirectories Directories the image declares with `VOLUME`, for each architecture. Every workspace started from the revision mounts them.
+	PlatformDirectories []PlatformDirectories `json:"platform_directories"`
 
-	// Zone Example: global-1
+	// Process Settings for processes started from the revision.
+	Process TemplateProcess `json:"process"`
+
+	// PublishedAt When the revision was registered. Null when not known.
+	PublishedAt *time.Time `json:"published_at"`
+
+	// ReadyAt Same as `published_at`, but null when the revision cannot be selected.
+	ReadyAt *time.Time `json:"ready_at"`
+
+	// SelectionReason Why the revision cannot be selected: `admin_disabled` when an administrator disabled it. Null otherwise.
+	SelectionReason *string `json:"selection_reason"`
+
+	// SelectionState Whether new workspaces can use the revision.
+	SelectionState RevisionSelectionState `json:"selection_state"`
+
+	// SizeMib Always null at present.
+	SizeMib *int `json:"size_mib"`
+
+	// Source Always null at present.
+	Source *map[string]any `json:"source"`
+
+	// Status Status of the revision. Use `selection_state` to decide whether it can be used.
+	//
+	// Example: ready
+	Status TemplateRevisionStatus `json:"status"`
+
+	// TemplateID Identifier of the template.
+	//
+	// Example: python-3.12
+	TemplateID string `json:"template_id"`
+
+	// Zones Zones that have the revision.
+	Zones []string `json:"zones"`
+}
+
+// TemplateRevisionPage One page of the revisions of a template.
+type TemplateRevisionPage struct {
+	// Data Revisions on this page, including those no tag points to.
+	Data []TemplateRevision `json:"data"`
+
+	// NextPageToken Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+	NextPageToken *string `json:"next_page_token"`
+}
+
+// TemplateRevisionStatus Status of a template revision. `ready`: new workspaces can use it. `disabled`: it cannot be selected. `publishing`: it is not known yet whether it can be selected. `pending`, `building`, `failed` and `deleting` are not returned at present.
+type TemplateRevisionStatus string
+
+// TemplateTag A tag of a template.
+type TemplateTag struct {
+	// Revision Revision the tag points to.
+	Revision string `json:"revision"`
+
+	// Tag Name of the tag.
+	Tag string `json:"tag"`
+}
+
+// TemplateWithRevision A new template together with its first revision.
+type TemplateWithRevision struct {
+	// CreatedAt When the revision of the `latest` tag, or without that tag the newest revision, was published: the earliest time across `zones`. Null when there is no revision.
+	CreatedAt *time.Time `json:"created_at"`
+
+	// DefaultRevision Same as the `latest` tag, but null when there is no such tag or its revision cannot be selected. Kept for existing clients; read `tags` instead.
+	//
+	// Example: r42
+	DefaultRevision *string `json:"default_revision"`
+
+	// Description What the template is for. Null when there is no description.
+	Description *string `json:"description"`
+
+	// DisplayName Name to show to people.
+	//
+	// Example: Python 3.12
+	DisplayName string `json:"display_name"`
+
+	// ID Identifier of the template.
+	//
+	// Example: python-3.12
+	ID string `json:"id"`
+
+	// LatestRevision Always null at present. List the revisions of the template instead.
+	LatestRevision *LatestTemplateRevision `json:"latest_revision"`
+
+	// Owner Who publishes the template.
+	//
+	// Example: platform
+	Owner CatalogOwner `json:"owner"`
+
+	// Revision The first revision of the template.
+	Revision TemplateRevision `json:"revision"`
+
+	// Tags Tags of the template, each with the revision it points to. A workspace uses `latest` when it names neither a tag nor a revision.
+	Tags map[string]string `json:"tags"`
+
+	// UpdatedAt Like `created_at`, but the latest time across `zones`. Null when there is no revision.
+	UpdatedAt *time.Time `json:"updated_at"`
+
+	// Zone Zone of an organization template. Null for a platform template, which `zones` places.
+	Zone *string `json:"zone"`
+
+	// Zones Zones that have the template. A platform template takes its name, description and tags from the first one.
+	Zones []string `json:"zones"`
+}
+
+// TimeoutAction What happens when a workspace expires. `stop`: it stops and keeps its files. `delete`: it is deleted.
+type TimeoutAction string
+
+// UpdateEgressRequest Fields to change. Fields you omit keep their value.
+type UpdateEgressRequest struct {
+	// Labels Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
+	Labels *map[string]*string `json:"labels,omitempty"`
+
+	// Name New display name. Null removes the name; omit it to keep the current one.
+	Name *string `json:"name"`
+}
+
+// UpdateResolverRequest Fields to change. Fields you omit keep their value.
+type UpdateResolverRequest struct {
+	// Labels Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
+	Labels *map[string]*string `json:"labels,omitempty"`
+
+	// Name New display name. Null removes the name; omit it to keep the current one.
+	Name *string `json:"name"`
+}
+
+// UpdateVolumeRequest Fields to change. Fields you omit keep their value.
+type UpdateVolumeRequest struct {
+	// Labels Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
+	Labels *map[string]*string `json:"labels,omitempty"`
+
+	// Name New display name. Null removes the name; omit it to keep the current one.
+	Name *string `json:"name"`
+}
+
+// UpdateWorkspaceRequest Fields to change. Fields you omit keep their value.
+type UpdateWorkspaceRequest struct {
+	// Labels Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
+	Labels *map[string]*string `json:"labels,omitempty"`
+
+	// Name New display name. Null removes the name; omit it to keep the current one.
+	Name *string `json:"name"`
+
+	// Resources New compute resources. Accepted only while the workspace is `stopped` or `failed`; CPU and memory take effect on the next start.
+	Resources *WorkspaceResourcesInput `json:"resources,omitempty"`
+}
+
+// Volume Persistent storage that outlives the workspaces it is bound to.
+type Volume struct {
+	// CreatedAt When the volume was created.
+	CreatedAt time.Time `json:"created_at"`
+
+	// Failure Why the volume failed. Null unless `status` is `failed` or `lost`.
+	Failure *Failure `json:"failure"`
+
+	// ID Identifier of the volume.
+	//
+	// Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
+	ID string `json:"id"`
+
+	// Labels Your own key-value pairs, for filtering and bookkeeping. At most 64.
+	Labels map[string]string `json:"labels"`
+
+	// Name Display name. It does not have to be unique. Null when not set.
+	//
+	// Example: datasets
+	Name *string `json:"name"`
+
+	// SizeGib Size in GiB. During a resize this is the old size until the new one is available.
+	//
+	// Example: 50
+	SizeGib int `json:"size_gib"`
+
+	// Status Current status of the volume. Read `workspace_id` to find out whether it is bound.
+	//
+	// Example: available
+	Status VolumeStatus `json:"status"`
+
+	// UpdatedAt When the volume last changed.
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// WorkspaceID Workspace the volume is bound to, running or not. Null when it is free.
+	WorkspaceID *string `json:"workspace_id"`
+
+	// Zone Zone the volume is in. Only workspaces in this zone can use it.
+	//
+	// Example: global-1
 	Zone string `json:"zone"`
 }
 
-// WorkspaceDirectory defines model for WorkspaceDirectory.
+// VolumePage One page of volumes, ordered by zone and then from oldest to newest.
+type VolumePage struct {
+	// Data Volumes on this page. There can be fewer than `limit` although more pages follow.
+	Data []Volume `json:"data"`
+
+	// NextPageToken Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+	NextPageToken *string `json:"next_page_token"`
+
+	// UnavailableZones Zones that could not be reached. Their volumes are missing from the list; an empty array means the list is complete.
+	UnavailableZones []string `json:"unavailable_zones"`
+}
+
+// VolumeStatus Status of a volume. `creating`, `resizing`, `deleting`: the operation is in progress. `available`: it is ready and no running workspace uses it, though one may be bound to it. `attached`: a running workspace uses it. `failed`: creating it failed. `lost`: its data cannot be recovered; it can only be read and deleted. `unknown`: its status cannot be determined at the moment. Treat a value you do not know as not ready.
+type VolumeStatus string
+
+// Workspace An isolated Linux machine that runs from a template.
+type Workspace struct {
+	// CreatedAt When the workspace was created.
+	CreatedAt time.Time `json:"created_at"`
+
+	// Directories Paths set on the workspace that the next start mounts from the writable layer. Directories the template declares are not listed here.
+	Directories []string `json:"directories"`
+
+	// DirectoriesRevision Revision of `directories`. Pass it as `expected_directories_revision` to change the list.
+	DirectoriesRevision int `json:"directories_revision"`
+
+	// DirectoryObservations What the latest start did with each directory, including those the template declares and those removed since. Empty before the first start.
+	DirectoryObservations []WorkspaceDirectory `json:"directory_observations"`
+
+	// Failure Why the workspace failed. Null unless `status` is `failed`.
+	Failure *Failure `json:"failure"`
+
+	// GuestObservation Latest health report from inside the workspace. Null while the workspace is not running and before the first report.
+	GuestObservation *GuestObservation `json:"guest_observation"`
+
+	// ID Identifier of the workspace.
+	//
+	// Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
+	ID string `json:"id"`
+
+	// Labels Your own key-value pairs, for filtering and bookkeeping. At most 64.
+	Labels map[string]string `json:"labels"`
+
+	// LastStop The latest stop, while it is in progress and until the next start. Null otherwise.
+	LastStop *WorkspaceStop `json:"last_stop"`
+
+	// Name Display name. It does not have to be unique. Null when not set.
+	//
+	// Example: agent-runner
+	Name *string `json:"name"`
+
+	// Network Outbound network policy.
+	Network WorkspaceNetwork `json:"network"`
+
+	// Packs Packs bound to the workspace, in mount order.
+	Packs []WorkspacePack `json:"packs"`
+
+	// Resources Compute resources of the workspace.
+	Resources WorkspaceResources `json:"resources"`
+
+	// Status Current status of the workspace.
+	//
+	// Example: available
+	Status WorkspaceStatus `json:"status"`
+
+	// StorageObservations Disks on which a read or write failed during the current run. Data written to them may be lost: stop the workspace, start it again and check the data. Empty when there was no failure.
+	StorageObservations []StorageObservation `json:"storage_observations"`
+
+	// Template Template revision the workspace runs from.
+	Template WorkspaceTemplate `json:"template"`
+
+	// Timeout When the workspace expires. Null when it does not expire.
+	Timeout *WorkspaceTimeout `json:"timeout"`
+
+	// UpdatedAt When the workspace last changed.
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// Volume The first entry of `volumes`, or null when there is none. Kept for existing clients; read `volumes` instead.
+	Volume *WorkspaceVolume `json:"volume"`
+
+	// Volumes Volumes bound to the workspace.
+	Volumes []WorkspaceVolume `json:"volumes"`
+
+	// Zone Zone the workspace is in. It cannot change.
+	//
+	// Example: global-1
+	Zone string `json:"zone"`
+}
+
+// WorkspaceDirectory What the latest start of a workspace did with one directory.
 type WorkspaceDirectory struct {
-	Mounted         bool                      `json:"mounted"`
-	Path            string                    `json:"path"`
-	RetainsData     bool                      `json:"retains_data"`
+	// Mounted Whether the directory is mounted.
+	Mounted bool `json:"mounted"`
+
+	// Path Absolute path of the directory.
+	Path string `json:"path"`
+
+	// RetainsData Whether the directory is not mounted but its contents still take up space in the writable layer.
+	RetainsData bool `json:"retains_data"`
+
+	// UnmountedReason Why the directory is not mounted. Present only when `mounted` is false.
 	UnmountedReason *DirectoryUnmountedReason `json:"unmounted_reason,omitempty"`
 }
 
-// WorkspaceGuestMetricsPoint defines model for WorkspaceGuestMetricsPoint.
+// WorkspaceGuestMetricsPoint Usage in one step, measured inside the workspace. Each value is the highest one of the step.
 type WorkspaceGuestMetricsPoint struct {
-	CPUCount         int       `json:"cpu_count"`
-	CPUUsedPercent   float32   `json:"cpu_used_percent"`
-	DiskTotalBytes   int       `json:"disk_total_bytes"`
-	DiskUsedBytes    int       `json:"disk_used_bytes"`
-	MemoryCacheBytes int       `json:"memory_cache_bytes"`
-	MemoryTotalBytes int       `json:"memory_total_bytes"`
-	MemoryUsedBytes  int       `json:"memory_used_bytes"`
-	Time             time.Time `json:"time"`
+	// CPUCount Number of CPUs.
+	CPUCount int `json:"cpu_count"`
+
+	// CPUUsedPercent CPU usage across all CPUs, from 0 to 100.
+	CPUUsedPercent float32 `json:"cpu_used_percent"`
+
+	// DiskTotalBytes Size of the root file system in bytes.
+	DiskTotalBytes int `json:"disk_total_bytes"`
+
+	// DiskUsedBytes Used space of the root file system in bytes.
+	DiskUsedBytes int `json:"disk_used_bytes"`
+
+	// MemoryCacheBytes Memory in bytes used to cache files.
+	MemoryCacheBytes int `json:"memory_cache_bytes"`
+
+	// MemoryTotalBytes Total memory in bytes.
+	MemoryTotalBytes int `json:"memory_total_bytes"`
+
+	// MemoryUsedBytes Memory in bytes that is not available to new processes.
+	MemoryUsedBytes int `json:"memory_used_bytes"`
+
+	// Time Start of the step.
+	Time time.Time `json:"time"`
 }
 
-// WorkspaceHostMetricsPoint defines model for WorkspaceHostMetricsPoint.
+// WorkspaceHostMetricsPoint Usage in one step, measured from outside the workspace. Only `time` is always present.
 type WorkspaceHostMetricsPoint struct {
-	CPUCores                        *float32  `json:"cpu_cores,omitempty"`
-	CPUPressureSomeRatio            *float32  `json:"cpu_pressure_some_ratio,omitempty"`
-	IoPressureFullRatio             *float32  `json:"io_pressure_full_ratio,omitempty"`
-	IoPressureSomeRatio             *float32  `json:"io_pressure_some_ratio,omitempty"`
-	MemoryBytes                     *int      `json:"memory_bytes,omitempty"`
-	MemoryPressureFullRatio         *float32  `json:"memory_pressure_full_ratio,omitempty"`
-	MemoryPressureSomeRatio         *float32  `json:"memory_pressure_some_ratio,omitempty"`
-	NetworkReceiveBytesPerSecond    *float32  `json:"network_receive_bytes_per_second,omitempty"`
-	NetworkReceiveDroppedPerSecond  *float32  `json:"network_receive_dropped_per_second,omitempty"`
-	NetworkReceivePacketsPerSecond  *float32  `json:"network_receive_packets_per_second,omitempty"`
-	NetworkTransmitBytesPerSecond   *float32  `json:"network_transmit_bytes_per_second,omitempty"`
-	NetworkTransmitDroppedPerSecond *float32  `json:"network_transmit_dropped_per_second,omitempty"`
-	NetworkTransmitPacketsPerSecond *float32  `json:"network_transmit_packets_per_second,omitempty"`
-	Time                            time.Time `json:"time"`
+	// CPUCores CPU time used per second, averaged over the step: 1.5 means one and a half cores were busy. Absent when not measured in this step.
+	CPUCores *float32 `json:"cpu_cores,omitempty"`
+
+	// CPUPressureSomeRatio Share of the time, from 0 to 1, in which some tasks were waiting for CPU. Absent when not measured in this step.
+	CPUPressureSomeRatio *float32 `json:"cpu_pressure_some_ratio,omitempty"`
+
+	// IoPressureFullRatio Share of the time, from 0 to 1, in which all tasks were waiting for disk reads and writes. Absent when not measured in this step.
+	IoPressureFullRatio *float32 `json:"io_pressure_full_ratio,omitempty"`
+
+	// IoPressureSomeRatio Share of the time, from 0 to 1, in which some tasks were waiting for disk reads and writes. Absent when not measured in this step.
+	IoPressureSomeRatio *float32 `json:"io_pressure_some_ratio,omitempty"`
+
+	// MemoryBytes Highest amount of memory in use during the step, in bytes. It includes the file cache of the workspace. Absent when not measured in this step.
+	MemoryBytes *int `json:"memory_bytes,omitempty"`
+
+	// MemoryPressureFullRatio Share of the time, from 0 to 1, in which all tasks were waiting for memory. Absent when not measured in this step.
+	MemoryPressureFullRatio *float32 `json:"memory_pressure_full_ratio,omitempty"`
+
+	// MemoryPressureSomeRatio Share of the time, from 0 to 1, in which some tasks were waiting for memory. Absent when not measured in this step.
+	MemoryPressureSomeRatio *float32 `json:"memory_pressure_some_ratio,omitempty"`
+
+	// NetworkReceiveBytesPerSecond Bytes received per second, averaged over the step. Absent when not measured in this step.
+	NetworkReceiveBytesPerSecond *float32 `json:"network_receive_bytes_per_second,omitempty"`
+
+	// NetworkReceiveDroppedPerSecond Incoming packets dropped per second, averaged over the step. Absent when not measured in this step.
+	NetworkReceiveDroppedPerSecond *float32 `json:"network_receive_dropped_per_second,omitempty"`
+
+	// NetworkReceivePacketsPerSecond Packets received per second, averaged over the step. Absent when not measured in this step.
+	NetworkReceivePacketsPerSecond *float32 `json:"network_receive_packets_per_second,omitempty"`
+
+	// NetworkTransmitBytesPerSecond Bytes sent per second, averaged over the step. Absent when not measured in this step.
+	NetworkTransmitBytesPerSecond *float32 `json:"network_transmit_bytes_per_second,omitempty"`
+
+	// NetworkTransmitDroppedPerSecond Outgoing packets dropped per second, averaged over the step. Absent when not measured in this step.
+	NetworkTransmitDroppedPerSecond *float32 `json:"network_transmit_dropped_per_second,omitempty"`
+
+	// NetworkTransmitPacketsPerSecond Packets sent per second, averaged over the step. Absent when not measured in this step.
+	NetworkTransmitPacketsPerSecond *float32 `json:"network_transmit_packets_per_second,omitempty"`
+
+	// Time Start of the step.
+	Time time.Time `json:"time"`
 }
 
-// WorkspaceMetrics defines model for WorkspaceMetrics.
+// WorkspaceMetrics Resource usage of a workspace over time, in steps of equal length. Either series can lack any step.
 type WorkspaceMetrics struct {
-	EarliestTime *time.Time                   `json:"earliest_time"`
-	Guest        []WorkspaceGuestMetricsPoint `json:"guest"`
-	Host         []WorkspaceHostMetricsPoint  `json:"host"`
-	StepSeconds  int                          `json:"step_seconds"`
+	// EarliestTime Earliest time for which measurements are still kept. Null when there are none.
+	EarliestTime *time.Time `json:"earliest_time"`
+
+	// Guest Usage measured inside the workspace, in ascending order. It has no points while the workspace does not respond.
+	Guest []WorkspaceGuestMetricsPoint `json:"guest"`
+
+	// Host Usage measured from outside the workspace, in ascending order. Nothing in the workspace can change it.
+	Host []WorkspaceHostMetricsPoint `json:"host"`
+
+	// StepSeconds Length of a step in seconds. It follows from the length of the requested range, from 5 seconds for less than an hour to 900 seconds for a week or more.
+	StepSeconds int `json:"step_seconds"`
 }
 
-// WorkspaceNetwork defines model for WorkspaceNetwork.
+// WorkspaceNetwork Outbound network policy of a workspace.
 type WorkspaceNetwork struct {
-	// Allow Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+	// Allow IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private and local ranges stay blocked for traffic that leaves directly.
 	//
 	// Example: ["203.0.113.0/24"]
 	Allow []string `json:"allow"`
 
-	// Applied Applied True once the running workspace has confirmed the policy. Null while the workspace is not running.
+	// Applied Whether the running workspace has confirmed this policy. False right after a change and when applying it failed. Null while the workspace is not running.
 	Applied *bool `json:"applied"`
 
-	// Deny Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+	// Deny IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through an egress.
 	//
 	// Example: ["198.51.100.0/24"]
-	Deny     []string            `json:"deny"`
+	Deny []string `json:"deny"`
+
+	// Egresses Destinations that are sent through an egress. At most one rule; empty when all traffic leaves directly.
 	Egresses []NetworkEgressRule `json:"egresses"`
 
-	// Mode Example: public_internet
-	Mode      NetworkMode           `json:"mode"`
+	// Mode What the workspace can reach.
+	//
+	// Example: public_internet
+	Mode NetworkMode `json:"mode"`
+
+	// Resolvers Resolver that answers the DNS queries of the workspace. At most one rule; empty when the default DNS is used.
 	Resolvers []NetworkResolverRule `json:"resolvers"`
 
 	// Revision Revision of the network policy. It changes on every policy update. Pass it as `expected_revision` to update the policy only if nobody changed it since you read it. It is null when the workspace has no stored policy yet; omit `expected_revision` then.
@@ -1508,53 +2548,55 @@ type WorkspaceNetwork struct {
 	Revision *int `json:"revision"`
 }
 
-// WorkspaceNetworkCreateInput defines model for WorkspaceNetworkCreateInput.
+// WorkspaceNetworkCreateInput The outbound network policy of a new workspace.
 type WorkspaceNetworkCreateInput struct {
-	// Allow Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+	// Allow IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private and local ranges stay blocked for traffic that leaves directly. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
 	//
 	// Example: ["203.0.113.0/24"]
 	Allow *[]string `json:"allow,omitempty"`
 
-	// Deny Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+	// Deny IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through an egress. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
 	//
 	// Example: ["198.51.100.0/24"]
 	Deny *[]string `json:"deny,omitempty"`
 
-	// DrainSeconds DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing route are cut immediately. Omit on create.
+	// DrainSeconds Deprecated. A new workspace has no connections to drain, so any value is rejected.
 	//
 	// Example: 60
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	DrainSeconds *int `json:"drain_seconds,omitempty"`
 
-	// Egresses Egresses At most one rule sending the listed destinations through an egress.
+	// Egresses Destinations to send through an egress. At most one rule.
 	Egresses *[]NetworkEgressRule `json:"egresses,omitempty"`
 
-	// Mode Example: public_internet
+	// Mode What the workspace can reach. With `deny_all`, `allow`, `deny`, `egresses` and `resolvers` must be empty.
+	//
+	// Example: public_internet
 	Mode NetworkMode `json:"mode"`
 
-	// Resolvers Resolvers At most one rule replacing the default DNS upstream.
+	// Resolvers Resolver to use instead of the default DNS. At most one rule.
 	Resolvers *[]NetworkResolverRule `json:"resolvers,omitempty"`
 }
 
-// WorkspaceNetworkInput defines model for WorkspaceNetworkInput.
+// WorkspaceNetworkInput The complete outbound network policy to set. Fields you omit are cleared, not kept.
 type WorkspaceNetworkInput struct {
-	// Allow Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+	// Allow IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private and local ranges stay blocked for traffic that leaves directly. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
 	//
 	// Example: ["203.0.113.0/24"]
 	Allow *[]string `json:"allow,omitempty"`
 
-	// Deny Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+	// Deny IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through an egress. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
 	//
 	// Example: ["198.51.100.0/24"]
 	Deny *[]string `json:"deny,omitempty"`
 
-	// DrainSeconds DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing route are cut immediately. Omit on create.
+	// DrainSeconds Deprecated and without effect: connections that change route are cut immediately. Still checked to be between 0 and 3600.
 	//
 	// Example: 60
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	DrainSeconds *int `json:"drain_seconds,omitempty"`
 
-	// Egresses Egresses At most one rule sending the listed destinations through an egress.
+	// Egresses Destinations to send through an egress. At most one rule.
 	Egresses *[]NetworkEgressRule `json:"egresses,omitempty"`
 
 	// ExpectedRevision Update the policy only when its current revision equals this value; otherwise the request fails with `409 conflict` and nothing changes. Omit it to replace the policy unconditionally. Send an `Idempotency-Key` with it so automatic retries are safe.
@@ -1562,22 +2604,31 @@ type WorkspaceNetworkInput struct {
 	// Example: 3
 	ExpectedRevision *int `json:"expected_revision,omitempty"`
 
-	// Mode Example: public_internet
+	// Mode What the workspace can reach. With `deny_all`, `allow`, `deny`, `egresses` and `resolvers` must be empty.
+	//
+	// Example: public_internet
 	Mode NetworkMode `json:"mode"`
 
-	// Resolvers Resolvers At most one rule replacing the default DNS upstream.
+	// Resolvers Resolver to use instead of the default DNS. At most one rule.
 	Resolvers *[]NetworkResolverRule `json:"resolvers,omitempty"`
 }
 
-// WorkspacePack defines model for WorkspacePack.
+// WorkspacePack A Pack bound to a workspace.
 type WorkspacePack struct {
-	ID                   string   `json:"id"`
+	// ID Identifier of the Pack.
+	ID string `json:"id"`
+
+	// ProvidedCapabilities Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop environment.
 	ProvidedCapabilities []string `json:"provided_capabilities"`
-	Revision             string   `json:"revision"`
-	Tag                  *string  `json:"tag"`
+
+	// Revision Revision the next start mounts. A start requested through the API first updates it to the one `tag` points to.
+	Revision string `json:"revision"`
+
+	// Tag Tag the workspace follows. Null when it is fixed to `revision`.
+	Tag *string `json:"tag"`
 }
 
-// WorkspacePackSelectorInput defines model for WorkspacePackSelectorInput.
+// WorkspacePackSelectorInput Use a string ID to follow latest, or an object with id and an optional tag or revision.
 type WorkspacePackSelectorInput struct {
 	union json.RawMessage
 }
@@ -1585,174 +2636,315 @@ type WorkspacePackSelectorInput struct {
 // WorkspacePackSelectorInput0 defines model for WorkspacePackSelectorInput.0.
 type WorkspacePackSelectorInput0 = string
 
-// WorkspacePackSelectorInput1 Use a string ID to follow latest, or an object with id and an optional tag or revision.
+// WorkspacePackSelectorInput1 defines model for WorkspacePackSelectorInput.1.
 type WorkspacePackSelectorInput1 struct {
-	ID       string  `json:"id"`
+	// ID Identifier of the Pack.
+	ID string `json:"id"`
+
+	// Revision Exact revision to use. It cannot be combined with `tag`.
 	Revision *string `json:"revision,omitempty"`
-	Tag      *string `json:"tag,omitempty"`
+
+	// Tag Tag to follow. Each start requested through the API uses the revision the tag points to then. It cannot be combined with `revision`. Defaults to `latest`.
+	Tag *string `json:"tag,omitempty"`
 }
 
-// WorkspacePage defines model for WorkspacePage.
+// WorkspacePage One page of workspaces, ordered by zone and then from oldest to newest.
 type WorkspacePage struct {
-	Data             []Workspace `json:"data"`
-	NextPageToken    *string     `json:"next_page_token"`
-	UnavailableZones []string    `json:"unavailable_zones"`
+	// Data Workspaces on this page. There can be fewer than `limit` although more pages follow.
+	Data []Workspace `json:"data"`
+
+	// NextPageToken Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
+	NextPageToken *string `json:"next_page_token"`
+
+	// UnavailableZones Zones that could not be reached. Their workspaces are missing from the list; an empty array means the list is complete.
+	UnavailableZones []string `json:"unavailable_zones"`
 }
 
-// WorkspaceResources defines model for WorkspaceResources.
+// WorkspaceResources Compute resources of a workspace.
 type WorkspaceResources struct {
-	// DiskMib Example: 20480
+	// DiskMib Size in MiB of the writable layer over the template's files.
+	//
+	// Example: 20480
 	DiskMib int `json:"disk_mib"`
 
-	// MemoryMib Example: 4096
+	// MemoryMib Memory in MiB.
+	//
+	// Example: 4096
 	MemoryMib int `json:"memory_mib"`
 
-	// Vcpus Example: 2
+	// Vcpus Number of virtual CPUs.
+	//
+	// Example: 2
 	Vcpus int `json:"vcpus"`
 }
 
-// WorkspaceResourcesInput defines model for WorkspaceResourcesInput.
+// WorkspaceResourcesInput Compute resources to set. The zone may set upper limits.
 type WorkspaceResourcesInput struct {
-	// DiskMib Example: 20480
+	// DiskMib Size in MiB of the writable layer. It can only grow. A new workspace gets the default of the zone; an update keeps the current value when omitted.
+	//
+	// Example: 20480
 	DiskMib *int `json:"disk_mib,omitempty"`
 
-	// MemoryMib Example: 4096
+	// MemoryMib Memory in MiB, at least 128. A new workspace gets 1024 by default; an update keeps the current value when omitted.
+	//
+	// Example: 4096
 	MemoryMib *int `json:"memory_mib,omitempty"`
 
-	// Vcpus Example: 2
+	// Vcpus Number of virtual CPUs, at least 1. A new workspace gets 1 by default; an update keeps the current value when omitted.
+	//
+	// Example: 2
 	Vcpus *int `json:"vcpus,omitempty"`
 }
 
-// WorkspaceSession Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow redirects.
+// WorkspaceSession A short-lived credential for one execution of a workspace. Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow redirects.
 type WorkspaceSession struct {
-	Credential string    `json:"credential"`
-	Endpoint   string    `json:"endpoint"`
-	ExpiresAt  time.Time `json:"expires_at"`
-	Generation int       `json:"generation"`
-	ID         string    `json:"id"`
+	// Credential Bearer token for `endpoint`. Keep it secret.
+	Credential string `json:"credential"`
 
-	// MaxRequestBodyBytes MaxRequestBodyBytes is the limit at the public entry point. Zero means no limit there.
-	MaxRequestBodyBytes int `json:"max_request_body_bytes"`
+	// Endpoint HTTPS origin to send requests for files, processes, the desktop and services to.
+	Endpoint string `json:"endpoint"`
 
-	// Scopes Scopes lists what the credential allows, which may be less than the caller holds. Requests do not accept it.
-	Scopes      *[]WorkspaceSessionScope `json:"scopes,omitempty"`
-	WorkspaceID string                   `json:"workspace_id"`
-}
+	// ExpiresAt When the credential expires. Create another session before then to continue.
+	ExpiresAt time.Time `json:"expires_at"`
 
-// WorkspaceSessionScope defines model for WorkspaceSessionScope.
-type WorkspaceSessionScope string
+	// Generation Number of the execution the session belongs to. It changes with every start; the session ends with the execution.
+	Generation int `json:"generation"`
 
-// WorkspaceStatus defines model for WorkspaceStatus.
-type WorkspaceStatus string
-
-// WorkspaceStop defines model for WorkspaceStop.
-type WorkspaceStop struct {
-	Cause      WorkspaceStopCause       `json:"cause"`
-	Durability *WorkspaceStopDurability `json:"durability"`
-	Message    *string                  `json:"message"`
-}
-
-// WorkspaceStopCause defines model for WorkspaceStopCause.
-type WorkspaceStopCause string
-
-// WorkspaceStopDurability defines model for WorkspaceStopDurability.
-type WorkspaceStopDurability string
-
-// WorkspaceTemplate defines model for WorkspaceTemplate.
-type WorkspaceTemplate struct {
-	// ID Example: python-3.12
+	// ID Identifier of the session. It is not secret and helps when you report a problem.
 	ID string `json:"id"`
 
-	// Revision Example: r42
+	// MaxRequestBodyBytes Largest request body `endpoint` accepts, in bytes. Send larger files in parts. 0 means no limit there.
+	MaxRequestBodyBytes int `json:"max_request_body_bytes"`
+
+	// Scopes What the credential allows, which may be less than the caller holds. Requests do not accept it.
+	Scopes *[]WorkspaceSessionScope `json:"scopes,omitempty"`
+
+	// WorkspaceID Workspace the session is for.
+	WorkspaceID string `json:"workspace_id"`
+}
+
+// WorkspaceSessionScope One permission of a workspace session. `files:read`: read and watch files. `files:write`: change files. `processes:execute`: run processes. `desktop:control`: see and control the desktop. `services:connect`: connect to the services named in the request.
+type WorkspaceSessionScope string
+
+// WorkspaceStatus Status of a workspace. `creating`, `starting`, `stopping`, `deleting`: the operation is in progress. `available`: it is running and can be used. `stopped`: files and volumes are kept, memory and processes are not. `failed`: creating or starting it failed; it can be started again or deleted. `unknown`: its status cannot be determined at the moment. Treat a value you do not know as not ready.
+type WorkspaceStatus string
+
+// WorkspaceStop How and why a workspace stopped.
+type WorkspaceStop struct {
+	// Cause What stopped the workspace.
+	Cause WorkspaceStopCause `json:"cause"`
+
+	// Durability Whether everything written was confirmed to be saved. Null while the stop is in progress.
+	Durability *WorkspaceStopDurability `json:"durability"`
+
+	// Message Explanation for people. Null when there is none, as for a stop you requested.
+	Message *string `json:"message"`
+}
+
+// WorkspaceStopCause What stopped a workspace. `requested`: a stop request. `expired`: its timeout. `host_memory_exhausted`: the underlying machine ran out of memory. `guest_shutdown`: the workspace shut itself down. `guest_reset`: its system reset and did not come back. `machine_exited`: it ended unexpectedly. `host_isolated`: the underlying machine was taken out of service. `execution_lost`: the underlying machine no longer has it.
+type WorkspaceStopCause string
+
+// WorkspaceStopDurability Whether a stop saved everything that was written. `confirmed`: it did. `unconfirmed`: the latest writes may be lost.
+type WorkspaceStopDurability string
+
+// WorkspaceTemplate The template revision a workspace was created from.
+type WorkspaceTemplate struct {
+	// ID Identifier of the template.
+	//
+	// Example: python-3.12
+	ID string `json:"id"`
+
+	// Revision Exact revision in use. It stays the same when the tag it was chosen by moves.
+	//
+	// Example: r42
 	Revision string `json:"revision"`
 }
 
-// WorkspaceTemplateInput defines model for WorkspaceTemplateInput.
+// WorkspaceTemplateInput Selects a template revision by tag or by its identifier. With neither, the `latest` tag is used.
 type WorkspaceTemplateInput struct {
-	// ID Example: python-3.12
+	// ID Identifier of a platform template, or of an organization template in the same zone as the workspace.
+	//
+	// Example: python-3.12
 	ID string `json:"id"`
 
-	// Revision Example: r42
+	// Revision Exact revision to use. It cannot be combined with `tag`.
+	//
+	// Example: r42
 	Revision *string `json:"revision,omitempty"`
-	Tag      *string `json:"tag,omitempty"`
+
+	// Tag Tag to resolve now, once. It cannot be combined with `revision`. Defaults to `latest`.
+	Tag *string `json:"tag,omitempty"`
 }
 
-// WorkspaceTimeout defines model for WorkspaceTimeout.
+// WorkspaceTimeout When a workspace expires, and what happens then.
 type WorkspaceTimeout struct {
-	// Action Example: stop
-	Action    TimeoutAction `json:"action"`
-	ExpiresAt time.Time     `json:"expires_at"`
+	// Action What happens when the workspace expires.
+	//
+	// Example: stop
+	Action TimeoutAction `json:"action"`
+
+	// ExpiresAt When the workspace expires.
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// WorkspaceTimeoutInput defines model for WorkspaceTimeoutInput.
+// WorkspaceTimeoutInput Sets when a workspace expires, counted from now.
 type WorkspaceTimeoutInput struct {
-	// Action Action taken when the timeout expires (stop or delete, default stop). Ignored when seconds is 0.
+	// Action What happens when the workspace expires. Defaults to `stop`. Ignored when `seconds` is 0.
 	//
 	// Example: stop
 	Action *TimeoutAction `json:"action,omitempty"`
 
-	// Seconds Seconds from now until the workspace expires. Pass 0 to disable automatic expiration (allowed by default; organizations may restrict it).
+	// Seconds Seconds from now until the workspace expires. The organization sets the limit, 86400 by default. 0 turns expiration off, if the organization allows it.
 	//
 	// Example: 3600
 	Seconds int `json:"seconds"`
 }
 
-// WorkspaceVolume defines model for WorkspaceVolume.
+// WorkspaceVolume A volume bound to a workspace.
 type WorkspaceVolume struct {
-	// DeleteWithWorkspace Example: false
+	// DeleteWithWorkspace Whether deleting the workspace also deletes the volume and its data.
+	//
+	// Example: false
 	DeleteWithWorkspace bool `json:"delete_with_workspace"`
 
-	// ID Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
+	// ID Identifier of the volume.
+	//
+	// Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
 	ID string `json:"id"`
 
-	// MountPath Example: /data
+	// MountPath Absolute path the volume is mounted at.
+	//
+	// Example: /data
 	MountPath string `json:"mount_path"`
 }
 
-// WorkspaceVolumeInput defines model for WorkspaceVolumeInput.
+// WorkspaceVolumeInput Binds an existing volume to a workspace in the same zone.
 type WorkspaceVolumeInput struct {
-	// DeleteWithWorkspace Example: false
+	// DeleteWithWorkspace Whether deleting the workspace also deletes the volume and its data. Defaults to false.
+	//
+	// Example: false
 	DeleteWithWorkspace *bool `json:"delete_with_workspace,omitempty"`
 
-	// ID Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
+	// ID Identifier of the volume. It must not be bound to another workspace.
+	//
+	// Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
 	ID string `json:"id"`
 
-	// MountPath Example: /data
+	// MountPath Absolute path to mount the volume at. Defaults to `/data`. Paths of the volumes of one workspace must differ and must not be nested.
+	//
+	// Example: /data
 	MountPath *string `json:"mount_path,omitempty"`
 }
 
-// Zone defines model for Zone.
+// Zone An availability zone. Resources are created in one zone and stay there.
 type Zone struct {
-	// Country Example: JP
+	// Country Country or territory as an ISO 3166-1 alpha-2 code. Null when not specified.
+	//
+	// Example: JP
 	Country *string `json:"country"`
 
-	// Default Example: true
+	// Default Whether this is the zone used when a request to create a resource names none. No zone is the default when the API key may not use the default zone of the organization; name a zone in every such request then.
+	//
+	// Example: true
 	Default bool `json:"default"`
 
-	// Description Example: Tokyo, Japan
+	// Description Short description, such as the location. Null when there is none.
+	//
+	// Example: Tokyo, Japan
 	Description *string `json:"description"`
 
-	// DisplayName Example: Global 1
+	// DisplayName Name to show to people.
+	//
+	// Example: Global 1
 	DisplayName string `json:"display_name"`
 
-	// ID Example: global-1
+	// ID Identifier of the zone, as used in every `zone` field and parameter.
+	//
+	// Example: global-1
 	ID string `json:"id"`
 
-	// Region Example: global
+	// Region Region the zone belongs to.
+	//
+	// Example: global
 	Region string `json:"region"`
 
-	// Status Example: available
+	// Status Whether new resources can be created in the zone.
+	//
+	// Example: available
 	Status ZoneStatus `json:"status"`
 }
 
-// ZonePage defines model for ZonePage.
+// ZonePage One page of zones.
 type ZonePage struct {
-	Data          []Zone  `json:"data"`
+	// Data Zones the API key may use.
+	Data []Zone `json:"data"`
+
+	// NextPageToken Pass it as `page_token`, with the same filters, to get the next page. Null on the last page.
 	NextPageToken *string `json:"next_page_token"`
 }
 
-// ZoneStatus defines model for ZoneStatus.
+// ZoneStatus Status of a zone. `available`: new resources can be created. `draining`: existing resources keep working, but new ones cannot be created.
 type ZoneStatus string
+
+// ListBuildsParams defines parameters for ListBuilds.
+type ListBuildsParams struct {
+	// Kind Filter by kind
+	Kind *BuildKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Status Filter by build status
+	Status *BuildStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Zone Filter by zone ID
+	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
+
+	// Limit Maximum items per page (default 20, max 100)
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// PageToken Opaque pagination cursor
+	PageToken *string `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// CreateBuildParams defines parameters for CreateBuild.
+type CreateBuildParams struct {
+	// IdempotencyKey Reuse only to retry this request. The values of secrets and passwords are not compared.
+	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
+}
+
+// CancelBuildParams defines parameters for CancelBuild.
+type CancelBuildParams struct {
+	// IdempotencyKey Idempotency key
+	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
+}
+
+// GetBuildLogsParams defines parameters for GetBuildLogs.
+type GetBuildLogsParams struct {
+	// Offset Where to start, in bytes (default 0)
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Timeout Maximum seconds to wait for new text (default 0, max 60)
+	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
+}
+
+// StartBuildParams defines parameters for StartBuild.
+type StartBuildParams struct {
+	// IdempotencyKey Idempotency key
+	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
+}
+
+// CreateBuildUploadParams defines parameters for CreateBuildUpload.
+type CreateBuildUploadParams struct {
+	// IdempotencyKey Reuse only to retry this request.
+	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
+}
+
+// WaitBuildParams defines parameters for WaitBuild.
+type WaitBuildParams struct {
+	// Status Target build status (repeatable)
+	Status []BuildStatus `form:"status" json:"status"`
+
+	// Timeout Maximum seconds to wait (default 30, max 60)
+	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
+}
 
 // ListEgressesParams defines parameters for ListEgresses.
 type ListEgressesParams struct {
@@ -2057,6 +3249,9 @@ type ListZonesParams struct {
 	PageToken *string `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
+// CreateBuildJSONRequestBody defines body for CreateBuild for application/json ContentType.
+type CreateBuildJSONRequestBody = CreateBuildRequest
+
 // CreateEgressJSONRequestBody defines body for CreateEgress for application/json ContentType.
 type CreateEgressJSONRequestBody = CreateEgressRequest
 
@@ -2276,6 +3471,73 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
+
+	// ListBuilds List builds
+	//
+	// List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+	//
+	// Corresponds with GET /v1/builds (the `ListBuilds` operationId).
+	ListBuilds(ctx context.Context, params *ListBuildsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateBuildWithBody Create a build
+	//
+	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /v1/builds (the `CreateBuild` operationId).
+	CreateBuildWithBody(ctx context.Context, params *CreateBuildParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateBuild Create a build
+	//
+	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /v1/builds (the `CreateBuild` operationId).
+	CreateBuild(ctx context.Context, params *CreateBuildParams, body CreateBuildJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetBuild Get a build
+	//
+	// Requires templates:read for a template and packs:read for a Pack.
+	//
+	// Corresponds with GET /v1/builds/{id} (the `GetBuild` operationId).
+	GetBuild(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CancelBuild Cancel a build
+	//
+	// The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Corresponds with POST /v1/builds/{id}/cancel (the `CancelBuild` operationId).
+	CancelBuild(ctx context.Context, id string, params *CancelBuildParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetBuildLogs Read the log of a build
+	//
+	// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+	//
+	// Corresponds with GET /v1/builds/{id}/logs (the `GetBuildLogs` operationId).
+	GetBuildLogs(ctx context.Context, id string, params *GetBuildLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartBuild Start a build
+	//
+	// Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
+	StartBuild(ctx context.Context, id string, params *StartBuildParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateBuildUpload Request an upload for a build
+	//
+	// Returns where to send the archive: a tar file, plain or compressed with gzip, xz or zstd. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. Request another upload to replace the archive or to renew the credential. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Corresponds with POST /v1/builds/{id}/upload (the `CreateBuildUpload` operationId).
+	CreateBuildUpload(ctx context.Context, id string, params *CreateBuildUploadParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// WaitBuild Wait for a build status
+	//
+	// Block up to 60 seconds waiting for a build to enter one of the target statuses. A build that can no longer reach any of them answers 409 unexpected_status. Requires templates:read for a template and packs:read for a Pack.
+	//
+	// Corresponds with GET /v1/builds/{id}/wait (the `WaitBuild` operationId).
+	WaitBuild(ctx context.Context, id string, params *WaitBuildParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListEgresses List egresses
 	//
@@ -3015,6 +4277,163 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /v1/zones (the `ListZones` operationId).
 	ListZones(ctx context.Context, params *ListZonesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// ListBuilds List builds
+//
+// List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+//
+// Corresponds with GET /v1/builds (the `ListBuilds` operationId).
+func (c *Client) ListBuilds(ctx context.Context, params *ListBuildsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListBuildsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateBuildWithBody Create a build
+//
+// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /v1/builds (the `CreateBuild` operationId).
+func (c *Client) CreateBuildWithBody(ctx context.Context, params *CreateBuildParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateBuildRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateBuild Create a build
+//
+// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /v1/builds (the `CreateBuild` operationId).
+func (c *Client) CreateBuild(ctx context.Context, params *CreateBuildParams, body CreateBuildJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateBuildRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetBuild Get a build
+//
+// Requires templates:read for a template and packs:read for a Pack.
+//
+// Corresponds with GET /v1/builds/{id} (the `GetBuild` operationId).
+func (c *Client) GetBuild(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetBuildRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CancelBuild Cancel a build
+//
+// The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+//
+// Corresponds with POST /v1/builds/{id}/cancel (the `CancelBuild` operationId).
+func (c *Client) CancelBuild(ctx context.Context, id string, params *CancelBuildParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelBuildRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetBuildLogs Read the log of a build
+//
+// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+//
+// Corresponds with GET /v1/builds/{id}/logs (the `GetBuildLogs` operationId).
+func (c *Client) GetBuildLogs(ctx context.Context, id string, params *GetBuildLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetBuildLogsRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StartBuild Start a build
+//
+// Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+//
+// Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
+func (c *Client) StartBuild(ctx context.Context, id string, params *StartBuildParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartBuildRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateBuildUpload Request an upload for a build
+//
+// Returns where to send the archive: a tar file, plain or compressed with gzip, xz or zstd. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. Request another upload to replace the archive or to renew the credential. Requires templates:write for a template and packs:write for a Pack.
+//
+// Corresponds with POST /v1/builds/{id}/upload (the `CreateBuildUpload` operationId).
+func (c *Client) CreateBuildUpload(ctx context.Context, id string, params *CreateBuildUploadParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateBuildUploadRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// WaitBuild Wait for a build status
+//
+// Block up to 60 seconds waiting for a build to enter one of the target statuses. A build that can no longer reach any of them answers 409 unexpected_status. Requires templates:read for a template and packs:read for a Pack.
+//
+// Corresponds with GET /v1/builds/{id}/wait (the `WaitBuild` operationId).
+func (c *Client) WaitBuild(ctx context.Context, id string, params *WaitBuildParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWaitBuildRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // ListEgresses List egresses
@@ -4644,6 +6063,490 @@ func (c *Client) ListZones(ctx context.Context, params *ListZonesParams, reqEdit
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewListBuildsRequest constructs an http.Request for the ListBuilds method
+func NewListBuildsRequest(server string, params *ListBuildsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/builds"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Kind != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "kind", *params.Kind, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Zone != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "zone", *params.Zone, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateBuildRequest calls the generic CreateBuild builder with application/json body
+func NewCreateBuildRequest(server string, params *CreateBuildParams, body CreateBuildJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateBuildRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewCreateBuildRequestWithBody constructs an http.Request for the CreateBuild method, with any body, and a specified content type
+func NewCreateBuildRequestWithBody(server string, params *CreateBuildParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/builds"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IdempotencyKey != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Idempotency-Key", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetBuildRequest constructs an http.Request for the GetBuild method
+func NewGetBuildRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/builds/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCancelBuildRequest constructs an http.Request for the CancelBuild method
+func NewCancelBuildRequest(server string, id string, params *CancelBuildParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/builds/" + pathParam0 + "/cancel"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IdempotencyKey != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Idempotency-Key", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetBuildLogsRequest constructs an http.Request for the GetBuildLogs method
+func NewGetBuildLogsRequest(server string, id string, params *GetBuildLogsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/builds/" + pathParam0 + "/logs"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Timeout != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "timeout", *params.Timeout, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewStartBuildRequest constructs an http.Request for the StartBuild method
+func NewStartBuildRequest(server string, id string, params *StartBuildParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/builds/" + pathParam0 + "/start"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IdempotencyKey != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Idempotency-Key", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewCreateBuildUploadRequest constructs an http.Request for the CreateBuildUpload method
+func NewCreateBuildUploadRequest(server string, id string, params *CreateBuildUploadParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/builds/" + pathParam0 + "/upload"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IdempotencyKey != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Idempotency-Key", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewWaitBuildRequest constructs an http.Request for the WaitBuild method
+func NewWaitBuildRequest(server string, id string, params *WaitBuildParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/builds/" + pathParam0 + "/wait"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Timeout != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "timeout", *params.Timeout, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
 }
 
 // NewListEgressesRequest constructs an http.Request for the ListEgresses method
@@ -8136,6 +10039,87 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
+	// ListBuildsWithResponse List builds
+	//
+	// List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v1/builds (the `ListBuilds` operationId).
+	ListBuildsWithResponse(ctx context.Context, params *ListBuildsParams, reqEditors ...RequestEditorFn) (*ListBuildsHTTPResponse, error)
+
+	// CreateBuildWithBodyWithResponse Create a build
+	//
+	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/builds (the `CreateBuild` operationId).
+	CreateBuildWithBodyWithResponse(ctx context.Context, params *CreateBuildParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateBuildHTTPResponse, error)
+
+	// CreateBuildWithResponse Create a build
+	//
+	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/builds (the `CreateBuild` operationId).
+	CreateBuildWithResponse(ctx context.Context, params *CreateBuildParams, body CreateBuildJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateBuildHTTPResponse, error)
+
+	// GetBuildWithResponse Get a build
+	//
+	// Requires templates:read for a template and packs:read for a Pack.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v1/builds/{id} (the `GetBuild` operationId).
+	GetBuildWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetBuildHTTPResponse, error)
+
+	// CancelBuildWithResponse Cancel a build
+	//
+	// The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/builds/{id}/cancel (the `CancelBuild` operationId).
+	CancelBuildWithResponse(ctx context.Context, id string, params *CancelBuildParams, reqEditors ...RequestEditorFn) (*CancelBuildHTTPResponse, error)
+
+	// GetBuildLogsWithResponse Read the log of a build
+	//
+	// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v1/builds/{id}/logs (the `GetBuildLogs` operationId).
+	GetBuildLogsWithResponse(ctx context.Context, id string, params *GetBuildLogsParams, reqEditors ...RequestEditorFn) (*GetBuildLogsHTTPResponse, error)
+
+	// StartBuildWithResponse Start a build
+	//
+	// Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
+	StartBuildWithResponse(ctx context.Context, id string, params *StartBuildParams, reqEditors ...RequestEditorFn) (*StartBuildHTTPResponse, error)
+
+	// CreateBuildUploadWithResponse Request an upload for a build
+	//
+	// Returns where to send the archive: a tar file, plain or compressed with gzip, xz or zstd. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. Request another upload to replace the archive or to renew the credential. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/builds/{id}/upload (the `CreateBuildUpload` operationId).
+	CreateBuildUploadWithResponse(ctx context.Context, id string, params *CreateBuildUploadParams, reqEditors ...RequestEditorFn) (*CreateBuildUploadHTTPResponse, error)
+
+	// WaitBuildWithResponse Wait for a build status
+	//
+	// Block up to 60 seconds waiting for a build to enter one of the target statuses. A build that can no longer reach any of them answers 409 unexpected_status. Requires templates:read for a template and packs:read for a Pack.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v1/builds/{id}/wait (the `WaitBuild` operationId).
+	WaitBuildWithResponse(ctx context.Context, id string, params *WaitBuildParams, reqEditors ...RequestEditorFn) (*WaitBuildHTTPResponse, error)
+
 	// ListEgressesWithResponse List egresses
 	//
 	// List egresses across zones permitted for the API key. Supports filtering by zone and label.<key>=<value>. Requires workspaces:read.
@@ -8940,6 +10924,656 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /v1/zones (the `ListZones` operationId).
 	ListZonesWithResponse(ctx context.Context, params *ListZonesParams, reqEditors ...RequestEditorFn) (*ListZonesHTTPResponse, error)
+}
+
+type ListBuildsHTTPResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *BuildPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListBuildsHTTPResponse) GetJSON200() *BuildPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListBuildsHTTPResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListBuildsHTTPResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r ListBuildsHTTPResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListBuildsHTTPResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListBuildsHTTPResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListBuildsHTTPResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListBuildsHTTPResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListBuildsHTTPResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateBuildHTTPResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *Build
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
+	// JSON501 the response for an HTTP 501 `application/json` response
+	JSON501 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r CreateBuildHTTPResponse) GetJSON202() *Build {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateBuildHTTPResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateBuildHTTPResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateBuildHTTPResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CreateBuildHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateBuildHTTPResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
+}
+
+// GetJSON501 returns the response for an HTTP 501 `application/json` response
+func (r CreateBuildHTTPResponse) GetJSON501() *ErrorResponse {
+	return r.JSON501
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CreateBuildHTTPResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateBuildHTTPResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateBuildHTTPResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateBuildHTTPResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateBuildHTTPResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetBuildHTTPResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Build
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetBuildHTTPResponse) GetJSON200() *Build {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetBuildHTTPResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetBuildHTTPResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetBuildHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetBuildHTTPResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetBuildHTTPResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetBuildHTTPResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetBuildHTTPResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetBuildHTTPResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CancelBuildHTTPResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Build
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CancelBuildHTTPResponse) GetJSON200() *Build {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CancelBuildHTTPResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CancelBuildHTTPResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CancelBuildHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CancelBuildHTTPResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CancelBuildHTTPResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CancelBuildHTTPResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CancelBuildHTTPResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CancelBuildHTTPResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CancelBuildHTTPResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetBuildLogsHTTPResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *BuildLogs
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetBuildLogsHTTPResponse) GetJSON200() *BuildLogs {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetBuildLogsHTTPResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetBuildLogsHTTPResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetBuildLogsHTTPResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetBuildLogsHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetBuildLogsHTTPResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetBuildLogsHTTPResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetBuildLogsHTTPResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetBuildLogsHTTPResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetBuildLogsHTTPResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type StartBuildHTTPResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *Build
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r StartBuildHTTPResponse) GetJSON202() *Build {
+	return r.JSON202
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r StartBuildHTTPResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r StartBuildHTTPResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r StartBuildHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r StartBuildHTTPResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r StartBuildHTTPResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r StartBuildHTTPResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r StartBuildHTTPResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartBuildHTTPResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StartBuildHTTPResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateBuildUploadHTTPResponse201Headers the declared response headers of an HTTP 201 response for CreateBuildUpload
+type CreateBuildUploadHTTPResponse201Headers struct {
+	CacheControl *string
+}
+
+type CreateBuildUploadHTTPResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *BuildUpload
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON408 the response for an HTTP 408 `application/json` response
+	JSON408 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
+	// JSON501 the response for an HTTP 501 `application/json` response
+	JSON501 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateBuildUploadHTTPResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateBuildUploadHTTPResponse) GetJSON201() *BuildUpload {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateBuildUploadHTTPResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateBuildUploadHTTPResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateBuildUploadHTTPResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CreateBuildUploadHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON408 returns the response for an HTTP 408 `application/json` response
+func (r CreateBuildUploadHTTPResponse) GetJSON408() *ErrorResponse {
+	return r.JSON408
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateBuildUploadHTTPResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
+}
+
+// GetJSON501 returns the response for an HTTP 501 `application/json` response
+func (r CreateBuildUploadHTTPResponse) GetJSON501() *ErrorResponse {
+	return r.JSON501
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CreateBuildUploadHTTPResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateBuildUploadHTTPResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateBuildUploadHTTPResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateBuildUploadHTTPResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateBuildUploadHTTPResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type WaitBuildHTTPResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Build
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
+	// JSON408 the response for an HTTP 408 `application/json` response
+	JSON408 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *ErrorResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r WaitBuildHTTPResponse) GetJSON200() *Build {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r WaitBuildHTTPResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r WaitBuildHTTPResponse) GetJSON401() *ErrorResponse {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r WaitBuildHTTPResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r WaitBuildHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
+}
+
+// GetJSON408 returns the response for an HTTP 408 `application/json` response
+func (r WaitBuildHTTPResponse) GetJSON408() *ErrorResponse {
+	return r.JSON408
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r WaitBuildHTTPResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r WaitBuildHTTPResponse) GetJSON503() *ErrorResponse {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r WaitBuildHTTPResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r WaitBuildHTTPResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WaitBuildHTTPResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WaitBuildHTTPResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 type ListEgressesHTTPResponse struct {
@@ -14258,6 +16892,141 @@ func (r ListZonesHTTPResponse) ContentType() string {
 	return ""
 }
 
+// ListBuildsWithResponse List builds
+//
+// List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v1/builds (the `ListBuilds` operationId).
+func (c *ClientWithResponses) ListBuildsWithResponse(ctx context.Context, params *ListBuildsParams, reqEditors ...RequestEditorFn) (*ListBuildsHTTPResponse, error) {
+	rsp, err := c.ListBuilds(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListBuildsHTTPResponse(rsp)
+}
+
+// CreateBuildWithBodyWithResponse Create a build
+//
+// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/builds (the `CreateBuild` operationId).
+func (c *ClientWithResponses) CreateBuildWithBodyWithResponse(ctx context.Context, params *CreateBuildParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateBuildHTTPResponse, error) {
+	rsp, err := c.CreateBuildWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateBuildHTTPResponse(rsp)
+}
+
+// CreateBuildWithResponse Create a build
+//
+// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/builds (the `CreateBuild` operationId).
+func (c *ClientWithResponses) CreateBuildWithResponse(ctx context.Context, params *CreateBuildParams, body CreateBuildJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateBuildHTTPResponse, error) {
+	rsp, err := c.CreateBuild(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateBuildHTTPResponse(rsp)
+}
+
+// GetBuildWithResponse Get a build
+//
+// Requires templates:read for a template and packs:read for a Pack.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v1/builds/{id} (the `GetBuild` operationId).
+func (c *ClientWithResponses) GetBuildWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetBuildHTTPResponse, error) {
+	rsp, err := c.GetBuild(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetBuildHTTPResponse(rsp)
+}
+
+// CancelBuildWithResponse Cancel a build
+//
+// The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/builds/{id}/cancel (the `CancelBuild` operationId).
+func (c *ClientWithResponses) CancelBuildWithResponse(ctx context.Context, id string, params *CancelBuildParams, reqEditors ...RequestEditorFn) (*CancelBuildHTTPResponse, error) {
+	rsp, err := c.CancelBuild(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelBuildHTTPResponse(rsp)
+}
+
+// GetBuildLogsWithResponse Read the log of a build
+//
+// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v1/builds/{id}/logs (the `GetBuildLogs` operationId).
+func (c *ClientWithResponses) GetBuildLogsWithResponse(ctx context.Context, id string, params *GetBuildLogsParams, reqEditors ...RequestEditorFn) (*GetBuildLogsHTTPResponse, error) {
+	rsp, err := c.GetBuildLogs(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetBuildLogsHTTPResponse(rsp)
+}
+
+// StartBuildWithResponse Start a build
+//
+// Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
+func (c *ClientWithResponses) StartBuildWithResponse(ctx context.Context, id string, params *StartBuildParams, reqEditors ...RequestEditorFn) (*StartBuildHTTPResponse, error) {
+	rsp, err := c.StartBuild(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartBuildHTTPResponse(rsp)
+}
+
+// CreateBuildUploadWithResponse Request an upload for a build
+//
+// Returns where to send the archive: a tar file, plain or compressed with gzip, xz or zstd. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. Request another upload to replace the archive or to renew the credential. Requires templates:write for a template and packs:write for a Pack.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/builds/{id}/upload (the `CreateBuildUpload` operationId).
+func (c *ClientWithResponses) CreateBuildUploadWithResponse(ctx context.Context, id string, params *CreateBuildUploadParams, reqEditors ...RequestEditorFn) (*CreateBuildUploadHTTPResponse, error) {
+	rsp, err := c.CreateBuildUpload(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateBuildUploadHTTPResponse(rsp)
+}
+
+// WaitBuildWithResponse Wait for a build status
+//
+// Block up to 60 seconds waiting for a build to enter one of the target statuses. A build that can no longer reach any of them answers 409 unexpected_status. Requires templates:read for a template and packs:read for a Pack.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v1/builds/{id}/wait (the `WaitBuild` operationId).
+func (c *ClientWithResponses) WaitBuildWithResponse(ctx context.Context, id string, params *WaitBuildParams, reqEditors ...RequestEditorFn) (*WaitBuildHTTPResponse, error) {
+	rsp, err := c.WaitBuild(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWaitBuildHTTPResponse(rsp)
+}
+
 // ListEgressesWithResponse List egresses
 //
 // List egresses across zones permitted for the API key. Supports filtering by zone and label.<key>=<value>. Requires workspaces:read.
@@ -15595,6 +18364,542 @@ func (c *ClientWithResponses) ListZonesWithResponse(ctx context.Context, params 
 		return nil, err
 	}
 	return ParseListZonesHTTPResponse(rsp)
+}
+
+// ParseListBuildsHTTPResponse parses an HTTP response from a ListBuildsWithResponse call
+func ParseListBuildsHTTPResponse(rsp *http.Response) (*ListBuildsHTTPResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListBuildsHTTPResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BuildPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateBuildHTTPResponse parses an HTTP response from a CreateBuildWithResponse call
+func ParseCreateBuildHTTPResponse(rsp *http.Response) (*CreateBuildHTTPResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateBuildHTTPResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest Build
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetBuildHTTPResponse parses an HTTP response from a GetBuildWithResponse call
+func ParseGetBuildHTTPResponse(rsp *http.Response) (*GetBuildHTTPResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetBuildHTTPResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Build
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCancelBuildHTTPResponse parses an HTTP response from a CancelBuildWithResponse call
+func ParseCancelBuildHTTPResponse(rsp *http.Response) (*CancelBuildHTTPResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CancelBuildHTTPResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Build
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetBuildLogsHTTPResponse parses an HTTP response from a GetBuildLogsWithResponse call
+func ParseGetBuildLogsHTTPResponse(rsp *http.Response) (*GetBuildLogsHTTPResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetBuildLogsHTTPResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BuildLogs
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStartBuildHTTPResponse parses an HTTP response from a StartBuildWithResponse call
+func ParseStartBuildHTTPResponse(rsp *http.Response) (*StartBuildHTTPResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartBuildHTTPResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest Build
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateBuildUploadHTTPResponse parses an HTTP response from a CreateBuildUploadWithResponse call
+func ParseCreateBuildUploadHTTPResponse(rsp *http.Response) (*CreateBuildUploadHTTPResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateBuildUploadHTTPResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest BuildUpload
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 408:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON408 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateBuildUploadHTTPResponse201Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers201 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseWaitBuildHTTPResponse parses an HTTP response from a WaitBuildWithResponse call
+func ParseWaitBuildHTTPResponse(rsp *http.Response) (*WaitBuildHTTPResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WaitBuildHTTPResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Build
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 408:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON408 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseListEgressesHTTPResponse parses an HTTP response from a ListEgressesWithResponse call

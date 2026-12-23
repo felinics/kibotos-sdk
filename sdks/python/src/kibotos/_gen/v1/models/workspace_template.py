@@ -11,10 +11,11 @@ T = TypeVar("T", bound="WorkspaceTemplate")
 
 @_attrs_define
 class WorkspaceTemplate:
-    """
+    """The template revision a workspace was created from.
+
     Attributes:
-        id (str):  Example: python-3.12.
-        revision (str):  Example: r42.
+        id (str): Identifier of the template. Example: python-3.12.
+        revision (str): Exact revision in use. It stays the same when the tag it was chosen by moves. Example: r42.
     """
 
     id: str

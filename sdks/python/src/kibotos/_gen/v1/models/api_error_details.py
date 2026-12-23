@@ -11,6 +11,11 @@ T = TypeVar("T", bound="APIErrorDetails")
 
 @_attrs_define
 class APIErrorDetails:
+    """More information, depending on `code`: for example `field` for an invalid field, `required_scope` for a missing
+    permission, or `current_status` for a state that does not allow the request. Empty when there is none.
+
+    """
+
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:

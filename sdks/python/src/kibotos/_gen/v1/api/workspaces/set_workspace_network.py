@@ -111,7 +111,8 @@ def sync_detailed(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (WorkspaceNetworkInput):
+        body (WorkspaceNetworkInput): The complete outbound network policy to set. Fields you omit
+            are cleared, not kept.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -148,7 +149,8 @@ def sync(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (WorkspaceNetworkInput):
+        body (WorkspaceNetworkInput): The complete outbound network policy to set. Fields you omit
+            are cleared, not kept.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -180,7 +182,8 @@ async def asyncio_detailed(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (WorkspaceNetworkInput):
+        body (WorkspaceNetworkInput): The complete outbound network policy to set. Fields you omit
+            are cleared, not kept.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -215,7 +218,8 @@ async def asyncio(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (WorkspaceNetworkInput):
+        body (WorkspaceNetworkInput): The complete outbound network policy to set. Fields you omit
+            are cleared, not kept.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

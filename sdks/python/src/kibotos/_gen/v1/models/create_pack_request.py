@@ -13,14 +13,17 @@ T = TypeVar("T", bound="CreatePackRequest")
 
 @_attrs_define
 class CreatePackRequest:
-    """
+    """Describes a new Pack and its first revision. Push the image first.
+
     Attributes:
-        description (str):
-        digest (str):
-        display_name (str):
-        repository (str):
-        tags (list[str] | Unset):
-        zone (str | Unset):
+        description (str): What the Pack contains, at most 1024 characters.
+        digest (str): Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+        display_name (str): Name to show to people, at most 63 characters.
+        repository (str): Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>`
+            from the registry credential.
+        tags (list[str] | Unset): Tags to point at the new revision. `latest` is added when the Pack does not have it
+            yet.
+        zone (str | Unset): Zone to create it in. Defaults to the default zone of the organization.
     """
 
     description: str

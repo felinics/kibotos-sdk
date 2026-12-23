@@ -13,12 +13,12 @@ T = TypeVar("T", bound="EgressTLSInput")
 
 @_attrs_define
 class EgressTLSInput:
-    """
+    """TLS settings for the connection to an egress server. Send `{}` to use TLS with the defaults.
+
     Attributes:
-        ca_cert (None | str | Unset): CaCert PEM trust roots, at most 64 KiB. Replaces the system roots for this
-            endpoint.
-        server_name (None | str | Unset): ServerName Name sent as SNI and verified against the endpoint certificate.
-            Defaults to the endpoint host. Example: proxy.example.com.
+        ca_cert (None | str | Unset): PEM certificates to trust instead of the system's. At most 64 KiB.
+        server_name (None | str | Unset): Name to send and to verify against the certificate of the server. Defaults to
+            the host of the address. Example: proxy.example.com.
     """
 
     ca_cert: None | str | Unset = UNSET

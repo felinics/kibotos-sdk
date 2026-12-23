@@ -2,7 +2,25 @@
 
 from .api_error import APIError
 from .api_error_details import APIErrorDetails
+from .build import Build
+from .build_base_image import BuildBaseImage
+from .build_failure import BuildFailure
+from .build_failure_code import BuildFailureCode
+from .build_kind import BuildKind
+from .build_logs import BuildLogs
+from .build_page import BuildPage
+from .build_registry_login_input import BuildRegistryLoginInput
+from .build_result import BuildResult
+from .build_source import BuildSource
+from .build_source_build_args import BuildSourceBuildArgs
+from .build_source_input import BuildSourceInput
+from .build_source_input_build_args import BuildSourceInputBuildArgs
+from .build_source_type import BuildSourceType
+from .build_status import BuildStatus
+from .build_upload import BuildUpload
 from .catalog_owner import CatalogOwner
+from .create_build_request import CreateBuildRequest
+from .create_build_request_secrets import CreateBuildRequestSecrets
 from .create_egress_request import CreateEgressRequest
 from .create_egress_request_labels import CreateEgressRequestLabels
 from .create_exposure_request import CreateExposureRequest
@@ -138,7 +156,25 @@ from .zone_status import ZoneStatus
 __all__ = (
     "APIError",
     "APIErrorDetails",
+    "Build",
+    "BuildBaseImage",
+    "BuildFailure",
+    "BuildFailureCode",
+    "BuildKind",
+    "BuildLogs",
+    "BuildPage",
+    "BuildRegistryLoginInput",
+    "BuildResult",
+    "BuildSource",
+    "BuildSourceBuildArgs",
+    "BuildSourceInput",
+    "BuildSourceInputBuildArgs",
+    "BuildSourceType",
+    "BuildStatus",
+    "BuildUpload",
     "CatalogOwner",
+    "CreateBuildRequest",
+    "CreateBuildRequestSecrets",
     "CreateEgressRequest",
     "CreateEgressRequestLabels",
     "CreateExposureRequest",

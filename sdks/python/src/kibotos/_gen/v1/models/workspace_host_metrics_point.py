@@ -14,22 +14,36 @@ T = TypeVar("T", bound="WorkspaceHostMetricsPoint")
 
 @_attrs_define
 class WorkspaceHostMetricsPoint:
-    """
+    """Usage in one step, measured from outside the workspace. Only `time` is always present.
+
     Attributes:
-        time (datetime.datetime):
-        cpu_cores (float | Unset):
-        cpu_pressure_some_ratio (float | Unset):
-        io_pressure_full_ratio (float | Unset):
-        io_pressure_some_ratio (float | Unset):
-        memory_bytes (int | Unset):
-        memory_pressure_full_ratio (float | Unset):
-        memory_pressure_some_ratio (float | Unset):
-        network_receive_bytes_per_second (float | Unset):
-        network_receive_dropped_per_second (float | Unset):
-        network_receive_packets_per_second (float | Unset):
-        network_transmit_bytes_per_second (float | Unset):
-        network_transmit_dropped_per_second (float | Unset):
-        network_transmit_packets_per_second (float | Unset):
+        time (datetime.datetime): Start of the step.
+        cpu_cores (float | Unset): CPU time used per second, averaged over the step: 1.5 means one and a half cores were
+            busy. Absent when not measured in this step.
+        cpu_pressure_some_ratio (float | Unset): Share of the time, from 0 to 1, in which some tasks were waiting for
+            CPU. Absent when not measured in this step.
+        io_pressure_full_ratio (float | Unset): Share of the time, from 0 to 1, in which all tasks were waiting for disk
+            reads and writes. Absent when not measured in this step.
+        io_pressure_some_ratio (float | Unset): Share of the time, from 0 to 1, in which some tasks were waiting for
+            disk reads and writes. Absent when not measured in this step.
+        memory_bytes (int | Unset): Highest amount of memory in use during the step, in bytes. It includes the file
+            cache of the workspace. Absent when not measured in this step.
+        memory_pressure_full_ratio (float | Unset): Share of the time, from 0 to 1, in which all tasks were waiting for
+            memory. Absent when not measured in this step.
+        memory_pressure_some_ratio (float | Unset): Share of the time, from 0 to 1, in which some tasks were waiting for
+            memory. Absent when not measured in this step.
+        network_receive_bytes_per_second (float | Unset): Bytes received per second, averaged over the step. Absent when
+            not measured in this step.
+        network_receive_dropped_per_second (float | Unset): Incoming packets dropped per second, averaged over the step.
+            Absent when not measured in this step.
+        network_receive_packets_per_second (float | Unset): Packets received per second, averaged over the step. Absent
+            when not measured in this step.
+        network_transmit_bytes_per_second (float | Unset): Bytes sent per second, averaged over the step. Absent when
+            not measured in this step.
+        network_transmit_dropped_per_second (float | Unset): Outgoing packets dropped per second, averaged over the
+            step. Absent when not measured in this step.
+        network_transmit_packets_per_second (float | Unset): Packets sent per second, averaged over the step. Absent
+            when not measured in this step.
     """
 
     time: datetime.datetime

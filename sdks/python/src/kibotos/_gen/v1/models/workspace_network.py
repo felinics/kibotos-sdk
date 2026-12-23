@@ -18,17 +18,20 @@ T = TypeVar("T", bound="WorkspaceNetwork")
 
 @_attrs_define
 class WorkspaceNetwork:
-    """
+    """Outbound network policy of a workspace.
+
     Attributes:
-        allow (list[str]): Allow Canonical IP addresses or CIDRs admitted even when deny also covers them. Example:
-            ['203.0.113.0/24'].
-        applied (bool | None): Applied True once the running workspace has confirmed the policy. Null while the
-            workspace is not running.
-        deny (list[str]): Deny Canonical IP addresses or CIDRs refused for outbound traffic. Example:
-            ['198.51.100.0/24'].
-        egresses (list[NetworkEgressRule]):
+        allow (list[str]): IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private
+            and local ranges stay blocked for traffic that leaves directly. Example: ['203.0.113.0/24'].
+        applied (bool | None): Whether the running workspace has confirmed this policy. False right after a change and
+            when applying it failed. Null while the workspace is not running.
+        deny (list[str]): IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through
+            an egress. Example: ['198.51.100.0/24'].
+        egresses (list[NetworkEgressRule]): Destinations that are sent through an egress. At most one rule; empty when
+            all traffic leaves directly.
         mode (NetworkMode | str):
-        resolvers (list[NetworkResolverRule]):
+        resolvers (list[NetworkResolverRule]): Resolver that answers the DNS queries of the workspace. At most one rule;
+            empty when the default DNS is used.
         revision (int | None): Revision of the network policy. It changes on every policy update. Pass it as
             `expected_revision` to update the policy only if nobody changed it since you read it. It is null when the
             workspace has no stored policy yet; omit `expected_revision` then. Example: 3.

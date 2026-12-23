@@ -21,20 +21,21 @@ T = TypeVar("T", bound="Resolver")
 
 @_attrs_define
 class Resolver:
-    """
+    """A DNS server of the organization that workspaces can use.
+
     Attributes:
-        created_at (datetime.datetime):
-        id (str):  Example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2.
-        labels (ResolverLabels):
-        name (None | str):  Example: corp-dns.
+        created_at (datetime.datetime): When the resolver was created.
+        id (str): Identifier of the resolver. Example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2.
+        labels (ResolverLabels): Your own key-value pairs, for filtering and bookkeeping. At most 64.
+        name (None | str): Display name. It does not have to be unique. Null when not set. Example: corp-dns.
         protocol (ResolverProtocol | str):
-        revision (int): Revision Increases by one each time the configuration is replaced. Example: 1.
-        updated_at (datetime.datetime):
-        zone (str):  Example: global-1.
-        https (ResolverHTTPS | Unset):
-        tcp (ResolverAddress | Unset):
-        tls (ResolverAddress | Unset):
-        udp (ResolverAddress | Unset):
+        revision (int): Number that goes up by one each time the configuration is replaced. Example: 1.
+        updated_at (datetime.datetime): When the resolver last changed.
+        zone (str): Zone the resolver is in. Only workspaces in this zone can use it. Example: global-1.
+        https (ResolverHTTPS | Unset): Address of a DNS-over-HTTPS server.
+        tcp (ResolverAddress | Unset): Address of a DNS server.
+        tls (ResolverAddress | Unset): Address of a DNS server.
+        udp (ResolverAddress | Unset): Address of a DNS server.
     """
 
     created_at: datetime.datetime

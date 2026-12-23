@@ -18,21 +18,28 @@ T = TypeVar("T", bound="Pack")
 
 @_attrs_define
 class Pack:
-    """
+    """Read-only software that can be mounted into any workspace, on top of its template.
+
     Attributes:
-        architecture (str):
-        architectures (list[str]):
-        default_revision (str):
-        description (str):
-        display_name (str):
-        guest_requirements (list[str]):
-        id (str):
+        architecture (str): The only entry of `architectures`. Empty when there are several; read `architectures`
+            instead.
+        architectures (list[str]): CPU architectures that revision runs on.
+        default_revision (str): Same as the `latest` tag, but an empty string when there is no such tag or its revision
+            cannot be selected. Kept for existing clients; read `tags` instead.
+        description (str): What the Pack contains.
+        display_name (str): Name to show to people.
+        guest_requirements (list[str]): Capabilities the template must provide for the Pack to work.
+        id (str): Identifier of the Pack.
         owner (CatalogOwner | str):
-        provided_capabilities (list[str]):
-        published_at (datetime.datetime):
-        tags (PackTags):
-        version (str):
-        zones (list[str]):
+        provided_capabilities (list[str]): Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop
+            environment.
+        published_at (datetime.datetime): When that revision was registered. `0001-01-01T00:00:00Z` when the Pack has no
+            revision.
+        tags (PackTags): Tags of the Pack, each with the revision it points to. A workspace follows `latest` when it
+            names neither a tag nor a revision.
+        version (str): Version the publisher gave the revision of the `latest` tag, or without that tag the newest
+            revision. Empty when there is none.
+        zones (list[str]): Zones that have the Pack. The other fields come from the first one.
     """
 
     architecture: str

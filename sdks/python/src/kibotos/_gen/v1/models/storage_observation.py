@@ -17,11 +17,12 @@ T = TypeVar("T", bound="StorageObservation")
 
 @_attrs_define
 class StorageObservation:
-    """
+    """A disk of a workspace that failed a read or write.
+
     Attributes:
-        observed_at (datetime.datetime):
+        observed_at (datetime.datetime): When the failure was first recorded.
         target (StorageObservationTarget | str):
-        volume_id (None | str):
+        volume_id (None | str): Volume that failed. Null unless `target` is `volume`.
     """
 
     observed_at: datetime.datetime

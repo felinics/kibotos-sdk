@@ -11,7 +11,10 @@ T = TypeVar("T", bound="UpdateVolumeRequestLabels")
 
 @_attrs_define
 class UpdateVolumeRequestLabels:
-    """Labels Values replace existing labels. A null value deletes the label."""
+    """Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the
+    label.
+
+    """
 
     additional_properties: dict[str, None | str] = _attrs_field(init=False, factory=dict)
 

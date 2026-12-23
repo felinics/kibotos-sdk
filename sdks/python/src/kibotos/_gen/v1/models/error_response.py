@@ -15,9 +15,11 @@ T = TypeVar("T", bound="ErrorResponse")
 
 @_attrs_define
 class ErrorResponse:
-    """
+    """Body of every error response.
+
     Attributes:
-        error (APIError):
+        error (APIError): A failed request. Decide by `code`; for a code you do not know, decide by `status` and
+            `retryable`.
     """
 
     error: APIError

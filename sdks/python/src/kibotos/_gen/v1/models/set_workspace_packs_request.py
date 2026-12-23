@@ -15,9 +15,11 @@ T = TypeVar("T", bound="SetWorkspacePacksRequest")
 
 @_attrs_define
 class SetWorkspacePacksRequest:
-    """
+    """The complete list of Packs to bind to a workspace.
+
     Attributes:
-        packs (list[str | WorkspacePackSelectorInputType1]):
+        packs (list[str | WorkspacePackSelectorInputType1]): Up to four different Packs, in mount order. An empty array
+            removes all.
     """
 
     packs: list[str | WorkspacePackSelectorInputType1]

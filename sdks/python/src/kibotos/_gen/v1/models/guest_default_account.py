@@ -16,11 +16,14 @@ T = TypeVar("T", bound="GuestDefaultAccount")
 
 @_attrs_define
 class GuestDefaultAccount:
-    """
+    """The account that processes, file operations and the desktop use when a request names none.
+
     Attributes:
-        available (bool):
-        name (str):
-        unavailable_reason (GuestAccountUnavailableReason | None | str):
+        available (bool): Whether the account can be used. When it cannot, requests that rely on it fail until you
+            repair the account as root and restart the workspace.
+        name (str): Name of the account.
+        unavailable_reason (GuestAccountUnavailableReason | None | str): Why the account cannot be used. Null when it
+            can, or when the reason is not known.
     """
 
     available: bool

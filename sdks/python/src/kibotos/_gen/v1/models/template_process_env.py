@@ -11,6 +11,8 @@ T = TypeVar("T", bound="TemplateProcessEnv")
 
 @_attrs_define
 class TemplateProcessEnv:
+    """Environment variables that processes start with."""
+
     additional_properties: dict[str, str] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:

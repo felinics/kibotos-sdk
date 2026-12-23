@@ -13,16 +13,20 @@ T = TypeVar("T", bound="CreateTemplateRequest")
 
 @_attrs_define
 class CreateTemplateRequest:
-    """
+    """Describes a new template and its first revision. Push the image first.
+
     Attributes:
-        description (str):
-        digest (str):
-        display_name (str):
-        repository (str):
-        shell (str | Unset):
-        tags (list[str] | Unset):
-        user (str | Unset):
-        zone (str | Unset):
+        description (str): What the template is for, at most 1024 characters.
+        digest (str): Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+        display_name (str): Name to show to people, at most 63 characters.
+        repository (str): Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>`
+            from the registry credential.
+        shell (str | Unset): Absolute path of the shell that runs commands. Defaults to `/bin/sh`.
+        tags (list[str] | Unset): Tags to point at the new revision. `latest` is added when the template does not have
+            it yet.
+        user (str | Unset): Account that processes run as. Defaults to the `User` of the image, which must then name an
+            account other than root.
+        zone (str | Unset): Zone to create it in. Defaults to the default zone of the organization.
     """
 
     description: str

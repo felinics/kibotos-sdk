@@ -15,10 +15,12 @@ T = TypeVar("T", bound="ExposurePage")
 
 @_attrs_define
 class ExposurePage:
-    """
+    """One page of the exposures of a workspace, from oldest to newest.
+
     Attributes:
-        data (list[Exposure]):
-        next_page_token (None | str):
+        data (list[Exposure]): Exposures on this page. Revoked ones are included only with `include_revoked=true`.
+        next_page_token (None | str): Pass it as `page_token`, with the same filters, to get the next page. Null on the
+            last page.
     """
 
     data: list[Exposure]

@@ -14,10 +14,11 @@ T = TypeVar("T", bound="WorkspaceTimeoutInput")
 
 @_attrs_define
 class WorkspaceTimeoutInput:
-    """
+    """Sets when a workspace expires, counted from now.
+
     Attributes:
-        seconds (int): Seconds from now until the workspace expires. Pass 0 to disable automatic expiration (allowed by
-            default; organizations may restrict it). Example: 3600.
+        seconds (int): Seconds from now until the workspace expires. The organization sets the limit, 86400 by default.
+            0 turns expiration off, if the organization allows it. Example: 3600.
         action (str | TimeoutAction | Unset):
     """
 

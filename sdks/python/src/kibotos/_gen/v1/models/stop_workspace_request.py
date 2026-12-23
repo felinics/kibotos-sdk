@@ -13,9 +13,11 @@ T = TypeVar("T", bound="StopWorkspaceRequest")
 
 @_attrs_define
 class StopWorkspaceRequest:
-    """
+    """Options for a stop.
+
     Attributes:
-        force (bool | Unset):  Example: False.
+        force (bool | Unset): Stop at once instead of shutting down in order. Recent writes may be lost. Defaults to
+            false. Example: False.
     """
 
     force: bool | Unset = UNSET

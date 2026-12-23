@@ -20,16 +20,19 @@ T = TypeVar("T", bound="CreateResolverRequest")
 
 @_attrs_define
 class CreateResolverRequest:
-    """
+    """Describes the resolver to create.
+
     Attributes:
         protocol (ResolverProtocol | str):
-        https (ResolverHTTPS | Unset):
-        labels (CreateResolverRequestLabels | Unset):
-        name (str | Unset):  Example: corp-dns.
-        tcp (ResolverAddress | Unset):
-        tls (ResolverAddress | Unset):
-        udp (ResolverAddress | Unset):
-        zone (str | Unset):  Example: global-1.
+        https (ResolverHTTPS | Unset): Address of a DNS-over-HTTPS server.
+        labels (CreateResolverRequestLabels | Unset): Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase
+            letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both
+            start and end with a letter or digit.
+        name (str | Unset): Display name. It does not have to be unique. Example: corp-dns.
+        tcp (ResolverAddress | Unset): Address of a DNS server.
+        tls (ResolverAddress | Unset): Address of a DNS server.
+        udp (ResolverAddress | Unset): Address of a DNS server.
+        zone (str | Unset): Zone to create it in. Defaults to the default zone of the organization. Example: global-1.
     """
 
     protocol: ResolverProtocol | str

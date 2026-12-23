@@ -11,12 +11,16 @@ T = TypeVar("T", bound="GuestProcessLimits")
 
 @_attrs_define
 class GuestProcessLimits:
-    """
-    Attributes:
-        guest_oom_kills (int):
-        managed_oom_kills (int):
-        managed_task_limit_hits (int):
-        session_task_limit_hits (int):
+    """How often processes reached a limit since the latest start. A group is a process started in the workspace on
+    request, with its children.
+
+        Attributes:
+            guest_oom_kills (int): All processes that the kernel ended because memory ran out, including system services.
+            managed_oom_kills (int): Processes of these groups that the kernel ended because memory ran out.
+            managed_task_limit_hits (int): Times a process or thread could not start because all groups together had too
+                many.
+            session_task_limit_hits (int): Times a process or thread could not start because its group of processes had too
+                many.
     """
 
     guest_oom_kills: int

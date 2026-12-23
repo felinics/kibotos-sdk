@@ -11,13 +11,15 @@ T = TypeVar("T", bound="EgressWireGuard")
 
 @_attrs_define
 class EgressWireGuard:
-    """
+    """A WireGuard tunnel. The private and preshared keys are never returned.
+
     Attributes:
-        addresses (list[str]):
-        endpoint (str):
-        mtu (int):
-        peer_public_key (str): PeerPublicKey The endpoint's public key, in standard base64.
-        public_key (str): PublicKey The client public key derived by the server, in standard base64.
+        addresses (list[str]): Addresses of the client inside the tunnel, at most one IPv4 and one IPv6 address.
+        endpoint (str): Address of the peer as `host:port`.
+        mtu (int): MTU of the tunnel in bytes.
+        peer_public_key (str): Public key of the peer, the standard base64 encoding of 32 bytes.
+        public_key (str): Public key that belongs to your private key, the standard base64 encoding of 32 bytes.
+            Register it with the peer.
     """
 
     addresses: list[str]

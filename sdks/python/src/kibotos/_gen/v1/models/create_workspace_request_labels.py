@@ -11,6 +11,11 @@ T = TypeVar("T", bound="CreateWorkspaceRequestLabels")
 
 @_attrs_define
 class CreateWorkspaceRequestLabels:
+    """Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at
+    most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
+
+    """
+
     additional_properties: dict[str, str] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:

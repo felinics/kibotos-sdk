@@ -19,10 +19,10 @@ class CreateWorkspaceSessionRequest:
     """Send {} for a session on the current execution.
 
     Attributes:
-        expected_generation (int | Unset): ExpectedGeneration is the generation of the session being renewed. The
-            request fails if the workspace has started a new execution since. Example: 12.
-        service_targets (list[ServiceTarget] | Unset): ServiceTargets lists the services inside the workspace the
-            session may connect to.
+        expected_generation (int | Unset): Generation of the session being renewed. The request fails if the workspace
+            has started a new execution since. Example: 12.
+        service_targets (list[ServiceTarget] | Unset): Up to 16 services inside the workspace the session may connect
+            to.
     """
 
     expected_generation: int | Unset = UNSET

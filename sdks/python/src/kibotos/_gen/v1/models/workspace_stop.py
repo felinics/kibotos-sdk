@@ -17,11 +17,13 @@ T = TypeVar("T", bound="WorkspaceStop")
 
 @_attrs_define
 class WorkspaceStop:
-    """
+    """How and why a workspace stopped.
+
     Attributes:
         cause (str | WorkspaceStopCause):
-        durability (None | str | WorkspaceStopDurability):
-        message (None | str):
+        durability (None | str | WorkspaceStopDurability): Whether everything written was confirmed to be saved. Null
+            while the stop is in progress.
+        message (None | str): Explanation for people. Null when there is none, as for a stop you requested.
     """
 
     cause: str | WorkspaceStopCause

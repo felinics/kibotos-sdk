@@ -111,7 +111,7 @@ def sync_detailed(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (ResizeVolumeRequest):
+        body (ResizeVolumeRequest): The new size of a volume.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -148,7 +148,7 @@ def sync(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (ResizeVolumeRequest):
+        body (ResizeVolumeRequest): The new size of a volume.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -180,7 +180,7 @@ async def asyncio_detailed(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (ResizeVolumeRequest):
+        body (ResizeVolumeRequest): The new size of a volume.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -215,7 +215,7 @@ async def asyncio(
     Args:
         id (str):
         idempotency_key (str | Unset):
-        body (ResizeVolumeRequest):
+        body (ResizeVolumeRequest): The new size of a volume.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
