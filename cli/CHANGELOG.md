@@ -22,7 +22,9 @@ Commands, files, tunnels and the desktop use the direct connection to a workspac
 - `kibo registry credential` needs the repository the credential is for, for example `kibo registry credential tools`. The result has the new field `repository`.
 - `files get --range` takes one range.
 - File commands report the error codes `not_found`, `already_exists` and `invalid_request`.
-- `kibo tunnel --unix-path` reaches only sockets below `/run/kibotos/services`.
+- `kibo tunnel --unix-path` reaches only sockets of the platform below `/run/kibotos/services`.
+- `kibo volume wait --status attached` is a usage error, because no volume reports this status. Read `workspace_id` instead.
+- The error of a wait for something that failed contains the reason in `message`.
 - `--drain-seconds` has no effect any more. Connections are cut when the change takes effect.
 - A workspace named `screenshot`, `click`, `type` or `press` needs its ID in `kibo desktop`.
 - An empty `--display-name` or `--description` of a new revision is an error.

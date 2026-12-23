@@ -3,7 +3,6 @@
 package e2e
 
 import (
-	"cmp"
 	"fmt"
 	"os"
 	"strings"
@@ -179,15 +178,20 @@ func TestWorkspacePacks(t *testing.T) {
 
 func TestDesktop(t *testing.T) {
 	t.Parallel()
-	pack := cmp.Or(os.Getenv("KIBOTOS_E2E_DESKTOP_PACK"), "desktop")
-	if r := (call{args: []string{"pack", "get", pack}}).try(t); r.code != 0 {
+	pack := os.Getenv("KIBOTOS_E2E_DESKTOP_PACK")
+	for _, item := range asJSON(t, "pack", "list").list("data") {
+		if pack == "" && item["owner"] == "platform" && strings.Contains(fmt.Sprint(item["provided_capabilities"]), "desktop") {
+			pack = fmt.Sprint(item["id"])
+		}
+	}
+	if pack == "" {
 		var all []string
 		for _, prefix := range []string{"", "workspace "} {
 			for _, sub := range []string{"", " screenshot", " click", " type", " press"} {
 				all = append(all, prefix+"desktop"+sub)
 			}
 		}
-		skip(t, "the deployment has no Pack "+pack+", set KIBOTOS_E2E_DESKTOP_PACK", all...)
+		skip(t, "no Pack of the platform has a desktop, set KIBOTOS_E2E_DESKTOP_PACK", all...)
 	}
 	ws := newWorkspace(t, "--pack", pack, "--vcpus", "2", "--memory", "4Gi")
 	for _, prefix := range [][]string{{"desktop"}, {"workspace", "desktop"}} {

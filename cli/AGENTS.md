@@ -156,7 +156,7 @@ API errors can also include `status`, `request_id`, `retryable`, and `details`.
 The envelope adds optional `hint`, `usage` (usage errors), `resource`
 (`kind`, `id`, `status`, `zone`, `failure`), and `transition` (`phase`,
 `changes_applied`). Keep the API's `code`, `message`, and `details` unchanged
-in JSON; a summary belongs only in the human `Error:` line.
+in JSON, except that the SDK adds the reason to the message of a wait that failed; a summary belongs only in the human `Error:` line.
 
 Human error output goes to stderr in this order: `Error:`, `Details:` (scalar
 values only, never raw JSON), `Request ID:`, `Usage:` (usage errors only),

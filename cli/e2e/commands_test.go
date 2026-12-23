@@ -222,30 +222,33 @@ const echoSocket = "/run/kibotos/services/echo.sock"
 
 // echo makes sure that something in the shared workspace answers with what it
 // gets, on TCP port 7 and on a Unix socket. The conformance server has that;
-// elsewhere a small program does it.
+// elsewhere a small program does it. Whether root may create a socket in that
+// directory is up to the deployment.
 const echo = `
 import os, socketserver, threading
 path = "` + echoSocket + `"
-os.makedirs(os.path.dirname(path), exist_ok=True)
 class Echo(socketserver.BaseRequestHandler):
     def handle(self):
         while data := self.request.recv(65536):
             self.request.sendall(data)
 class TCP(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
-tcp, unix = TCP(("127.0.0.1", 7), Echo), socketserver.ThreadingUnixStreamServer(path, Echo)
-os.chmod(path, 0o600)
-threading.Thread(target=tcp.serve_forever).start()
-print("ready", flush=True)
-unix.serve_forever()
+threading.Thread(target=TCP(("127.0.0.1", 7), Echo).serve_forever).start()
+try:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.umask(0o177)
+    threading.Thread(target=socketserver.ThreadingUnixStreamServer(path, Echo).serve_forever).start()
+    print("ready", flush=True)
+except OSError as e:
+    print("only TCP:", e, flush=True)
 `
 
-func withEcho(t *testing.T) string {
+func withEcho(t *testing.T) (ws string, unix bool) {
 	t.Helper()
 	if controlURL != "" {
-		return shared(t)
+		return shared(t), true
 	}
-	ws := newWorkspace(t)
+	ws = newWorkspace(t)
 	c := call{args: []string{"exec", ws, "--user", "root", "--stdin", echo, "--", "python3", "-"}}
 	cmd, cancel := c.command()
 	stdout, err := cmd.StdoutPipe()
@@ -253,10 +256,14 @@ func withEcho(t *testing.T) string {
 	need(t, cmd.Start())
 	t.Cleanup(func() { cancel(); _ = cmd.Wait() })
 	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if reason, ok := strings.CutPrefix(line, "only TCP: "); ok {
+		note(t, "kibo tunnel --unix-path: root cannot create a socket in the directory of the platform: %s", strings.TrimSpace(reason))
+		return ws, false
+	}
 	if line != "ready\n" {
 		t.Fatalf("the echo service does not start: %q, %v", line, err)
 	}
-	return ws
+	return ws, true
 }
 
 // startTunnel starts kibo tunnel and returns the address it listens on. end
@@ -289,8 +296,12 @@ func startTunnel(t *testing.T, ws string, target ...string) (address string, end
 
 func TestTunnel(t *testing.T) {
 	t.Parallel()
-	ws := withEcho(t)
-	for _, target := range [][]string{{"7"}, {"7", "--family", "ipv4"}, {"--unix-path", echoSocket}} {
+	ws, unix := withEcho(t)
+	targets := [][]string{{"7"}, {"7", "--family", "ipv4"}}
+	if unix {
+		targets = append(targets, []string{"--unix-path", echoSocket})
+	}
+	for _, target := range targets {
 		address, end := startTunnel(t, ws, target...)
 		// Several connections at once, each with its own data.
 		done := make(chan error)

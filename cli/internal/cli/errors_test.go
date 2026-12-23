@@ -140,9 +140,10 @@ func TestUnexpectedStatusHumanSummary(t *testing.T) {
 	if e.Code != "unexpected_status" || e.Resource.Kind != "workspace" || e.Resource.Failure.Code != "resource_exhausted" || e.Hint == "" || e.Details["workspace"] == nil {
 		t.Fatalf("envelope = %+v", e)
 	}
-	// JSON keeps the API's message; the summary is only for the human Error line.
-	if e.Message != unexpectedStatusMessage {
-		t.Fatalf("json message = %q, want the API message", e.Message)
+	// JSON keeps the API's message, to which the SDK adds the reason; the summary
+	// is only for the human Error line.
+	if want := strings.TrimSuffix(unexpectedStatusMessage, ".") + ": workspace wks_1 is failed: resource_exhausted: "; !strings.HasPrefix(e.Message, want) {
+		t.Fatalf("json message = %q, want %q", e.Message, want)
 	}
 }
 
@@ -289,12 +290,8 @@ func TestWaitTimeoutStableStatusHint(t *testing.T) {
 			"Workspace wks_1 is stopped and will not reach available on its own. Start it with `kibo ws start wks_1`."},
 		{"ws available to stopped", ws("available", "stopped"), find("workspace", "wait"),
 			"Workspace wks_1 is available and will not reach stopped on its own. Stop it with `kibo ws stop wks_1`, or wait for another status with `--status`."},
-		{"vol attached to available", vol("attached", "wks_7", "available"), find("volume", "wait"),
-			"Volume vol_1 is attached and will not reach available on its own. Detach it with `kibo ws volume detach wks_7 vol_1`, or wait with `--status attached` instead."},
-		{"vol attached unknown workspace", vol("attached", "", "available"), find("volume", "wait"),
-			"Volume vol_1 is attached and will not reach available on its own. Detach it with `kibo ws volume detach <workspace> vol_1`, or wait with `--status attached` instead."},
-		{"vol available to attached", vol("available", "", "attached"), find("volume", "wait"),
-			"Volume vol_1 is available and will not reach attached on its own. Attach it with `kibo ws volume attach <workspace> vol_1`, or wait for another status with `--status`."},
+		{"vol available to deleted", vol("available", "", "deleting"), find("volume", "wait"),
+			"Volume vol_1 is available and will not reach deleting on its own. Check it with `kibo volume get vol_1`, or wait for another status with `--status`."},
 		{"ws in progress keeps waiting", ws("starting", "available"), find("workspace", "wait"),
 			"Kibotos is still working on it. Keep waiting with `kibo workspace wait wks_1 --status available --wait-timeout 10m`, or re-run with a longer `--wait-timeout`."},
 	}

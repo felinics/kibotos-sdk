@@ -183,6 +183,7 @@ func TestBuildUsageBeforeAuth(t *testing.T) {
 		{"build list --kind image", "--kind"},
 		{"build list --status broken", "--status"},
 		{"registry credential", "repository"},
+		{"volume wait vol_1 --status attached", "no volume reports"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			h := wave3Harness(t)

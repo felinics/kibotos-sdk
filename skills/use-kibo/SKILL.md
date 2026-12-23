@@ -50,7 +50,7 @@ Follow these rules on every `kibo` invocation:
    - `3` = unauthenticated — prompt the user to run `kibo login` or set `KIBOTOS_API_KEY`
    - `exec` propagates the remote process status. Inspect its result or exit event before interpreting a nonzero status as a CLI error.
    - When a wait fails because a resource entered `failed`, `error.resource` carries its `kind`, `id`, `status`, `zone`, and `failure` (`code`, `message`, `retryable`). Read `error.resource.failure.retryable` to choose between `kibo ws start <id>` (or another `--zone`) and deleting the resource. `error.hint` holds the suggested command.
-   - On `wait_timeout` (exit `1`, retryable) do not recreate the resource. Before waiting again, check `error.resource.status` (the last status seen). If it is a settled status that is not the target (a workspace that is `available` or `stopped`, or a volume that is `available` or `attached`), Kibotos will not move it on its own: act as `error.hint` says (for example `kibo ws start <id>`) instead of waiting. Otherwise the change is still running: run `kibo workspace wait <id> --status available --wait-timeout 10m` (or `kibo volume wait`), or the exact command in `error.hint`. `ws wait` and `vol wait` default to `--status available` and `--wait-timeout 5m`.
+   - On `wait_timeout` (exit `1`, retryable) do not recreate the resource. Before waiting again, check `error.resource.status` (the last status seen). If it is a settled status that is not the target (a workspace that is `available` or `stopped`, or a volume that is `available`), Kibotos will not move it on its own: act as `error.hint` says (for example `kibo ws start <id>`) instead of waiting. Otherwise the change is still running: run `kibo workspace wait <id> --status available --wait-timeout 10m` (or `kibo volume wait`), or the exact command in `error.hint`. `ws wait` and `vol wait` default to `--status available` and `--wait-timeout 5m`.
    - For API errors, `error.message` and `error.details` are the API's own. `error.hint` is the CLI's suggested next step.
    - With `ws create -q`, the ID is printed as soon as the create request is accepted, so capture it before checking the exit code and clean up a failed workspace with `kibo ws delete`.
    - Retry safe requests after a short backoff when `error.retryable` is true. Check the outcome of execution or a file mutation before issuing it again.
@@ -148,16 +148,16 @@ kibo workspace start wks_... --json
 ### Execute commands, transfer files, and forward ports
 
 ```bash
-kibo exec wks_... --no-input --json --workdir /app --timeout 60 -- python3 main.py
+kibo exec wks_... --no-input --json --workdir project --timeout 60 -- python3 main.py
 kibo exec wks_... --stream --timeout 900 --no-input --json -- python3 -u main.py
-kibo cp ./main.py wks_...:/app/ --create-only --no-input --json
-kibo cp wks_...:/app/output.log ./output.log --no-input --json
-kibo cp ./src wks_...:/app --no-input --json      # A directory
+kibo cp ./src wks_...:project --no-input --json   # A directory
+kibo cp ./main.py wks_...:project/ --create-only --no-input --json
+kibo cp wks_...:project/output.log ./output.log --no-input --json
 kibo open wks_... 8080 --no-input --json
 kibo tunnel wks_... 8080 --listen 127.0.0.1:18080 --no-input --json
 ```
 
-A command runs until it ends unless you pass `--timeout <seconds>`, which kills it and exits `124`. With `--json` the output is printed at the end; add `--stream` for one event per line while it runs. A user can run `kibo shell` from a Unix terminal to open a login shell; a stopped or failed workspace needs one `[Y/n]` answer or `--start` (also accepted by `exec -it`), and `--yes` does not answer it. Use `kibo exec` for machine-readable execution. A tunnel listens on `127.0.0.1:<port>` by default and falls back to a free local port with a notice when it is busy or cannot be bound; an explicit busy `--listen` fails with `listen_failed`. A tunnel emits its listener address at startup and stays open until canceled.
+Remote paths start at the home directory of the user; most directories outside of it belong to root. A command runs until it ends unless you pass `--timeout <seconds>`, which kills it and exits `124`. With `--json` the output is printed at the end; add `--stream` for one event per line while it runs. A user can run `kibo shell` from a Unix terminal to open a login shell; a stopped or failed workspace needs one `[Y/n]` answer or `--start` (also accepted by `exec -it`), and `--yes` does not answer it. Use `kibo exec` for machine-readable execution. A tunnel listens on `127.0.0.1:<port>` by default and falls back to a free local port with a notice when it is busy or cannot be bound; an explicit busy `--listen` fails with `listen_failed`. A tunnel emits its listener address at startup and stays open until canceled.
 
 ### Configure Packs, resources, and networking
 

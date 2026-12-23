@@ -232,7 +232,7 @@ An unknown subcommand exits with code 2 and suggests the closest match, for exam
 | `unexpected_status` (failed resource, retryable failure) | Retry with `kibo ws start <id>`, or delete it. For `resource_exhausted` and `capacity_unavailable` failures the hint names the zone and suggests another zone, with `--zone` when the command has that flag. |
 | `unexpected_status` (failed resource, permanent failure) | Inspect it with `kibo ws get <id>`, or delete it with `kibo ws delete <id>`. Volumes use `kibo volume get` and `kibo volume delete`. |
 | `wait_timeout` | Keep waiting with `kibo <workspace\|volume> wait <id> --status <statuses> --wait-timeout <longer>`, or check progress with `get` for deletes and network changes. |
-| `wait_timeout` (last status settled, not a target) | A workspace that is `available` or `stopped`, or a volume that is `available` or `attached`, stays there until someone acts. The hint names the action: `kibo ws start`, `kibo ws stop`, `kibo ws volume attach`, or `kibo ws volume detach` (or `--status attached`). |
+| `wait_timeout` (last status settled, not a target) | A workspace that is `available` or `stopped`, or a volume that is `available`, stays there until someone acts. The hint names the action, for example `kibo ws start` or `kibo ws stop`. |
 | `cancelled` | The change continues in Kibotos. Check it with `kibo <kind> get <id>`. |
 | `request_timeout` | Check your network connection and retry. |
 | `invalid_state` | Re-run with `--restart` or `--start` when the command supports it, otherwise check the resource with `get`. |

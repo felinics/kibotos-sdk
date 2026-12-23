@@ -51,7 +51,7 @@ WS_ID=$(kibo workspace create \
   --mount /data \
   -q)
 
-# 3. Later, stop the workspace (volume returns to available) and grow the volume to 100 GiB
+# 3. Later, stop the workspace and grow the volume to 100 GiB
 kibo workspace stop "$WS_ID" --json
 kibo volume resize "$VOL_ID" --size 100Gi --json
 
@@ -99,9 +99,9 @@ kibo workspace list --profile prod --json
 Use an available workspace. The script sends every path and the exact remote argv.
 
 ```bash
-kibo cp ./src/. "$WS_ID:/app" --no-input --json
-kibo exec "$WS_ID" --workdir /app --stream --timeout 900 --no-input --json -- python3 -u main.py
-kibo cp "$WS_ID:/app/output.log" ./output.log --no-input --json
+kibo cp ./src "$WS_ID:project" --no-input --json
+kibo exec "$WS_ID" --workdir project --stream --timeout 900 --no-input --json -- python3 -u main.py
+kibo cp "$WS_ID:project/output.log" ./output.log --no-input --json
 kibo ws metrics "$WS_ID" --no-input --json
 ```
 
@@ -250,7 +250,7 @@ kibo volume resize "$VOL_ID" --size "$NEW_VOLUME_SIZE" --no-input --json
 | `already_exists` from `kibo cp` or `kibo files put` | `--create-only` was set and the file exists | Choose another path, or drop `--create-only` if the user wants to overwrite |
 | `volume_attached` (`409`) | Deleting a volume still bound (`workspace_id != null`) to a workspace | Stop the workspace, run `kibo workspace volume detach <ws_id> <vol_id>`, then delete the volume |
 | `wait_timeout` (retryable, exit `1`) | Operation took longer than wait window; the change is still running | Do not recreate. Run the command in `error.hint`, for example `kibo workspace wait <id> --status available --wait-timeout 10m` (or `kibo volume wait`) |
-| `wait_timeout` with a settled `error.resource.status` | The workspace is `available` or `stopped`, or the volume is `available` or `attached`, and that is not the target | Do not wait again. Act as `error.hint` says: `kibo ws start`, `kibo ws stop`, `kibo ws volume attach`, or `kibo ws volume detach` (or wait with `--status attached`) |
+| `wait_timeout` with a settled `error.resource.status` | The workspace is `available` or `stopped`, or the volume is `available`, and that is not the target | Do not wait again. Act as `error.hint` says: for example `kibo ws start` or `kibo ws stop` |
 | `capacity_unavailable` (`503`, retryable) | The zone has no capacity for the request right now | Retry later, or use another zone (`kibo zone list`; pass `--zone` when the command has it) |
 | `cancelled` (exit `1`) | The command was interrupted while waiting | The change continues in Kibotos. Check it with `kibo workspace get <id>` |
 | `request_timeout` (retryable) | One request timed out, not a wait window | Check network connectivity and retry |

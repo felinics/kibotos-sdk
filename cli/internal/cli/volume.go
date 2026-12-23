@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -565,6 +566,9 @@ func (a *App) newVolumeWaitCmd() *cobra.Command {
 			parsed, err := parseVolumeStatuses(statuses)
 			if err != nil {
 				return err
+			}
+			if !slices.ContainsFunc(parsed, func(s kibotos.VolumeStatus) bool { return s != kibotos.VolumeStatusAttached }) {
+				return usageErrorWithHint("Read workspace_id with `kibo volume get <id> --json`; it names the workspace the volume is bound to.", "no volume reports the status attached")
 			}
 			waitDur, err := transitionTimeout(waitTimeout)
 			if err != nil {

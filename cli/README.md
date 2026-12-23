@@ -201,24 +201,26 @@ Send everything required as arguments and flags. Prefer canonical IDs for stable
 Resize, volume changes, and Pack updates on a running workspace offer one `[Y/n]` restart confirmation in a terminal. The default is No when the change also clears the last volume or all Packs, and `--yes` never answers it. Declining cancels the change. In non-interactive mode, pass `--restart` to allow a restart and `--start` to allow a stopped workspace to start for `shell`, `exec -it`, and `desktop`. Without these flags, running resize and volume mutations rely on the API state check and Pack changes apply at the next start.
 
 ```bash
-kibo exec wks_123 --no-input --json --workdir /app --env MODE=test --timeout 60 -- python3 main.py
+kibo exec wks_123 --no-input --json --workdir project --env MODE=test --timeout 60 -- python3 main.py
 printf 'hello' | kibo exec wks_123 --no-input --json --stdin - -- cat
 
-kibo cp ./main.py wks_123:/app/ --create-only --no-input --json
-kibo cp wks_123:/app/output.log ./output.log --no-input --json
-kibo cp ./src wks_123:/app --no-input --json
+kibo cp ./src wks_123:project --no-input --json
+kibo cp ./main.py wks_123:project/ --create-only --no-input --json
+kibo cp wks_123:project/output.log ./output.log --no-input --json
 kibo open wks_123 8080 --no-input -q
-kibo files ls wks_123 /app --depth 2 --no-input --json
-kibo files stat wks_123 /app/main.py --no-input --json
-kibo files get wks_123 /app/main.py ./main.py --no-input --json
-kibo files put wks_123 ./main.py /app/main.py --mode 0644 --create-only --no-input --json
-kibo files mkdir wks_123 /app/archive --no-input --json
-kibo files mv wks_123 /app/main.py /app/archive/main.py --no-input --json
-kibo files rm wks_123 /app/archive/main.py --no-input --json
+kibo files mkdir wks_123 project/archive --no-input --json
+kibo files put wks_123 ./main.py project/main.py --mode 0644 --create-only --no-input --json
+kibo files ls wks_123 project --depth 2 --no-input --json
+kibo files stat wks_123 project/main.py --no-input --json
+kibo files get wks_123 project/main.py ./main.py --no-input --json
+kibo files mv wks_123 project/main.py project/archive/main.py --no-input --json
+kibo files rm wks_123 project/archive/main.py --no-input --json
 
 kibo tunnel wks_123 8080 --listen 127.0.0.1:18080 --no-input --json
-kibo tunnel wks_123 --unix-path /run/kibotos/services/app.sock --listen 127.0.0.1:18081 --no-input --json
+kibo tunnel wks_123 --unix-path /run/kibotos/services/desktop/vnc.sock --listen 127.0.0.1:18081 --no-input --json
 ```
+
+Paths in a workspace start at the home directory of the user unless they begin with `/`. Most directories outside of it belong to root.
 
 `exec` prints output as it arrives, runs without a time limit unless you pass `--timeout`, and forwards the remote exit status. Use `--stream --json` for one JSON event per line. Download to a local file with `files get --json` to receive metadata, or omit JSON and the destination to stream raw bytes. A single integer argument to `open`, `tunnel`, or `exp create` is the port. A tunnel with `--listen` fails with `listen_failed` when the address is busy. A tunnel prints its local address at startup and stays open until cancelled. [Exec, files, and tunnels](docs/exec-files-and-tunnels.mdx)
 

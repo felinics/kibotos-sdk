@@ -72,6 +72,13 @@ kibo whoami
 # Create a workspace and wait until it is available
 kibo workspace create --template python-3.12 --name my-sandbox --wait
 
+# Copy your files and run a command
+kibo cp ./src my-sandbox:project
+kibo exec my-sandbox --workdir project -- python3 main.py
+
+# Build a template of your own from a Containerfile
+kibo template build ./app --display-name App --add-user
+
 # Expose a port over a temporary HTTPS URL
 kibo exposure create <workspace_id> 8080
 ```

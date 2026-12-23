@@ -69,7 +69,7 @@ func (a *App) newCopyCmd() *cobra.Command {
 		Long: "Copy a file or a directory between your local machine and a workspace.\n\n" +
 			"A directory is copied with everything in it. If the destination is an existing directory, the copy is placed inside it; a source that ends in /. copies only what is in the directory. Permissions and symbolic links are kept.\n" +
 			"Use - to read one file from stdin or to write one to stdout.",
-		Example: "  kibo cp\n  kibo cp ./report.txt dev:/data/\n  kibo cp ./src dev:/app\n  kibo cp dev:/data/report.txt -\n  tar -cz . | kibo cp - dev:/data/src.tar.gz",
+		Example: "  kibo cp\n  kibo cp ./report.txt dev:.\n  kibo cp ./src dev:project\n  kibo cp dev:report.txt -\n  tar -cz . | kibo cp - dev:src.tar.gz",
 		Args:    cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateNonEmptyFlag(cmd, "user", opts.user); err != nil {

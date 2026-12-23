@@ -412,7 +412,7 @@ func waitTimeoutHint(e *kibotos.WaitTimeoutError, hc hintContext) string {
 // failed/lost (volume), so a wait for another status runs to its timeout.
 var settledStatuses = map[kibotos.ResourceKind][]string{
 	kibotos.ResourceKindWorkspace: {string(kibotos.WorkspaceStatusAvailable), string(kibotos.WorkspaceStatusStopped)},
-	kibotos.ResourceKindVolume:    {string(kibotos.VolumeStatusAvailable), string(kibotos.VolumeStatusAttached)},
+	kibotos.ResourceKindVolume:    {string(kibotos.VolumeStatusAvailable)},
 }
 
 // settledStatusHint tells the caller to act, not wait again, when the last
@@ -437,17 +437,6 @@ func settledStatusHint(e *kibotos.WaitTimeoutError, hc hintContext) string {
 		action = fmt.Sprintf("Start it with `kibo ws start %s`", e.ID)
 	case e.Kind == kibotos.ResourceKindWorkspace && last == "available" && wants("stopped"):
 		action = fmt.Sprintf("Stop it with `kibo ws stop %s`", e.ID)
-	case e.Kind == kibotos.ResourceKindVolume && last == "attached" && wants("available"):
-		workspace := "<workspace>"
-		if r := e.Resource; r != nil && r.Volume != nil && r.Volume.WorkspaceID != nil && *r.Volume.WorkspaceID != "" {
-			workspace = *r.Volume.WorkspaceID
-		}
-		action = fmt.Sprintf("Detach it with `kibo ws volume detach %s %s`", workspace, e.ID)
-		if other != "" {
-			other = ", or wait with `--status attached` instead"
-		}
-	case e.Kind == kibotos.ResourceKindVolume && last == "available" && wants("attached"):
-		action = fmt.Sprintf("Attach it with `kibo ws volume attach <workspace> %s`", e.ID)
 	default:
 		action = fmt.Sprintf("Check it with `kibo %s get %s`", e.Kind, e.ID)
 	}
