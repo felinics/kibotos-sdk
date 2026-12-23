@@ -1,4 +1,4 @@
-import type { Exposure, Template, TemplateRevision, Volume, Workspace, Zone } from '../src/types';
+import type { Exposure, Template, TemplateRevision, Volume, WorkspaceData, Zone } from '../src/types';
 
 export interface RecordedRequest {
   url: string;
@@ -7,6 +7,7 @@ export interface RecordedRequest {
   headers: Headers;
   body: unknown;
   rawBody: string | undefined;
+  init: RequestInit | undefined;
   signal: AbortSignal | null | undefined;
 }
 
@@ -88,6 +89,7 @@ export function createMockFetch(
       headers,
       body,
       rawBody,
+      init,
       signal: init?.signal,
     };
     const index = requests.length;
@@ -100,6 +102,7 @@ export function createMockFetch(
 
 export const sampleZone: Zone = {
   id: 'global-1',
+  description: 'Tokyo',
   display_name: 'Global 1',
   region: 'global',
   country: 'JP',
@@ -132,14 +135,15 @@ export const sampleTemplateRevision: TemplateRevision = {
   status: 'ready',
   failure: null,
   source: null,
-  process: null,
+  process: { user: 'user', shell: '/bin/bash', env: {}, working_dir: '/home/user' },
+  platform_directories: [],
   size_mib: null,
   zones: ['global-1'],
-  created_at: null,
+  created_at: '2026-11-21T12:00:00Z',
   ready_at: null,
 };
 
-export const sampleWorkspace: Workspace = {
+export const sampleWorkspace: WorkspaceData = {
   last_stop: null,
   guest_observation: null,
   storage_observations: [],
@@ -150,8 +154,13 @@ export const sampleWorkspace: Workspace = {
   status: 'available',
   failure: null,
   resources: { vcpus: 2, memory_mib: 4096, disk_mib: 20480 },
-  network: { mode: 'public_internet', applied: true },
+  network: { mode: 'public_internet', applied: true, allow: [], deny: [], egresses: [], resolvers: [], revision: 1 },
+  packs: [],
+  directories: [],
+  directories_revision: 4,
+  directory_observations: [],
   volume: { id: 'vol_123', mount_path: '/data', delete_with_workspace: false },
+  volumes: [{ id: 'vol_123', mount_path: '/data', delete_with_workspace: false }],
   timeout: { expires_at: '2026-11-21T13:00:00Z', action: 'stop' },
   labels: { team: 'ml' },
   created_at: '2026-11-21T12:00:00Z',

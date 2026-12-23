@@ -1,97 +1,46 @@
+import { getExposure, listExposures, revokeExposure } from '../gen/v1/sdk.gen';
 import type { HttpClient } from '../http';
-import { buildQueryParams, paginate } from '../pagination';
-import type {
-  CreateExposureRequest,
-  Exposure,
-  ListExposuresParams,
-  Page,
-  RequestOptions,
-} from '../types';
+import type { RequestOptions } from '../options';
+import { PageIterator } from '../pagination';
+import type { Exposure, Page, PaginationParams } from '../types';
 
+export interface ListExposuresParams extends PaginationParams {
+  /** Also list exposures that were revoked. */
+  include_revoked?: boolean;
+}
+
+/** Public HTTPS addresses of workspace ports. `workspace.expose()` creates one. */
 export class ExposuresResource {
-  constructor(private readonly http: HttpClient) {}
+  readonly #http: HttpClient;
 
-  /**
-   * Creates a public HTTPS exposure for a workspace port (`201 Created`).
-   * `POST /v1/workspaces/{id}/exposures`
-   */
-  create(
-    workspaceId: string,
-    body: CreateExposureRequest,
-    opts?: RequestOptions,
-  ): Promise<Exposure> {
-    return this.http.request<Exposure>({
-      method: 'POST',
-      path: `/workspaces/${encodeURIComponent(workspaceId)}/exposures`,
-      body,
-      opts,
-    });
+  /** @internal */
+  constructor(http: HttpClient) {
+    this.#http = http;
   }
 
-  /**
-   * Lists exposures for a workspace.
-   * `GET /v1/workspaces/{id}/exposures`
-   */
-  list(
-    workspaceId: string,
-    params?: ListExposuresParams,
-    opts?: RequestOptions,
-  ): Promise<Page<Exposure>> {
-    return this.http.request<Page<Exposure>>({
-      method: 'GET',
-      path: `/workspaces/${encodeURIComponent(workspaceId)}/exposures`,
-      query: buildQueryParams({
-        include_revoked: params?.include_revoked,
-        limit: params?.limit,
-        page_token: params?.page_token,
-      }),
-      opts,
-    });
+  list(workspaceId: string, params?: ListExposuresParams, opts?: RequestOptions): Promise<Page<Exposure>> {
+    return this.#http.call((base) => listExposures({ ...base, path: { id: workspaceId }, query: params }), opts);
   }
 
-  /**
-   * Auto-paginates across all exposures for a workspace.
-   */
-  iterate(
-    workspaceId: string,
-    params?: ListExposuresParams,
-    opts?: RequestOptions,
-  ): AsyncIterable<Exposure> {
-    return paginate(
-      (pageToken) =>
-        this.list(
-          workspaceId,
-          {
-            ...params,
-            page_token: pageToken,
-          },
-          opts,
-        ),
+  iterate(workspaceId: string, params?: ListExposuresParams, opts?: RequestOptions): PageIterator<Exposure> {
+    return new PageIterator(
+      (page_token) => this.list(workspaceId, { ...params, page_token }, opts),
       params?.page_token,
     );
   }
 
-  /**
-   * Retrieves a specific exposure by ID.
-   * `GET /v1/workspaces/{id}/exposures/{exposure_id}`
-   */
   get(workspaceId: string, exposureId: string, opts?: RequestOptions): Promise<Exposure> {
-    return this.http.request<Exposure>({
-      method: 'GET',
-      path: `/workspaces/${encodeURIComponent(workspaceId)}/exposures/${encodeURIComponent(exposureId)}`,
+    return this.#http.call(
+      (base) => getExposure({ ...base, path: { id: workspaceId, exposure_id: exposureId } }),
       opts,
-    });
+    );
   }
 
-  /**
-   * Revokes an active exposure.
-   * `DELETE /v1/workspaces/{id}/exposures/{exposure_id}`
-   */
+  /** Revoking an exposure again succeeds. */
   revoke(workspaceId: string, exposureId: string, opts?: RequestOptions): Promise<Exposure> {
-    return this.http.request<Exposure>({
-      method: 'DELETE',
-      path: `/workspaces/${encodeURIComponent(workspaceId)}/exposures/${encodeURIComponent(exposureId)}`,
+    return this.#http.call(
+      (base) => revokeExposure({ ...base, path: { id: workspaceId, exposure_id: exposureId } }),
       opts,
-    });
+    );
   }
 }

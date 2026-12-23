@@ -1,60 +1,56 @@
 import { HttpClient } from './http';
-import {
-  EgressesResource,
-  PacksResource,
-  ResolversResource,
-  ExposuresResource,
-  RegistryResource,
-  TemplatesResource,
-  VolumesResource,
-  WorkspacesResource,
-  ZonesResource,
-} from './resources/index';
-import type { KibotosClientOptions } from './types';
+import type { KibotosClientOptions } from './options';
+import { BuildsResource } from './resources/builds';
+import { EgressesResource } from './resources/egresses';
+import { ExposuresResource } from './resources/exposures';
+import { PacksResource } from './resources/packs';
+import { RegistryResource } from './resources/registry';
+import { ResolversResource } from './resources/resolvers';
+import { TemplatesResource } from './resources/templates';
+import { VolumesResource } from './resources/volumes';
+import { WorkspacesResource } from './resources/workspaces';
+import { ZonesResource } from './resources/zones';
 
 /**
- * Official Kibotos v1 API client.
+ * The client of the Kibotos API.
  *
  * @example
  * ```ts
- * import { Kibotos } from '@kibotos/sdk';
+ * import { Kibotos } from '@kibotos/sdk'
  *
- * const client = new Kibotos();
- * const ws = await client.workspaces.create({ template: { id: 'python-3.12' } });
- * await client.workspaces.wait(ws.id, { status: ['available', 'failed'] });
+ * const kibotos = new Kibotos() // reads KIBOTOS_API_KEY
+ * const workspace = await kibotos.workspaces.create({ template: 'python-3.12' })
+ * const { stdout } = await workspace.exec(['python3', '--version'])
+ * await workspace.delete()
  * ```
  */
 export class Kibotos {
-  readonly zones: ZonesResource;
-  readonly registry: RegistryResource;
-  readonly templates: TemplatesResource;
   readonly workspaces: WorkspacesResource;
   readonly volumes: VolumesResource;
-  readonly exposures: ExposuresResource;
-
-  readonly egresses: EgressesResource;
-
+  readonly templates: TemplatesResource;
   readonly packs: PacksResource;
-
+  readonly builds: BuildsResource;
+  readonly exposures: ExposuresResource;
+  readonly egresses: EgressesResource;
   readonly resolvers: ResolversResource;
+  readonly zones: ZonesResource;
+  readonly registry: RegistryResource;
 
-  private readonly http: HttpClient;
+  /** The URL of the API, ending in `/v1`. */
+  readonly baseUrl: string;
 
   constructor(options: KibotosClientOptions = {}) {
-    this.http = new HttpClient(options);
-    this.zones = new ZonesResource(this.http);
-    this.registry = new RegistryResource(this.http);
-    this.templates = new TemplatesResource(this.http);
-    this.workspaces = new WorkspacesResource(this.http);
-    this.volumes = new VolumesResource(this.http);
-    this.egresses = new EgressesResource(this.http);
-    this.packs = new PacksResource(this.http);
-    this.resolvers = new ResolversResource(this.http);
-    this.exposures = new ExposuresResource(this.http);
-  }
-
-  /** Normalized base URL (always ending in `/v1`). */
-  get baseUrl(): string {
-    return this.http.baseUrl;
+    const http = new HttpClient(options);
+    this.baseUrl = http.baseUrl;
+    this.workspaces = new WorkspacesResource(http);
+    this.volumes = new VolumesResource(http);
+    this.builds = new BuildsResource(http);
+    this.templates = new TemplatesResource(http, this.builds);
+    this.packs = new PacksResource(http, this.builds);
+    this.exposures = new ExposuresResource(http);
+    this.egresses = new EgressesResource(http);
+    this.resolvers = new ResolversResource(http);
+    this.zones = new ZonesResource(http);
+    this.registry = new RegistryResource(http);
   }
 }

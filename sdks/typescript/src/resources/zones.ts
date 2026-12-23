@@ -1,40 +1,25 @@
+import { listZones } from '../gen/v1/sdk.gen';
 import type { HttpClient } from '../http';
-import { buildQueryParams, paginate } from '../pagination';
-import type { ListZonesParams, Page, RequestOptions, Zone } from '../types';
+import type { RequestOptions } from '../options';
+import { PageIterator } from '../pagination';
+import type { Page, PaginationParams, Zone } from '../types';
 
+export type ListZonesParams = PaginationParams;
+
+/** The zones the organization can use. */
 export class ZonesResource {
-  constructor(private readonly http: HttpClient) {}
+  readonly #http: HttpClient;
 
-  /**
-   * Lists zones available to the authenticated organization.
-   * `GET /v1/zones`
-   */
-  list(params?: ListZonesParams, opts?: RequestOptions): Promise<Page<Zone>> {
-    return this.http.request<Page<Zone>>({
-      method: 'GET',
-      path: '/zones',
-      query: buildQueryParams({
-        limit: params?.limit,
-        page_token: params?.page_token,
-      }),
-      opts,
-    });
+  /** @internal */
+  constructor(http: HttpClient) {
+    this.#http = http;
   }
 
-  /**
-   * Auto-paginates across all zones matching `params`.
-   */
-  iterate(params?: ListZonesParams, opts?: RequestOptions): AsyncIterable<Zone> {
-    return paginate(
-      (pageToken) =>
-        this.list(
-          {
-            ...params,
-            page_token: pageToken,
-          },
-          opts,
-        ),
-      params?.page_token,
-    );
+  list(params?: ListZonesParams, opts?: RequestOptions): Promise<Page<Zone>> {
+    return this.#http.call((base) => listZones({ ...base, query: params }), opts);
+  }
+
+  iterate(params?: ListZonesParams, opts?: RequestOptions): PageIterator<Zone> {
+    return new PageIterator((page_token) => this.list({ ...params, page_token }, opts), params?.page_token);
   }
 }
