@@ -113,7 +113,8 @@ func deleted(ctx context.Context, call func() error) error {
 		if err == nil || kibotos.IsNotFound(err) {
 			return nil
 		}
-		if !kibotos.IsResourceInUse(err) && !kibotos.IsInvalidState(err) && !kibotos.IsOperationInProgress(err) && !kibotos.IsConflict(err) {
+		// A volume stays attached until its workspace is really gone.
+		if !kibotos.HasCode(err, "volume_attached") && !kibotos.IsResourceInUse(err) && !kibotos.IsInvalidState(err) && !kibotos.IsOperationInProgress(err) && !kibotos.IsConflict(err) {
 			return err
 		}
 		select {

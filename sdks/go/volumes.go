@@ -102,6 +102,9 @@ func (s *VolumesService) Delete(ctx context.Context, id string, opts ...RequestO
 // Wait waits until a volume has one of the statuses, by default
 // [VolumeStatusAvailable]. It waits until the deadline of the context, or
 // [DefaultWaitTimeout] if it has none.
+//
+// Do not wait for [VolumeStatusAttached]: a volume that a workspace uses can
+// stay available. Its WorkspaceID tells whether a workspace is bound to it.
 func (s *VolumesService) Wait(ctx context.Context, id string, statuses ...VolumeStatus) (*Volume, error) {
 	if err := needID(id); err != nil {
 		return nil, err
