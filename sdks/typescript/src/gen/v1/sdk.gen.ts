@@ -837,7 +837,7 @@ export const setWorkspaceTimeout = <ThrowOnError extends boolean = false>(option
 /**
  * Detach volume from workspace
  *
- * Detach the volume bound to a stopped or failed workspace.
+ * Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
  */
 export const detachWorkspaceVolume = <ThrowOnError extends boolean = false>(options: Options<DetachWorkspaceVolumeData, ThrowOnError>): RequestResult<DetachWorkspaceVolumeResponses, DetachWorkspaceVolumeErrors, ThrowOnError> => (options.client ?? client).delete<DetachWorkspaceVolumeResponses, DetachWorkspaceVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -848,7 +848,7 @@ export const detachWorkspaceVolume = <ThrowOnError extends boolean = false>(opti
 /**
  * Attach volume to workspace
  *
- * Attach an existing volume in the same zone to a stopped or failed workspace.
+ * Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
  */
 export const attachWorkspaceVolume = <ThrowOnError extends boolean = false>(options: Options<AttachWorkspaceVolumeData, ThrowOnError>): RequestResult<AttachWorkspaceVolumeResponses, AttachWorkspaceVolumeErrors, ThrowOnError> => (options.client ?? client).put<AttachWorkspaceVolumeResponses, AttachWorkspaceVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
