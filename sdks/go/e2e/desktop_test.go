@@ -67,7 +67,8 @@ func TestDesktop(t *testing.T) {
 	need(t, d.RightClick(ctx, 320, 180))
 	need(t, d.Drag(ctx, kibotos.Point{X: 100, Y: 100}, kibotos.Point{X: 200, Y: 150}))
 	need(t, d.Scroll(ctx, 320, 180, kibotos.ScrollDown, 40))
-	need(t, d.Type(ctx, strings.Repeat("Hello, 世界! ", 300)))
+	// Typed one by one, this takes about 20 seconds on a real desktop.
+	need(t, d.Type(ctx, strings.Repeat("Hello, world! ", 107)+"世界 é"))
 	need(t, d.Press(ctx, "Ctrl", "a"))
 	need(t, d.Press(ctx, "Escape"))
 	need(t, d.WriteClipboard(ctx, "copied"))

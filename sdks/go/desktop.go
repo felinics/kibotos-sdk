@@ -25,6 +25,26 @@ const (
 	maxPauses    = 10 * time.Second
 )
 
+// How long typing may take. A workspace types one character after the other,
+// and stops before characters its keyboard lacks to put them on spare keys.
+const (
+	typingPerCharacter = 30 * time.Millisecond
+	typingPerRemapping = 500 * time.Millisecond
+)
+
+func typingTime(text string) time.Duration {
+	var total time.Duration
+	lacking := false
+	for _, r := range text {
+		if r >= utf8.RuneSelf && !lacking {
+			total += typingPerRemapping
+		}
+		lacking = r >= utf8.RuneSelf
+		total += typingPerCharacter
+	}
+	return total
+}
+
 // Desktop controls the graphical desktop of a workspace. It needs a Pack that
 // provides one. Positions are pixels from the upper left corner.
 type Desktop struct{ ws *Workspace }
@@ -313,6 +333,9 @@ func (d *Desktop) Screenshot(ctx context.Context) (*Screenshot, error) {
 // One request takes up to 64 actions, 4096 bytes of text to type and pauses of
 // 10 seconds in total. Scrolling counts as one action for every 16 steps, a
 // text for every 1024 bytes, and a pause for every 2 seconds.
+//
+// Texts and pauses take time, and the time limit of the request grows with
+// them. If ctx has a deadline, that counts instead.
 func (d *Desktop) Perform(ctx context.Context, actions ...DesktopAction) (Point, error) {
 	request := &ctrlv1.PerformActionsRequest{}
 	for i, action := range actions {
@@ -326,9 +349,10 @@ func (d *Desktop) Perform(ctx context.Context, actions ...DesktopAction) (Point,
 		request.Actions = append(request.Actions, steps...)
 	}
 	var texts int
-	var pauses time.Duration
+	var typing, pauses time.Duration
 	for _, step := range request.Actions {
 		texts += len(step.GetTypeText().GetText())
+		typing += typingTime(step.GetTypeText().GetText())
 		pauses += time.Duration(step.GetWait().GetDurationMs()) * time.Millisecond
 	}
 	switch n := len(request.Actions); {
@@ -342,7 +366,7 @@ func (d *Desktop) Perform(ctx context.Context, actions ...DesktopAction) (Point,
 		return Point{}, fmt.Errorf("kibotos: pauses of %v are too long for one request, the limit is %v", pauses, maxPauses)
 	}
 	var response *ctrlv1.PerformActionsResponse
-	err := d.ws.callFor(ctx, pauses, false, func(ctx context.Context, s *session) (err error) {
+	err := d.ws.callFor(ctx, typing+pauses, false, func(ctx context.Context, s *session) (err error) {
 		response, err = s.desktop.PerformActions(ctx, request)
 		return err
 	})
@@ -397,9 +421,14 @@ func (d *Desktop) Scroll(ctx context.Context, x, y int, direction ScrollDirectio
 	return nil
 }
 
-// Type types a text. A long one is sent in several requests; when one of them
-// fails, the beginning has been typed. [WriteClipboard] and a [KeyPress] that
-// pastes are faster for that.
+// Type types a text, one character after the other. A long text takes time:
+// about a minute for 4096 characters, and more if the keyboard layout of the
+// desktop lacks some of them. Pasting it with [WriteClipboard] and a [KeyPress]
+// is faster.
+//
+// A text of more than 4096 bytes is sent in several requests; when one of them
+// fails, the beginning has been typed. The time limit of a request grows with
+// the text. If ctx has a deadline, that counts instead.
 func (d *Desktop) Type(ctx context.Context, text string) error {
 	if !utf8.ValidString(text) {
 		return errors.New("kibotos: the text is not valid UTF-8")

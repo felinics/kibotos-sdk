@@ -116,6 +116,23 @@ func TestBuildFails(t *testing.T) {
 	check(t, failed != nil && failed.Build.Failure != nil && failed.Build.Failure.Code == kibotos.BuildFailureCodeBuildFailed && strings.Contains(err.Error(), failed.Build.ID), "Build = %v", err)
 }
 
+// The next build of the server fails, whoever creates it, so this runs alone.
+func TestFaultBuildPreparation(t *testing.T) {
+	control(t, "POST", "/builds/fail", map[string]any{"code": "capacity_unavailable", "message": "the zone is full", "retryable": true}, nil)
+	var created *kibotos.Build
+	_, err := client.Templates.Build(t.Context(), kibotos.BuildRequest{
+		FS: fstest.MapFS{"Containerfile": {Data: []byte("FROM " + base + "\n")}}, DisplayName: run, Description: "Fails before the upload",
+		OnCreate: func(build *kibotos.Build) { created = build },
+	})
+	var failed *kibotos.BuildError
+	if !errors.As(err, &failed) || failed.Build.Failure == nil {
+		t.Fatalf("Build = %v", err)
+	}
+	failure := failed.Build.Failure
+	check(t, failure.Code == kibotos.BuildFailureCodeCapacityUnavailable && failure.Retryable && failed.Build.ID == created.ID &&
+		strings.Contains(err.Error(), "capacity_unavailable: the zone is full"), "Build = %v", err)
+}
+
 func TestBuildCancel(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

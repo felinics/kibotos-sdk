@@ -28,7 +28,8 @@ type build struct {
 	sequence  int64
 	request   v1.CreateBuildRequest
 	workspace *workspace
-	content   []Entry // what the archive held
+	content   []Entry          // what the archive held
+	doomed    *v1.BuildFailure // how a test makes it fail while it prepares
 
 	log      []byte
 	logStart int // offset of log[0]
@@ -94,6 +95,9 @@ func (s *Server) createBuild(c *call) (reply, error) {
 				s.failBuild(b, "source_timeout", "The build was not started in time.", false)
 			}
 		})
+	}
+	if len(s.failures) > 0 {
+		b.doomed, s.failures = &s.failures[0], s.failures[1:]
 	}
 	s.builds = append(s.builds, b)
 	go s.prepare(b)
@@ -198,7 +202,7 @@ func (s *Server) createBuildUpload(c *call) (reply, error) {
 	case !ready:
 		return reply{}, fail(http.StatusRequestTimeout, "wait_timeout", "The build is still preparing.").with("build", b.Build)
 	case b.Status != "awaiting_source":
-		return reply{}, invalidState(b.Status)
+		return reply{}, fail(http.StatusConflict, "invalid_state", "The build no longer takes an archive.").with("current_status", b.Status)
 	}
 	settings := s.control.Settings()
 	session := s.sessions.Issue(dataplane.Grant{
@@ -355,6 +359,10 @@ func (s *Server) step(b *build, next func()) bool {
 // prepare starts the workspace of the build.
 func (s *Server) prepare(b *build) {
 	s.step(b, func() {
+		if b.doomed != nil {
+			s.failBuild(b, b.doomed.Code, b.doomed.Message, b.doomed.Retryable)
+			return
+		}
 		w := s.newWorkspace(b.Zone, "ubuntu-24.04", "r2")
 		w.Name = pointer("Build " + b.ID)
 		w.Resources = v1.WorkspaceResources{Vcpus: 2, MemoryMib: 3072, DiskMib: 16384}
@@ -473,6 +481,14 @@ func (s *Server) endBuild(b *build, status v1.BuildStatus) {
 		s.remove(b.workspace)
 	}
 	s.setBuild(b, status)
+}
+
+// FailNextBuild makes the next build that is created fail while it prepares.
+// Several failures apply to one build each.
+func (s *Server) FailNextBuild(code, message string, retryable bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failures = append(s.failures, v1.BuildFailure{Code: v1.BuildFailureCode(code), Message: message, Retryable: retryable})
 }
 
 // FailBuild ends a build with a failure a test chose.

@@ -100,4 +100,5 @@ Every call ends with its context. Beyond that:
 | `Workspaces.Create`, `Start`, `Stop` | They wait at most five minutes for the workspace. `WithWaitTimeout` changes it. |
 | `Wait` of workspaces and volumes | The deadline of the context, or five minutes without one. |
 | `Builds.Wait`, `Build` | The context only. |
+| `Desktop.Type`, `Desktop.Perform` | 30 seconds, and more the longer the text and the pauses are. If the context has a deadline, only that counts. |
 | Commands, files, connections | The context only. `Command.Timeout` limits a command inside the workspace. |

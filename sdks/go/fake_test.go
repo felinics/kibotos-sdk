@@ -50,6 +50,7 @@ type fake struct {
 
 	files     *fakeFiles
 	performed [][]*ctrlv1.DesktopAction // the actions of every request
+	limits    []time.Duration           // how much time every request had
 	processes map[string]*fakeProcess
 	onStart   func(*ctrlv1.StartRequest) (*fakeProcess, error)
 	onControl func(name string) error // before a control call takes effect

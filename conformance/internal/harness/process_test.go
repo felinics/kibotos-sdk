@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -198,6 +199,54 @@ func TestHowProcessesEnd(t *testing.T) {
 	c.steer("POST", "/sessions/revoke", nil)
 	_, err = read(stream.Receive, nil)
 	wantFailure(t, err, "permission_denied", "FAILURE_REASON_SESSION_REVOKED")
+}
+
+func TestExecID(t *testing.T) {
+	c := start(t)
+	rpc := connectTo(c.session(c.workspace(object{}).ID))
+	ctx := context10(t)
+	format := regexp.MustCompile(`^[0-9a-f]{16}$`)
+	for range 20 {
+		attached := run(t, rpc, pipe(false, "true")).attached
+		found, err := rpc.Lookup(ctx, &ctrlv1.LookupRequest{Pid: attached.GetPid()})
+		if err != nil || !format.MatchString(attached.GetExecId()) || found.GetExecId() != attached.GetExecId() {
+			t.Fatalf("exec_id %q, lookup %v, %v", attached.GetExecId(), found, err)
+		}
+	}
+	for method, call := range map[string]func(id string) error{
+		"Attach": func(id string) error {
+			stream, err := rpc.Attach(ctx, &ctrlv1.AttachRequest{ExecId: id})
+			if err == nil {
+				_, err = stream.Receive()
+			}
+			return err
+		},
+		"SendInput": func(id string) error {
+			_, err := rpc.SendInput(ctx, &ctrlv1.SendInputRequest{ExecId: id, Data: []byte("x")})
+			return err
+		},
+		"CloseStdin": func(id string) error {
+			_, err := rpc.CloseStdin(ctx, &ctrlv1.CloseStdinRequest{ExecId: id})
+			return err
+		},
+		"SendSignal": func(id string) error {
+			_, err := rpc.SendSignal(ctx, &ctrlv1.SendSignalRequest{ExecId: id, Signal: ctrlv1.ProcessSignal_PROCESS_SIGNAL_SIGTERM})
+			return err
+		},
+		"Resize": func(id string) error {
+			_, err := rpc.Resize(ctx, &ctrlv1.ResizeRequest{ExecId: id, Rows: 1, Columns: 1})
+			return err
+		},
+	} {
+		for _, id := range []string{"", "nope", "0123456789abcde", "0123456789abcdef0", "0123456789ABCDEF", "0123456789abcdeg", " 123456789abcdef"} {
+			err := call(id)
+			wantFailure(t, err, "invalid_argument", "FAILURE_REASON_INVALID_REQUEST")
+			if !strings.Contains(err.Error(), "exec_id must be 16 lowercase hexadecimal digits") {
+				t.Errorf("%s with %q: %v", method, id, err)
+			}
+		}
+		wantFailure(t, call("0123456789abcdef"), "not_found", "FAILURE_REASON_NOT_FOUND")
+	}
 }
 
 func TestInputOffsets(t *testing.T) {
