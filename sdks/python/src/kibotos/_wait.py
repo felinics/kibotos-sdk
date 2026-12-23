@@ -1,155 +1,100 @@
-"""Long-polling wait loops shared by workspaces and volumes."""
+"""Waiting for a status, which takes any number of requests. No I/O."""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
-from time import monotonic
-from typing import NoReturn, TypeVar
+from collections.abc import Mapping, Sequence
+from typing import Any, Final
 
-from pydantic import BaseModel
+from ._config import Config
+from ._retry import Deadline, Retries
+from .errors import (
+    APIConnectionError,
+    APIError,
+    UnexpectedStatusError,
+    WaitTimeoutError,
+)
 
-from ._transport import AsyncTransport, RetryBudgetExceeded, SyncTransport
-from .errors import APIConnectionError, ResourceKind, WaitTimeoutError
-
-MAX_SERVER_WAIT_SECONDS = 60
-# Slack added to each request's client-side limit so the server's own 408 normally arrives first.
-HTTP_TIMEOUT_BUFFER_SECONDS = 15.0
-
-_M = TypeVar("_M", bound=BaseModel)
-
-
-def _format_seconds(value: float) -> str:
-    return str(int(value)) if float(value).is_integer() else str(value)
+DEFAULT_WAIT: Final = 30.0
+"""How long ``wait`` waits."""
+DEFAULT_READY_WAIT: Final = 300.0
+"""How long ``create``, ``start`` and ``stop`` wait."""
+# The server waits up to 60 seconds in one request.
+MAX_REQUEST_SECONDS: Final = 60
+# The server's own answer should come before the time limit of the HTTP client.
+EXTRA_SECONDS: Final = 15.0
 
 
-class _WaitState:
-    """Budget bookkeeping shared by the sync and async loops."""
+class Wait:
+    """How far a wait has come."""
 
     def __init__(
-        self, *, kind: ResourceKind, resource_id: str, statuses: Sequence[str], timeout: float
+        self, config: Config, kind: str, id: str, status: str | Sequence[str], timeout: float
     ) -> None:
-        if timeout <= 0:
-            raise ValueError("timeout must be positive.")
-        self.kind = kind
-        self.resource_id = resource_id
-        self.statuses = list(statuses)
-        self.timeout = timeout
-        self.deadline = monotonic() + timeout
-        self.last_error: Exception | None = None
-        self.last_timeout: WaitTimeoutError | None = None
-        self.request_remaining = float(timeout)
+        # What the server says about an unknown status is better than a guess here.
+        self.statuses: list[Any] = [status] if isinstance(status, str) else list(status)
+        if not self.statuses:
+            raise ValueError("wait needs at least one status")
+        if not timeout > 0:
+            raise ValueError("timeout must be positive")
+        self._kind = kind
+        self._id = id
+        self._timeout = timeout
+        self._last: WaitTimeoutError | None = None
+        self._retries = Retries(config)
+        self.deadline = Deadline(timeout)
 
-    def next_request(self) -> tuple[list[tuple[str, str]], float]:
-        """Return (params, client limit); raise `WaitTimeoutError` once the budget is spent."""
-        # The budget is wall-clock: a 408 does not deduct the requested chunk.
-        remaining = self.deadline - monotonic()
+    def seconds(self) -> int:
+        """What to ask the server for next. Raises WaitTimeoutError when no time is left."""
+        remaining = self.deadline.remaining
         if remaining <= 0:
-            self._raise_timed_out()
-        self.request_remaining = remaining
-        chunk = min(MAX_SERVER_WAIT_SECONDS, max(1, math.ceil(remaining)))
-        params = [("status", s) for s in self.statuses]
-        params.append(("timeout", str(chunk)))
-        # The limit is bound to this chunk (not the overall deadline) plus a grace period.
-        limit = min(chunk, remaining) + HTTP_TIMEOUT_BUFFER_SECONDS
-        return params, limit
+            raise self._timed_out()
+        return min(MAX_REQUEST_SECONDS, max(1, math.ceil(remaining)))
 
-    def handle_error(self, exc: Exception) -> None:
-        """Classify a failed wait request: return to poll again, or raise."""
-        if isinstance(exc, WaitTimeoutError):
-            self.last_error = self.last_timeout = exc
-            return
-        if isinstance(exc, RetryBudgetExceeded):
-            # A retry (5xx, network failure) would sleep past the budget.
-            cause = exc.__cause__
-            self.last_error = cause if isinstance(cause, Exception) else None
-            if exc.chunk_only:
-                # The chunk's limit ran out with budget left: poll again (next_request
-                # reports exhaustion), sizing the next chunk from the remaining time.
-                return
-            self._raise_timed_out()
-        if isinstance(exc, APIConnectionError) and exc.timed_out:
-            # Re-poll while budget remains; next_request reports exhaustion.
-            self.last_error = exc
-            return
-        raise exc
+    def request_timeout(self, seconds: int) -> float:
+        return min(seconds, max(0.0, self.deadline.remaining)) + EXTRA_SECONDS
 
-    def _raise_timed_out(self) -> NoReturn:
-        raise self.timed_out() from self.last_error
+    def failed(self, error: APIError | APIConnectionError) -> float:
+        """The seconds to sleep before the next request, or an exception when there is none."""
+        if isinstance(error, WaitTimeoutError):
+            self._last = error
+            return 0
+        if isinstance(error, APIConnectionError) and error.timed_out:
+            return 0
+        delay = self._retries.delay(error)
+        if delay is None:
+            raise error
+        if delay >= self.deadline.remaining:
+            raise self._timed_out() from error
+        return delay
 
-    def timed_out(self) -> WaitTimeoutError:
-        last = self.last_timeout
-        resource = last.resource if last is not None else None
-        last_status = resource.status if resource is not None else ""
+    def _timed_out(self) -> WaitTimeoutError:
+        last = self._last.resource if self._last is not None else None
         message = (
-            f"Timed out after {_format_seconds(self.timeout)}s waiting for "
-            f"{self.kind} {self.resource_id} to reach {' or '.join(self.statuses)}"
+            f"The {self._kind} {self._id} did not become {' or '.join(self.statuses)} "
+            f"within {self._timeout:g} seconds"
         )
-        if last_status:
-            message += f" (last status: {last_status})"
-        return WaitTimeoutError(
+        if last is not None and last.status:
+            message += f", its status is {last.status}"
+        error = WaitTimeoutError(
             message,
             status=408,
             code="wait_timeout",
-            request_id=last.request_id if last is not None else None,
+            request_id=self._last.request_id if self._last is not None else None,
             retryable=True,
-            details=last.details if last is not None else None,
-            resource_kind=self.kind,
-            resource_id=self.resource_id,
-            target_statuses=self.statuses,
-            last_status=last_status,
-            timeout=self.timeout,
+            details=self._last.details if self._last is not None else None,
         )
+        error.__cause__ = self._last
+        return error
 
 
-def wait_for(
-    transport: SyncTransport,
-    *,
-    kind: ResourceKind,
-    resource_id: str,
-    path: str,
-    statuses: Sequence[str],
-    timeout: float,
-    model: type[_M],
-) -> _M:
-    """Long-poll `GET path` in `<= 60s` server chunks until the resource reaches `statuses`.
-
-    Budget exhaustion raises `WaitTimeoutError` chained from the last 408 or client timeout.
-    """
-    state = _WaitState(kind=kind, resource_id=resource_id, statuses=statuses, timeout=timeout)
-    while True:
-        params, limit = state.next_request()
-        try:
-            data = transport.request(
-                "GET", path, params=params, timeout=limit, retry_timeouts=False,
-                retry_budget=state.request_remaining, chunk_limit=limit,
-            )
-        except (WaitTimeoutError, APIConnectionError, RetryBudgetExceeded) as exc:
-            state.handle_error(exc)
-            continue
-        return model.model_validate(data)
-
-
-async def async_wait_for(
-    transport: AsyncTransport,
-    *,
-    kind: ResourceKind,
-    resource_id: str,
-    path: str,
-    statuses: Sequence[str],
-    timeout: float,
-    model: type[_M],
-) -> _M:
-    """Async counterpart of `wait_for`."""
-    state = _WaitState(kind=kind, resource_id=resource_id, statuses=statuses, timeout=timeout)
-    while True:
-        params, limit = state.next_request()
-        try:
-            data = await transport.request(
-                "GET", path, params=params, timeout=limit, retry_timeouts=False,
-                retry_budget=state.request_remaining, chunk_limit=limit,
-            )
-        except (WaitTimeoutError, APIConnectionError, RetryBudgetExceeded) as exc:
-            state.handle_error(exc)
-            continue
-        return model.model_validate(data)
+def ended_badly(kind: str, resource: Mapping[str, Any]) -> UnexpectedStatusError:
+    """For a resource that reached a final status other than the wanted one."""
+    failure = resource.get("failure") or {}
+    why = f": {failure['message']}" if failure.get("message") else ""
+    return UnexpectedStatusError(
+        f"The {kind} {resource['id']} is {resource['status']}{why}",
+        status=409,
+        code="unexpected_status",
+        details={kind: dict(resource)},
+    )

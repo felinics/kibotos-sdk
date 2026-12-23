@@ -1,0 +1,192 @@
+# Written by scripts/sync.py from _async/test_http.py. DO NOT EDIT.
+from __future__ import annotations
+
+import time
+
+import httpx2
+import pytest
+
+from kibotos import (
+    APIConnectionError,
+    APIError,
+    AuthenticationError,
+    CapabilityUnavailableError,
+    ConflictError,
+    Kibotos,
+    NotFoundError,
+    PermissionDeniedError,
+    RateLimitError,
+    StorageFullError,
+)
+
+from ..fake import FILESYSTEM, Fake, NoAnswer, Reply, Request, failure, workspace
+from .tools import client_for
+
+WORKSPACES = "/v1/workspaces"
+ZONES = Reply(200, {"data": [], "next_page_token": None})
+
+
+def no_answer(_: Request) -> Reply:
+    raise NoAnswer
+
+
+@pytest.mark.parametrize("suffix", ["", "/", "/v1", "/v1/"])
+def test_the_base_url_may_lack_the_version(fake: Fake, suffix: str) -> None:
+    fake.on("GET", "/v1/zones", ZONES)
+    client = Kibotos(api_key="kb_test", base_url=fake.url + suffix)
+    assert client.base_url == f"{fake.url}/v1"
+    client.zones.list()
+
+
+def test_settings_from_the_environment(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KIBOTOS_API_KEY", " kb_env ")
+    monkeypatch.setenv("KIBOTOS_API_URL", fake.url)
+    fake.on("GET", "/v1/zones", ZONES)
+    with Kibotos() as client:
+        client.zones.list()
+        assert "kb_env" not in repr(client)
+    assert fake.requests[0].headers["authorization"] == "Bearer kb_env"
+    monkeypatch.delenv("KIBOTOS_API_KEY")
+    with pytest.raises(ValueError, match="KIBOTOS_API_KEY"):
+        Kibotos()
+
+
+def test_headers(fake: Fake) -> None:
+    fake.on("GET", "/v1/zones", ZONES)
+    fake.rpc(f"{FILESYSTEM}/Remove", Reply(200, {}))
+    client = client_for(fake, organization="org_1", headers={"X-Extra": "1"})
+    client.zones.list()
+    client.workspaces.ref("wks_1").files.remove("/a")
+    listing, session, removal = fake.requests
+    for request in (listing, session):
+        assert request.headers["x-kibotos-organization"] == "org_1"
+        assert request.headers["x-extra"] == "1"
+        assert request.headers["authorization"] == "Bearer kb_test"
+    assert not {"x-kibotos-organization", "x-extra"} & set(removal.headers)
+    assert removal.headers["authorization"] == "Bearer secret-1"
+    assert all(r.headers["user-agent"].startswith("kibotos-python/") for r in fake.requests)
+
+
+def test_every_attempt_has_the_same_key(fake: Fake) -> None:
+    fake.on(
+        "POST",
+        WORKSPACES,
+        no_answer,
+        Reply(503, failure("unavailable", retryable=True)),
+        Reply(202, workspace(status="creating")),
+        Reply(202, workspace(status="creating")),
+    )
+    client = client_for(fake)
+    client.workspaces.create("python-3.12", wait=False)
+    client.workspaces.create("python-3.12", wait=False, idempotency_key="mine")
+    keys = [request.headers["idempotency-key"] for request in fake.requests]
+    assert keys[0] == keys[1] == keys[2]
+    assert keys[3] == "mine"
+
+
+def test_retries_end(fake: Fake) -> None:
+    fake.on("GET", "/v1/zones", *[Reply(503, failure("unavailable", retryable=True))] * 3)
+    with pytest.raises(APIError) as error:
+        client_for(fake, max_retries=2).zones.list()
+    assert (error.value.status, error.value.retryable) == (503, True)
+    assert len(fake.requests) == 3
+
+
+def test_retry_after(fake: Fake) -> None:
+    fake.on(
+        "GET",
+        "/v1/zones",
+        Reply(429, failure("rate_limited", retryable=True), {"retry-after": "0.3"}),
+        ZONES,
+    )
+    start = time.monotonic()
+    client_for(fake).zones.list()
+    assert time.monotonic() - start >= 0.3
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "kind"),
+    [
+        (400, "invalid_request", APIError),
+        (401, "unauthenticated", AuthenticationError),
+        (403, "quota_exceeded", PermissionDeniedError),
+        (404, "workspace_not_found", NotFoundError),
+        (409, "invalid_state", ConflictError),
+        (429, "rate_limited", RateLimitError),
+        (501, "capability_unavailable", CapabilityUnavailableError),
+        (507, "storage_full", StorageFullError),
+    ],
+)
+def test_errors(fake: Fake, status: int, code: str, kind: type[APIError]) -> None:
+    fake.on("GET", f"{WORKSPACES}/wks_1", Reply(status, failure(code, details={"a": 1})))
+    with pytest.raises(kind) as error:
+        client_for(fake).workspaces.get("wks_1")
+    assert type(error.value) is kind
+    assert (error.value.status, error.value.code) == (status, code)
+    assert (error.value.request_id, error.value.details) == ("req_1", {"a": 1})
+    assert str(error.value) == f"[{status} {code}] it is {code} (request_id=req_1)"
+
+
+def test_an_error_that_is_not_from_the_api(fake: Fake) -> None:
+    fake.on("GET", "/v1/zones", Reply(502, b"<html>", {"request-id": "req_9"}), ZONES)
+    client_for(fake).zones.list()
+    fake.on("GET", "/v1/zones", Reply(403, b"<html>", {"request-id": "req_9"}))
+    with pytest.raises(PermissionDeniedError, match="HTTP 403 Forbidden") as error:
+        client_for(fake).zones.list()
+    assert (error.value.code, error.value.request_id) == ("http_error", "req_9")
+
+
+@pytest.mark.parametrize("body", [b"<html>", b"[]", b'{"data": 5}', b"{}"])
+def test_an_answer_that_cannot_be_understood(fake: Fake, body: bytes) -> None:
+    fake.on("GET", "/v1/zones", Reply(200, body))
+    with pytest.raises(APIError) as error:
+        client_for(fake).zones.list()
+    assert error.value.code == "invalid_response"
+
+
+def test_a_redirect_is_not_followed(fake: Fake) -> None:
+    fake.on("GET", "/v1/zones", Reply(302, b"", {"location": f"{fake.url}/elsewhere"}))
+    with pytest.raises(APIError, match="302"):
+        client_for(fake).zones.list()
+
+
+def test_no_connection() -> None:
+    client = Kibotos(api_key="kb_test", base_url="http://127.0.0.1:1", max_retries=0)
+    with pytest.raises(APIConnectionError, match="Connection failed") as error:
+        client.zones.list()
+    assert not error.value.sent
+    assert isinstance(error.value.__cause__, httpx2.ConnectError)
+
+
+def test_the_time_limit(fake: Fake) -> None:
+    def slow(_: Request) -> Reply:
+        time.sleep(0.5)
+        return ZONES
+
+    fake.on("GET", "/v1/zones", slow)
+    with pytest.raises(APIConnectionError, match=r"timed out after 0\.1 seconds") as error:
+        client_for(fake, timeout=0.1, max_retries=0).zones.list()
+    assert error.value.timed_out
+
+
+def test_an_own_http_client(fake: Fake) -> None:
+    fake.on("GET", "/v1/zones", ZONES, ZONES)
+    with httpx2.Client(headers={"X-Mine": "1"}) as own:
+        with client_for(fake, http_client=own) as client:
+            client.zones.list()
+        with client_for(fake, http_client=own) as client:
+            client.zones.list()
+    assert fake.requests[0].headers["x-mine"] == "1"
+
+
+@pytest.mark.parametrize("id", ["", ".", ".."])
+def test_an_id_cannot_change_the_path(fake: Fake, id: str) -> None:
+    with pytest.raises(ValueError, match="ID"):
+        client_for(fake).workspaces.get(id)
+    assert not fake.requests
+
+
+def test_an_id_is_quoted(fake: Fake) -> None:
+    fake.on("GET", f"{WORKSPACES}/a/../b?c", Reply(404, failure("workspace_not_found")))
+    with pytest.raises(NotFoundError):
+        client_for(fake).workspaces.get("a/../b?c")

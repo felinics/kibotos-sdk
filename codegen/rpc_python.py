@@ -121,6 +121,24 @@ class Generator:
                                f"        return cast({json.dumps(result)}, {'await ' if prefix else ''}{call})"]
             self.lines += ["", ""]
 
+    def error_detail(self) -> list[str]:
+        """The field numbers of ErrorDetail: Connect sends the details of an error in binary form even with JSON."""
+        for file in self.files:
+            enums = {f".{file.package}.{enum.name}": enum for enum in file.enum_type}
+            for message in file.message_type:
+                if message.name != "ErrorDetail":
+                    continue
+                lines = [f'ERROR_DETAIL_TYPE: Final = "{file.package}.{message.name}"', "",
+                         "ERROR_DETAIL_FIELDS: Final[Mapping[int, tuple[str, Mapping[int, str] | Literal['bool', 'str', 'int64']]]] = {"]
+                for field in message.field:
+                    if field.type_name in enums:
+                        kind = "{" + ", ".join(f"{value.number}: {json.dumps(value.name)}" for value in enums[field.type_name].value) + "}"
+                    else:
+                        kind = json.dumps({Field.TYPE_BOOL: "bool", Field.TYPE_STRING: "str", Field.TYPE_INT64: "int64", Field.TYPE_UINT64: "int64"}[field.type])
+                    lines.append(f"    {field.number}: ({json.dumps(field.json_name)}, {kind}),")
+                return [*lines, "}", '"""Number, name and kind of the fields of ErrorDetail. Connect sends it in binary form even with JSON."""', "", ""]
+        raise SystemExit("the descriptor has no ErrorDetail")
+
     def render(self) -> str:
         files = [file for file in self.files if not file.package.startswith("google.")]
         for file in files:
@@ -142,14 +160,14 @@ class Generator:
                 self.service(file, service, comments, (6, index))
         header = [NOTICE, '"""Messages and clients of the data plane RPCs, as JSON travels on the wire."""', "",
                   "from __future__ import annotations", "", "from collections.abc import AsyncIterator, Iterator, Mapping",
-                  "from typing import Any, Literal, Protocol, TypeAlias, TypedDict, cast", "", "",
+                  "from typing import Any, Final, Literal, Protocol, TypeAlias, TypedDict, cast", "", "",
                   "class Transport(Protocol):", '    """Carries the calls of a client."""', "",
                   "    def unary(self, procedure: str, request: Mapping[str, Any]) -> dict[str, Any]: ...", "",
                   "    def stream(self, procedure: str, request: Mapping[str, Any]) -> Iterator[dict[str, Any]]: ...", "", "",
                   "class AsyncTransport(Protocol):", '    """Carries the calls of an asynchronous client."""', "",
                   "    async def unary(self, procedure: str, request: Mapping[str, Any]) -> dict[str, Any]: ...", "",
                   "    def stream(self, procedure: str, request: Mapping[str, Any]) -> AsyncIterator[dict[str, Any]]: ...", "", ""]
-        return "\n".join([*header, *self.lines]).rstrip() + "\n"
+        return "\n".join([*header, *self.lines, *self.error_detail()]).rstrip() + "\n"
 
 
 def main() -> None:
