@@ -34,7 +34,7 @@ go)
   replace sdks/go/internal/gen
   mkdir -p "$out"/{v1,files,rpc,service}
   generator=github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
-  script codegen/spec.py contracts/v1.yaml "$work/v1.json" --skip-tag OpenAPI
+  script codegen/spec.py contracts/v1.yaml "$work/v1.json" --skip-tag OpenAPI --plain-requests
   script codegen/spec.py contracts/dataplane/openapi.yaml "$work/files.json"
   go run "$generator" -config codegen/oapi-codegen-v1.yaml "$work/v1.json"
   go run "$generator" -config codegen/oapi-codegen-files.yaml "$work/files.json"

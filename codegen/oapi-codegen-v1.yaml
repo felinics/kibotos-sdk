@@ -4,6 +4,13 @@ output: sdks/go/internal/gen/v1/v1.gen.go
 generate:
   models: true
   client: true
+compatibility:
+  always-prefix-enum-values: true
 output-options:
+  additional-initialisms: [CA, ICMP, IO, MTU, OOM, PID, RSS]
   name-normalizer: ToCamelCaseWithInitialisms
   response-type-suffix: HTTPResponse
+  skip-enum-validate: true
+  type-mapping:
+    number:
+      default: { type: float64 }

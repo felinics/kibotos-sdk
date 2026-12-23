@@ -2,257 +2,140 @@ package kibotos
 
 import (
 	"context"
-	"errors"
 	"iter"
-	"net/http"
-	"net/url"
-	"time"
+
+	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
 )
 
-// TemplateOwner represents the ownership scope of a template.
-type TemplateOwner string
+// TemplatesService manages templates, the images workspaces start from.
+type TemplatesService struct{ client *Client }
 
-const (
-	TemplateOwnerPlatform     TemplateOwner = "platform"
-	TemplateOwnerOrganization TemplateOwner = "organization"
-)
-
-// TemplateRevisionSummary is a compact reference to a template revision.
-type TemplateRevisionSummary struct {
-	ID     string `json:"id"`
-	Status string `json:"status"`
-}
-
-// Template represents a workspace template.
-type Template struct {
-	Zone            *string                  `json:"zone"`
-	Tags            map[string]string        `json:"tags"`
-	ID              string                   `json:"id"`
-	Owner           TemplateOwner            `json:"owner"`
-	DisplayName     string                   `json:"display_name"`
-	Description     string                   `json:"description"`
-	DefaultRevision string                   `json:"default_revision"`
-	LatestRevision  *TemplateRevisionSummary `json:"latest_revision"`
-	Zones           []string                 `json:"zones"`
-	CreatedAt       *time.Time               `json:"created_at"`
-	UpdatedAt       *time.Time               `json:"updated_at"`
-}
-
-// Template revision lifecycle values returned in Status.
-const (
-	TemplateRevisionStatusBuilding   = "building"
-	TemplateRevisionStatusDeleting   = "deleting"
-	TemplateRevisionStatusDisabled   = "disabled"
-	TemplateRevisionStatusFailed     = "failed"
-	TemplateRevisionStatusPending    = "pending"
-	TemplateRevisionStatusPublishing = "publishing"
-	TemplateRevisionStatusReady      = "ready"
-)
-
-// TemplateRevision represents a specific immutable revision of a template.
-type TemplateRevision struct {
-	SelectionState  string         `json:"selection_state"`
-	SelectionReason *string        `json:"selection_reason"`
-	DeliveryState   string         `json:"delivery_state"`
-	DeliveryReason  *string        `json:"delivery_reason"`
-	PublishedAt     *time.Time     `json:"published_at"`
-	ID              string         `json:"id"`
-	TemplateID      string         `json:"template_id"`
-	Status          string         `json:"status"`
-	Failure         *FailureInfo   `json:"failure"`
-	Source          map[string]any `json:"source"`
-	Process         map[string]any `json:"process"`
-	SizeMiB         *int64         `json:"size_mib"`
-	Zones           []string       `json:"zones"`
-	CreatedAt       *time.Time     `json:"created_at"`
-	ReadyAt         *time.Time     `json:"ready_at"`
-}
-
-type CreateTemplateRequest struct {
-	Description string   `json:"description"`
-	Digest      string   `json:"digest"`
-	DisplayName string   `json:"display_name"`
-	Repository  string   `json:"repository"`
-	Shell       string   `json:"shell,omitempty"`
-	Tags        []string `json:"tags,omitempty"`
-	User        string   `json:"user,omitempty"`
-	Zone        string   `json:"zone,omitempty"`
-}
-
-type CreateTemplateRevisionRequest struct {
-	Description *string  `json:"description,omitempty"`
-	Digest      string   `json:"digest"`
-	DisplayName *string  `json:"display_name,omitempty"`
-	Repository  string   `json:"repository"`
-	Shell       string   `json:"shell,omitempty"`
-	Tags        []string `json:"tags,omitempty"`
-	User        string   `json:"user,omitempty"`
-}
-
-type SetTemplateTagRequest struct {
-	ExpectAbsent     *bool  `json:"expect_absent,omitempty"`
-	ExpectedRevision string `json:"expected_revision,omitempty"`
-	Revision         string `json:"revision"`
-}
-
-type TemplateTag struct {
-	Revision string `json:"revision"`
-	Tag      string `json:"tag"`
-}
-
-type CreateTemplateResponse struct {
-	Template
-	Revision TemplateRevision `json:"revision"`
-}
-
-// TemplateListParams specifies optional filters and pagination for listing templates.
-type TemplateListParams struct {
-	Owner     TemplateOwner
-	Zone      string
-	Limit     int
+// ListTemplatesRequest filters a list of templates.
+type ListTemplatesRequest struct {
+	// Owner keeps the templates of Kibotos or those of the organization.
+	Owner CatalogOwner
+	// Zone keeps the templates of one zone.
+	Zone string
+	// Limit is the size of a page.
+	Limit int
+	// PageToken asks for the page after an earlier one.
 	PageToken string
 }
 
-// TemplateRevisionListParams specifies optional pagination for listing template revisions.
-type TemplateRevisionListParams struct {
-	Limit     int
+// ListTemplateRevisionsRequest selects a page of revisions.
+type ListTemplateRevisionsRequest struct {
+	// Limit is the size of a page.
+	Limit int
+	// PageToken asks for the page after an earlier one.
 	PageToken string
 }
 
-// TemplatesService handles communication with the templates endpoints.
-type TemplatesService struct {
-	client *Client
+// Create registers an image that was pushed with
+// [RegistryService.CreateCredential] as a new template. [TemplatesService.Build]
+// builds and registers one in a single call.
+func (s *TemplatesService) Create(ctx context.Context, req CreateTemplateRequest, opts ...RequestOption) (*TemplateWithRevision, error) {
+	return fetch[TemplateWithRevision](ctx, s.client, opts)(v1.NewCreateTemplateRequest(s.client.server, nil, req))
 }
 
-// List returns a page of templates across zones.
-func (s *TemplatesService) List(ctx context.Context, params *TemplateListParams, opts ...RequestOption) (*MultiZonePage[Template], error) {
-	q := url.Values{}
-	if params != nil {
-		if params.Owner != "" {
-			q.Set("owner", string(params.Owner))
-		}
-		if params.Zone != "" {
-			q.Set("zone", params.Zone)
-		}
-		addPaginationParams(q, params.Limit, params.PageToken)
-	}
-	var page MultiZonePage[Template]
-	if err := s.client.do(ctx, http.MethodGet, "/templates", q, nil, &page, opts...); err != nil {
-		return nil, err
-	}
-	return &page, nil
+// List returns one page of templates.
+func (s *TemplatesService) List(ctx context.Context, req ListTemplatesRequest, opts ...RequestOption) (*Page[Template], error) {
+	return fetch[Page[Template]](ctx, s.client, opts)(v1.NewListTemplatesRequest(s.client.server, &v1.ListTemplatesParams{
+		Owner: optional(req.Owner), Zone: optional(req.Zone), Limit: optional(req.Limit), PageToken: optional(req.PageToken),
+	}))
 }
 
-// Iter returns an iterator over all matching templates across pages.
-func (s *TemplatesService) Iter(ctx context.Context, params *TemplateListParams, opts ...RequestOption) iter.Seq2[Template, error] {
-	return func(yield func(Template, error) bool) {
-		var p TemplateListParams
-		if params != nil {
-			p = *params
-		}
-		for {
-			page, err := s.List(ctx, &p, opts...)
-			if err != nil {
-				yield(Template{}, err)
-				return
-			}
-			for _, item := range page.Data {
-				if !yield(item, nil) {
-					return
-				}
-			}
-			next := page.Token()
-			if next == "" || next == p.PageToken {
-				return
-			}
-			p.PageToken = next
-		}
-	}
+// Pages iterates over all pages. Use it instead of Iter to see which zones
+// did not answer.
+func (s *TemplatesService) Pages(ctx context.Context, req ListTemplatesRequest, opts ...RequestOption) iter.Seq2[*Page[Template], error] {
+	return pages(req.PageToken, func(token string) (*Page[Template], error) {
+		req.PageToken = token
+		return s.List(ctx, req, opts...)
+	})
 }
 
-// Get retrieves a single template by ID.
+// Iter iterates over all templates.
+func (s *TemplatesService) Iter(ctx context.Context, req ListTemplatesRequest, opts ...RequestOption) iter.Seq2[Template, error] {
+	return items(s.Pages(ctx, req, opts...))
+}
+
+// Get returns a template.
 func (s *TemplatesService) Get(ctx context.Context, id string, opts ...RequestOption) (*Template, error) {
-	if id == "" {
-		return nil, errors.New("kibotos: template id is required")
-	}
-	var tpl Template
-	if err := s.client.do(ctx, http.MethodGet, "/templates/"+url.PathEscape(id), nil, nil, &tpl, opts...); err != nil {
+	if err := needID(id); err != nil {
 		return nil, err
 	}
-	return &tpl, nil
+	return fetch[Template](ctx, s.client, opts)(v1.NewGetTemplateRequest(s.client.server, id))
 }
 
-// ListRevisions returns a page of revisions for a template.
-func (s *TemplatesService) ListRevisions(ctx context.Context, templateID string, params *TemplateRevisionListParams, opts ...RequestOption) (*Page[TemplateRevision], error) {
-	if templateID == "" {
-		return nil, errors.New("kibotos: template id is required")
-	}
-	q := url.Values{}
-	if params != nil {
-		addPaginationParams(q, params.Limit, params.PageToken)
-	}
-	var page Page[TemplateRevision]
-	path := "/templates/" + url.PathEscape(templateID) + "/revisions"
-	if err := s.client.do(ctx, http.MethodGet, path, q, nil, &page, opts...); err != nil {
-		return nil, err
-	}
-	return &page, nil
-}
-
-// GetRevision retrieves a specific revision of a template.
-func (s *TemplatesService) GetRevision(ctx context.Context, templateID, revisionID string, opts ...RequestOption) (*TemplateRevision, error) {
-	if templateID == "" {
-		return nil, errors.New("kibotos: template id is required")
-	}
-	if revisionID == "" {
-		return nil, errors.New("kibotos: revision id is required")
-	}
-	var rev TemplateRevision
-	path := "/templates/" + url.PathEscape(templateID) + "/revisions/" + url.PathEscape(revisionID)
-	if err := s.client.do(ctx, http.MethodGet, path, nil, nil, &rev, opts...); err != nil {
-		return nil, err
-	}
-	return &rev, nil
-}
-
-func (s *TemplatesService) Create(ctx context.Context, body CreateTemplateRequest, opts ...RequestOption) (*CreateTemplateResponse, error) {
-	return requestJSON[CreateTemplateResponse](ctx, s.client, http.MethodPost, "/templates", nil, body, opts)
-}
-
+// Delete deletes a template of the organization. Delete its revisions first.
 func (s *TemplatesService) Delete(ctx context.Context, id string, opts ...RequestOption) error {
-	if id == "" {
-		return errors.New("kibotos: template id is required")
+	if err := needID(id); err != nil {
+		return err
 	}
-	return s.client.do(ctx, http.MethodDelete, "/templates/"+url.PathEscape(id), nil, nil, nil, withGeneratedKey(opts)...)
+	return send(ctx, s.client, opts)(v1.NewDeleteTemplateRequest(s.client.server, id, nil))
 }
 
-func (s *TemplatesService) CreateRevision(ctx context.Context, id string, body CreateTemplateRevisionRequest, opts ...RequestOption) (*TemplateRevision, error) {
-	if id == "" {
-		return nil, errors.New("kibotos: template id is required")
+// CreateRevision registers a pushed image as a new revision.
+func (s *TemplatesService) CreateRevision(ctx context.Context, id string, req CreateTemplateRevisionRequest, opts ...RequestOption) (*TemplateRevision, error) {
+	if err := needID(id); err != nil {
+		return nil, err
 	}
-	return requestJSON[TemplateRevision](ctx, s.client, http.MethodPost, "/templates/"+url.PathEscape(id)+"/revisions", nil, body, opts)
+	return fetch[TemplateRevision](ctx, s.client, opts)(v1.NewCreateTemplateRevisionRequest(s.client.server, id, nil, req))
 }
 
+// ListRevisions returns one page of the revisions of a template.
+func (s *TemplatesService) ListRevisions(ctx context.Context, id string, req ListTemplateRevisionsRequest, opts ...RequestOption) (*Page[TemplateRevision], error) {
+	if err := needID(id); err != nil {
+		return nil, err
+	}
+	return fetch[Page[TemplateRevision]](ctx, s.client, opts)(v1.NewListTemplateRevisionsRequest(s.client.server, id, &v1.ListTemplateRevisionsParams{
+		Limit: optional(req.Limit), PageToken: optional(req.PageToken),
+	}))
+}
+
+// IterRevisions iterates over all revisions of a template.
+func (s *TemplatesService) IterRevisions(ctx context.Context, id string, req ListTemplateRevisionsRequest, opts ...RequestOption) iter.Seq2[TemplateRevision, error] {
+	return items(pages(req.PageToken, func(token string) (*Page[TemplateRevision], error) {
+		req.PageToken = token
+		return s.ListRevisions(ctx, id, req, opts...)
+	}))
+}
+
+// GetRevision returns a revision of a template.
+func (s *TemplatesService) GetRevision(ctx context.Context, id, revisionID string, opts ...RequestOption) (*TemplateRevision, error) {
+	if err := needID(id, revisionID); err != nil {
+		return nil, err
+	}
+	return fetch[TemplateRevision](ctx, s.client, opts)(v1.NewGetTemplateRevisionRequest(s.client.server, id, revisionID))
+}
+
+// DeleteRevision deletes a revision that no tag and no workspace uses.
 func (s *TemplatesService) DeleteRevision(ctx context.Context, id, revisionID string, opts ...RequestOption) error {
-	if id == "" || revisionID == "" {
-		return errors.New("kibotos: template id and revision id are required")
+	if err := needID(id, revisionID); err != nil {
+		return err
 	}
-	path := "/templates/" + url.PathEscape(id) + "/revisions/" + url.PathEscape(revisionID)
-	return s.client.do(ctx, http.MethodDelete, path, nil, nil, nil, withGeneratedKey(opts)...)
+	return send(ctx, s.client, opts)(v1.NewDeleteTemplateRevisionRequest(s.client.server, id, revisionID, nil))
 }
 
-func (s *TemplatesService) SetTag(ctx context.Context, id, tag string, body SetTemplateTagRequest, opts ...RequestOption) (*TemplateTag, error) {
-	if id == "" || tag == "" {
-		return nil, errors.New("kibotos: template id and tag are required")
+// SetTag points a tag at a revision. It fails if somebody else moved the tag
+// first.
+func (s *TemplatesService) SetTag(ctx context.Context, id, tag string, req SetTemplateTagRequest, opts ...RequestOption) (*TemplateTag, error) {
+	if err := needID(id, tag); err != nil {
+		return nil, err
 	}
-	path := "/templates/" + url.PathEscape(id) + "/tags/" + url.PathEscape(tag)
-	return requestJSON[TemplateTag](ctx, s.client, http.MethodPut, path, nil, body, withGeneratedKey(opts))
+	return fetch[TemplateTag](ctx, s.client, opts)(v1.NewSetTemplateTagRequest(s.client.server, id, tag, nil, req))
 }
 
+// DeleteTag deletes a tag that points at expectedRevision.
 func (s *TemplatesService) DeleteTag(ctx context.Context, id, tag, expectedRevision string, opts ...RequestOption) error {
-	if id == "" || tag == "" || expectedRevision == "" {
-		return errors.New("kibotos: template id, tag and expected revision are required")
+	if err := needID(id, tag, expectedRevision); err != nil {
+		return err
 	}
-	path := "/templates/" + url.PathEscape(id) + "/tags/" + url.PathEscape(tag)
-	return s.client.do(ctx, http.MethodDelete, path, url.Values{"expected_revision": {expectedRevision}}, nil, nil, withGeneratedKey(opts)...)
+	return send(ctx, s.client, opts)(v1.NewDeleteTemplateTagRequest(s.client.server, id, tag, &v1.DeleteTemplateTagParams{ExpectedRevision: expectedRevision}))
+}
+
+// Build builds a template from a directory, an archive or an image, registers
+// it and returns its ID and revision. It returns a [*BuildError] when the
+// build fails.
+func (s *TemplatesService) Build(ctx context.Context, req BuildRequest, opts ...RequestOption) (*BuildResult, error) {
+	return s.client.Builds.run(ctx, BuildKindTemplate, req, opts)
 }

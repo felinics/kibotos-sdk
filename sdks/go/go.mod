@@ -4,7 +4,6 @@ go 1.26.0
 
 require (
 	connectrpc.com/connect/v2 v2.2.0
-	github.com/coder/websocket v1.8.15
 	github.com/oapi-codegen/runtime v1.10.0
 	google.golang.org/protobuf v1.36.12
 )

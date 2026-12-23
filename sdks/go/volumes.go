@@ -2,230 +2,117 @@ package kibotos
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"iter"
 	"net/http"
-	"net/url"
-	"strconv"
-	"time"
+
+	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
 )
 
-// VolumeStatus represents the lifecycle state of a volume.
-// Values map 1:1 to native Kibotos VolumeState in lowercase:
-// Volume.WorkspaceID expresses workspace binding, "available" means ready and not
-// currently mounted to a running execution, "attached" means mounted to a running
-// workspace, and "lost" means the underlying storage pool was lost.
-type VolumeStatus string
+// VolumesService manages volumes.
+type VolumesService struct{ client *Client }
 
-const (
-	VolumeStatusCreating  VolumeStatus = "creating"
-	VolumeStatusAvailable VolumeStatus = "available"
-	VolumeStatusAttached  VolumeStatus = "attached"
-	VolumeStatusResizing  VolumeStatus = "resizing"
-	VolumeStatusDeleting  VolumeStatus = "deleting"
-	VolumeStatusFailed    VolumeStatus = "failed"
-	VolumeStatusLost      VolumeStatus = "lost"
-	VolumeStatusUnknown   VolumeStatus = "unknown"
-)
-
-// Volume represents a persistent storage volume in Kibotos.
-type Volume struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Zone        string            `json:"zone"`
-	SizeGiB     int               `json:"size_gib"`
-	Status      VolumeStatus      `json:"status"`
-	Failure     *FailureInfo      `json:"failure"`
-	WorkspaceID *string           `json:"workspace_id"`
-	Labels      map[string]string `json:"labels"`
-	CreatedAt   time.Time         `json:"created_at"`
-	UpdatedAt   time.Time         `json:"updated_at"`
-}
-
-// CreateVolumeParams defines parameters for POST /v1/volumes.
-// SizeGiB is required; all other fields are optional.
-type CreateVolumeParams struct {
-	Name    string            `json:"name,omitempty"`
-	Zone    string            `json:"zone,omitempty"`
-	SizeGiB int               `json:"size_gib"`
-	Labels  map[string]string `json:"labels,omitempty"`
-}
-
-// VolumeListParams defines optional filters and pagination for GET /v1/volumes.
-type VolumeListParams struct {
-	Zone      string
-	Attached  *bool
-	Labels    map[string]string
-	Limit     int
+// ListVolumesRequest filters a list of volumes.
+type ListVolumesRequest struct {
+	// Zone keeps the volumes of one zone.
+	Zone string
+	// Attached keeps the volumes that are bound to a workspace, or those that
+	// are not.
+	Attached *bool
+	// Labels keeps the volumes that have all these labels.
+	Labels map[string]string
+	// Limit is the size of a page.
+	Limit int
+	// PageToken asks for the page after an earlier one.
 	PageToken string
 }
 
-// UpdateVolumeParams defines parameters for PATCH /v1/volumes/{id}.
-type UpdateVolumeParams struct {
-	Name   Nullable[string]
-	Labels map[string]*string
+// UpdateVolumeRequest changes a volume. Fields that are not set stay as they
+// are.
+type UpdateVolumeRequest struct {
+	// Name is the new name: [Some] sets it, [Null] removes it.
+	Name Nullable[string] `json:"name,omitzero"`
+	// Labels to set. Labels that are not named stay, and nil deletes one.
+	Labels map[string]*string `json:"labels,omitzero"`
 }
 
-// MarshalJSON encodes only the fields explicitly configured in UpdateVolumeParams.
-func (p UpdateVolumeParams) MarshalJSON() ([]byte, error) {
-	body := make(map[string]any, 2)
-	if p.Name.Set {
-		if p.Name.Valid {
-			body["name"] = p.Name.Value
-		} else {
-			body["name"] = nil
-		}
-	}
-	if p.Labels != nil {
-		body["labels"] = p.Labels
-	}
-	return json.Marshal(body)
+// Create creates a volume. It returns before the volume is available; a
+// workspace can be created with it right away.
+func (s *VolumesService) Create(ctx context.Context, req CreateVolumeRequest, opts ...RequestOption) (*Volume, error) {
+	return fetch[Volume](ctx, s.client, opts)(v1.NewCreateVolumeRequest(s.client.server, nil, req))
 }
 
-// ResizeVolumeParams defines parameters for POST /v1/volumes/{id}/resize.
-type ResizeVolumeParams struct {
-	SizeGiB int `json:"size_gib"`
+// List returns one page of volumes.
+func (s *VolumesService) List(ctx context.Context, req ListVolumesRequest, opts ...RequestOption) (*Page[Volume], error) {
+	return fetch[Page[Volume]](ctx, s.client, opts)(withLabels(req.Labels)(v1.NewListVolumesRequest(s.client.server, &v1.ListVolumesParams{
+		Zone: optional(req.Zone), Attached: req.Attached, Limit: optional(req.Limit), PageToken: optional(req.PageToken),
+	})))
 }
 
-// WaitVolumeParams defines parameters for GET /v1/volumes/{id}/wait.
-type WaitVolumeParams struct {
-	Statuses []VolumeStatus
-	Timeout  time.Duration
+// Pages iterates over all pages. Use it instead of Iter to see which zones
+// did not answer.
+func (s *VolumesService) Pages(ctx context.Context, req ListVolumesRequest, opts ...RequestOption) iter.Seq2[*Page[Volume], error] {
+	return pages(req.PageToken, func(token string) (*Page[Volume], error) {
+		req.PageToken = token
+		return s.List(ctx, req, opts...)
+	})
 }
 
-// VolumesService handles communication with the volumes endpoints.
-type VolumesService struct {
-	client *Client
+// Iter iterates over all volumes.
+func (s *VolumesService) Iter(ctx context.Context, req ListVolumesRequest, opts ...RequestOption) iter.Seq2[Volume, error] {
+	return items(s.Pages(ctx, req, opts...))
 }
 
-// Create provisions a new volume (POST /v1/volumes).
-func (s *VolumesService) Create(ctx context.Context, params CreateVolumeParams, opts ...RequestOption) (*Volume, error) {
-	if params.SizeGiB <= 0 {
-		return nil, errors.New("kibotos: size_gib must be greater than zero")
-	}
-	var vol Volume
-	if err := s.client.do(ctx, http.MethodPost, "/volumes", nil, params, &vol, opts...); err != nil {
-		return nil, err
-	}
-	return &vol, nil
-}
-
-// List returns a page of volumes across zones (GET /v1/volumes).
-func (s *VolumesService) List(ctx context.Context, params *VolumeListParams, opts ...RequestOption) (*MultiZonePage[Volume], error) {
-	q := url.Values{}
-	if params != nil {
-		if params.Zone != "" {
-			q.Set("zone", params.Zone)
-		}
-		if params.Attached != nil {
-			q.Set("attached", strconv.FormatBool(*params.Attached))
-		}
-		addLabelParams(q, params.Labels)
-		addPaginationParams(q, params.Limit, params.PageToken)
-	}
-	var page MultiZonePage[Volume]
-	if err := s.client.do(ctx, http.MethodGet, "/volumes", q, nil, &page, opts...); err != nil {
-		return nil, err
-	}
-	return &page, nil
-}
-
-// Iter returns an iterator over all matching volumes across pages.
-func (s *VolumesService) Iter(ctx context.Context, params *VolumeListParams, opts ...RequestOption) iter.Seq2[Volume, error] {
-	return func(yield func(Volume, error) bool) {
-		var p VolumeListParams
-		if params != nil {
-			p = *params
-		}
-		for {
-			page, err := s.List(ctx, &p, opts...)
-			if err != nil {
-				yield(Volume{}, err)
-				return
-			}
-			for _, item := range page.Data {
-				if !yield(item, nil) {
-					return
-				}
-			}
-			next := page.Token()
-			if next == "" || next == p.PageToken {
-				return
-			}
-			p.PageToken = next
-		}
-	}
-}
-
-// Get retrieves a volume by ID (GET /v1/volumes/{id}).
+// Get returns a volume.
 func (s *VolumesService) Get(ctx context.Context, id string, opts ...RequestOption) (*Volume, error) {
-	if id == "" {
-		return nil, errors.New("kibotos: volume id is required")
-	}
-	var vol Volume
-	if err := s.client.do(ctx, http.MethodGet, "/volumes/"+url.PathEscape(id), nil, nil, &vol, opts...); err != nil {
+	if err := needID(id); err != nil {
 		return nil, err
 	}
-	return &vol, nil
+	return fetch[Volume](ctx, s.client, opts)(v1.NewGetVolumeRequest(s.client.server, id))
 }
 
-// Update modifies a volume's name or labels (PATCH /v1/volumes/{id}).
-func (s *VolumesService) Update(ctx context.Context, id string, params UpdateVolumeParams, opts ...RequestOption) (*Volume, error) {
-	if id == "" {
-		return nil, errors.New("kibotos: volume id is required")
-	}
-	var vol Volume
-	if err := s.client.do(ctx, http.MethodPatch, "/volumes/"+url.PathEscape(id), nil, params, &vol, opts...); err != nil {
+// Update changes the name and the labels of a volume.
+func (s *VolumesService) Update(ctx context.Context, id string, req UpdateVolumeRequest, opts ...RequestOption) (*Volume, error) {
+	if err := needID(id); err != nil {
 		return nil, err
 	}
-	return &vol, nil
-}
-
-// Resize grows a volume to a new size (POST /v1/volumes/{id}/resize).
-func (s *VolumesService) Resize(ctx context.Context, id string, params ResizeVolumeParams, opts ...RequestOption) (*Volume, error) {
-	if id == "" {
-		return nil, errors.New("kibotos: volume id is required")
-	}
-	if params.SizeGiB <= 0 {
-		return nil, errors.New("kibotos: size_gib must be greater than zero")
-	}
-	var vol Volume
-	path := "/volumes/" + url.PathEscape(id) + "/resize"
-	if err := s.client.do(ctx, http.MethodPost, path, nil, params, &vol, opts...); err != nil {
+	body, err := jsonBody(req)
+	if err != nil {
 		return nil, err
 	}
-	return &vol, nil
+	return fetch[Volume](ctx, s.client, opts)(v1.NewUpdateVolumeRequestWithBody(s.client.server, id, jsonType, body))
 }
 
-// Delete initiates deletion of a volume (DELETE /v1/volumes/{id}).
+// Resize makes a volume larger. It returns before the new size is available.
+func (s *VolumesService) Resize(ctx context.Context, id string, sizeGiB int, opts ...RequestOption) (*Volume, error) {
+	if err := needID(id); err != nil {
+		return nil, err
+	}
+	return fetch[Volume](ctx, s.client, opts)(v1.NewResizeVolumeRequest(s.client.server, id, nil, v1.ResizeVolumeRequest{SizeGib: sizeGiB}))
+}
+
+// Delete deletes a volume and its data. The volume must not be bound to a
+// workspace.
 func (s *VolumesService) Delete(ctx context.Context, id string, opts ...RequestOption) (*Volume, error) {
-	if id == "" {
-		return nil, errors.New("kibotos: volume id is required")
-	}
-	var vol Volume
-	if err := s.client.do(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(id), nil, nil, &vol, opts...); err != nil {
+	if err := needID(id); err != nil {
 		return nil, err
 	}
-	return &vol, nil
+	return fetch[Volume](ctx, s.client, opts)(v1.NewDeleteVolumeRequest(s.client.server, id))
 }
 
-// Wait blocks until the volume reaches one of params.Statuses, fails with
-// unexpected_status, or the timeout / context deadline expires.
-func (s *VolumesService) Wait(ctx context.Context, id string, params WaitVolumeParams, opts ...RequestOption) (*Volume, error) {
-	if id == "" {
-		return nil, errors.New("kibotos: volume id is required")
-	}
-	if len(params.Statuses) == 0 {
-		return nil, errors.New("kibotos: at least one target status is required")
-	}
-	var vol Volume
-	statuses := make([]string, len(params.Statuses))
-	for i, st := range params.Statuses {
-		statuses[i] = string(st)
-	}
-	if err := s.client.wait(ctx, ResourceKindVolume, id, statuses, params.Timeout, &vol, opts); err != nil {
+// Wait waits until a volume has one of the statuses, by default
+// [VolumeStatusAvailable]. It waits until the deadline of the context, or
+// [DefaultWaitTimeout] if it has none.
+func (s *VolumesService) Wait(ctx context.Context, id string, statuses ...VolumeStatus) (*Volume, error) {
+	if err := needID(id); err != nil {
 		return nil, err
 	}
-	return &vol, nil
+	if len(statuses) == 0 {
+		statuses = []VolumeStatus{VolumeStatusAvailable}
+	}
+	return wait[Volume](ctx, s.client, waiter[VolumeStatus]{
+		kind: ResourceKindVolume, id: id, statuses: statuses, limit: DefaultWaitTimeout,
+		request: func(statuses []VolumeStatus, seconds *int) (*http.Request, error) {
+			return v1.NewWaitVolumeRequest(s.client.server, id, &v1.WaitVolumeParams{Status: statuses, Timeout: seconds})
+		},
+	})
 }

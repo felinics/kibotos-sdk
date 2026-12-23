@@ -2,74 +2,112 @@ package kibotos
 
 import (
 	"context"
-	"errors"
-	"net/http"
-	"net/url"
-	"time"
+	"iter"
+
+	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
 )
 
-type Pack struct {
-	Tags                 map[string]string `json:"tags"`
-	ID                   string            `json:"id"`
-	DisplayName          string            `json:"display_name"`
-	Description          string            `json:"description"`
-	DefaultRevision      string            `json:"default_revision"`
-	Architectures        []string          `json:"architectures"`
-	Architecture         string            `json:"architecture"`
-	Version              string            `json:"version"`
-	GuestRequirements    []string          `json:"guest_requirements"`
-	ProvidedCapabilities []string          `json:"provided_capabilities"`
-	PublishedAt          time.Time         `json:"published_at"`
-	Zones                []string          `json:"zones"`
-}
+// PacksService manages Packs, software that is mounted into workspaces.
+type PacksService struct{ client *Client }
 
-type PackRevision struct {
-	SelectionState       string    `json:"selection_state"`
-	SelectionReason      *string   `json:"selection_reason"`
-	DeliveryState        string    `json:"delivery_state"`
-	DeliveryReason       *string   `json:"delivery_reason"`
-	ID                   string    `json:"id"`
-	PackID               string    `json:"pack_id"`
-	Architectures        []string  `json:"architectures"`
-	Architecture         string    `json:"architecture"`
-	Version              string    `json:"version"`
-	GuestRequirements    []string  `json:"guest_requirements"`
-	ProvidedCapabilities []string  `json:"provided_capabilities"`
-	PublishedAt          time.Time `json:"published_at"`
-	Zones                []string  `json:"zones"`
-}
-
-type PackListParams struct {
-	Zone      string
-	Limit     int
+// ListPacksRequest filters a list of Packs.
+type ListPacksRequest struct {
+	// Zone keeps the Packs of one zone.
+	Zone string
+	// Limit is the size of a page.
+	Limit int
+	// PageToken asks for the page after an earlier one.
 	PageToken string
 }
 
-// PacksService reads the platform Pack catalog.
-type PacksService struct{ client *Client }
-
-func (s *PacksService) List(ctx context.Context, params *PackListParams, opts ...RequestOption) (*MultiZonePage[Pack], error) {
-	query := url.Values{}
-	if params != nil {
-		addPaginationParams(query, params.Limit, params.PageToken)
-		if params.Zone != "" {
-			query.Set("zone", params.Zone)
-		}
-	}
-	return requestJSON[MultiZonePage[Pack]](ctx, s.client, http.MethodGet, "/packs", query, nil, opts)
+// Create registers an image that was pushed with
+// [RegistryService.CreateCredential] as a new Pack and returns its first
+// revision. [PacksService.Build] builds and registers one in a single call.
+func (s *PacksService) Create(ctx context.Context, req CreatePackRequest, opts ...RequestOption) (*PackRevision, error) {
+	return fetch[PackRevision](ctx, s.client, opts)(v1.NewCreatePackRequest(s.client.server, nil, req))
 }
 
+// List returns one page of Packs.
+func (s *PacksService) List(ctx context.Context, req ListPacksRequest, opts ...RequestOption) (*Page[Pack], error) {
+	return fetch[Page[Pack]](ctx, s.client, opts)(v1.NewListPacksRequest(s.client.server, &v1.ListPacksParams{
+		Zone: optional(req.Zone), Limit: optional(req.Limit), PageToken: optional(req.PageToken),
+	}))
+}
+
+// Pages iterates over all pages. Use it instead of Iter to see which zones
+// did not answer.
+func (s *PacksService) Pages(ctx context.Context, req ListPacksRequest, opts ...RequestOption) iter.Seq2[*Page[Pack], error] {
+	return pages(req.PageToken, func(token string) (*Page[Pack], error) {
+		req.PageToken = token
+		return s.List(ctx, req, opts...)
+	})
+}
+
+// Iter iterates over all Packs.
+func (s *PacksService) Iter(ctx context.Context, req ListPacksRequest, opts ...RequestOption) iter.Seq2[Pack, error] {
+	return items(s.Pages(ctx, req, opts...))
+}
+
+// Get returns a Pack.
 func (s *PacksService) Get(ctx context.Context, id string, opts ...RequestOption) (*Pack, error) {
-	if id == "" {
-		return nil, errors.New("kibotos: pack id is required")
+	if err := needID(id); err != nil {
+		return nil, err
 	}
-	return requestJSON[Pack](ctx, s.client, http.MethodGet, "/packs/"+url.PathEscape(id), nil, nil, opts)
+	return fetch[Pack](ctx, s.client, opts)(v1.NewGetPackRequest(s.client.server, id))
 }
 
-func (s *PacksService) GetRevision(ctx context.Context, packID, revisionID string, opts ...RequestOption) (*PackRevision, error) {
-	if packID == "" || revisionID == "" {
-		return nil, errors.New("kibotos: pack id and revision id are required")
+// Delete deletes a Pack of the organization. Delete its revisions first.
+func (s *PacksService) Delete(ctx context.Context, id string, opts ...RequestOption) error {
+	if err := needID(id); err != nil {
+		return err
 	}
-	path := "/packs/" + url.PathEscape(packID) + "/revisions/" + url.PathEscape(revisionID)
-	return requestJSON[PackRevision](ctx, s.client, http.MethodGet, path, nil, nil, opts)
+	return send(ctx, s.client, opts)(v1.NewDeletePackRequest(s.client.server, id, nil))
+}
+
+// CreateRevision registers a pushed image as a new revision.
+func (s *PacksService) CreateRevision(ctx context.Context, id string, req CreatePackRevisionRequest, opts ...RequestOption) (*PackRevision, error) {
+	if err := needID(id); err != nil {
+		return nil, err
+	}
+	return fetch[PackRevision](ctx, s.client, opts)(v1.NewCreatePackRevisionRequest(s.client.server, id, nil, req))
+}
+
+// GetRevision returns a revision of a Pack.
+func (s *PacksService) GetRevision(ctx context.Context, id, revisionID string, opts ...RequestOption) (*PackRevision, error) {
+	if err := needID(id, revisionID); err != nil {
+		return nil, err
+	}
+	return fetch[PackRevision](ctx, s.client, opts)(v1.NewGetPackRevisionRequest(s.client.server, id, revisionID))
+}
+
+// DeleteRevision deletes a revision that no tag and no workspace uses.
+func (s *PacksService) DeleteRevision(ctx context.Context, id, revisionID string, opts ...RequestOption) error {
+	if err := needID(id, revisionID); err != nil {
+		return err
+	}
+	return send(ctx, s.client, opts)(v1.NewDeletePackRevisionRequest(s.client.server, id, revisionID, nil))
+}
+
+// SetTag points a tag at a revision. It fails if somebody else moved the tag
+// first.
+func (s *PacksService) SetTag(ctx context.Context, id, tag string, req SetPackTagRequest, opts ...RequestOption) (*PackTag, error) {
+	if err := needID(id, tag); err != nil {
+		return nil, err
+	}
+	return fetch[PackTag](ctx, s.client, opts)(v1.NewSetPackTagRequest(s.client.server, id, tag, nil, req))
+}
+
+// DeleteTag deletes a tag that points at expectedRevision.
+func (s *PacksService) DeleteTag(ctx context.Context, id, tag, expectedRevision string, opts ...RequestOption) error {
+	if err := needID(id, tag, expectedRevision); err != nil {
+		return err
+	}
+	return send(ctx, s.client, opts)(v1.NewDeletePackTagRequest(s.client.server, id, tag, &v1.DeletePackTagParams{ExpectedRevision: expectedRevision}))
+}
+
+// Build builds a Pack from a directory, an archive or an image, registers it
+// and returns its ID and revision. It returns a [*BuildError] when the build
+// fails.
+func (s *PacksService) Build(ctx context.Context, req BuildRequest, opts ...RequestOption) (*BuildResult, error) {
+	return s.client.Builds.run(ctx, BuildKindPack, req, opts)
 }

@@ -2,194 +2,162 @@ package kibotos
 
 import (
 	"context"
-	"errors"
 	"io"
-	"net/http"
-	"net/url"
-	"strconv"
+	"io/fs"
+	"iter"
 	"time"
 )
 
-type FileEntry struct {
-	Path       string     `json:"path"`
-	Name       string     `json:"name"`
-	Type       string     `json:"type"`
-	Mode       string     `json:"mode"`
-	SizeBytes  int64      `json:"size_bytes"`
-	ModifiedAt *time.Time `json:"modified_at"`
+// Files works with the files of a workspace. Paths are absolute. Errors match
+// [fs.ErrNotExist], [fs.ErrExist] and [fs.ErrPermission].
+type Files struct {
+	ws   *Workspace
+	user string
 }
 
-type FileList struct {
-	Path    string      `json:"path"`
-	Entries []FileEntry `json:"entries"`
+// FileType is the type of a file.
+type FileType string
+
+// The types of files.
+const (
+	FileTypeFile      FileType = "file"
+	FileTypeDirectory FileType = "directory"
+	FileTypeSymlink   FileType = "symlink"
+	FileTypeOther     FileType = "other"
+)
+
+// FileInfo describes a file.
+type FileInfo struct {
+	// Path is the absolute path.
+	Path string
+	// Name is the last element of the path.
+	Name string
+	// Type is the type of the file.
+	Type FileType
+	// Size is the length of a regular file in bytes.
+	Size int64
+	// Mode holds the permissions.
+	Mode fs.FileMode
+	// ModTime is the time of the last change.
+	ModTime time.Time
+	// UID is the user the file belongs to.
+	UID int
+	// GID is the group the file belongs to.
+	GID int
+	// SymlinkTarget is where a symbolic link points to.
+	SymlinkTarget string
 }
 
-type FileWriteResult struct {
-	Path      string `json:"path"`
-	SizeBytes int64  `json:"size_bytes"`
-	SHA256    string `json:"sha256"`
+// IsDir reports whether the file is a directory.
+func (f *FileInfo) IsDir() bool { return f.Type == FileTypeDirectory }
+
+// File is an open file. Close it after reading.
+type File struct {
+	// Size is the length of the content that Read returns.
+	Size int64
 }
 
-type ListFilesOptions struct {
-	User  string
-	Depth int
+// Read implements [io.Reader].
+func (f *File) Read(p []byte) (int, error) { panic(todo) }
+
+// Close implements [io.Closer].
+func (f *File) Close() error { panic(todo) }
+
+// FileOption changes how a file is written.
+type FileOption func(*fileOptions)
+
+type fileOptions struct {
+	mode       fs.FileMode
+	createOnly bool
 }
 
-type FileOptions struct {
-	User string
+// WithMode sets the permissions of the file. The default is 0600.
+func WithMode(mode fs.FileMode) FileOption { return func(o *fileOptions) { o.mode = mode } }
+
+// WithCreateOnly makes writing fail if the file exists.
+func WithCreateOnly() FileOption { return func(o *fileOptions) { o.createOnly = true } }
+
+// FileEventType tells what happened to a file.
+type FileEventType string
+
+// What can happen to a file.
+const (
+	FileEventCreate FileEventType = "create"
+	FileEventWrite  FileEventType = "write"
+	FileEventRemove FileEventType = "remove"
+	FileEventRename FileEventType = "rename"
+	FileEventChmod  FileEventType = "chmod"
+)
+
+// FileEvent is a change in a watched directory.
+type FileEvent struct {
+	// Type tells what happened.
+	Type FileEventType
+	// Path is the file it happened to.
+	Path string
+	// Entry describes the file. It is nil when the file is gone.
+	Entry *FileInfo
 }
 
-type ReadFileOptions struct {
-	User        string
-	Range       string
-	IfNoneMatch string
+// As returns the same files as seen by another account: "root" or the account
+// of the template, which is the default. New files belong to it.
+func (f *Files) As(user string) *Files { return &Files{ws: f.ws, user: user} }
+
+// ReadFile returns the content of a file.
+func (f *Files) ReadFile(ctx context.Context, path string) ([]byte, error) { panic(todo) }
+
+// Open opens a file for reading, without loading it into memory. A download
+// that breaks is continued, unless the file changed. ctx must live as long as
+// the file is read.
+func (f *Files) Open(ctx context.Context, path string) (*File, error) {
+	return f.OpenRange(ctx, path, 0, -1)
 }
 
-// FileContent streams the server body and exposes HTTP range and cache headers.
-// Close it when done. StatusCode can be 200, 206, or 304 (empty body).
-type FileContent struct {
-	io.ReadCloser
-	StatusCode    int
-	ContentLength int64
-	Header        http.Header
+// OpenRange opens length bytes of a file from offset on. A negative length
+// reads to the end.
+func (f *Files) OpenRange(ctx context.Context, path string, offset, length int64) (*File, error) {
+	panic(todo)
 }
 
-type WriteFileOptions struct {
-	Mode       string
-	CreateOnly bool
-	User       string
+// WriteFile writes data to a file and replaces what it contained. Readers see
+// either the old or the new content.
+func (f *Files) WriteFile(ctx context.Context, path string, data []byte, mode fs.FileMode, opts ...FileOption) error {
+	panic(todo)
 }
 
-type MakeDirectoryRequest struct {
-	Path string `json:"path"`
-	Mode string `json:"mode,omitempty"`
-	User string `json:"user,omitempty"`
+// Upload writes everything r returns to a file. Files of any size work: large
+// ones are sent in parts and an upload that breaks is continued, without
+// holding the file in memory.
+func (f *Files) Upload(ctx context.Context, path string, r io.Reader, opts ...FileOption) error {
+	panic(todo)
 }
 
-type MoveFileRequest struct {
-	Source      string `json:"source"`
-	Destination string `json:"destination"`
-	User        string `json:"user,omitempty"`
+// Stat describes a file. It does not follow a symbolic link at the end of the
+// path.
+func (f *Files) Stat(ctx context.Context, path string) (*FileInfo, error) { panic(todo) }
+
+// ReadDir returns the entries of a directory.
+func (f *Files) ReadDir(ctx context.Context, path string) ([]FileInfo, error) {
+	return f.ReadTree(ctx, path, 1)
 }
 
-func fileEndpoint(id, suffix, path, user string) (string, url.Values, error) {
-	if path == "" {
-		return "", nil, errors.New("kibotos: file path is required")
-	}
-	endpoint, err := workspaceEndpoint(id, suffix)
-	query := url.Values{"path": {path}}
-	if user != "" {
-		query.Set("user", user)
-	}
-	return endpoint, query, err
+// ReadTree returns the entries of a directory and of the directories in it, up
+// to depth levels deep.
+func (f *Files) ReadTree(ctx context.Context, path string, depth int) ([]FileInfo, error) {
+	panic(todo)
 }
 
-// ListFiles lists a directory. A relative path resolves against the selected user's home.
-func (s *WorkspacesService) ListFiles(ctx context.Context, workspaceID, path string, options ListFilesOptions, opts ...RequestOption) (*FileList, error) {
-	endpoint, query, err := fileEndpoint(workspaceID, "/files", path, options.User)
-	if err != nil {
-		return nil, err
-	}
-	if options.Depth != 0 {
-		query.Set("depth", strconv.Itoa(options.Depth))
-	}
-	return requestJSON[FileList](ctx, s.client, http.MethodGet, endpoint, query, nil, opts)
-}
+// MkdirAll creates a directory and its missing parents.
+func (f *Files) MkdirAll(ctx context.Context, path string, mode fs.FileMode) error { panic(todo) }
 
-func (s *WorkspacesService) StatFile(ctx context.Context, workspaceID, path string, options FileOptions, opts ...RequestOption) (*FileEntry, error) {
-	endpoint, query, err := fileEndpoint(workspaceID, "/files/stat", path, options.User)
-	if err != nil {
-		return nil, err
-	}
-	return requestJSON[FileEntry](ctx, s.client, http.MethodGet, endpoint, query, nil, opts)
-}
+// Rename moves a file or directory.
+func (f *Files) Rename(ctx context.Context, oldPath, newPath string) error { panic(todo) }
 
-// ReadFile opens a download. Cancel ctx to interrupt the transfer.
-func (s *WorkspacesService) ReadFile(ctx context.Context, workspaceID, path string, options ReadFileOptions, opts ...RequestOption) (*FileContent, error) {
-	endpoint, query, err := fileEndpoint(workspaceID, "/files/content", path, options.User)
-	if err != nil {
-		return nil, err
-	}
-	headers := make(http.Header)
-	if options.Range != "" {
-		headers.Set("Range", options.Range)
-	}
-	if options.IfNoneMatch != "" {
-		headers.Set("If-None-Match", options.IfNoneMatch)
-	}
-	resp, err := s.client.openDataRequest(ctx, http.MethodGet, endpoint, query, nil, "", "application/octet-stream", headers, opts)
-	if err != nil {
-		return nil, err
-	}
-	return &FileContent{resp.Body, resp.StatusCode, resp.ContentLength, resp.Header}, nil
-}
+// Remove removes a file, or a directory with everything in it.
+func (f *Files) Remove(ctx context.Context, path string) error { panic(todo) }
 
-// WriteFile streams input once. Cancel ctx to interrupt the transfer.
-func (s *WorkspacesService) WriteFile(ctx context.Context, workspaceID, path string, input io.Reader, options WriteFileOptions, opts ...RequestOption) (*FileWriteResult, error) {
-	if input == nil {
-		return nil, errors.New("kibotos: file input is required")
-	}
-	endpoint, query, err := fileEndpoint(workspaceID, "/files/content", path, options.User)
-	if err != nil {
-		return nil, err
-	}
-	if options.Mode != "" {
-		query.Set("mode", options.Mode)
-	}
-	if options.CreateOnly {
-		query.Set("create_only", "true")
-	}
-	resp, err := s.client.openDataRequest(ctx, http.MethodPut, endpoint, query, input, "application/octet-stream", "application/json", nil, opts)
-	if err != nil {
-		return nil, err
-	}
-	return decodeDataResponse[FileWriteResult](resp)
-}
-
-func (s *WorkspacesService) MakeDir(ctx context.Context, workspaceID string, body MakeDirectoryRequest, opts ...RequestOption) (*FileEntry, error) {
-	if body.Path == "" {
-		return nil, errors.New("kibotos: file path is required")
-	}
-	return s.fileMutation(ctx, workspaceID, "/files/mkdir", body, opts)
-}
-
-func (s *WorkspacesService) MoveFile(ctx context.Context, workspaceID string, body MoveFileRequest, opts ...RequestOption) (*FileEntry, error) {
-	if body.Source == "" || body.Destination == "" {
-		return nil, errors.New("kibotos: source and destination are required")
-	}
-	return s.fileMutation(ctx, workspaceID, "/files/move", body, opts)
-}
-
-func (s *WorkspacesService) fileMutation(ctx context.Context, id, suffix string, body any, opts []RequestOption) (*FileEntry, error) {
-	path, payload, err := workspaceJSONBody(id, suffix, body)
-	if err != nil {
-		return nil, err
-	}
-	if s.client.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, s.client.timeout)
-		defer cancel()
-	}
-	resp, err := s.client.openDataRequest(ctx, http.MethodPost, path, nil, payload, "application/json", "application/json", nil, opts)
-	if err != nil {
-		return nil, err
-	}
-	return decodeDataResponse[FileEntry](resp)
-}
-
-func (s *WorkspacesService) DeleteFile(ctx context.Context, workspaceID, path string, options FileOptions, opts ...RequestOption) error {
-	endpoint, query, err := fileEndpoint(workspaceID, "/files", path, options.User)
-	if err != nil {
-		return err
-	}
-	if s.client.timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, s.client.timeout)
-		defer cancel()
-	}
-	resp, err := s.client.openDataRequest(ctx, http.MethodDelete, endpoint, query, nil, "", "application/json", nil, opts)
-	if err != nil {
-		return err
-	}
-	return resp.Body.Close()
-}
+// Watch reports changes of the entries of a directory, not of those in
+// directories below it. The watch exists when Watch returns, so no later
+// change is missed. It ends with ctx, with the end of the loop or with an
+// error; use the result for one loop only.
+func (f *Files) Watch(ctx context.Context, path string) iter.Seq2[FileEvent, error] { panic(todo) }
