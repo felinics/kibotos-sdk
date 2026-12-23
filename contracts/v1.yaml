@@ -7952,7 +7952,7 @@ paths:
         - Workspaces
   /v1/workspaces/{id}/volume:
     delete:
-      description: Detach the volume bound to a stopped or failed workspace.
+      description: Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
       operationId: detachWorkspaceVolume
       parameters:
         - description: Workspace ID
@@ -8004,7 +8004,7 @@ paths:
       tags:
         - Workspaces
     put:
-      description: Attach an existing volume in the same zone to a stopped or failed workspace.
+      description: Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
       operationId: attachWorkspaceVolume
       parameters:
         - description: Workspace ID

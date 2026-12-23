@@ -4223,14 +4223,14 @@ type ClientInterface interface {
 
 	// DetachWorkspaceVolume Detach volume from workspace
 	//
-	// Detach the volume bound to a stopped or failed workspace.
+	// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
 	//
 	// Corresponds with DELETE /v1/workspaces/{id}/volume (the `DetachWorkspaceVolume` operationId).
 	DetachWorkspaceVolume(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AttachWorkspaceVolumeWithBody Attach volume to workspace
 	//
-	// Attach an existing volume in the same zone to a stopped or failed workspace.
+	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -4239,7 +4239,7 @@ type ClientInterface interface {
 
 	// AttachWorkspaceVolume Attach volume to workspace
 	//
-	// Attach an existing volume in the same zone to a stopped or failed workspace.
+	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -5940,7 +5940,7 @@ func (c *Client) SetWorkspaceTimeout(ctx context.Context, id string, params *Set
 
 // DetachWorkspaceVolume Detach volume from workspace
 //
-// Detach the volume bound to a stopped or failed workspace.
+// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
 //
 // Corresponds with DELETE /v1/workspaces/{id}/volume (the `DetachWorkspaceVolume` operationId).
 func (c *Client) DetachWorkspaceVolume(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -5957,7 +5957,7 @@ func (c *Client) DetachWorkspaceVolume(ctx context.Context, id string, reqEditor
 
 // AttachWorkspaceVolumeWithBody Attach volume to workspace
 //
-// Attach an existing volume in the same zone to a stopped or failed workspace.
+// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
 //
 // Takes any type of body and a specified content type.
 //
@@ -5976,7 +5976,7 @@ func (c *Client) AttachWorkspaceVolumeWithBody(ctx context.Context, id string, c
 
 // AttachWorkspaceVolume Attach volume to workspace
 //
-// Attach an existing volume in the same zone to a stopped or failed workspace.
+// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -10864,7 +10864,7 @@ type ClientWithResponsesInterface interface {
 
 	// DetachWorkspaceVolumeWithResponse Detach volume from workspace
 	//
-	// Detach the volume bound to a stopped or failed workspace.
+	// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10873,7 +10873,7 @@ type ClientWithResponsesInterface interface {
 
 	// AttachWorkspaceVolumeWithBodyWithResponse Attach volume to workspace
 	//
-	// Attach an existing volume in the same zone to a stopped or failed workspace.
+	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10882,7 +10882,7 @@ type ClientWithResponsesInterface interface {
 
 	// AttachWorkspaceVolumeWithResponse Attach volume to workspace
 	//
-	// Attach an existing volume in the same zone to a stopped or failed workspace.
+	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -18263,7 +18263,7 @@ func (c *ClientWithResponses) SetWorkspaceTimeoutWithResponse(ctx context.Contex
 
 // DetachWorkspaceVolumeWithResponse Detach volume from workspace
 //
-// Detach the volume bound to a stopped or failed workspace.
+// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -18278,7 +18278,7 @@ func (c *ClientWithResponses) DetachWorkspaceVolumeWithResponse(ctx context.Cont
 
 // AttachWorkspaceVolumeWithBodyWithResponse Attach volume to workspace
 //
-// Attach an existing volume in the same zone to a stopped or failed workspace.
+// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -18293,7 +18293,7 @@ func (c *ClientWithResponses) AttachWorkspaceVolumeWithBodyWithResponse(ctx cont
 
 // AttachWorkspaceVolumeWithResponse Attach volume to workspace
 //
-// Attach an existing volume in the same zone to a stopped or failed workspace.
+// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
