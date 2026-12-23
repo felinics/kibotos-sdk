@@ -101,8 +101,51 @@ func init() {
 			sh.process.terminate(signalOf(args), 2)
 			panic(ended{})
 		},
-		"sh": runShell, "bash": runShell,
+		"sh": runShell, "bash": runShell, "command": command, "ln": ln,
 	}
+}
+
+// builtins are the commands that are part of the shell and have no file.
+var builtins = []string{"cd", "command", "echo", "exec", "exit", "export", "false", "kill", "printf", "pwd", "trap", "true"}
+
+// command -v NAME tells what NAME runs, and fails when there is no such
+// command. command NAME runs it.
+func command(sh *shell, args []string, files stdio) int {
+	if len(args) == 0 {
+		return 0
+	}
+	if args[0] != "-v" {
+		return sh.command(args, files)
+	}
+	if args = args[1:]; len(args) == 0 {
+		return 0
+	}
+	name := args[0]
+	switch {
+	case slices.Contains(builtins, name):
+	case lookup([]string{name}, sh.process.files, sh.cwd, sh.process.as) == nil:
+		return 1
+	case !strings.Contains(name, "/"):
+		name = "/usr/bin/" + name
+	}
+	_, _ = fmt.Fprintln(files.out, name)
+	return 0
+}
+
+// ln -s TARGET PATH makes a symbolic link, and -sf replaces what is there.
+func ln(sh *shell, args []string, files stdio) int {
+	if len(args) != 3 || args[0] != "-s" && args[0] != "-sf" {
+		return sh.complain(files, 1, "ln: only ln -s TARGET PATH and ln -sf TARGET PATH are known")
+	}
+	p := sh.process
+	target, name := args[1], args[2]
+	if p.files.isDirectory(path.Clean(sh.path(name)), p.as) {
+		name = path.Join(name, path.Base(target))
+	}
+	if err := p.files.Symlink(target, sh.path(name), p.as.name, args[0] == "-sf"); err != nil {
+		return sh.complain(files, 1, "ln: "+name+": "+err.Error())
+	}
+	return 0
 }
 
 // signalOf reads the signal of kill -9 $$.
@@ -146,7 +189,7 @@ func runShell(sh *shell, args []string, files stdio) (code int) {
 		}
 		return inner.script(string(file.Content), files)
 	}
-	if sh.process.pty {
+	if _, typed := files.in.(*inputReader); typed && sh.process.pty {
 		// What the terminal reads and writes belongs to the inner shell now.
 		return inner.interactive(stdio{in: &inputReader{inner}, out: &outputWriter{inner, 0}, err: &outputWriter{inner, 0}})
 	}
