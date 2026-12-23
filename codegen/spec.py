@@ -7,7 +7,7 @@
 The files below contracts/ are copies of the published contracts and are never
 edited here. What a generator cannot digest is adjusted in its input only:
 
-    uv run codegen/spec.py IN.yaml OUT.json [--skip-tag TAG] [--open-enums] [--drop-const] [--absent-as-none]
+    uv run codegen/spec.py IN.yaml OUT.json [--skip-tag TAG] [--open-enums] [--drop-const] [--absent-as-none] [--plain-requests]
 """
 
 import argparse
@@ -127,6 +127,78 @@ def absent_as_none(spec: dict) -> dict:
     return spec
 
 
+# An empty object of these types says something else than no object.
+EMPTY_IS_A_VALUE = {SCHEMAS + "EgressTLSInput"}
+
+
+def plain_requests(spec: dict) -> dict:
+    """Make what a program fills in pleasant to write in Go.
+
+    An optional property of a request becomes a plain value that is left out
+    when it is zero, instead of a pointer. A choice between a string and an
+    object that says more becomes the object. Responses stay as they are: there
+    a missing value has to stay different from an empty one.
+    """
+    schemas = spec["components"]["schemas"]
+
+    def refs(node, found: set[str]) -> set[str]:
+        if isinstance(node, dict):
+            name = str(node.get("$ref", "")).removeprefix(SCHEMAS)
+            if name in schemas and name not in found:
+                found.add(name)
+                refs(schemas[name], found)
+            for value in node.values():
+                refs(value, found)
+        elif isinstance(node, list):
+            for value in node:
+                refs(value, found)
+        return found
+
+    def without_null(schema: dict) -> dict:
+        if isinstance(schema.get("type"), list):
+            types = [name for name in schema["type"] if name != "null"]
+            return {**schema, "type": types[0] if len(types) == 1 else types}
+        if "anyOf" in schema:
+            kept = [option for option in schema["anyOf"] if option != {"type": "null"}]
+            if len(kept) == 1:
+                return {**{key: value for key, value in schema.items() if key != "anyOf"}, **kept[0]}
+        return schema
+
+    bodies = [
+        operation["requestBody"]
+        for item in spec["paths"].values()
+        for operation in item.values()
+        if isinstance(operation, dict) and "requestBody" in operation
+    ]
+    for name in refs(bodies, set()):
+        schema = schemas[name]
+        for option in schema.get("oneOf", []):
+            if option.get("type") == "object":
+                schema = schemas[name] = {**option, "description": schema.get("description", option.get("description", ""))}
+        required = schema.get("required", [])
+        for key, value in schema.get("properties", {}).items():
+            optional = key not in required
+            if optional or value.get("writeOnly"):
+                plain = without_null(value) if optional else value
+                if plain.get("$ref") in EMPTY_IS_A_VALUE:
+                    continue
+                schema["properties"][key] = {**plain, "x-go-type-skip-optional-pointer": True, "x-omitempty": False, "x-omitzero": optional}
+    return spec
+
+
+def field_docs(spec: dict) -> dict:
+    """Drop the name of the field that starts some descriptions: the generator puts it there itself."""
+
+    def visit(node: dict) -> dict:
+        for key, value in node.get("properties", {}).items():
+            word, _, rest = value.get("description", "").partition(" ")
+            if rest and word.lower() == key.replace("_", ""):
+                node["properties"][key] = {**value, "description": rest}
+        return node
+
+    return walk(spec, visit)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", type=pathlib.Path)
@@ -135,6 +207,7 @@ def main() -> None:
     parser.add_argument("--open-enums", action="store_true")
     parser.add_argument("--drop-const", action="store_true")
     parser.add_argument("--absent-as-none", action="store_true")
+    parser.add_argument("--plain-requests", action="store_true")
     options = parser.parse_args()
 
     spec = yaml.load(options.source.read_text(encoding="utf-8"), Loader)
@@ -146,6 +219,8 @@ def main() -> None:
         spec = open_enums(spec)
     if options.absent_as_none:
         spec = absent_as_none(spec)
+    if options.plain_requests:
+        spec = field_docs(plain_requests(spec))
     options.target.parent.mkdir(parents=True, exist_ok=True)
     options.target.write_text(json.dumps(spec, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
