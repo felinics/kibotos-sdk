@@ -61,9 +61,25 @@ async def test_a_template_from_a_directory(shared: Deployment, tmp_path: pathlib
         assert template.id in listed
 
 
+async def test_a_pack_from_a_directory(shared: Deployment, tmp_path: pathlib.Path) -> None:
+    await ready(shared)
+    (tmp_path / "Containerfile").write_text(
+        "FROM scratch\nCOPY bin/ /bin/\n"
+        "LABEL app.kibotos.pack.schema=v1\nLABEL app.kibotos.pack.mount=sdk-e2e\n"
+    )
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/hello").write_text("#!/bin/sh\necho hello\n")
+    (tmp_path / "bin/hello").chmod(0o755)
+    async with new_client() as client:
+        revision = await client.packs.build(
+            tmp_path, display_name=f"{RUN}-built", description=DESCRIPTION
+        )
+        assert (await client.packs.get(revision.pack_id)).display_name == f"{RUN}-built"
+
+
 async def test_a_pack_from_an_image(shared: Deployment) -> None:
     if PACK_SOURCE is None:
-        skip("KIBOTOS_E2E_PACK_SOURCE is not set", "Packs.build")
+        skip("KIBOTOS_E2E_PACK_SOURCE is not set")
     await ready(shared)
     async with new_client() as client:
         revision = await client.packs.build(

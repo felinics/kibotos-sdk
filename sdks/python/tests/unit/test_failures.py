@@ -77,12 +77,12 @@ def test_the_time_for_input() -> None:
         return seconds_needed(actions_request(actions))
 
     assert seconds({"type": "press", "keys": ["enter"]}) == 0
-    ascii_text = [{"type": "type", "text": "a" * 1024}] * 4
-    assert seconds(*ascii_text) == pytest.approx(4096 * 0.03)
+    ascii_text = [{"type": "type", "text": "a" * 200}] * 2
+    assert seconds(*ascii_text) == pytest.approx(12)
     # Characters count, not bytes.
     assert seconds({"type": "type", "text": "漢字"}) == pytest.approx(0.06)
     waits = [{"type": "wait", "seconds": 2}, {"type": "wait", "seconds": 0.5}]
-    assert seconds(*waits, *ascii_text) == pytest.approx(2.5 + 4096 * 0.03)
+    assert seconds(*waits, *ascii_text) == pytest.approx(14.5)
 
 
 def test_waits_have_five_minutes() -> None:

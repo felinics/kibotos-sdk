@@ -94,7 +94,7 @@ workspace.set_volumes([{"id": "vol_01j9...", "mount_path": "/data"}])
 workspace.start()
 ```
 
-`set_volumes` replaces the whole list. For a single volume there are `attach_volume` and `detach_volume`.
+`set_volumes` replaces the whole list. `attach_volume` and `detach_volume` change one volume and [keep the others](./volumes).
 
 [Packs](./packs-and-networking) and directories can be changed at any time, and the next start uses them:
 

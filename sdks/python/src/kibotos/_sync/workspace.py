@@ -10,9 +10,7 @@ from typing import Any, Literal
 
 from .._convert import OMIT, Omit, given, model, nullable, optional, request_key
 from .._gen.v1.api.workspaces import (
-    attach_workspace_volume,
     delete_workspace,
-    detach_workspace_volume,
     get_workspace,
     get_workspace_metrics,
     set_workspace_directories,
@@ -55,6 +53,8 @@ from .._workspace import (
     WorkspaceFields,
     pack_inputs,
     volume_inputs,
+    with_volume,
+    without_volume,
 )
 from ..errors import CommandError
 from . import process as processes
@@ -249,7 +249,7 @@ class Workspace(WorkspaceFields):
         )
 
     def set_volumes(self, volumes: Sequence[VolumeInput]) -> None:
-        """Replaces the volumes of a workspace that is not running."""
+        """Replaces all volumes of a workspace that is not running."""
         body = SetWorkspaceVolumesRequest(volumes=volume_inputs(volumes))
         self._data = self._http.call(
             set_workspace_volumes._get_kwargs(self.id, body=body),
@@ -263,21 +263,23 @@ class Workspace(WorkspaceFields):
         mount_path: str | None = None,
         delete_with_workspace: bool | None = None,
     ) -> None:
-        """Attaches a volume to a workspace that is not running."""
-        body = WorkspaceVolumeInput(
+        """Attaches a volume to a workspace that is not running. The other volumes stay.
+
+        For a volume that is attached already this replaces its mount path and options.
+        """
+        volume = WorkspaceVolumeInput(
             id=volume_id, mount_path=mount_path, delete_with_workspace=delete_with_workspace
         )
-        self._data = self._http.call(
-            attach_workspace_volume._get_kwargs(self.id, body=body),
-            attach_workspace_volume._parse_response,
-        )
+        self.refresh()
+        self.set_volumes(with_volume(self.volumes, volume))
 
-    def detach_volume(self) -> None:
-        """Detaches the volume of a workspace that is not running."""
-        self._data = self._http.call(
-            detach_workspace_volume._get_kwargs(self.id),
-            detach_workspace_volume._parse_response,
-        )
+    def detach_volume(self, volume_id: str) -> None:
+        """Detaches a volume from a workspace that is not running. The other volumes stay.
+
+        Raises ``NotFoundError`` when the volume is not attached to the workspace.
+        """
+        self.refresh()
+        self.set_volumes(without_volume(self.volumes, volume_id, self.id))
 
     def set_directories(
         self,

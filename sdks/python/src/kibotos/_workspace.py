@@ -31,7 +31,7 @@ from ._gen.v1.models.workspace_timeout import WorkspaceTimeout
 from ._gen.v1.models.workspace_timeout_input import WorkspaceTimeoutInput
 from ._gen.v1.models.workspace_volume import WorkspaceVolume
 from ._gen.v1.models.workspace_volume_input import WorkspaceVolumeInput
-from .errors import KibotosError
+from .errors import KibotosError, NotFoundError
 
 TemplateInput: TypeAlias = str | WorkspaceTemplateInput | Mapping[str, Any]
 PackInput: TypeAlias = str | WorkspacePackSelectorInput | Mapping[str, Any]
@@ -63,6 +63,36 @@ def volume_inputs(values: Sequence[VolumeInput]) -> list[WorkspaceVolumeInput]:
         else model(WorkspaceVolumeInput, value)
         for value in values
     ]
+
+
+def with_volume(
+    attached: Sequence[WorkspaceVolume], volume: WorkspaceVolumeInput
+) -> list[WorkspaceVolumeInput]:
+    """The volumes of a workspace and another one, or with new options for one of them."""
+    if all(item.id != volume.id for item in attached):
+        return [*map(_as_input, attached), volume]
+    return [volume if item.id == volume.id else _as_input(item) for item in attached]
+
+
+def without_volume(
+    attached: Sequence[WorkspaceVolume], volume_id: str, workspace_id: str
+) -> list[WorkspaceVolumeInput]:
+    volumes = [_as_input(item) for item in attached if item.id != volume_id]
+    if len(volumes) == len(attached):
+        raise NotFoundError(
+            f"The volume {volume_id} is not attached to the workspace {workspace_id}",
+            status=404,
+            code="not_found",
+        )
+    return volumes
+
+
+def _as_input(volume: WorkspaceVolume) -> WorkspaceVolumeInput:
+    return WorkspaceVolumeInput(
+        id=volume.id,
+        mount_path=volume.mount_path,
+        delete_with_workspace=volume.delete_with_workspace,
+    )
 
 
 def create_request(

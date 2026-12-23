@@ -88,15 +88,18 @@ OPERATIONS = {
     "startWorkspace": "Workspace.start",
     "stopWorkspace": "Workspace.stop",
     "setWorkspaceTimeout": "Workspace.set_timeout",
-    "detachWorkspaceVolume": "Workspace.detach_volume",
-    "attachWorkspaceVolume": "Workspace.attach_volume",
     "setWorkspaceVolumes": "Workspace.set_volumes",
     "waitWorkspace": "Workspace.wait",
     "listZones": "zones.list",
     # Everything that happens inside a workspace gets a session when it needs one.
     "createWorkspaceSession": "Workspace.exec",
 }
-LEFT_OUT = {"getOpenAPIJSON": "the contract itself", "getOpenAPIYAML": "the contract itself"}
+LEFT_OUT = {
+    "getOpenAPIJSON": "the contract itself",
+    "getOpenAPIYAML": "the contract itself",
+    "attachWorkspaceVolume": "it detaches all other volumes; attach_volume uses setWorkspaceVolumes",
+    "detachWorkspaceVolume": "it detaches all volumes; detach_volume uses setWorkspaceVolumes",
+}
 
 
 def test_every_operation_has_a_method() -> None:

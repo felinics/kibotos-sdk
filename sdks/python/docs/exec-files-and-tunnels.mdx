@@ -233,10 +233,10 @@ workspace.desktop.perform([
 | `mouse_down`, `mouse_up` | `x`, `y`, `button` | |
 | `scroll` | `direction`, `amount`, `x`, `y` | 16 notches |
 | `press` | `keys` | 8 keys |
-| `type` | `text` | 1024 bytes, and 4096 in one request |
+| `type` | `text` | 1024 bytes |
 | `write_clipboard` | `text` | 65536 bytes |
 | `wait` | `seconds` | 2 seconds, and 10 in one request |
 
-One request has up to 64 actions. Beyond a limit `perform` raises `ValueError` and does nothing. The methods `type`, `scroll` and `wait` have no limit: they send what is too long in parts.
+One request has up to 64 actions and takes up to 20 seconds, where each character to type counts as 0.03 seconds: that is 666 characters without a wait. Beyond a limit `perform` raises `ValueError` and does nothing.
 
-The desktop types one character after the other, about a minute for 4096 characters. To enter a long text quickly, paste it: `write_clipboard` and then `press("ctrl", "v")`.
+The methods `type`, `scroll` and `wait` have no limit: they send what is too long in several requests, one after the other. The desktop types one character after the other, about a minute for 4096 characters. To enter a long text quickly, paste it: `write_clipboard` and then `press("ctrl", "v")`.

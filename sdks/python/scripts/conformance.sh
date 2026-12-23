@@ -30,7 +30,7 @@ export KIBOTOS_API_URL KIBOTOS_API_KEY KIBOTOS_CONTROL_URL
 cd "$sdk"
 status=0
 "${PYTHON:-python}" -m pytest tests/e2e "$@" || status=$?
-# These two return the contract itself, which no SDK offers.
+# No SDK offers these. The first two return the contract itself, the others detach every volume.
 "$work/conformance" report --url "$KIBOTOS_CONTROL_URL" --require-all \
-  --allow getOpenAPIJSON,getOpenAPIYAML || status=$?
+  --allow getOpenAPIJSON,getOpenAPIYAML,attachWorkspaceVolume,detachWorkspaceVolume || status=$?
 exit "$status"

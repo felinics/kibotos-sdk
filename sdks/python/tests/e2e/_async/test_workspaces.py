@@ -70,11 +70,20 @@ async def test_the_life_of_a_workspace(shared: Deployment) -> None:
         assert workspace.packs == []
         await workspace.set_volumes([])
         assert workspace.volumes == []
-        await workspace.attach_volume(volume.id, mount_path="/data")
-        assert [v.id for v in workspace.volumes] == [volume.id]
-        await workspace.detach_volume()
-        assert workspace.volumes == []
+        other = await client.volumes.create(1, name=RUN, labels=LABELS)
+        await client.volumes.wait(other.id, timeout=120)
+        await workspace.attach_volume(volume.id, mount_path="/other")
+        await workspace.attach_volume(other.id, mount_path="/more")
         await workspace.attach_volume(volume.id, mount_path="/data", delete_with_workspace=True)
+        assert {(v.id, v.mount_path, v.delete_with_workspace) for v in workspace.volumes} == {
+            (volume.id, "/data", True),
+            (other.id, "/more", False),
+        }
+        await workspace.detach_volume(other.id)
+        assert [v.id for v in workspace.volumes] == [volume.id]
+        with pytest.raises(NotFoundError, match="is not attached"):
+            await workspace.detach_volume(other.id)
+        await client.volumes.delete(other.id)
 
         await workspace.start(timeout={"seconds": 1800, "action": "delete"})
         assert workspace.status == "available"

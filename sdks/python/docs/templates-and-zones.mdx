@@ -52,7 +52,7 @@ template = client.templates.build(
 )
 ```
 
-A template cannot run as root. `add_user=True` adds the account `user` to an image that has no other.
+A template cannot run as root. `add_user=True` adds an account to an image that would. It is always called `user`; for another name, create the account in the `Containerfile` and choose it with `USER`.
 
 A new version of the same template is a revision:
 
@@ -69,14 +69,33 @@ client.templates.build("./image", revision_of=template.id, tags=["latest"])
 | `containerfile`, `target`, `build_args`, `no_cache` | As for `docker build`: `--file`, `--target`, `--build-arg`, `--no-cache` |
 | `secrets` | Values for `RUN --mount=type=secret,id=NAME`. They do not end up in the image or the log |
 | `registry_logins` | Accounts for private registries: `registry`, `username` and `password` |
-| `user`, `shell`, `add_user` | Account and shell of the template |
+| `user`, `shell` | Account and shell of the template. `user` has to exist in the image |
+| `add_user` | Add the account `user` to an image that would run as root |
 | `builder_resources` | `vcpus`, `memory_mib` and `disk_mib` for the build |
 | `on_build`, `on_log` | Called with the build once it is created, and with new text of the log |
 | `timeout` | Seconds to wait for all of it, 3600 by default |
 
 If the build fails, `build` raises `UnexpectedStatusError` with the reason. If your program ends the wait, the build is canceled.
 
-`client.packs.build` makes a [Pack](./packs-and-networking) in the same way. It has no `user`, `shell` and `add_user`.
+The API key needs `templates:read` besides `templates:write`, because following the log and waiting read the build. For a Pack it needs `packs:read` and `packs:write`.
+
+### Build a Pack
+
+`client.packs.build` makes a [Pack](./packs-and-networking) in the same way, without `user`, `shell` and `add_user`. Two labels make an image a Pack:
+
+```dockerfile
+FROM scratch
+COPY bin/ /bin/
+LABEL app.kibotos.pack.schema=v1
+LABEL app.kibotos.pack.mount=my-tools
+```
+
+```python
+revision = client.packs.build("./pack", display_name="My tools", description="Our tools")
+workspace = client.workspaces.create("python-3.12", packs=[revision.pack_id])
+```
+
+The label `mount` names the directory the Pack gets in a workspace. An image with these labels cannot be a template.
 
 ### Step by step
 

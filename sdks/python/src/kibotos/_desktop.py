@@ -24,15 +24,16 @@ KeyName: TypeAlias = Literal[
 MAX_ACTIONS: Final = 64
 MAX_KEYS: Final = 8
 MAX_TEXT_BYTES: Final = 1024
-MAX_ALL_TEXT_BYTES: Final = 4096
 MAX_CLIPBOARD_BYTES: Final = 65536
 MAX_CLICKS: Final = 3
 MAX_SCROLL: Final = 16
 MAX_WAIT_MS: Final = 2000
 MAX_ALL_WAITS_MS: Final = 10_000
-# The desktop types one character after the other. It takes at least 12 ms for each, and longer for
-# those that are not on its keyboard.
-_SECONDS_PER_CHARACTER: Final = 0.03
+# The platform ends a request after 30 seconds, whatever is left to do. The desktop types one
+# character after the other. That takes at least 12 ms for each, and longer for those that are not
+# on its keyboard.
+MAX_SECONDS: Final = 20
+SECONDS_PER_CHARACTER: Final = 0.03
 
 
 @dataclass(frozen=True)
@@ -172,19 +173,19 @@ def encode_action(action: Mapping[str, Any]) -> Any:
 def actions_request(actions: Iterable[Mapping[str, Any]]) -> rpc.PerformActionsRequest:
     encoded = [encode_action(action) for action in actions]
     _within(len(encoded), MAX_ACTIONS, "the number of actions in one request")
-    text = sum(
-        len(action["typeText"]["text"].encode()) for action in encoded if "typeText" in action
-    )
-    if text > MAX_ALL_TEXT_BYTES:
-        raise ValueError(
-            f"one request can type at most {MAX_ALL_TEXT_BYTES} bytes of text, got {text}"
-        )
     waits = sum(action["wait"]["durationMs"] for action in encoded if "wait" in action)
     if waits > MAX_ALL_WAITS_MS:
         raise ValueError(
             f"one request can wait at most {MAX_ALL_WAITS_MS} milliseconds, got {waits}"
         )
-    return {"actions": encoded}
+    request: rpc.PerformActionsRequest = {"actions": encoded}
+    seconds = seconds_needed(request)
+    if seconds > MAX_SECONDS:
+        raise ValueError(
+            f"one request can take at most {MAX_SECONDS} seconds, with {SECONDS_PER_CHARACTER} for "
+            f"each character to type, got {seconds:g}. type() sends a long text in parts"
+        )
+    return request
 
 
 def seconds_needed(request: rpc.PerformActionsRequest) -> float:
@@ -192,26 +193,28 @@ def seconds_needed(request: rpc.PerformActionsRequest) -> float:
     actions = request.get("actions", [])
     characters = sum(len(action.get("typeText", {}).get("text", "")) for action in actions)
     waits = sum(action.get("wait", {}).get("durationMs", 0) for action in actions)
-    return characters * _SECONDS_PER_CHARACTER + waits / 1000
+    return characters * SECONDS_PER_CHARACTER + waits / 1000
 
 
 # What does not fit into one action becomes several, and several requests if need be.
 
 
 def text_requests(text: str) -> Iterator[list[Mapping[str, Any]]]:
-    parts: list[str] = []
+    together = int(MAX_SECONDS / SECONDS_PER_CHARACTER)
+    for start in range(0, len(text), together):
+        parts = _text_parts(text[start : start + together])
+        yield [{"type": "type", "text": part} for part in parts]
+
+
+def _text_parts(text: str) -> Iterator[str]:
     start = size = 0
     for position, character in enumerate(text):
         width = len(character.encode())
         if size + width > MAX_TEXT_BYTES:
-            parts.append(text[start:position])
+            yield text[start:position]
             start, size = position, 0
         size += width
-    if size:
-        parts.append(text[start:])
-    return _requests(
-        [{"type": "type", "text": part} for part in parts], MAX_ALL_TEXT_BYTES // MAX_TEXT_BYTES
-    )
+    yield text[start:]
 
 
 def scroll_requests(action: Mapping[str, Any], amount: int) -> Iterator[list[Mapping[str, Any]]]:

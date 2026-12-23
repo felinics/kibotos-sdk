@@ -37,7 +37,8 @@ A new SDK on top of generated code. A workspace is now an object with methods, c
 | `client.workspaces.create(..., volume={...})` | `client.workspaces.create(..., volumes=[{...}])` |
 | `client.workspaces.start(id)`, `stop(id)`, `delete(id)`, `update(id, ...)`, `wait(id, ...)` | `ws.start()`, `ws.stop()`, `ws.delete()`, `ws.update(...)`, `ws.wait(...)` |
 | `client.workspaces.set_timeout(id, ...)`, `clear_timeout(id)` | `ws.set_timeout(...)`, `ws.set_timeout(0)` |
-| `client.workspaces.set_network(id, ...)`, `set_packs`, `set_volumes`, `attach_volume`, `detach_volume` | The same methods of `ws`, without the ID. `drain_seconds` had no effect and is gone |
+| `client.workspaces.set_network(id, ...)`, `set_packs`, `set_volumes` | The same methods of `ws`, without the ID. `drain_seconds` had no effect and is gone |
+| `client.workspaces.attach_volume(id, volume_id=...)`, `detach_volume(id)`, which detached all other volumes | `ws.attach_volume(volume_id, ...)` and `ws.detach_volume(volume_id)`, which keep them |
 | `client.workspaces.get_metrics(id, ...)` | `ws.metrics(...)` |
 | `client.workspaces.exec(id, {"argv": [...], "timeout_seconds": 60})` | `ws.exec([...], timeout=60)`. `working_dir` is `cwd` now, and `max_output_bytes` is `max_output` |
 | `client.workspaces.exec_stream(id, ...)` | `ws.spawn([...])` and `process.output` |

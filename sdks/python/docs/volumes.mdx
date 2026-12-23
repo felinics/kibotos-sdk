@@ -25,16 +25,19 @@ A workspace that is stopped can change its volumes:
 
 ```python
 workspace.stop()
-workspace.detach_volume()
-workspace.attach_volume("vol_01j9...", mount_path="/data")
+workspace.attach_volume("vol_01ja...", mount_path="/models")
+workspace.detach_volume(volume.id)
+workspace.start()
+```
+
+A workspace has up to four volumes. `attach_volume` and `detach_volume` leave the others as they are. Attaching a volume again replaces its mount path and options, and detaching one that is not attached raises `NotFoundError`. `set_volumes` replaces all of them at once:
+
+```python
 workspace.set_volumes([
     {"id": "vol_01j9...", "mount_path": "/data"},
     {"id": "vol_01ja...", "mount_path": "/models"},
 ])
-workspace.start()
 ```
-
-`set_volumes` replaces all of them, up to four. `attach_volume` and `detach_volume` are for workspaces with a single volume.
 
 ## Find
 
@@ -45,6 +48,8 @@ print(volume.status, volume.size_gib, volume.workspace_id)
 for volume in client.volumes.iterate(attached=False, labels={"team": "ml"}):
     print(volume.id, volume.name)
 ```
+
+A volume in use can still have the status `available`. `workspace_id` says whether it is attached to a workspace, and to which.
 
 ## Change
 

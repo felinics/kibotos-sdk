@@ -69,11 +69,20 @@ def test_the_life_of_a_workspace(shared: Deployment) -> None:
         assert workspace.packs == []
         workspace.set_volumes([])
         assert workspace.volumes == []
-        workspace.attach_volume(volume.id, mount_path="/data")
-        assert [v.id for v in workspace.volumes] == [volume.id]
-        workspace.detach_volume()
-        assert workspace.volumes == []
+        other = client.volumes.create(1, name=RUN, labels=LABELS)
+        client.volumes.wait(other.id, timeout=120)
+        workspace.attach_volume(volume.id, mount_path="/other")
+        workspace.attach_volume(other.id, mount_path="/more")
         workspace.attach_volume(volume.id, mount_path="/data", delete_with_workspace=True)
+        assert {(v.id, v.mount_path, v.delete_with_workspace) for v in workspace.volumes} == {
+            (volume.id, "/data", True),
+            (other.id, "/more", False),
+        }
+        workspace.detach_volume(other.id)
+        assert [v.id for v in workspace.volumes] == [volume.id]
+        with pytest.raises(NotFoundError, match="is not attached"):
+            workspace.detach_volume(other.id)
+        client.volumes.delete(other.id)
 
         workspace.start(timeout={"seconds": 1800, "action": "delete"})
         assert workspace.status == "available"

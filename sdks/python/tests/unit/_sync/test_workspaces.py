@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime
 import time
+from collections.abc import Callable
 from typing import Any
 
 import attrs
@@ -11,6 +12,7 @@ import pytest
 from kibotos import (
     ConflictError,
     KibotosError,
+    NotFoundError,
     UnexpectedStatusError,
     WaitTimeoutError,
     Workspace,
@@ -230,16 +232,49 @@ def test_changes(fake: Fake) -> None:
     }
     assert sent("PUT", "/packs", lambda: handle.set_packs(["p"])) == {"packs": ["p"]}
     assert sent("PUT", "/volumes", lambda: handle.set_volumes([])) == {"volumes": []}
-    assert sent("PUT", "/volume", lambda: handle.attach_volume("vol_1", mount_path="/data")) == {
-        "id": "vol_1",
-        "mount_path": "/data",
-    }
-    assert sent("DELETE", "/volume", lambda: handle.detach_volume()) is None
     assert sent("PUT", "/directories", lambda: handle.set_directories(["/a"])) == {
         "directories": ["/a"],
         "expected_directories_revision": 4,
     }
     assert sent("DELETE", "", lambda: handle.delete(), 202) is None
+
+
+def test_attaching_and_detaching_keeps_the_other_volumes(fake: Fake) -> None:
+    def volume(id: str, path: str, *, delete: bool = False) -> dict[str, Any]:
+        return {"id": id, "mount_path": path, "delete_with_workspace": delete}
+
+    one, two = volume("vol_1", "/one", delete=True), volume("vol_2", "/two")
+    # What the handle saw first is out of date by the time of the change.
+    handle = workspace_for(fake)
+    fake.on("GET", ONE, Reply(200, workspace(volumes=[])))
+    handle.refresh()
+
+    def sent(attached: list[Any], change: Callable[[], None]) -> Any:
+        fake.on("GET", ONE, Reply(200, workspace(volumes=attached)))
+        fake.on("PUT", f"{ONE}/volumes", Reply(200, workspace(volumes=[two])))
+        change()
+        assert [item.id for item in handle.volumes] == ["vol_2"]
+        return fake.requests[-1].json["volumes"]
+
+    third = {"id": "vol_3", "mount_path": "/three"}
+    assert sent([one, two], lambda: handle.attach_volume("vol_3", mount_path="/three")) == [
+        one,
+        two,
+        third,
+    ]
+    assert sent([], lambda: handle.attach_volume("vol_3", mount_path="/three")) == [third]
+    assert sent(
+        [one, two],
+        lambda: handle.attach_volume("vol_1", mount_path="/new", delete_with_workspace=False),
+    ) == [volume("vol_1", "/new"), two]
+    assert sent([one, two], lambda: handle.detach_volume("vol_1")) == [two]
+    assert sent([one], lambda: handle.detach_volume("vol_1")) == []
+
+    changes = len(fake.received(f"{ONE}/volumes", "PUT"))
+    fake.on("GET", ONE, Reply(200, workspace(volumes=[two])))
+    with pytest.raises(NotFoundError, match="vol_1 is not attached to the workspace wks_1"):
+        handle.detach_volume("vol_1")
+    assert len(fake.received(f"{ONE}/volumes", "PUT")) == changes
 
 
 def test_directories_are_compared_with_what_was_seen(fake: Fake) -> None:

@@ -93,7 +93,7 @@ def test_wrong_actions(fake: Fake, action: dict[str, Any], problem: str) -> None
     [
         ([], "the number of actions in one request must be from 1 to 64, got 0"),
         ([{"type": "press", "keys": "a"}] * 65, "from 1 to 64, got 65"),
-        ([{"type": "type", "text": "x" * 1000}] * 5, "at most 4096 bytes of text, got 5000"),
+        ([{"type": "type", "text": "x" * 334}] * 2, r"at most 20 seconds, .* got 20\.04\."),
         ([{"type": "wait", "seconds": 2}] * 6, "at most 10000 milliseconds, got 12000"),
     ],
 )
@@ -112,13 +112,18 @@ def test_long_input_is_split(fake: Fake) -> None:
         fake.requests.clear()
         return [[action[name][field] for action in actions] for actions in requests]
 
-    text = "aé漢🙂" * 700
-    desktop.type(text)
-    requests = sent("typeText", "text")
-    assert "".join(part for parts in requests for part in parts) == text
-    sizes = [[len(part.encode()) for part in parts] for parts in requests]
-    assert all(1000 < size <= 1024 for size in sizes[0])
-    assert [len(parts) for parts in sizes] == [4, 3]
+    for text, lengths in {
+        "a" * 4096: [[666]] * 6 + [[100]],
+        "aé漢🙂" * 200: [[410, 256], [134]],
+        "🙂" * 667: [[256, 256, 154], [1]],
+    }.items():
+        desktop.type(text)
+        requests = sent("typeText", "text")
+        assert "".join(part for parts in requests for part in parts) == text
+        assert [[len(part) for part in parts] for parts in requests] == lengths
+        for parts in requests:
+            assert all(len(part.encode()) <= 1024 for part in parts)
+            assert sum(len(part) for part in parts) * 0.03 <= 20
     desktop.scroll("up", 40, x=1, y=2)
     assert sent("scrollPointer", "amount") == [[16, 16, 8]]
     desktop.scroll("up", 16 * 65)
@@ -141,7 +146,7 @@ def test_typing_and_waiting_have_more_time(fake: Fake) -> None:
 
     fake.always("POST", PERFORM, slow)
     desktop = workspace_for(fake, timeout=0.1).desktop
-    desktop.type("a" * 4096)
+    desktop.type("a" * 600)
     desktop.wait(1)
     assert len(fake.received(PERFORM)) == 2
     with pytest.raises(APIConnectionError, match=r"after 0\.1 seconds") as error:
@@ -155,6 +160,14 @@ def test_actions_are_not_repeated(fake: Fake) -> None:
     fake.rpc(PERFORM, no_answer)
     with pytest.raises(APIConnectionError):
         workspace_for(fake).desktop.press("enter")
+
+
+def test_a_text_that_fails_halfway_is_not_typed_again(fake: Fake) -> None:
+    timed_out = Reply(503, rpc_failure("unavailable", "unavailable", retryable=True))
+    fake.rpc(PERFORM, Reply(200, {}), timed_out)
+    with pytest.raises(KibotosError, match="503"):
+        workspace_for(fake).desktop.type("a" * 4096)
+    assert len(fake.received(PERFORM)) == 2
 
 
 def test_a_workspace_without_a_desktop(fake: Fake) -> None:

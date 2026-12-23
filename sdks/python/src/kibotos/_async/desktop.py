@@ -85,8 +85,8 @@ class AsyncDesktop:
         """Types text of any length.
 
         The desktop types one character after the other, so a long text takes time: 4096 characters
-        about a minute. Pasting is faster: ``write_clipboard`` and then ``press("ctrl", "v")``. More
-        than 4096 bytes take several requests.
+        about a minute. It is sent in several requests, and when one of them fails, what was typed
+        before stays. Pasting is faster: ``write_clipboard`` and then ``press("ctrl", "v")``.
         """
         for actions in text_requests(text):
             await self._perform(*actions)
@@ -121,9 +121,10 @@ class AsyncDesktop:
         """Carries out several actions in one request, in order.
 
         Keys and buttons that are still held at the end are released. One request has at most 64
-        actions. They type at most 4096 bytes together and 1024 each, and wait at most 10 seconds
-        together and 2 each. Other limits per action are 3 clicks, 16 notches and 8 keys. Beyond
-        that this raises ``ValueError`` and does nothing.
+        actions and takes at most 20 seconds, where each character to type counts as 0.03 seconds.
+        Other limits per action are 1024 bytes of text, 3 clicks, 16 notches, 8 keys and a wait of
+        2 seconds, and all waits together have 10. Beyond that this raises ``ValueError`` and does
+        nothing.
         """
         await self._perform(*actions)
 
