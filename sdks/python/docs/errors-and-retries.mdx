@@ -105,6 +105,6 @@ workspace = client.workspaces.create("python-3.12", idempotency_key="job-42")
 
 ## Time limits
 
-`timeout` of the client is for one attempt, 30 seconds by default. Methods that wait have an argument of their own: `create`, `start` and `stop` of a workspace `wait_timeout` (300 seconds), `workspace.wait` and `volumes.wait` `timeout` (300), and builds `timeout` (3600). A command runs until it ends, or for the `timeout` you give it.
+`timeout` of the client is for one attempt, 30 seconds by default. Input for the desktop has more time, depending on how much there is to type and to wait. Methods that wait have an argument of their own: `create`, `start` and `stop` of a workspace `wait_timeout` (300 seconds), `workspace.wait` and `volumes.wait` `timeout` (300), and builds `timeout` (3600). A command runs until it ends, or for the `timeout` you give it.
 
 When the connection to a process breaks, the SDK tries for up to two minutes to continue reading its output. The process itself goes on in the meantime.

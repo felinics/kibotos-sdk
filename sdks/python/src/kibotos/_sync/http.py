@@ -135,7 +135,8 @@ class HTTP:
             # A redirect would hand the credential to another server.
             return self._client.send(request, stream=True, auth=None, follow_redirects=False)
         except httpx2.RequestError as error:
-            raise connection_error(error, limit) from error
+            reading = isinstance(error, httpx2.ReadTimeout)
+            raise connection_error(error, (reading and read_timeout) or limit) from error
 
     def read(
         self, response: httpx2.Response, timeout: float | None = None, limit: int | None = None

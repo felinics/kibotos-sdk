@@ -238,3 +238,5 @@ workspace.desktop.perform([
 | `wait` | `seconds` | 2 seconds, and 10 in one request |
 
 One request has up to 64 actions. Beyond a limit `perform` raises `ValueError` and does nothing. The methods `type`, `scroll` and `wait` have no limit: they send what is too long in parts.
+
+The desktop types one character after the other, about a minute for 4096 characters. To enter a long text quickly, paste it: `write_clipboard` and then `press("ctrl", "v")`.

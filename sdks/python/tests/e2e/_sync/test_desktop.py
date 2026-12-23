@@ -20,7 +20,9 @@ def test_desktop(shared: Deployment) -> None:
         desktop.scroll("down")
         desktop.scroll("up", 20, x=100, y=100)
         desktop.type("echo hello")
-        desktop.type("é漢 " * 1000)
+        # More than one request takes. Longer texts are for the unit tests: a real desktop types
+        # one character after the other.
+        desktop.type("漢字" * 750)
         desktop.press("enter")
         desktop.press("ctrl", "shift", "a")
         desktop.write_clipboard("copied")

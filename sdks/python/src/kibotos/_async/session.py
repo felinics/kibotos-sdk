@@ -130,9 +130,16 @@ class AsyncRPC:
     """Carries the calls of a generated client over the Connect protocol."""
 
     def __init__(
-        self, plane: AsyncDataPlane, *, repeat: bool, timeout: float | None = None
+        self,
+        plane: AsyncDataPlane,
+        *,
+        repeat: bool,
+        timeout: float | None = None,
+        work: float = 0,
     ) -> None:
+        """``work`` is how many seconds longer than usual the answer may take."""
         self._plane = plane
+        self._work = work
         self._repeat = repeat
         self._timeout = timeout
         self.generation: int | None = None
@@ -141,6 +148,7 @@ class AsyncRPC:
     async def unary(self, procedure: str, request: Mapping[str, Any]) -> dict[str, Any]:
         http = self._plane.http
         body = encode(request)
+        limit = self._timeout if self._timeout is not None else http.config.timeout
 
         async def send(session: Session) -> dict[str, Any]:
             self.generation = session.generation
@@ -150,9 +158,10 @@ class AsyncRPC:
                 credential=session.credential,
                 headers=UNARY_HEADERS,
                 content=body,
-                timeout=self._timeout,
+                timeout=limit,
+                read_timeout=limit + self._work,
             )
-            answer = await http.read(response, self._timeout, MAX_UNARY_BYTES)
+            answer = await http.read(response, limit + self._work, MAX_UNARY_BYTES)
             if response.status_code != 200:
                 raise rpc_error_response(response.status_code, response.headers, answer)
             return decode(answer)

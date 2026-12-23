@@ -15,6 +15,7 @@ from .._desktop import (
     at,
     parse_screenshot,
     scroll_requests,
+    seconds_needed,
     text_requests,
     wait_requests,
 )
@@ -83,8 +84,9 @@ class AsyncDesktop:
     async def type(self, text: str) -> None:
         """Types text of any length.
 
-        More than 4096 bytes take several requests. Pasting is faster: ``write_clipboard`` and then
-        ``press("ctrl", "v")``.
+        The desktop types one character after the other, so a long text takes time: 4096 characters
+        about a minute. Pasting is faster: ``write_clipboard`` and then ``press("ctrl", "v")``. More
+        than 4096 bytes take several requests.
         """
         for actions in text_requests(text):
             await self._perform(*actions)
@@ -126,7 +128,9 @@ class AsyncDesktop:
         await self._perform(*actions)
 
     async def _perform(self, *actions: Mapping[str, Any]) -> None:
-        await self._client(repeat=False).perform_actions(actions_request(actions))
+        request = actions_request(actions)
+        client = self._client(repeat=False, work=seconds_needed(request))
+        await client.perform_actions(request)
 
-    def _client(self, *, repeat: bool) -> rpc.AsyncDesktopServiceClient:
-        return rpc.AsyncDesktopServiceClient(AsyncRPC(self._plane, repeat=repeat))
+    def _client(self, *, repeat: bool, work: float = 0) -> rpc.AsyncDesktopServiceClient:
+        return rpc.AsyncDesktopServiceClient(AsyncRPC(self._plane, repeat=repeat, work=work))

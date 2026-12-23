@@ -19,7 +19,9 @@ async def test_desktop(shared: Deployment) -> None:
         await desktop.scroll("down")
         await desktop.scroll("up", 20, x=100, y=100)
         await desktop.type("echo hello")
-        await desktop.type("é漢 " * 1000)
+        # More than one request takes. Longer texts are for the unit tests: a real desktop types
+        # one character after the other.
+        await desktop.type("漢字" * 750)
         await desktop.press("enter")
         await desktop.press("ctrl", "shift", "a")
         await desktop.write_clipboard("copied")

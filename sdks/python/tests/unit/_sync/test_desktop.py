@@ -1,6 +1,7 @@
 # Written by scripts/sync.py from _async/test_desktop.py. DO NOT EDIT.
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -131,6 +132,23 @@ def test_long_input_is_split(fake: Fake) -> None:
         desktop.scroll("up", 0)
     with pytest.raises(ValueError, match="must not be negative"):
         desktop.wait(-1)
+
+
+def test_typing_and_waiting_have_more_time(fake: Fake) -> None:
+    def slow(_: Request) -> Reply:
+        time.sleep(0.4)
+        return Reply(200, {})
+
+    fake.always("POST", PERFORM, slow)
+    desktop = workspace_for(fake, timeout=0.1).desktop
+    desktop.type("a" * 4096)
+    desktop.wait(1)
+    assert len(fake.received(PERFORM)) == 2
+    with pytest.raises(APIConnectionError, match=r"after 0\.1 seconds") as error:
+        desktop.press("enter")
+    assert error.value.timed_out
+    with pytest.raises(APIConnectionError, match=r"after 0\.13 seconds"):
+        desktop.type("a")
 
 
 def test_actions_are_not_repeated(fake: Fake) -> None:

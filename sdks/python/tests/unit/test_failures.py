@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from kibotos import APIConnectionError, Kibotos, UnexpectedStatusError, Workspace
+from kibotos._desktop import actions_request, seconds_needed
 from kibotos._failures import api_error
 from kibotos._process import Resume
 
@@ -69,6 +70,19 @@ def test_a_broken_stream_has_two_minutes(monkeypatch: pytest.MonkeyPatch) -> Non
     assert resume.delay(broken) is None
     resume.progress()
     assert resume.delay(broken) is not None
+
+
+def test_the_time_for_input() -> None:
+    def seconds(*actions: dict[str, Any]) -> float:
+        return seconds_needed(actions_request(actions))
+
+    assert seconds({"type": "press", "keys": ["enter"]}) == 0
+    ascii_text = [{"type": "type", "text": "a" * 1024}] * 4
+    assert seconds(*ascii_text) == pytest.approx(4096 * 0.03)
+    # Characters count, not bytes.
+    assert seconds({"type": "type", "text": "漢字"}) == pytest.approx(0.06)
+    waits = [{"type": "wait", "seconds": 2}, {"type": "wait", "seconds": 0.5}]
+    assert seconds(*waits, *ascii_text) == pytest.approx(2.5 + 4096 * 0.03)
 
 
 def test_waits_have_five_minutes() -> None:

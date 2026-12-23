@@ -30,6 +30,9 @@ MAX_CLICKS: Final = 3
 MAX_SCROLL: Final = 16
 MAX_WAIT_MS: Final = 2000
 MAX_ALL_WAITS_MS: Final = 10_000
+# The desktop types one character after the other. It takes at least 12 ms for each, and longer for
+# those that are not on its keyboard.
+_SECONDS_PER_CHARACTER: Final = 0.03
 
 
 @dataclass(frozen=True)
@@ -182,6 +185,14 @@ def actions_request(actions: Iterable[Mapping[str, Any]]) -> rpc.PerformActionsR
             f"one request can wait at most {MAX_ALL_WAITS_MS} milliseconds, got {waits}"
         )
     return {"actions": encoded}
+
+
+def seconds_needed(request: rpc.PerformActionsRequest) -> float:
+    """How long the desktop may take for a request, on top of what any request takes."""
+    actions = request.get("actions", [])
+    characters = sum(len(action.get("typeText", {}).get("text", "")) for action in actions)
+    waits = sum(action.get("wait", {}).get("durationMs", 0) for action in actions)
+    return characters * _SECONDS_PER_CHARACTER + waits / 1000
 
 
 # What does not fit into one action becomes several, and several requests if need be.
