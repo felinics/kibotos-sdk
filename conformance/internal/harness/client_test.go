@@ -202,3 +202,11 @@ func (c *client) violations(containing string) int {
 	}
 	return count
 }
+
+func encode(body any) io.Reader {
+	if body == nil {
+		return nil
+	}
+	data, _ := json.Marshal(body)
+	return bytes.NewReader(data)
+}

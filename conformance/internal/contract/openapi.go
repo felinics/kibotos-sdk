@@ -237,6 +237,9 @@ func collect(err error, prefix string, add func(string)) {
 			collect(one, prefix, add)
 		}
 	case errors.As(err, &schema):
+		if at := strings.Join(schema.JSONPointer(), "."); at != "" {
+			prefix += at + ": "
+		}
 		add(prefix + schema.Reason)
 	default:
 		add(prefix + err.Error())
