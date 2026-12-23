@@ -366,6 +366,8 @@ describe.concurrent('the desktop', () => {
     await desktop.press('enter');
     // More than one request can carry.
     await desktop.type('ü'.repeat(2100));
+    // As much as one can, which takes longer than the time limit of an ordinary request.
+    await desktop.type('a'.repeat(4096));
     await desktop.scroll('up', { amount: 20 });
     await desktop.wait(2100);
     await desktop.writeClipboard('from the clipboard');
@@ -380,7 +382,7 @@ describe.concurrent('the desktop', () => {
       { type: 'wait', durationMs: 10 },
     ]);
     expect(pointer).toEqual({ x: 60, y: 70 });
-  });
+  }, 360_000);
 });
 
 describe.concurrent('workspaces', () => {

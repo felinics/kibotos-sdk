@@ -248,6 +248,26 @@ describe.skipIf(!controlUrl)('with faults', () => {
     });
   });
 
+  it('builds that fail while they are prepared say why', async () => {
+    const failure = { code: 'capacity_unavailable', message: 'The zone has no capacity for the build', retryable: true };
+    await control('POST', '/builds/fail', failure);
+    const started: string[] = [];
+    const error = await kibotos.templates
+      .build(
+        { archive: new Blob(['not looked at']), display_name: run, description: 'Made by a test of the SDK' },
+        { onBuild: ({ id }) => started.push(id) },
+      )
+      .catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(UnexpectedStatusError);
+    expect(error).toMatchObject({
+      message: `Build ${started[0]} failed (capacity_unavailable): ${failure.message}`,
+      retryable: true,
+      resource: { kind: 'build', status: 'failed', failure },
+    });
+    // It has ended, so there is nothing to cancel.
+    expect((await requests('cancelBuild')).filter(({ url }) => url.includes(started[0]!))).toEqual([]);
+  });
+
   describe('connections', () => {
     it('do not end like finished ones when they break', async () => {
       await fault('service', { close_code: 1011, close_reason: 'unavailable: the workspace is moving', break_after_messages: 2 });

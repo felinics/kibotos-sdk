@@ -149,3 +149,30 @@ it('says that a workspace has no desktop', async () => {
   });
   await expect(server.workspace.desktop.screenshot()).rejects.toBeInstanceOf(CapabilityUnavailableError);
 });
+
+it('allows for the time that typing and waiting take', async () => {
+  const limits: (number | undefined)[] = [];
+  let busyMs = 0;
+  const server = new FakeWorkspace({
+    rpc: (router) =>
+      router.service(DesktopService, {
+        performActions: async (_, context) => {
+          limits.push(Number(context.requestHeader.get('Connect-Timeout-Ms')));
+          await new Promise((resolve) => setTimeout(resolve, busyMs));
+          return {};
+        },
+      }),
+  });
+  const { desktop } = server.workspace;
+  await desktop.click(1, 2);
+  await desktop.type('a'.repeat(4096));
+  // Characters count, not bytes.
+  await desktop.type('😀'.repeat(1024));
+  await desktop.perform([{ type: 'wait', durationMs: 2000 }, { type: 'type', text: 'ab' }, { type: 'wait', durationMs: 500 }]);
+  await desktop.type('abc', { timeoutMs: 1000 });
+  expect(limits).toEqual([30_000, 30_000 + 4096 * 30, 30_000 + 1024 * 30, 30_000 + 2500 + 60, 1000 + 90]);
+
+  busyMs = 300;
+  await desktop.type('a'.repeat(4096), { timeoutMs: 100 });
+  await expect(desktop.click(1, 2, { timeoutMs: 100 })).rejects.toMatchObject({ timedOut: true });
+});

@@ -269,7 +269,7 @@ await ws.desktop.press('enter');
 | `move(x, y)` | Moves the pointer. |
 | `drag(from, to, { button? })` | Moves from one `{ x, y }` to another with a button held. |
 | `scroll(direction, { amount?, x?, y? })` | Turns the wheel `'up'`, `'down'`, `'left'` or `'right'`. |
-| `type(text)` | Types text of any length. |
+| `type(text)` | Types text of any length, character by character. A thousand characters need 12 seconds or more, so [paste](#keys) long text. |
 | `press(...keys)` | Presses up to 8 keys together. |
 | `writeClipboard(text)` | Puts up to 64 KiB of text on the clipboard. |
 | `wait(durationMs)` | Waits in the workspace. |
@@ -291,7 +291,7 @@ A key is a single character, such as `a` or `/`, or one of these names. The case
 ```ts
 await ws.desktop.press('ctrl', 'shift', 't');
 
-// Faster than typing for long text.
+// Paste, which is much faster than typing for long text.
 await ws.desktop.writeClipboard('a long text');
 await ws.desktop.press('ctrl', 'v');
 ```

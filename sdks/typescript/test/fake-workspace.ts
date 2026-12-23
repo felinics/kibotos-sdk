@@ -47,6 +47,16 @@ async function readBody(body: BodyInit | null | undefined): Promise<Uint8Array> 
   return new Uint8Array(await new Response(body).arrayBuffer());
 }
 
+/** Rejects as soon as the signal aborts, as a real `fetch` does. */
+function untilAborted<T>(answer: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
+  if (!signal) return answer;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    answer.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
 /** The API and the data plane of one workspace, as a `fetch`. */
 export class FakeWorkspace {
   /** The bodies of the requests for sessions. */
@@ -79,7 +89,7 @@ export class FakeWorkspace {
     this.kibotos = new Kibotos({
       apiKey: 'kb_test',
       baseUrl: 'https://api.example.com',
-      fetch: (input, init) => this.#fetch(input as string | URL, init ?? {}),
+      fetch: (input, init) => untilAborted(this.#fetch(input as string | URL, init ?? {}), init?.signal),
       ...options.client,
     });
   }
