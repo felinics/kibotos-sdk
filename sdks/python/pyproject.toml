@@ -76,7 +76,7 @@ ignore = [
 [tool.mypy]
 python_version = "3.11"
 strict = true
-packages = ["kibotos"]
+files = ["src/kibotos", "tests"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
@@ -84,6 +84,6 @@ module = "kibotos._gen.*"
 ignore_errors = true
 
 [tool.pyright]
-include = ["src/kibotos"]
+include = ["src/kibotos", "tests"]
 ignore = ["src/kibotos/_gen"]
 pythonVersion = "3.11"

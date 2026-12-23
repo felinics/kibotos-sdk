@@ -90,7 +90,7 @@ class Fake:
                 with contextlib.suppress(ConnectionError):
                     super().handle()
 
-            def log_message(self, *_: object) -> None:
+            def log_message(self, format: str, *_: object) -> None:
                 pass
 
             def __getattr__(self, name: str) -> Any:

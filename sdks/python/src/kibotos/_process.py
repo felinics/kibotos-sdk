@@ -205,11 +205,12 @@ class ProcessState:
         reason = str(event.get("terminationReason", "")).removeprefix("PROCESS_TERMINATION_REASON_")
         reason = reason.lower() if reason not in ("", "UNSPECIFIED") else "exited"
         signal = event.get("signal", 0)
-        exit_code = event.get("exitCode", 0)
-        # A process that was ended has no exit code, and 0 would read like a success.
-        ended = reason != "exited"
+        exit_code: int | None = event.get("exitCode", 0)
+        # The server says -1 for a process that was ended, or 0, which would read like a success.
+        if signal or (exit_code or 0) < 0 or (reason != "exited" and not exit_code):
+            exit_code = None
         return ProcessResult(
-            exit_code=(exit_code or None) if ended else exit_code,
+            exit_code=exit_code,
             signal=signal or None,
             termination_reason=reason,
             stdout_bytes=b"".join(chunk.data for chunk in output if chunk.stream != "stderr"),

@@ -5,6 +5,7 @@ import hashlib
 import io
 import pathlib
 from collections.abc import Callable, Iterator
+from typing import Any
 
 import pytest
 
@@ -117,7 +118,8 @@ def test_what_is_known_of_an_open_file(fake: Fake) -> None:
         Reply(416, b"", {"etag": '"1"', "content-range": "bytes */10"}),
     )
     files = workspace_for(fake).files
-    for part in ({}, {"offset": 2, "length": 3}, {"offset": 10}):
+    parts: list[dict[str, Any]] = [{}, {"offset": 2, "length": 3}, {"offset": 10}]
+    for part in parts:
         with files.open("/a", **part) as file:
             assert (file.size, file.etag) == (10, '"1"')
 

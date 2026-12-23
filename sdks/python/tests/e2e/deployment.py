@@ -97,7 +97,7 @@ def skip(reason: str, *methods: str) -> NoReturn:
 # Cleaning up
 
 
-def remove(delete: Callable[[], object], *, seconds: float = 180) -> None:
+def remove(delete: Callable[[], object], *, seconds: float = 120) -> None:
     """Deletes something, and tries again while something else still uses it."""
     deadline = time.monotonic() + seconds
     pause = 0.2
@@ -112,6 +112,25 @@ def remove(delete: Callable[[], object], *, seconds: float = 180) -> None:
                 raise
         time.sleep(pause)
         pause = min(pause * 2, 5)
+
+
+def remove_template(client: Kibotos, id: str) -> None:
+    templates = client.templates
+    for name, revision in templates.get(id).tags.items():
+        templates.delete_tag(id, name, expected_revision=revision)
+    for item in list(templates.iterate_revisions(id)):
+        templates.delete_revision(id, item.id)
+    templates.delete(id)
+
+
+def remove_pack(client: Kibotos, id: str) -> None:
+    packs = client.packs
+    pack = packs.get(id)
+    for name, revision in pack.tags.items():
+        packs.delete_tag(id, name, expected_revision=revision)
+    for item in {pack.default_revision, *pack.tags.values()} - {None}:
+        packs.delete_revision(id, item)
+    packs.delete(id)
 
 
 def clean_up(client: Kibotos) -> list[str]:
@@ -167,12 +186,12 @@ def clean_up(client: Kibotos) -> list[str]:
     attempt_all(
         "template",
         lambda: ours(client.templates.iterate(owner="organization")),
-        lambda template: client.templates.delete(template.id),
+        lambda template: remove_template(client, template.id),
     )
     attempt_all(
         "Pack",
         lambda: [pack for pack in ours(client.packs.iterate()) if pack.owner == "organization"],
-        lambda pack: client.packs.delete(pack.id),
+        lambda pack: remove_pack(client, pack.id),
     )
     return left
 

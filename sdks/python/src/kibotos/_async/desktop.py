@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, overload
 
 from .._desktop import (
     DesktopAction,
@@ -108,7 +108,14 @@ class AsyncDesktop:
         for actions in wait_requests(seconds):
             await self._perform(*actions)
 
-    async def perform(self, actions: Iterable[DesktopAction | Mapping[str, Any]]) -> None:
+    # Two signatures, because mypy cannot match a list of literals with a union of the two.
+    @overload
+    async def perform(self, actions: Iterable[DesktopAction]) -> None: ...
+
+    @overload
+    async def perform(self, actions: Iterable[Mapping[str, Any]]) -> None: ...
+
+    async def perform(self, actions: Iterable[DesktopAction] | Iterable[Mapping[str, Any]]) -> None:
         """Carries out several actions in one request, in order.
 
         Keys and buttons that are still held at the end are released. One request has at most 64

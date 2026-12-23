@@ -70,7 +70,7 @@ TEMPLATE = {
     "created_at": "2026-01-01T00:00:00Z",
     "updated_at": "2026-01-01T00:00:00Z",
 }
-REVISION = {
+REVISION: dict[str, Any] = {
     "created_at": "2026-01-01T00:00:00Z",
     "delivery_reason": None,
     "delivery_state": "ready",
@@ -183,7 +183,7 @@ def test_a_build_nobody_waits_for_is_canceled(fake: Fake) -> None:
 
 
 @pytest.mark.parametrize("sources", [{}, {"directory": ".", "image": "x"}])
-def test_one_source(fake: Fake, sources: dict[str, str]) -> None:
+def test_one_source(fake: Fake, sources: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="exactly one of"):
         client_for(fake).templates.build(**sources)
 

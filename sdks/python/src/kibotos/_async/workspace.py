@@ -213,7 +213,6 @@ class AsyncWorkspace(WorkspaceFields):
         deny: Sequence[str] | None = None,
         egresses: Sequence[NetworkEgressRule | Mapping[str, Any]] | None = None,
         resolvers: Sequence[NetworkResolverRule | Mapping[str, Any]] | None = None,
-        drain_seconds: int | None = None,
         expected_revision: int | None = None,
         idempotency_key: str | None = None,
     ) -> None:
@@ -232,7 +231,6 @@ class AsyncWorkspace(WorkspaceFields):
             resolvers=[model(NetworkResolverRule, rule) for rule in resolvers]
             if resolvers is not None
             else None,
-            drain_seconds=drain_seconds,
             expected_revision=expected_revision,
         )
         self._data = await self._http.call(
@@ -404,6 +402,8 @@ class AsyncWorkspace(WorkspaceFields):
         ``process`` is the ``id`` of a process, or its PID. The output begins with what comes next.
         To continue where another listener stopped, pass its ``offsets`` as ``resume``;
         ``{"stdout": 0, "stderr": 0}`` begins with the oldest output that is still kept.
+
+        A process has one listener. The one before gets a ``ConflictError``.
         """
         return await processes.attach(self._plane, process, resume)
 

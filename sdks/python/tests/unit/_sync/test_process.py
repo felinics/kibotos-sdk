@@ -74,7 +74,7 @@ def test_exec_returns_the_output(fake: Fake) -> None:
 
 def test_a_process_that_was_ended_has_no_exit_code(fake: Fake) -> None:
     reason = "PROCESS_TERMINATION_REASON_TIMED_OUT"
-    end = {"exited": {"signal": 9, "terminationReason": reason}}
+    end = {"exited": {"exitCode": -1, "signal": 9, "terminationReason": reason}}
     fake.rpc(START, Stream([attached(), output("x", 0), end]), Stream([attached(), end]))
     workspace = workspace_for(fake)
     result = workspace.exec(["sleep", "9"], timeout=1)

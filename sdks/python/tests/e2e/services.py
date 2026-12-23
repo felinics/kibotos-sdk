@@ -3,7 +3,7 @@
 The conformance server has them already. In a real workspace this file is run by Python as root:
 
 - 7 and /run/echo.sock send everything back,
-- 9000 greets and then has nothing more to say,
+- 9000 greets and from then on only listens,
 - 9001 answers with the size and SHA-256 of what it got, after the client is done,
 - 9002 sends 4 MiB,
 - 8080 speaks HTTP.
@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import http.server
 import pathlib
+import socket
 import socketserver
 import sys
 import threading
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from kibotos import Workspace
 
+GREETING = b"hello from the greeter\n"
 LARGE = 4 << 20
 
 
@@ -35,7 +37,10 @@ class Echo(socketserver.StreamRequestHandler):
 
 class Greeter(socketserver.StreamRequestHandler):
     def handle(self) -> None:
-        self.request.sendall(b"hello\n")
+        self.request.sendall(GREETING)
+        self.request.shutdown(socket.SHUT_WR)
+        while self.request.recv(65536):
+            pass
 
 
 class Digest(socketserver.StreamRequestHandler):

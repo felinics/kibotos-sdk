@@ -131,12 +131,11 @@ class Egresses:
         protocol: EgressProtocol | str | None = None,
         udp_enabled: bool | None = None,
         icmp_enabled: bool | None = None,
-        drain_seconds: int | None = None,
         idempotency_key: str | None = None,
     ) -> Egress:
         """Replaces all of the settings, credentials included.
 
-        Existing connections go on for ``drain_seconds``.
+        Existing connections are cut.
         """
         body = ReplaceEgressRequest(
             protocol=protocol_of(
@@ -147,7 +146,6 @@ class Egresses:
             shadowsocks=optional(EgressShadowsocksInput, shadowsocks),
             udp_enabled=udp_enabled,
             icmp_enabled=icmp_enabled,
-            drain_seconds=drain_seconds,
         )
         return self._http.call(
             replace_egress._get_kwargs(id, body=body, idempotency_key=request_key(idempotency_key)),

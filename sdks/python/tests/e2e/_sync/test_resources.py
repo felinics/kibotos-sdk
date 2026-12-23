@@ -1,0 +1,165 @@
+# Written by scripts/sync.py from _async/test_resources.py. DO NOT EDIT.
+from __future__ import annotations
+
+import pytest
+
+from kibotos import KibotosError, NotFoundError
+
+from ..deployment import DESCRIPTION, IMAGE, LABELS, RUN, TEMPLATE, Deployment, skip
+from .tools import new_client
+
+
+def test_volumes(shared: Deployment) -> None:
+    with new_client() as client:
+        volumes = client.volumes
+        volume = volumes.create(1, name=RUN, labels=LABELS)
+        volume = volumes.wait(volume.id, timeout=120)
+        assert (volume.status, volume.size_gib, volume.name) == ("available", 1, RUN)
+        changed = volumes.update(volume.id, name=None, labels={"size": "s"})
+        assert changed.name is None
+        assert changed.labels == {**LABELS, "size": "s"}
+        volumes.resize(volume.id, 2)
+        assert (volumes.wait(volume.id, timeout=120)).size_gib == 2
+        assert (volumes.get(volume.id)).id == volume.id
+        page = volumes.list(labels=LABELS, attached=False, limit=1)
+        assert len(page) == 1
+        ids = [item.id for item in volumes.iterate(labels=LABELS, page_size=1)]
+        assert volume.id in ids
+        volumes.delete(volume.id)
+
+
+def test_egresses_and_resolvers(shared: Deployment) -> None:
+    with new_client() as client:
+        egresses, resolvers = client.egresses, client.resolvers
+        server = {"address": "proxy.example.com:1080"}
+        egress = egresses.create(socks5=server, name=RUN, labels=LABELS)
+        assert (egress.protocol, egress.socks5 and egress.socks5.address) == (
+            "socks5",
+            "proxy.example.com:1080",
+        )
+        egresses.update(egress.id, name=f"{RUN}-new")
+        replaced = egresses.replace(egress.id, socks5={"address": "proxy.example.com:1081"})
+        assert replaced.socks5 is not None
+        assert replaced.socks5.address.endswith(":1081")
+        assert (egresses.get(egress.id)).name == f"{RUN}-new"
+        assert len(egresses.list(labels=LABELS)) >= 1
+        assert egress.id in [item.id for item in egresses.iterate(labels=LABELS)]
+
+        address = {"address": "192.0.2.53:53"}
+        resolver = resolvers.create(udp=address, name=RUN, labels=LABELS)
+        assert resolver.protocol == "udp"
+        resolvers.update(resolver.id, labels={"size": "s"})
+        resolvers.replace(resolver.id, tcp=address)
+        found = resolvers.get(resolver.id)
+        assert (found.protocol, found.labels["size"]) == ("tcp", "s")
+        assert len(resolvers.list(labels=LABELS)) >= 1
+        assert resolver.id in [item.id for item in resolvers.iterate(labels=LABELS)]
+
+        workspace = client.workspaces.create(TEMPLATE, labels=LABELS)
+        workspace.set_network(
+            "public_internet",
+            egresses=[{"egress_id": egress.id, "destinations": ["203.0.113.0/24"]}],
+            resolvers=[
+                {
+                    "resolver_id": resolver.id,
+                    "path": {"type": "direct"},
+                }
+            ],
+        )
+        workspace.refresh()
+        assert [rule.egress_id for rule in workspace.network.egresses] == [egress.id]
+        assert [rule.resolver_id for rule in workspace.network.resolvers] == [resolver.id]
+        with pytest.raises(KibotosError):
+            egresses.delete(egress.id)
+        workspace.set_network("public_internet")
+        egresses.delete(egress.id)
+        resolvers.delete(resolver.id)
+        workspace.delete()
+        with pytest.raises(NotFoundError):
+            egresses.get(egress.id)
+
+
+def test_the_catalog(shared: Deployment) -> None:
+    with new_client() as client:
+        templates, packs = client.templates, client.packs
+        assert len(client.zones.list(limit=1)) == 1
+        zones = [zone for zone in client.zones.iterate(page_size=1)]
+        assert any(zone.default for zone in zones)
+
+        template = templates.get(TEMPLATE)
+        assert template.id == TEMPLATE
+        assert len(templates.list(limit=1)) == 1
+        assert TEMPLATE in [item.id for item in templates.iterate(owner="platform")]
+        revisions = templates.list_revisions(TEMPLATE, limit=1)
+        every = [item.id for item in templates.iterate_revisions(TEMPLATE, page_size=1)]
+        assert revisions.data[0].id == every[0]
+        assert (templates.get_revision(TEMPLATE, every[0])).template_id == TEMPLATE
+
+        found = [pack for pack in packs.iterate(page_size=1)]
+        assert len(packs.list(limit=1)) == min(1, len(found))
+        if not found:
+            skip("the deployment has no Packs", "Packs.get", "Packs.get_revision")
+        pack = packs.get(found[0].id)
+        assert pack.id == found[0].id
+        if pack.default_revision is not None:
+            revision = packs.get_revision(pack.id, pack.default_revision)
+            assert revision.pack_id == pack.id
+
+
+def test_registering_images(shared: Deployment) -> None:
+    if IMAGE is None:
+        names = ["create", "create_revision", "delete_revision", "delete", "set_tag", "delete_tag"]
+        skip(
+            "KIBOTOS_E2E_IMAGE is not set",
+            *[f"{kind}.{name}" for kind in ("Templates", "Packs") for name in names],
+        )
+    repository, _, digest = IMAGE.partition("@")
+    with new_client() as client:
+        templates, packs = client.templates, client.packs
+        template = templates.create(
+            display_name=RUN,
+            description=DESCRIPTION,
+            repository=repository,
+            digest=digest,
+            tags=["first"],
+        )
+        first = template.revision.id
+        assert {"first": first}.items() <= template.tags.items()
+        second = templates.create_revision(template.id, repository=repository, digest=digest)
+        tag = templates.set_tag(template.id, "beta", revision=first, expect_absent=True)
+        assert tag.revision == first
+        templates.set_tag(template.id, "beta", revision=second.id, expected_revision=first)
+        tags = (templates.get(template.id)).tags
+        assert tags["beta"] == second.id
+        for name, revision in tags.items():
+            templates.delete_tag(template.id, name, expected_revision=revision)
+        for revision in {first, second.id}:
+            templates.delete_revision(template.id, revision)
+        templates.delete(template.id)
+        with pytest.raises(NotFoundError):
+            templates.get(template.id)
+
+        pack = packs.create(
+            display_name=RUN, description=DESCRIPTION, repository=repository, digest=digest
+        )
+        more = packs.create_revision(pack.pack_id, repository=repository, digest=digest)
+        packs.set_tag(pack.pack_id, "beta", revision=pack.id, expect_absent=True)
+        for name, revision in (packs.get(pack.pack_id)).tags.items():
+            packs.delete_tag(pack.pack_id, name, expected_revision=revision)
+        for revision in {pack.id, more.id}:
+            packs.delete_revision(pack.pack_id, revision)
+        packs.delete(pack.pack_id)
+
+
+def test_the_registry(shared: Deployment) -> None:
+    with new_client() as client:
+        try:
+            credential = client.registry.create_credential(RUN, lifetime_seconds=60)
+        except KibotosError as error:
+            if getattr(error, "status", 0) not in (404, 501):
+                raise
+            skip("the deployment has no registry", "Registry.create_credential")
+        assert credential.registry
+        assert credential.username
+        assert credential.password not in repr(client.registry)
+        assert credential.repository == RUN
