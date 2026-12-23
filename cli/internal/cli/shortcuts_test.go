@@ -920,20 +920,20 @@ func TestShortcutVersionFlags(t *testing.T) {
 }
 
 func TestSamePackSelectors(t *testing.T) {
-	sel := func(id, tag, rev string) kibotos.WorkspacePackSelectorInput {
-		return kibotos.WorkspacePackSelectorInput{ID: id, Tag: tag, Revision: rev}
+	sel := func(id, tag, rev string) kibotos.PackRef {
+		return kibotos.PackRef{ID: id, Tag: tag, Revision: rev}
 	}
 	a, b := sel("node-22", "", ""), sel("python-3.12", "", "")
 	for _, tc := range []struct {
 		name string
-		x, y []kibotos.WorkspacePackSelectorInput
+		x, y []kibotos.PackRef
 		want bool
 	}{
-		{"same order", []kibotos.WorkspacePackSelectorInput{a, b}, []kibotos.WorkspacePackSelectorInput{a, b}, true},
-		{"reordered", []kibotos.WorkspacePackSelectorInput{a, b}, []kibotos.WorkspacePackSelectorInput{b, a}, false},
-		{"bare equals latest", []kibotos.WorkspacePackSelectorInput{a}, []kibotos.WorkspacePackSelectorInput{sel("node-22", "latest", "")}, true},
-		{"different pins", []kibotos.WorkspacePackSelectorInput{sel("node-22", "", "r2")}, []kibotos.WorkspacePackSelectorInput{sel("node-22", "", "r3")}, false},
-		{"different lengths", []kibotos.WorkspacePackSelectorInput{a}, []kibotos.WorkspacePackSelectorInput{a, b}, false},
+		{"same order", []kibotos.PackRef{a, b}, []kibotos.PackRef{a, b}, true},
+		{"reordered", []kibotos.PackRef{a, b}, []kibotos.PackRef{b, a}, false},
+		{"bare equals latest", []kibotos.PackRef{a}, []kibotos.PackRef{sel("node-22", "latest", "")}, true},
+		{"different pins", []kibotos.PackRef{sel("node-22", "", "r2")}, []kibotos.PackRef{sel("node-22", "", "r3")}, false},
+		{"different lengths", []kibotos.PackRef{a}, []kibotos.PackRef{a, b}, false},
 	} {
 		if got := samePackSelectors(tc.x, tc.y); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)

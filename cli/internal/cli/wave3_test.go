@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -14,12 +13,9 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
-
-	"github.com/coder/websocket"
-	"github.com/felinics/kibotos-sdk/cli/internal/testhttp"
-	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 )
 
 type cliRoundTripFunc func(*http.Request) (*http.Response, error)
@@ -32,57 +28,58 @@ type expectedRequest struct {
 
 func wave3Harness(t *testing.T, requests ...expectedRequest) *testHarness {
 	t.Helper()
+	var mu sync.Mutex
 	pos := 0
-	h := newTestHarness(t, &http.Client{Transport: cliRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+	next := func(method, uri string) (expectedRequest, bool) {
+		mu.Lock()
+		defer mu.Unlock()
 		if pos >= len(requests) {
-			t.Fatalf("unexpected request %s %s", r.Method, r.URL.RequestURI())
+			t.Errorf("unexpected request %s %s", method, uri)
+			return expectedRequest{}, false
 		}
 		want := requests[pos]
 		pos++
-		if r.Method != want.method || r.URL.RequestURI() != want.uri {
-			t.Fatalf("request = %s %s, want %s %s", r.Method, r.URL.RequestURI(), want.method, want.uri)
+		if method != want.method || uri != want.uri {
+			t.Errorf("request = %s %s, want %s %s", method, uri, want.method, want.uri)
+			return expectedRequest{}, false
+		}
+		return want, true
+	}
+	guest := &guest{t: t, next: next}
+	h := newTestHarness(t, &http.Client{Transport: cliRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.String(), guestURL) {
+			return guest.serve(r)
 		}
 		if r.Header.Get("Authorization") != "Bearer kb_wave3_cli" {
 			t.Errorf("missing auth: %v", r.Header)
+		}
+		if r.Method == http.MethodPost && r.URL.Path == wave3Workspace+"/sessions" {
+			return guest.session(), nil
+		}
+		want, ok := next(r.Method, r.URL.RequestURI())
+		if !ok {
+			return nil, context.Canceled // keeps the SDK from trying again
 		}
 		if want.request != "" {
 			if r.Body == nil {
 				t.Fatal("request body missing")
 			}
 			defer r.Body.Close()
-			if strings.HasPrefix(want.request, "{") {
-				var got, expected any
-				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-					t.Fatal(err)
-				}
-				if err := json.Unmarshal([]byte(want.request), &expected); err != nil {
-					t.Fatal(err)
-				}
-				if !reflect.DeepEqual(got, expected) {
-					t.Errorf("request JSON = %#v, want %#v", got, expected)
-				}
-			} else {
-				body, err := io.ReadAll(r.Body)
-				if err != nil || string(body) != want.request || r.Header.Get("Content-Type") != "application/octet-stream" {
-					t.Errorf("upload = %q, content type = %q, error = %v", body, r.Header.Get("Content-Type"), err)
-				}
+			var got, expected any
+			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(want.request), &expected); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, expected) {
+				t.Errorf("request JSON = %#v, want %#v", got, expected)
 			}
 		}
 		w := httptest.NewRecorder()
-		switch {
-		case want.response == "":
+		if want.response == "" {
 			w.WriteHeader(http.StatusNoContent)
-		case strings.HasPrefix(want.response, "event:"):
-			if r.Header.Get("Accept") != "text/event-stream" {
-				t.Errorf("stream Accept = %q", r.Header.Get("Accept"))
-			}
-			w.Header().Set("Content-Type", "text/event-stream")
-		case r.Header.Get("Range") == "bytes=1-3":
-			w.Header().Set("Content-Range", "bytes 1-3/5")
-			w.Header().Set("ETag", `"tag"`)
-			w.WriteHeader(http.StatusPartialContent)
-		}
-		if want.response != "" {
+		} else {
 			_, _ = io.WriteString(w, want.response)
 		}
 		return w.Result(), nil
@@ -107,13 +104,13 @@ func expectSuccess(t *testing.T, h *testHarness, args ...string) string {
 
 func TestWave3CLIExecAndExitStatus(t *testing.T) {
 	h := wave3Harness(t,
-		expectedRequest{"POST", "/v1/workspaces/wks_test/exec",
+		expectedRequest{"EXEC", "",
 			`{"argv":["cat","--number"],"working_dir":"/code","env":{"A":"v,1","B":"x=y"},"timeout_seconds":60,"user":"root","stdin":"input"}`,
 			`{"stdout":"answer","stderr":"trace","exit_code":7,"termination_reason":"exited"}`},
-		expectedRequest{"POST", "/v1/workspaces/wks_test/exec",
+		expectedRequest{"EXEC", "",
 			`{"argv":["cat"]}`,
-			"event: stdout\ndata: {\"data\":\"live\"}\n\nevent: exited\ndata: {\"signal\":15,\"termination_reason\":\"signaled\"}\n\n"},
-		expectedRequest{"POST", "/v1/workspaces/wks_test/exec",
+			`{"stdout":"live","signal":15,"termination_reason":"signaled"}`},
+		expectedRequest{"EXEC", "",
 			`{"argv":["sleep","10"]}`, `{"exit_code":0,"termination_reason":"timed_out"}`},
 	)
 	code, stdout, stderr := h.run("exec", "wks_test", "--workdir", "/code", "--env", "A=v,1", "--env", "B=x=y", "--timeout", "60", "--user", "root", "--stdin", "input", "--", "cat", "--number")
@@ -122,7 +119,8 @@ func TestWave3CLIExecAndExitStatus(t *testing.T) {
 	}
 	code, stdout, stderr = h.run("exec", "wks_test", "--stream", "--json", "--", "cat")
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
-	if code != 143 || stderr != "" || len(lines) != 2 || !json.Valid([]byte(lines[0])) || !strings.Contains(lines[1], `"type":"exited"`) {
+	if code != 143 || stderr != "" || len(lines) != 3 || lines[0] != `{"type":"started","data":{"pid":42}}` ||
+		lines[1] != `{"type":"stdout","data":{"data":"live"}}` || !strings.Contains(lines[2], `"type":"exited"`) || !strings.Contains(lines[2], `"signal":15`) {
 		t.Fatalf("stream = %d, %q, %q", code, stdout, stderr)
 	}
 	code, stdout, stderr = h.run("exec", "wks_test", "--json", "--", "sleep", "10")
@@ -132,20 +130,23 @@ func TestWave3CLIExecAndExitStatus(t *testing.T) {
 }
 
 func TestWave3CLIFiles(t *testing.T) {
-	const root = "/v1/workspaces/wks_test/files"
-	const file = `{"path":"/data/file","mode":"0640","type":"file","size_bytes":3}`
+	const file = `{"entry":{"path":"/data/file","name":"file","mode":416,"type":"ENTRY_TYPE_FILE","size_bytes":3}}`
 	h := wave3Harness(t,
-		expectedRequest{"GET", root + "?depth=2&path=%2Fdata&user=root", "", `{"path":"/data","entries":[` + file + `]}`},
-		expectedRequest{"GET", root + "/stat?path=%2Fdata%2Ffile", "", file},
-		expectedRequest{"GET", root + "/content?path=%2Fdata%2Ffile", "", "raw"},
-		expectedRequest{"GET", root + "/content?path=%2Fdata%2Ffile", "", "raw"},
-		expectedRequest{"PUT", root + "/content?create_only=true&mode=0640&path=%2Fdata%2Ffile&user=root", "upload", `{"path":"/data/file","size_bytes":6,"sha256":"hash"}`},
-		expectedRequest{"PUT", root + "/content?path=%2Fdata%2Ffile", "upload-stdin", `{"path":"/data/file","size_bytes":12,"sha256":"hash"}`},
-		expectedRequest{"POST", root + "/mkdir", `{"path":"/data/dir","mode":"0750"}`, `{"path":"/data/dir","type":"directory"}`},
-		expectedRequest{"POST", root + "/move", `{"source":"/data/file","destination":"/data/renamed"}`, `{"path":"/data/renamed","type":"file"}`},
-		expectedRequest{"DELETE", root + "?path=%2Fdata%2Frenamed", "", ""},
+		expectedRequest{"RPC", "ListDir", `{"path":"/data","depth":2,"user":"root"}`, strings.Replace(strings.Replace(file, `"entry":`, `"entries":[`, 1), "}}", "}]}", 1)},
+		expectedRequest{"RPC", "Stat", `{"path":"/data/file"}`, file},
+		expectedRequest{"GET", "/v1/files?path=%2Fdata%2Ffile", "", "raw"},
+		expectedRequest{"GET", "/v1/files?path=%2Fdata%2Ffile", "", "12raw"},
+		expectedRequest{"GET", "/v1/files?path=%2Fdata%2Ffile", "", "1raw5"},
+		expectedRequest{"PUT", "/v1/files?create_only=true&mode=640&path=%2Fdata%2Ffile&user=root", "upload", ""},
+		expectedRequest{"PUT", "/v1/files?path=%2Fdata%2Ffile", "upload-stdin", ""},
+		expectedRequest{"RPC", "MakeDir", `{"path":"/data/dir","mode":488}`, ""},
+		expectedRequest{"RPC", "Stat", `{"path":"/data/dir"}`, `{"entry":{"path":"/data/dir","type":"ENTRY_TYPE_DIRECTORY"}}`},
+		expectedRequest{"RPC", "Move", `{"source":"/data/file","destination":"/data/renamed"}`, ""},
+		expectedRequest{"RPC", "Stat", `{"path":"/data/renamed"}`, `{"entry":{"path":"/data/renamed","type":"ENTRY_TYPE_FILE"}}`},
+		expectedRequest{"RPC", "Remove", `{"path":"/data/renamed"}`, ""},
 	)
-	expectSuccess(t, h, "files", "ls", "wks_test", "/data", "--depth", "2", "--user", "root", "--json")
+	list := expectSuccess(t, h, "files", "ls", "wks_test", "/data", "--depth", "2", "--user", "root", "--json")
+	requireText(t, list, `"path": "/data"`, `"path": "/data/file"`, `"name": "file"`, `"type": "file"`, `"mode": "0640"`, `"size_bytes": 3`, `"modified_at": null`)
 	expectSuccess(t, h, "files", "stat", "wks_test", "/data/file")
 	if got := expectSuccess(t, h, "files", "get", "wks_test", "/data/file"); got != "raw" {
 		t.Fatalf("download stdout = %q", got)
@@ -175,7 +176,7 @@ func TestWave3CLIFiles(t *testing.T) {
 		Stdin: strings.NewReader("upload-stdin"), Stdout: &stdout, Stderr: &stderr, Store: h.store, HTTPClient: h.httpClient,
 		EnvLookup: func(key string) string { return h.env[key] },
 	})
-	if code != 0 || !strings.Contains(stdout.String(), `"size_bytes": 12`) {
+	if code != 0 || !strings.Contains(stdout.String(), `"size_bytes": 12`) || !strings.Contains(stdout.String(), `"sha256": "`) {
 		t.Fatalf("stdin upload = %d, %s, %s", code, &stdout, &stderr)
 	}
 	expectSuccess(t, h, "files", "mkdir", "wks_test", "/data/dir", "--mode", "0750", "--json")
@@ -304,11 +305,12 @@ func TestWave3CLIUsageErrors(t *testing.T) {
 	h := wave3Harness(t)
 	for _, args := range [][]string{
 		{"exec", "wks_test", "pwd"},
-		{"exec", "wks_test", "--timeout", "601", "--", "pwd"},
+		{"exec", "wks_test", "--timeout", "0", "--", "pwd"},
 		{"exec", "wks_test", "-it", "--stream", "--", "sh"},
 		{"exec", "wks_test", "--env", "invalid", "--", "pwd"},
 		{"files", "get", "wks_test", "/app/file"},
 		{"files", "ls", "wks_test", "--depth", "0"},
+		{"files", "get", "wks_test", "/app/file", "out", "--range", "bytes=0-1,4-5"},
 		{"ws", "volumes", "set", "wks_test", "vol_1:/data", "vol_2:/data"},
 		{"ws", "packs", "set", "wks_test", "pack", "pack"},
 		{"ws", "resize", "wks_test"},
@@ -327,55 +329,70 @@ func TestWave3CLIUsageErrors(t *testing.T) {
 	}
 }
 
+// pipeConn is one end of a connection that can be closed for writing only.
+type pipeConn struct {
+	net.Conn
+	closed chan struct{}
+}
+
+func (c *pipeConn) CloseWrite() error {
+	close(c.closed)
+	return nil
+}
+
 func TestWave3TunnelBridge(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.RequestURI() != "/v1/workspaces/wks_test/tunnels/ws?port=8080" {
-			t.Errorf("unexpected tunnel URI %s", r.URL.RequestURI())
-		}
-		ws, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		defer ws.CloseNow()
-		kind, body, err := ws.Read(ctx)
-		if err != nil || kind != websocket.MessageBinary || string(body) != "local" {
-			t.Errorf("guest got %s %q, error = %v", kind, body, err)
-			return
-		}
-		if err := ws.Write(ctx, websocket.MessageBinary, []byte("guest")); err != nil {
-			t.Error(err)
-			return
-		}
-		_ = ws.Close(websocket.StatusNormalClosure, "")
-	}))
-	defer srv.Close()
-	client, err := kibotos.NewClient("kb_wave3_cli", kibotos.WithBaseURL(srv.URL), kibotos.WithHTTPClient(srv.Client()))
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws, err := client.Workspaces.DialTunnel(ctx, "wks_test", kibotos.TunnelOptions{Port: 8080})
+	defer listener.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			accepted <- conn
+		}
+	}()
+	local, err := net.Dial("tcp", listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ws.CloseNow()
-	local, bridge := net.Pipe()
 	defer local.Close()
 	_ = local.SetDeadline(time.Now().Add(3 * time.Second))
+	remote, service := net.Pipe()
+	bridged := &pipeConn{remote, make(chan struct{})}
 	done := make(chan error, 1)
-	go func() { done <- bridgeTunnel(ctx, bridge, ws) }()
+	go func() { done <- bridgeTunnel(ctx, <-accepted, bridged) }()
+
 	if _, err := io.WriteString(local, "local"); err != nil {
 		t.Fatal(err)
 	}
+	request := make([]byte, 5)
+	if _, err := io.ReadFull(service, request); err != nil || string(request) != "local" {
+		t.Fatalf("service got %q, error = %v", request, err)
+	}
+	// The end of the input reaches the service, and it can still answer.
+	if err := local.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-bridged.closed:
+	case <-ctx.Done():
+		t.Fatal("the service did not see the end of the input")
+	}
+	go func() {
+		_, _ = io.WriteString(service, "guest")
+		_ = service.Close()
+	}()
 	response, err := io.ReadAll(local)
 	if err != nil || string(response) != "guest" {
 		t.Fatalf("local got %q, error = %v", response, err)
 	}
 	select {
 	case err := <-done:
-		if err != nil && !errors.Is(err, io.EOF) {
+		if err != nil {
 			t.Fatal(err)
 		}
 	case <-ctx.Done():

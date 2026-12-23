@@ -179,8 +179,8 @@ func TestLooksLikeVolumeBinding(t *testing.T) {
 func TestMergeVolumeBindings(t *testing.T) {
 	t.Parallel()
 	current := []kibotos.WorkspaceVolume{{ID: "vol_a", MountPath: "/a", DeleteWithWorkspace: true}, {ID: "vol_b", MountPath: "/b"}}
-	got := mergeVolumeBindings(current, []kibotos.WorkspaceVolumeInput{{ID: "vol_a", MountPath: "/moved"}, {ID: "vol_c", MountPath: "/c"}})
-	want := []kibotos.WorkspaceVolumeInput{{ID: "vol_a", MountPath: "/moved", DeleteWithWorkspace: true}, {ID: "vol_c", MountPath: "/c"}}
+	got := mergeVolumeBindings(current, []kibotos.VolumeMount{{ID: "vol_a", MountPath: "/moved"}, {ID: "vol_c", MountPath: "/c"}})
+	want := []kibotos.VolumeMount{{ID: "vol_a", MountPath: "/moved", DeleteWithWorkspace: true}, {ID: "vol_c", MountPath: "/c"}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("merge = %+v, want %+v", got, want)
 	}

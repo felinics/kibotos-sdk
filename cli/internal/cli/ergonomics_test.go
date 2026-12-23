@@ -116,29 +116,29 @@ func TestDefaultWaitAndNoWaitBehavior(t *testing.T) {
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces":
-			var body kibotos.CreateWorkspaceParams
+			var body kibotos.CreateWorkspaceRequest
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			if body.Template.ID != "python-3.12" || body.Template.Revision != "r42" {
 				t.Errorf("unexpected template: %+v", body.Template)
 			}
-			if body.Resources == nil || body.Resources.MemoryMiB != 4096 || body.Resources.DiskMiB != 20480 {
+			if body.Resources.MemoryMib != 4096 || body.Resources.DiskMib != 20480 {
 				t.Errorf("unexpected resources: %+v", body.Resources)
 			}
-			if body.Timeout == nil || body.Timeout.Seconds != 5400 {
+			if body.Timeout.Seconds != 5400 {
 				t.Errorf("unexpected timeout: %+v", body.Timeout)
 			}
-			writeJSON(w, http.StatusAccepted, kibotos.Workspace{
+			writeJSON(w, http.StatusAccepted, kibotos.WorkspaceData{
 				ID:       "wks_wait_1",
-				Name:     body.Name,
+				Name:     new(body.Name),
 				Zone:     "global-1",
 				Template: kibotos.WorkspaceTemplate{ID: body.Template.ID, Revision: body.Template.Revision},
 				Status:   kibotos.WorkspaceStatusCreating,
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_wait_1/wait":
 			waitHits.Add(1)
-			writeJSON(w, http.StatusOK, kibotos.Workspace{
+			writeJSON(w, http.StatusOK, kibotos.WorkspaceData{
 				ID:       "wks_wait_1",
-				Name:     "fast-box",
+				Name:     new("fast-box"),
 				Zone:     "global-1",
 				Template: kibotos.WorkspaceTemplate{ID: "python-3.12", Revision: "r42"},
 				Status:   kibotos.WorkspaceStatusAvailable,
@@ -233,20 +233,20 @@ func TestInteractiveGuidedFlowsAndConfirmations(t *testing.T) {
 	t.Parallel()
 
 	var deleteCalls atomic.Int32
-	var lastCreate kibotos.CreateWorkspaceParams
-	var lastExposure kibotos.CreateExposureParams
+	var lastCreate kibotos.CreateWorkspaceRequest
+	var lastExposure kibotos.CreateExposureRequest
 
-	ws1 := kibotos.Workspace{
+	ws1 := kibotos.WorkspaceData{
 		ID:       "wks_alpha",
-		Name:     "alpha",
+		Name:     new("alpha"),
 		Zone:     "global-1",
 		Template: kibotos.WorkspaceTemplate{ID: "python-3.12"},
 		Status:   kibotos.WorkspaceStatusAvailable,
 		Network:  kibotos.WorkspaceNetwork{Mode: kibotos.NetworkModePublicInternet, Applied: kibotos.Ptr(true)},
 	}
-	ws2 := kibotos.Workspace{
+	ws2 := kibotos.WorkspaceData{
 		ID:       "wks_beta",
-		Name:     "beta",
+		Name:     new("beta"),
 		Zone:     "global-1",
 		Template: kibotos.WorkspaceTemplate{ID: "node-22"},
 		Status:   kibotos.WorkspaceStatusStopped,
@@ -258,29 +258,29 @@ func TestInteractiveGuidedFlowsAndConfirmations(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/zones":
 			writeJSON(w, http.StatusOK, kibotos.Page[kibotos.Zone]{Data: []kibotos.Zone{{ID: "global-1", Default: true}}})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/templates":
-			writeJSON(w, http.StatusOK, kibotos.MultiZonePage[kibotos.Template]{
+			writeJSON(w, http.StatusOK, kibotos.Page[kibotos.Template]{
 				Data: []kibotos.Template{
-					{ID: "python-3.12", DisplayName: "Python 3.12", DefaultRevision: "r1", Zones: []string{"global-1", "eu-1"}},
-					{ID: "node-22", DisplayName: "Node 22", DefaultRevision: "r1", Zones: []string{"global-1"}},
+					{ID: "python-3.12", DisplayName: "Python 3.12", DefaultRevision: new("r1"), Zones: []string{"global-1", "eu-1"}},
+					{ID: "node-22", DisplayName: "Node 22", DefaultRevision: new("r1"), Zones: []string{"global-1"}},
 				},
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces":
 			_ = json.NewDecoder(r.Body).Decode(&lastCreate)
-			writeJSON(w, http.StatusAccepted, kibotos.Workspace{
+			writeJSON(w, http.StatusAccepted, kibotos.WorkspaceData{
 				ID:       "wks_new",
-				Name:     lastCreate.Name,
+				Name:     new(lastCreate.Name),
 				Zone:     "eu-1",
 				Template: kibotos.WorkspaceTemplate{ID: lastCreate.Template.ID},
 				Status:   kibotos.WorkspaceStatusAvailable,
 				Network:  kibotos.WorkspaceNetwork{Mode: kibotos.NetworkModeDenyAll, Applied: kibotos.Ptr(true)},
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces":
-			writeJSON(w, http.StatusOK, kibotos.MultiZonePage[kibotos.Workspace]{
-				Data: []kibotos.Workspace{ws1, ws2},
+			writeJSON(w, http.StatusOK, kibotos.Page[kibotos.WorkspaceData]{
+				Data: []kibotos.WorkspaceData{ws1, ws2},
 			})
 		case r.Method == http.MethodDelete && r.URL.Path == "/v1/workspaces/wks_alpha":
 			deleteCalls.Add(1)
-			writeJSON(w, http.StatusAccepted, kibotos.Workspace{ID: "wks_alpha", Status: kibotos.WorkspaceStatusDeleting})
+			writeJSON(w, http.StatusAccepted, kibotos.WorkspaceData{ID: "wks_alpha", Status: kibotos.WorkspaceStatusDeleting})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_alpha":
 			if deleteCalls.Load() > 0 {
 				writeAPIError(w, http.StatusNotFound, "workspace_not_found", "gone", false)
@@ -314,7 +314,7 @@ func TestInteractiveGuidedFlowsAndConfirmations(t *testing.T) {
 	if lastCreate.Template.ID != "python-3.12" || lastCreate.Name != "quickbox" {
 		t.Fatalf("unexpected create params: %+v", lastCreate)
 	}
-	if lastCreate.Resources != nil {
+	if lastCreate.Resources != (kibotos.Resources{}) {
 		t.Fatalf("expected no resources in the request, got %+v", lastCreate.Resources)
 	}
 	if !strings.Contains(stdout, "wks_new") || !strings.Contains(stderr, "Hint: Expose a port") {
@@ -341,9 +341,9 @@ func TestInteractiveGuidedFlowsAndConfirmations(t *testing.T) {
 		t.Fatalf("flag-driven custom ws create failed: code=%d stderr=%s", code, stderr)
 	}
 	if lastCreate.Zone != "eu-1" ||
-		lastCreate.Resources == nil || lastCreate.Resources.VCPUs != 4 || lastCreate.Resources.MemoryMiB != 8192 || lastCreate.Resources.DiskMiB != 40960 ||
-		lastCreate.Network == nil || lastCreate.Network.Mode != kibotos.NetworkModeDenyAll ||
-		lastCreate.Timeout == nil || lastCreate.Timeout.Seconds != 7200 || lastCreate.Timeout.Action != kibotos.TimeoutActionDelete {
+		lastCreate.Resources.Vcpus != 4 || lastCreate.Resources.MemoryMib != 8192 || lastCreate.Resources.DiskMib != 40960 ||
+		lastCreate.Network.Mode != kibotos.NetworkModeDenyAll ||
+		lastCreate.Timeout.Seconds != 7200 || lastCreate.Timeout.Action != kibotos.TimeoutActionDelete {
 		t.Fatalf("unexpected custom create params: %+v", lastCreate)
 	}
 
@@ -381,16 +381,16 @@ func TestNameResolutionAndAgentEnvVars(t *testing.T) {
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces":
-			writeJSON(w, http.StatusOK, kibotos.MultiZonePage[kibotos.Workspace]{
-				Data: []kibotos.Workspace{
-					{ID: "wks_u1", Name: "unique-box", Zone: "global-1", Status: kibotos.WorkspaceStatusAvailable},
-					{ID: "wks_d1", Name: "dup-box", Zone: "global-1", Status: kibotos.WorkspaceStatusAvailable},
-					{ID: "wks_d2", Name: "dup-box", Zone: "eu-1", Status: kibotos.WorkspaceStatusStopped},
+			writeJSON(w, http.StatusOK, kibotos.Page[kibotos.WorkspaceData]{
+				Data: []kibotos.WorkspaceData{
+					{ID: "wks_u1", Name: new("unique-box"), Zone: "global-1", Status: kibotos.WorkspaceStatusAvailable},
+					{ID: "wks_d1", Name: new("dup-box"), Zone: "global-1", Status: kibotos.WorkspaceStatusAvailable},
+					{ID: "wks_d2", Name: new("dup-box"), Zone: "eu-1", Status: kibotos.WorkspaceStatusStopped},
 				},
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_u1":
-			writeJSON(w, http.StatusOK, kibotos.Workspace{
-				ID: "wks_u1", Name: "unique-box", Zone: "global-1", Status: kibotos.WorkspaceStatusAvailable,
+			writeJSON(w, http.StatusOK, kibotos.WorkspaceData{
+				ID: "wks_u1", Name: new("unique-box"), Zone: "global-1", Status: kibotos.WorkspaceStatusAvailable,
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces/wks_u1/exposures":
 			writeJSON(w, http.StatusCreated, kibotos.Exposure{

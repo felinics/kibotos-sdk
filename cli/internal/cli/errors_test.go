@@ -81,7 +81,7 @@ func TestUnexpectedStatusHumanSummary(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_1/wait":
 			writeAPIErrorDetails(w, http.StatusConflict, "unexpected_status", unexpectedStatusMessage, false, failedWorkspaceDetails())
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces":
-			writeJSON(w, http.StatusAccepted, kibotos.Workspace{ID: "wks_1", Zone: "global-1", Status: kibotos.WorkspaceStatusCreating})
+			writeJSON(w, http.StatusAccepted, kibotos.WorkspaceData{ID: "wks_1", Zone: "global-1", Status: kibotos.WorkspaceStatusCreating})
 		default:
 			http.NotFound(w, r)
 		}
@@ -162,9 +162,9 @@ func TestWaitTimeoutHint(t *testing.T) {
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces/wks_3/start":
-			writeJSON(w, http.StatusAccepted, kibotos.Workspace{ID: "wks_3", Zone: "global-1", Status: kibotos.WorkspaceStatusStarting})
+			writeJSON(w, http.StatusAccepted, kibotos.WorkspaceData{ID: "wks_3", Zone: "global-1", Status: kibotos.WorkspaceStatusStarting})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_3":
-			writeJSON(w, http.StatusOK, kibotos.Workspace{ID: "wks_3", Zone: "global-1", Status: kibotos.WorkspaceStatusStopped})
+			writeJSON(w, http.StatusOK, kibotos.WorkspaceData{ID: "wks_3", Zone: "global-1", Status: kibotos.WorkspaceStatusStopped})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_3/wait":
 			waits.Add(1)
 			<-r.Context().Done() // the server never answers
@@ -428,7 +428,7 @@ func TestHintTable(t *testing.T) {
 	t.Run("failed workspace hints", func(t *testing.T) {
 		ws := func(retry bool, code string) *kibotos.ResourceSnapshot {
 			return &kibotos.ResourceSnapshot{Kind: kibotos.ResourceKindWorkspace, ID: "wks_9", Status: "failed", Zone: "z1",
-				Failure: &kibotos.FailureInfo{Code: code, Message: "m", Retryable: retry}}
+				Failure: &kibotos.Failure{Code: code, Message: "m", Retryable: retry}}
 		}
 		if got := hintFor("unexpected_status", jsonErrorDetail{}, ws(true, "boom"), get); got != "Retry with `kibo ws start wks_9`, or delete it with `kibo ws delete wks_9`." {
 			t.Fatalf("retryable = %q", got)
@@ -439,11 +439,11 @@ func TestHintTable(t *testing.T) {
 	})
 	t.Run("resource summary", func(t *testing.T) {
 		msg, det := summarizeResource(&kibotos.ResourceSnapshot{Kind: kibotos.ResourceKindVolume, ID: "vol_1", Status: "deleting", Zone: "global-1",
-			Volume: &kibotos.Volume{SizeGiB: 50, WorkspaceID: strPtr("wks_7")}})
+			Volume: &kibotos.Volume{SizeGib: 50, WorkspaceID: strPtr("wks_7")}})
 		if msg != "Volume vol_1 entered deleting and can no longer reach the requested status." || det != "status=deleting; zone=global-1; size=50 GiB; workspace=wks_7" {
 			t.Fatalf("%q / %q", msg, det)
 		}
-		msg, _ = summarizeResource(&kibotos.ResourceSnapshot{Kind: kibotos.ResourceKindWorkspace, ID: "wks_2", Status: "stopping", Failure: &kibotos.FailureInfo{Message: "disk gone"}})
+		msg, _ = summarizeResource(&kibotos.ResourceSnapshot{Kind: kibotos.ResourceKindWorkspace, ID: "wks_2", Status: "stopping", Failure: &kibotos.Failure{Message: "disk gone"}})
 		if msg != "Workspace wks_2 entered stopping: disk gone" {
 			t.Fatalf("%q", msg)
 		}
@@ -498,9 +498,9 @@ func TestDetailsScalarOnly(t *testing.T) {
 
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/workspaces" {
-			writeJSON(w, http.StatusOK, map[string]any{"data": []kibotos.Workspace{
-				{ID: "wks_a", Name: "dup", Status: kibotos.WorkspaceStatusAvailable},
-				{ID: "wks_b", Name: "dup", Status: kibotos.WorkspaceStatusAvailable},
+			writeJSON(w, http.StatusOK, map[string]any{"data": []kibotos.WorkspaceData{
+				{ID: "wks_a", Name: new("dup"), Status: kibotos.WorkspaceStatusAvailable},
+				{ID: "wks_b", Name: new("dup"), Status: kibotos.WorkspaceStatusAvailable},
 			}})
 			return
 		}
@@ -543,9 +543,9 @@ func TestWaitCommandTimeoutHints(t *testing.T) {
 				kind: map[string]any{"id": id, "zone": "global-1", "status": "creating"},
 			})
 		case r.Method == http.MethodDelete && r.URL.Path == "/v1/workspaces/wks_del":
-			writeJSON(w, http.StatusAccepted, kibotos.Workspace{ID: "wks_del", Zone: "global-1", Status: kibotos.WorkspaceStatusDeleting})
+			writeJSON(w, http.StatusAccepted, kibotos.WorkspaceData{ID: "wks_del", Zone: "global-1", Status: kibotos.WorkspaceStatusDeleting})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_del":
-			writeJSON(w, http.StatusOK, kibotos.Workspace{ID: "wks_del", Zone: "global-1", Status: kibotos.WorkspaceStatusDeleting})
+			writeJSON(w, http.StatusOK, kibotos.WorkspaceData{ID: "wks_del", Zone: "global-1", Status: kibotos.WorkspaceStatusDeleting})
 		default:
 			http.NotFound(w, r)
 		}

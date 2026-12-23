@@ -67,7 +67,7 @@ func TestWave3GuidedExec(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := wave3Harness(t,
 				expectedRequest{"GET", workspaceListPath, "", availableWorkspaceList},
-				expectedRequest{"POST", wave3Workspace + "/exec", tc.request, `{"exit_code":0,"stdout":"hello"}`},
+				expectedRequest{"EXEC", "", tc.request, `{"exit_code":0,"stdout":"hello"}`},
 			)
 			stdout, stderr := guidedResult(t, h, tc.input, ExitOK, append([]string{"exec"}, tc.args...)...)
 			if stdout != "hello" {
@@ -430,21 +430,21 @@ func TestWave3CatalogPagination(t *testing.T) {
 		collect  func(context.Context, *kibotos.Client) ([]string, error)
 	}{
 		{"pack", "/v1/packs", func(ctx context.Context, c *kibotos.Client) ([]string, error) {
-			p, err := collectAllPacks(ctx, c, nil)
+			p, err := collectPages("packs", c.Packs.Pages(ctx, kibotos.ListPacksRequest{}))
 			if err != nil {
 				return nil, err
 			}
 			return p.UnavailableZones, nil
 		}},
 		{"egress", "/v1/egresses", func(ctx context.Context, c *kibotos.Client) ([]string, error) {
-			p, err := collectAllEgresses(ctx, c, nil)
+			p, err := collectPages("egresses", c.Egresses.Pages(ctx, kibotos.ListEgressesRequest{}))
 			if err != nil {
 				return nil, err
 			}
 			return p.UnavailableZones, nil
 		}},
 		{"resolver", "/v1/resolvers", func(ctx context.Context, c *kibotos.Client) ([]string, error) {
-			p, err := collectAllResolvers(ctx, c, nil)
+			p, err := collectPages("resolvers", c.Resolvers.Pages(ctx, kibotos.ListResolversRequest{}))
 			if err != nil {
 				return nil, err
 			}
@@ -476,7 +476,7 @@ func TestWave3CatalogPagination(t *testing.T) {
 				}
 				if !repeat {
 					out := expectSuccess(t, wave3Harness(t, requests...), tc.command, "list", "--json")
-					var page kibotos.MultiZonePage[json.RawMessage]
+					var page kibotos.Page[json.RawMessage]
 					if err := json.Unmarshal([]byte(out), &page); err != nil ||
 						!reflect.DeepEqual(page.UnavailableZones, []string{"global-1", "global-2"}) || page.HasMore() {
 						t.Fatalf("list output = %q, error = %v", out, err)

@@ -65,7 +65,7 @@ func TestExecDashWithoutCommand(t *testing.T) {
 	})
 	t.Run("interactive prompts for command", func(t *testing.T) {
 		h := wave3Harness(t,
-			expectedRequest{"POST", wave3Workspace + "/exec", `{"argv":["/bin/sh","-c","pwd"]}`, `{"exit_code":0,"stdout":"/root\n"}`},
+			expectedRequest{"EXEC", "", `{"argv":["/bin/sh","-c","pwd"]}`, `{"exit_code":0,"stdout":"/root\n"}`},
 		)
 		stdout, stderr := guidedResult(t, h, "pwd\n", ExitOK, "exec", "wks_test", "--")
 		if stdout != "/root\n" {
@@ -78,7 +78,7 @@ func TestExecDashWithoutCommand(t *testing.T) {
 func TestExecStdinTerminalNotice(t *testing.T) {
 	const notice = "Reading stdin from the terminal; press Ctrl-D to finish."
 	h := wave3Harness(t,
-		expectedRequest{"POST", wave3Workspace + "/exec", `{"argv":["cat"],"stdin":"payload"}`, `{"exit_code":0,"stdout":"payload"}`},
+		expectedRequest{"EXEC", "", `{"argv":["cat"],"stdin":"payload"}`, `{"exit_code":0,"stdout":"payload"}`},
 	)
 	_, stderr := guidedResult(t, h, "payload", ExitOK, "exec", "wks_test", "--stdin", "-", "--", "cat")
 	requireText(t, stderr, notice)
@@ -87,7 +87,7 @@ func TestExecStdinTerminalNotice(t *testing.T) {
 func TestExecStdinNoticeComesAfterPrompts(t *testing.T) {
 	const notice = "Reading stdin from the terminal; press Ctrl-D to finish."
 	h := wave3Harness(t,
-		expectedRequest{"POST", wave3Workspace + "/exec", `{"argv":["/bin/sh","-c","cat"],"stdin":"payload"}`, `{"exit_code":0,"stdout":"payload"}`},
+		expectedRequest{"EXEC", "", `{"argv":["/bin/sh","-c","cat"],"stdin":"payload"}`, `{"exit_code":0,"stdout":"payload"}`},
 	)
 	_, stderr := guidedResult(t, h, "cat\npayload", ExitOK, "exec", "wks_test", "--stdin", "-", "--")
 	before, _, found := strings.Cut(stderr, notice)

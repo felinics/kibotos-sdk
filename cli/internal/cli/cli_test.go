@@ -303,14 +303,14 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 	var netPolls atomic.Int32
 	var delPolls atomic.Int32
 
-	makeWS := func(status kibotos.WorkspaceStatus, netMode kibotos.NetworkMode, netApplied bool) kibotos.Workspace {
-		return kibotos.Workspace{
+	makeWS := func(status kibotos.WorkspaceStatus, netMode kibotos.NetworkMode, netApplied bool) kibotos.WorkspaceData {
+		return kibotos.WorkspaceData{
 			ID:        "wks_123",
-			Name:      "agent-runner",
+			Name:      new("agent-runner"),
 			Zone:      "global-1",
 			Template:  kibotos.WorkspaceTemplate{ID: "python-3.12", Revision: "r42"},
 			Status:    status,
-			Resources: kibotos.WorkspaceResources{VCPUs: 2, MemoryMiB: 4096, DiskMiB: 20480},
+			Resources: kibotos.WorkspaceResources{Vcpus: 2, MemoryMib: 4096, DiskMib: 20480},
 			Network:   kibotos.WorkspaceNetwork{Mode: netMode, Applied: kibotos.Ptr(netApplied)},
 			Volume:    &kibotos.WorkspaceVolume{ID: "vol_1", MountPath: "/data", DeleteWithWorkspace: false},
 			Timeout:   &kibotos.WorkspaceTimeout{ExpiresAt: now.Add(time.Hour), Action: kibotos.TimeoutActionStop},
@@ -323,23 +323,23 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces":
-			var body kibotos.CreateWorkspaceParams
+			var body kibotos.CreateWorkspaceRequest
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Fatalf("decode create workspace: %v", err)
 			}
 			if body.Template.ID != "python-3.12" || body.Template.Revision != "r42" {
 				t.Errorf("unexpected template: %+v", body.Template)
 			}
-			if body.Resources == nil || body.Resources.VCPUs != 2 || body.Resources.MemoryMiB != 4096 || body.Resources.DiskMiB != 20480 {
+			if body.Resources.Vcpus != 2 || body.Resources.MemoryMib != 4096 || body.Resources.DiskMib != 20480 {
 				t.Errorf("unexpected resources: %+v", body.Resources)
 			}
-			if body.Network == nil || body.Network.Mode != kibotos.NetworkModePublicInternet {
+			if body.Network.Mode != kibotos.NetworkModePublicInternet {
 				t.Errorf("unexpected network: %+v", body.Network)
 			}
-			if body.Volume == nil || body.Volume.ID != "vol_1" || body.Volume.MountPath != "/data" || !body.Volume.DeleteWithWorkspace {
+			if body.Volume.ID != "vol_1" || body.Volume.MountPath != "/data" || !body.Volume.DeleteWithWorkspace {
 				t.Errorf("unexpected volume: %+v", body.Volume)
 			}
-			if body.Timeout == nil || body.Timeout.Seconds != 1800 || body.Timeout.Action != kibotos.TimeoutActionStop {
+			if body.Timeout.Seconds != 1800 || body.Timeout.Action != kibotos.TimeoutActionStop {
 				t.Errorf("unexpected timeout: %+v", body.Timeout)
 			}
 			if body.Labels["env"] != "test" {
@@ -359,8 +359,8 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 			if got := r.URL.Query().Get("label.env"); got != "test" {
 				t.Errorf("expected label.env=test, got %q", got)
 			}
-			writeJSON(w, http.StatusOK, kibotos.MultiZonePage[kibotos.Workspace]{
-				Data:             []kibotos.Workspace{makeWS(kibotos.WorkspaceStatusAvailable, kibotos.NetworkModePublicInternet, true)},
+			writeJSON(w, http.StatusOK, kibotos.Page[kibotos.WorkspaceData]{
+				Data:             []kibotos.WorkspaceData{makeWS(kibotos.WorkspaceStatusAvailable, kibotos.NetworkModePublicInternet, true)},
 				UnavailableZones: []string{},
 			})
 
@@ -387,7 +387,7 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 				t.Errorf("expected explicit name:null for --clear-name, got %+v", raw)
 			}
 			ws := makeWS(kibotos.WorkspaceStatusAvailable, kibotos.NetworkModePublicInternet, true)
-			ws.Name = ""
+			ws.Name = nil
 			writeJSON(w, http.StatusOK, ws)
 
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces/wks_123/stop":
@@ -468,7 +468,7 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("ws list exit = %d, stderr=%s", code, stderr)
 	}
-	var listPage kibotos.MultiZonePage[kibotos.Workspace]
+	var listPage kibotos.Page[kibotos.WorkspaceData]
 	if err := json.Unmarshal([]byte(stdout), &listPage); err != nil || len(listPage.Data) != 1 {
 		t.Fatalf("unexpected ws list json: err=%v stdout=%s", err, stdout)
 	}
@@ -537,15 +537,15 @@ func TestVolumeExposureTemplateZoneAndVersionCommands(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
-	sizeMiB := int64(2048)
+	sizeMiB := 2048
 	var volDelPolls atomic.Int32
 
 	makeVol := func(status kibotos.VolumeStatus, size int) kibotos.Volume {
 		return kibotos.Volume{
 			ID:        "vol_100",
-			Name:      "datasets",
+			Name:      new("datasets"),
 			Zone:      "global-1",
-			SizeGiB:   size,
+			SizeGib:   size,
 			Status:    status,
 			Labels:    map[string]string{"tier": "fast"},
 			CreatedAt: now,
@@ -576,28 +576,28 @@ func TestVolumeExposureTemplateZoneAndVersionCommands(t *testing.T) {
 			})
 
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/templates":
-			writeJSON(w, http.StatusOK, kibotos.MultiZonePage[kibotos.Template]{
+			writeJSON(w, http.StatusOK, kibotos.Page[kibotos.Template]{
 				Data: []kibotos.Template{
-					{ID: "python-3.12", Owner: kibotos.TemplateOwnerPlatform, DisplayName: "Python 3.12", DefaultRevision: "r42", Zones: []string{"global-1"}},
+					{ID: "python-3.12", Owner: kibotos.CatalogOwnerPlatform, DisplayName: "Python 3.12", DefaultRevision: new("r42"), Zones: []string{"global-1"}},
 				},
 				UnavailableZones: []string{},
 			})
 
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/templates/python-3.12":
 			writeJSON(w, http.StatusOK, kibotos.Template{
-				ID: "python-3.12", Owner: kibotos.TemplateOwnerPlatform, DisplayName: "Python 3.12", DefaultRevision: "r42", Zones: []string{"global-1"},
+				ID: "python-3.12", Owner: kibotos.CatalogOwnerPlatform, DisplayName: "Python 3.12", DefaultRevision: new("r42"), Zones: []string{"global-1"},
 			})
 
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/templates/python-3.12/revisions":
 			writeJSON(w, http.StatusOK, kibotos.Page[kibotos.TemplateRevision]{
 				Data: []kibotos.TemplateRevision{
-					{ID: "r42", TemplateID: "python-3.12", Status: "ready", SizeMiB: &sizeMiB, Zones: []string{"global-1"}},
+					{ID: "r42", TemplateID: "python-3.12", Status: "ready", SizeMib: &sizeMiB, Zones: []string{"global-1"}},
 				},
 			})
 
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/templates/python-3.12/revisions/r42":
 			writeJSON(w, http.StatusOK, kibotos.TemplateRevision{
-				ID: "r42", TemplateID: "python-3.12", Status: "ready", SizeMiB: &sizeMiB, Zones: []string{"global-1"},
+				ID: "r42", TemplateID: "python-3.12", Status: "ready", SizeMib: &sizeMiB, Zones: []string{"global-1"},
 			})
 
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/volumes":
@@ -610,7 +610,7 @@ func TestVolumeExposureTemplateZoneAndVersionCommands(t *testing.T) {
 			if got := r.URL.Query().Get("attached"); got != "false" {
 				t.Errorf("expected attached=false, got %q", got)
 			}
-			writeJSON(w, http.StatusOK, kibotos.MultiZonePage[kibotos.Volume]{
+			writeJSON(w, http.StatusOK, kibotos.Page[kibotos.Volume]{
 				Data:             []kibotos.Volume{makeVol(kibotos.VolumeStatusAvailable, 50)},
 				UnavailableZones: []string{},
 			})
@@ -789,7 +789,7 @@ func TestWaitFailureDoesNotPanic(t *testing.T) {
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces/wks_123/stop":
-			writeJSON(w, http.StatusAccepted, kibotos.Workspace{
+			writeJSON(w, http.StatusAccepted, kibotos.WorkspaceData{
 				ID: "wks_123", Zone: "global-1", Status: kibotos.WorkspaceStatusStopping,
 				CreatedAt: now, UpdatedAt: now,
 			})
@@ -797,25 +797,25 @@ func TestWaitFailureDoesNotPanic(t *testing.T) {
 			writeAPIError(w, http.StatusConflict, "unexpected_status", "workspace entered failed while stopping", false)
 
 		case r.Method == http.MethodDelete && r.URL.Path == "/v1/workspaces/wks_123":
-			writeJSON(w, http.StatusAccepted, kibotos.Workspace{
+			writeJSON(w, http.StatusAccepted, kibotos.WorkspaceData{
 				ID: "wks_123", Zone: "global-1", Status: kibotos.WorkspaceStatusDeleting,
 				CreatedAt: now, UpdatedAt: now,
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_123":
-			writeJSON(w, http.StatusOK, kibotos.Workspace{
+			writeJSON(w, http.StatusOK, kibotos.WorkspaceData{
 				ID: "wks_123", Zone: "global-1", Status: kibotos.WorkspaceStatusFailed,
-				Failure:   &kibotos.FailureInfo{Code: "delete_err", Message: "workspace deletion failed on host", Retryable: false},
+				Failure:   &kibotos.Failure{Code: "delete_err", Message: "workspace deletion failed on host", Retryable: false},
 				CreatedAt: now, UpdatedAt: now,
 			})
 
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/volumes":
 			writeJSON(w, http.StatusAccepted, kibotos.Volume{
-				ID: "vol_100", Zone: "global-1", SizeGiB: 50, Status: kibotos.VolumeStatusCreating,
+				ID: "vol_100", Zone: "global-1", SizeGib: 50, Status: kibotos.VolumeStatusCreating,
 				CreatedAt: now, UpdatedAt: now,
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/volumes/vol_100/resize":
 			writeJSON(w, http.StatusAccepted, kibotos.Volume{
-				ID: "vol_100", Zone: "global-1", SizeGiB: 100, Status: kibotos.VolumeStatusResizing,
+				ID: "vol_100", Zone: "global-1", SizeGib: 100, Status: kibotos.VolumeStatusResizing,
 				CreatedAt: now, UpdatedAt: now,
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/volumes/vol_100/wait":
@@ -823,13 +823,13 @@ func TestWaitFailureDoesNotPanic(t *testing.T) {
 
 		case r.Method == http.MethodDelete && r.URL.Path == "/v1/volumes/vol_100":
 			writeJSON(w, http.StatusAccepted, kibotos.Volume{
-				ID: "vol_100", Zone: "global-1", SizeGiB: 100, Status: kibotos.VolumeStatusDeleting,
+				ID: "vol_100", Zone: "global-1", SizeGib: 100, Status: kibotos.VolumeStatusDeleting,
 				CreatedAt: now, UpdatedAt: now,
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/volumes/vol_100":
 			writeJSON(w, http.StatusOK, kibotos.Volume{
-				ID: "vol_100", Zone: "global-1", SizeGiB: 100, Status: kibotos.VolumeStatusFailed,
-				Failure:   &kibotos.FailureInfo{Code: "vol_del_err", Message: "volume still mounted", Retryable: false},
+				ID: "vol_100", Zone: "global-1", SizeGib: 100, Status: kibotos.VolumeStatusFailed,
+				Failure:   &kibotos.Failure{Code: "vol_del_err", Message: "volume still mounted", Retryable: false},
 				CreatedAt: now, UpdatedAt: now,
 			})
 

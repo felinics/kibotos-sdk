@@ -595,7 +595,7 @@ func TestParseResolverUpstreamAndValidateDNSAddress(t *testing.T) {
 		}
 	}
 	got, err := parseResolverUpstream("https://dns.example/dns-query", "")
-	if err != nil || got.Protocol != kibotos.ResolverProtocolHTTPS || got.HTTPS == nil || got.HTTPS.URL != "https://dns.example/dns-query" {
+	if err != nil || got.Protocol != kibotos.ResolverProtocolHTTPS || got.HTTPS.URL != "https://dns.example/dns-query" {
 		t.Errorf("https: %+v %v", got, err)
 	}
 	if _, err := parseResolverUpstream("https://user@dns.example", ""); err == nil {

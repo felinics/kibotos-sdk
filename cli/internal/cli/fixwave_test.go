@@ -110,7 +110,7 @@ func TestEgressCreateMissingProtocolHint(t *testing.T) {
 func TestEgressPasswordHintByProtocolAndMode(t *testing.T) {
 	t.Parallel()
 	socks := &kibotos.ReplaceEgressRequest{}
-	ss := &kibotos.ReplaceEgressRequest{Shadowsocks: &kibotos.EgressShadowsocksInput{}}
+	ss := &kibotos.ReplaceEgressRequest{Protocol: kibotos.EgressProtocolShadowsocks}
 	for _, tc := range []struct {
 		body   *kibotos.ReplaceEgressRequest
 		update bool

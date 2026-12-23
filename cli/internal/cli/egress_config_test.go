@@ -48,7 +48,7 @@ func TestParseWireGuardConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.Endpoint != "wg.example:51820" || in.PeerPublicKey != "PEERPUB=" || in.PrivateKey != secretPriv || in.PresharedKey == nil || *in.PresharedKey != secretPSK {
+	if in.Endpoint != "wg.example:51820" || in.PeerPublicKey != "PEERPUB=" || in.PrivateKey != secretPriv || in.PresharedKey != secretPSK {
 		t.Fatalf("%+v", in)
 	}
 	if strings.Join(in.Addresses, ",") != "10.0.0.2,fd00::2" {
@@ -59,7 +59,7 @@ func TestParseWireGuardConfig(t *testing.T) {
 	}
 	multi := "[Interface]\nPrivateKey = " + secretPriv + "\nAddress = 10.0.0.2/32\nAddress = fd00::2\nMTU = 1380\n[Peer]\nPublicKey = P\nEndpoint = h:1\n"
 	in, _, err = parseWireGuardConfig(strings.NewReader(multi))
-	if err != nil || len(in.Addresses) != 2 || in.MTU != 1380 || in.PresharedKey != nil {
+	if err != nil || len(in.Addresses) != 2 || in.MTU != 1380 || in.PresharedKey != "" {
 		t.Fatalf("%+v %v", in, err)
 	}
 	for name, tc := range map[string]struct{ text, want string }{
@@ -103,7 +103,7 @@ func TestParseShadowsocksURI(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		if got.Address != tc.addr || got.Method != tc.method || got.Password != tc.password || tag != tc.tag {
+		if got.Address != tc.addr || string(got.Method) != tc.method || got.Password != tc.password || tag != tc.tag {
 			t.Errorf("%s: %+v tag %q", name, got, tag)
 		}
 	}
