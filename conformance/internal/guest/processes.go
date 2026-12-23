@@ -437,6 +437,9 @@ func (s *Subscription) Next(ctx context.Context, idle time.Duration) (*ctrlv1.Pr
 				data := channel.data[offset-channel.start:]
 				data = slices.Clone(data[:min(len(data), maxEvent)])
 				s.next[i] += uint64(len(data))
+				if p.reader == s {
+					p.trim(i)
+				}
 				p.notify() // a writer may wait for room
 				return &ctrlv1.ProcessOutputEvent{Channel: channel.stream, Offset: offset, Data: data}, nil, nil
 			}
@@ -469,6 +472,9 @@ func (s *Subscription) Close() {
 	defer p.mu.Unlock()
 	if p.reader == s {
 		p.reader = nil
+		for i := range p.channels {
+			p.trim(i)
+		}
 		p.notify()
 	}
 }
@@ -501,6 +507,13 @@ func (p *Process) write(ctx context.Context, index int, data []byte) {
 func (p *Process) produce(index int, data []byte) {
 	channel := p.channels[index]
 	channel.data = append(channel.data, data...)
+	p.trim(index)
+	p.notify()
+}
+
+// trim drops output beyond the replay buffer that the reader has received.
+func (p *Process) trim(index int) {
+	channel := p.channels[index]
 	excess := len(channel.data) - p.replay
 	if p.reader != nil {
 		excess = min(excess, int(p.reader.next[index]-channel.start))
@@ -509,7 +522,6 @@ func (p *Process) produce(index int, data []byte) {
 		channel.data = slices.Clone(channel.data[excess:])
 		channel.start += uint64(excess)
 	}
-	p.notify()
 }
 
 func (f *Files) isDirectory(at string, as account) bool {

@@ -119,8 +119,10 @@ func TestBuildFailures(t *testing.T) {
 		})
 	}
 	template["source"] = object{"type": "archive"}
+	c.steer("PATCH", "/settings", object{"transition_ms": 1000}) // so that the build is still preparing
 	b := call[v1.Build](c, http.StatusAccepted, "POST", "/builds", template)
 	c.refused(http.StatusConflict, "invalid_state", "POST", "/builds/"+b.ID+"/start", nil)
+	c.steer("PATCH", "/settings", object{"transition_ms": 30})
 	call[v1.Build](c, http.StatusOK, "GET", "/builds/"+b.ID+"/wait?status=awaiting_source", nil)
 	call[v1.Build](c, http.StatusAccepted, "POST", "/builds/"+b.ID+"/start", nil)
 	failed := c.refused(http.StatusConflict, "unexpected_status", "GET", "/builds/"+b.ID+"/wait?status=succeeded", nil)
@@ -148,5 +150,81 @@ func TestBuildFromImage(t *testing.T) {
 	pack := call[v1.Pack](c, http.StatusOK, "GET", "/packs/"+b.Result.ID, nil)
 	if pack.DefaultRevision != b.Result.Revision {
 		t.Errorf("pack %+v", pack)
+	}
+}
+
+func TestCancelBuild(t *testing.T) {
+	c := start(t)
+	b := call[v1.Build](c, http.StatusAccepted, "POST", "/builds", object{"kind": "pack", "display_name": "A", "description": "A", "source": object{"type": "archive"}})
+	path := "/builds/" + b.ID
+	call[any](c, http.StatusOK, "GET", path+"/wait?status=awaiting_source", nil)
+	upload := call[v1.BuildUpload](c, http.StatusCreated, "POST", path+"/upload", nil)
+	for range 2 {
+		if canceled := call[v1.Build](c, http.StatusOK, "POST", path+"/cancel", nil); canceled.Status != "canceled" || canceled.EndedAt == nil || canceled.Failure != nil {
+			t.Errorf("canceled build %+v", canceled)
+		}
+	}
+	c.send(http.StatusForbidden, "PUT", upload.URL, upload.Credential, nil, strings.NewReader("late"))
+	c.refused(http.StatusConflict, "unexpected_status", "GET", path+"/wait?status=succeeded", nil)
+	if logs := call[v1.BuildLogs](c, http.StatusOK, "GET", path+"/logs", nil); !logs.Complete {
+		t.Errorf("logs %+v", logs)
+	}
+
+	// Registering can no longer be canceled.
+	c.steer("PATCH", "/settings", object{"transition_ms": 500})
+	b = call[v1.Build](c, http.StatusAccepted, "POST", "/builds", object{"kind": "pack", "display_name": "A", "description": "A", "source": object{"type": "image", "image": "a"}})
+	call[any](c, http.StatusOK, "GET", "/builds/"+b.ID+"/wait?status=registering", nil)
+	c.refused(http.StatusConflict, "invalid_state", "POST", "/builds/"+b.ID+"/cancel", nil)
+}
+
+func TestBuildDeadline(t *testing.T) {
+	c := start(t)
+	c.steer("PATCH", "/settings", object{"build_start_seconds": 1})
+	b := call[v1.Build](c, http.StatusAccepted, "POST", "/builds", object{"kind": "pack", "display_name": "A", "description": "A", "source": object{"type": "archive"}})
+	ended := call[v1.Build](c, http.StatusOK, "GET", "/builds/"+b.ID+"/wait?status=failed&status=canceled", nil)
+	if ended.StartDeadlineAt == nil || ended.StartedAt != nil {
+		t.Errorf("a build nobody started: %+v", ended)
+	}
+}
+
+func TestBuildLogIsTrimmed(t *testing.T) {
+	c := start(t)
+	c.steer("PATCH", "/settings", object{"build_log_bytes": 1000})
+	b := c.build(object{"kind": "pack", "display_name": "A", "description": "A"}, "FROM debian\nRUN seq 2000\n")
+	logs := call[v1.BuildLogs](c, http.StatusOK, "GET", "/builds/"+b.ID+"/logs?offset=0", nil)
+	if logs.Offset == 0 || len(logs.Data) > 1000 || logs.NextOffset != logs.Offset+len(logs.Data) || !logs.Complete {
+		t.Errorf("logs from %d to %d with %d bytes", logs.Offset, logs.NextOffset, len(logs.Data))
+	}
+	c.refused(http.StatusBadRequest, "invalid_request", "GET", "/builds/"+b.ID+"/logs?offset="+strconv.Itoa(logs.NextOffset+1), nil)
+}
+
+// TestResumableBuildUpload sends an archive that is larger than one request
+// may be.
+func TestResumableBuildUpload(t *testing.T) {
+	c := start(t)
+	c.steer("PATCH", "/settings", object{"max_request_body_bytes": 100})
+	b := call[v1.Build](c, http.StatusAccepted, "POST", "/builds", object{"kind": "pack", "display_name": "A", "description": "A", "source": object{"type": "archive"}})
+	path := "/builds/" + b.ID
+	call[any](c, http.StatusOK, "GET", path+"/wait?status=awaiting_source", nil)
+	target := call[v1.BuildUpload](c, http.StatusCreated, "POST", path+"/upload", nil)
+	content := string(archive(t, "FROM debian\n"))
+	if target.MaxRequestBodyBytes != 100 || len(content) <= 100 {
+		t.Fatalf("limit %d, archive of %d bytes", target.MaxRequestBodyBytes, len(content))
+	}
+	endpoint, _, _ := strings.Cut(target.URL, "/v1/files")
+	u := &upload{client: c, session: v1.WorkspaceSession{Endpoint: endpoint, Credential: target.Credential}}
+	created := c.send(http.StatusCreated, "POST", target.URL, target.Credential, u.header("Upload-Complete", "?0"), nil)
+	u.location = endpoint + created.Header.Get("Location")
+	for offset := 0; offset < len(content); offset += 100 {
+		part, complete, status := content[offset:min(offset+100, len(content))], "?0", http.StatusNoContent
+		if offset+100 >= len(content) {
+			complete, status = "?1", http.StatusOK
+		}
+		u.patch(status, strconv.Itoa(offset), complete, part)
+	}
+	call[any](c, http.StatusAccepted, "POST", path+"/start", nil)
+	call[any](c, http.StatusOK, "GET", path+"/wait?status=succeeded", nil)
+	if n := len(c.report().Violations); n != 0 {
+		t.Errorf("%d violations: %+v", n, c.report().Violations)
 	}
 }
