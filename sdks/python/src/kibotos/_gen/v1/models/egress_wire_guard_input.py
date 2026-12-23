@@ -18,7 +18,8 @@ class EgressWireGuardInput:
     Attributes:
         addresses (list[str]): Addresses of the client inside the tunnel: one IPv4 address, one IPv6 address or both,
             without a prefix length.
-        endpoint (str): Address of the peer as `host:port`.
+        endpoint (str): Address of the peer as `host:port`. It must be public: private, loopback, link-local and other
+            special-purpose addresses are refused, as is a host name that resolves to one.
         peer_public_key (str): Public key of the peer, the standard base64 encoding of 32 bytes.
         private_key (str): Private key of the client, the standard base64 encoding of 32 bytes.
         mtu (int | Unset): MTU of the tunnel in bytes, from 1280 to 1420. 0 or omission selects 1420.

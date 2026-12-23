@@ -170,48 +170,34 @@ func (s *Server) setWorkspaceNetwork(c *call) (reply, error) {
 	return reply{http.StatusAccepted, w.Workspace}, nil
 }
 
+// attachWorkspaceVolume makes a volume the only one of the workspace.
 func (s *Server) attachWorkspaceVolume(c *call) (reply, error) {
 	request, err := read[v1.WorkspaceVolumeInput](c)
 	if err != nil {
 		return reply{}, err
 	}
-	return s.rebind(c, func(w *workspace) ([]v1.WorkspaceVolumeInput, error) {
-		if len(w.Volumes) > 0 {
-			return nil, conflict("The workspace already has a volume.")
-		}
-		return []v1.WorkspaceVolumeInput{request}, nil
-	})
+	return s.rebind(c, request)
 }
 
-func (s *Server) detachWorkspaceVolume(c *call) (reply, error) {
-	return s.rebind(c, func(w *workspace) ([]v1.WorkspaceVolumeInput, error) {
-		if len(w.Volumes) > 1 {
-			return nil, conflict("The workspace has several volumes; replace the list instead.")
-		}
-		return nil, nil
-	})
-}
+// detachWorkspaceVolume detaches all volumes.
+func (s *Server) detachWorkspaceVolume(c *call) (reply, error) { return s.rebind(c) }
 
 func (s *Server) setWorkspaceVolumes(c *call) (reply, error) {
 	request, err := read[v1.SetWorkspaceVolumesRequest](c)
 	if err != nil {
 		return reply{}, err
 	}
-	return s.rebind(c, func(*workspace) ([]v1.WorkspaceVolumeInput, error) { return request.Volumes, nil })
+	return s.rebind(c, request.Volumes...)
 }
 
-// rebind changes the volumes of a workspace that does not run.
-func (s *Server) rebind(c *call, change func(*workspace) ([]v1.WorkspaceVolumeInput, error)) (reply, error) {
+// rebind replaces the volumes of a workspace that does not run.
+func (s *Server) rebind(c *call, bindings ...v1.WorkspaceVolumeInput) (reply, error) {
 	w, err := s.workspace(c)
 	if err != nil {
 		return reply{}, err
 	}
 	if !w.atRest() {
 		return reply{}, invalidState(w.Status)
-	}
-	bindings, err := change(w)
-	if err != nil {
-		return reply{}, err
 	}
 	if err := s.bindVolumes(w, bindings); err != nil {
 		return reply{}, err

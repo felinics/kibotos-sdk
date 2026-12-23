@@ -20,7 +20,8 @@ class EgressSocks5Input:
     """The SOCKS5 server to use.
 
     Attributes:
-        address (str): Address of the server as `host:port`. Example: proxy.example.com:1080.
+        address (str): Address of the server as `host:port`. It must be public: private, loopback, link-local and other
+            special-purpose addresses are refused, as is a host name that resolves to one. Example: proxy.example.com:1080.
         password (None | str | Unset): Password to authenticate with, at most 255 bytes. It is never returned, so send
             it again whenever you replace the configuration.
         tls (EgressTLSInput | None | Unset): TLS settings. Omit it, or send null, to connect without TLS.
