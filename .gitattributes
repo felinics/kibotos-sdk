@@ -2,3 +2,4 @@ contracts/** linguist-generated
 sdks/go/internal/gen/** linguist-generated
 sdks/typescript/src/gen/** linguist-generated
 sdks/python/src/kibotos/_gen/** linguist-generated
+conformance/internal/gen/** linguist-generated
