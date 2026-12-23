@@ -4,7 +4,7 @@ All notable changes to the `kibo` CLI are documented in this file.
 
 ## [0.3.0] - Unreleased
 
-Commands, files, tunnels and the desktop use the direct connection to a workspace. `go install` needs Go 1.26 or later.
+Commands, files, tunnels and the desktop use the direct connection to a workspace. Building `kibo` from source needs Go 1.26 or later.
 
 ### Added
 
