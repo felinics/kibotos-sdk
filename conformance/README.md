@@ -84,12 +84,30 @@ A fault applies to the next calls of one operation:
 | `close_code`, `close_reason` | End a service connection with this close frame |
 | `merge` | JSON merge patch for a successful v1 answer |
 
+## Limits of the platform
+
+The platform enforces limits that the contracts do not mention. The server enforces them too: a request beyond one fails with `invalid_argument` and is recorded as a violation that starts with `limit of the platform`.
+
+| Call | Limit |
+| --- | --- |
+| `PerformActions` | 1 to 64 actions |
+| Pressed keys | 1 to 8 keys in one chord |
+| Typed text | 1 to 1024 bytes of UTF-8 in one action, 4096 bytes in one request |
+| Clipboard text | 1 to 65536 bytes of UTF-8 |
+| Click | Count 1 to 3 |
+| Scroll | Amount 1 to 16 |
+| Wait | 1 to 2000 ms in one action, 10 s in one request |
+| `SendInput` | 65536 bytes of data in one request |
+| `ListDir` | Depth 1 to 64 |
+
+A key is a single character or one of `shift`, `ctrl`, `alt`, `super`, `enter`, `tab`, `escape`, `backspace`, `delete`, `insert`, `space`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right` and `f1` to `f12`, in upper or lower case. Another name fails with `invalid_argument` but is not a violation.
+
 ## What a workspace has
 
 - Accounts `user` (home `/home/user`) and `root`. Zones `global-1` (default), `global-2` and `global-3`, which is draining. Workspaces of the template `broken` fail to start. An image digest of zeros does not exist in the registry.
 - Commands: `echo`, `printf`, `cat`, `head -c`, `wc -c`, `wc -l`, `seq`, `true`, `false`, `exit`, `sleep`, `env`, `export`, `pwd`, `cd`, `id`, `whoami`, `tty`, `stty size`, `stty watch`, `trap '' TERM`, `kill`, `sh` and `bash`. `lines COUNT SECONDS` writes to stdout and stderr with pauses. The shell knows `;`, `&&`, `||`, `|`, quotes, variables and redirections. `sh` on a terminal shows a prompt.
 - Services: echo on TCP 7, HTTP on 8080 (`/`, `/echo`, `/bytes/{count}`), 9000 greets first and then half-closes, 9001 answers size and SHA-256 after the client half-closes, 9002 sends 4 MiB. They also listen on `/run/{echo,http,greeter,digest,large}.sock`.
-- Builds read tar archives, plain or with gzip, and run `RUN` lines in the fake shell. A command it does not know succeeds; `RUN false` fails the build. An image that runs as root is refused for a template unless `add_user` is set. Archives with xz or zstd are accepted unread.
+- Builds read tar archives, plain or with gzip, and run `RUN` lines in the fake shell. A command it does not know succeeds; `RUN false` fails the build. Instructions other than `FROM`, `ARG`, `USER` and `RUN` are accepted and do nothing: `COPY` copies no files and `WORKDIR` makes no directory, so a `RUN` line cannot use them. An image that runs as root is refused for a template unless `add_user` is set. Archives with xz or zstd are accepted unread.
 
 ## Add an operation
 

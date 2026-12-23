@@ -100,6 +100,40 @@ RUN false
 	}
 }
 
+// TestOrdinaryContainerfile builds what a real project looks like. COPY and
+// commands the fake shell does not have do nothing.
+func TestOrdinaryContainerfile(t *testing.T) {
+	c := start(t)
+	b := c.build(object{"kind": "template", "display_name": "App", "description": "Runs the app"}, `# syntax=docker/dockerfile:1
+FROM node:24 AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM python:3.13-slim
+ENV PYTHONUNBUFFERED=1
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home app
+WORKDIR /app
+COPY --from=build --chown=app:app /app/dist ./static
+COPY ["requirements.txt", "./"]
+RUN pip install --no-cache-dir -r requirements.txt
+ADD src ./src
+USER app
+EXPOSE 8000
+CMD ["python", "src/main.py"]
+`)
+	if b.Status != "succeeded" {
+		t.Fatalf("build: %s, failure %+v, log %s", b.Status, b.Failure, c.follow(b.ID))
+	}
+	if log := c.follow(b.ID); !strings.Contains(log, "COPY --from=build --chown=app:app /app/dist ./static") {
+		t.Errorf("log: %s", log)
+	}
+}
+
 func TestBuildFailures(t *testing.T) {
 	c := start(t)
 	template := object{"kind": "template", "display_name": "App", "description": "Runs the app"}
