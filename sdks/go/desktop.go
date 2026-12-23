@@ -25,25 +25,9 @@ const (
 	maxPauses    = 10 * time.Second
 )
 
-// How long typing may take. A workspace types one character after the other,
-// and stops before characters its keyboard lacks to put them on spare keys.
-const (
-	typingPerCharacter = 30 * time.Millisecond
-	typingPerRemapping = 500 * time.Millisecond
-)
-
-func typingTime(text string) time.Duration {
-	var total time.Duration
-	lacking := false
-	for _, r := range text {
-		if r >= utf8.RuneSelf && !lacking {
-			total += typingPerRemapping
-		}
-		lacking = r >= utf8.RuneSelf
-		total += typingPerCharacter
-	}
-	return total
-}
+// typingPerCharacter is how long typing one character may take. A workspace
+// types them one after the other.
+const typingPerCharacter = 30 * time.Millisecond
 
 // Desktop controls the graphical desktop of a workspace. It needs a Pack that
 // provides one. Positions are pixels from the upper left corner.
@@ -352,7 +336,7 @@ func (d *Desktop) Perform(ctx context.Context, actions ...DesktopAction) (Point,
 	var typing, pauses time.Duration
 	for _, step := range request.Actions {
 		texts += len(step.GetTypeText().GetText())
-		typing += typingTime(step.GetTypeText().GetText())
+		typing += time.Duration(utf8.RuneCountInString(step.GetTypeText().GetText())) * typingPerCharacter
 		pauses += time.Duration(step.GetWait().GetDurationMs()) * time.Millisecond
 	}
 	switch n := len(request.Actions); {
