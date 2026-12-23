@@ -219,7 +219,7 @@ func (w *Workspace) changeVolumes(ctx context.Context, opts []RequestOption, edi
 	}
 	var volumes []VolumeMount
 	for _, v := range w.data().Volumes {
-		volumes = append(volumes, VolumeMount{ID: v.ID, MountPath: v.MountPath, DeleteWithWorkspace: v.DeleteWithWorkspace})
+		volumes = append(volumes, VolumeMount(v))
 	}
 	volumes, err := edit(volumes)
 	if err != nil {
