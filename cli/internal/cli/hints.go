@@ -145,6 +145,10 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 			return "Look for the path with `kibo files ls <workspace> <dir>`."
 		}
 	case "resource_in_use":
+		switch kind := commandResourceKind(hc.Cmd, res); kind {
+		case "template", "pack":
+			return fmt.Sprintf("Move or delete the tags that point to it with `kibo %s tag set` or `kibo %s tag delete`, and delete the workspaces that use it.", kind, kind)
+		}
 		return "A workspace network policy still references this resource. Remove the reference first (see `kibo workspace network <workspace>`)."
 	case "expired_token":
 		return "The login code expired before it was approved. Run `kibo login` again and approve it promptly."

@@ -1,0 +1,279 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"archive/tar"
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// base is the image the builds start from.
+const base = "docker.io/library/python:3.12-slim"
+
+func TestCatalog(t *testing.T) {
+	t.Parallel()
+	zones := asJSON(t, "zone", "list").list("data")
+	check(t, len(zones) > 0 && strings.Contains(kibo(t, "zone", "list"), fmt.Sprint(zones[0]["id"])), "zones %v", zones)
+
+	check(t, contains(t, template, "template", "list"), "%s is not in the list, set KIBOTOS_E2E_TEMPLATE", template)
+	got := asJSON(t, "template", "get", template)
+	revision := fmt.Sprint(got["default_revision"])
+	check(t, contains(t, revision, "template", "revision", "list", template), "%s is not in the list", revision)
+	kibo(t, "template", "revision", "get", template, revision)
+	check(t, asJSON(t, "template", "revision", "get", template, revision)["template_id"] == template, "the revision has another template")
+	fails(t, 1, "template_not_found", "template", "get", run)
+
+	packs := asJSON(t, "pack", "list").list("data")
+	if len(packs) == 0 {
+		skip(t, "the deployment has no Packs", "pack get", "pack revision get")
+	}
+	pack := fmt.Sprint(packs[0]["id"])
+	got = asJSON(t, "pack", "get", pack)
+	check(t, got["id"] == pack, "got %v", got)
+	kibo(t, "pack", "get", pack)
+	kibo(t, "pack", "revision", "get", pack, fmt.Sprint(got["default_revision"]))
+	fails(t, 1, "pack_not_found", "pack", "get", run)
+}
+
+func TestRegistryCredential(t *testing.T) {
+	t.Parallel()
+	r := call{args: []string{"registry", "credential", "e2e/" + run, "--lifetime", "5m", "--json"}}.try(t)
+	unavailable(t, r, "registry", "registry credential")
+	got := parse(t, nil, r.stdout)
+	check(t, got["repository"] == "e2e/"+run && got["registry"] != "" && got["username"] != "" && got["password"] != "", "the credential lacks a field")
+	covered([]string{"registry", "credential"})
+	fails(t, 2, "invalid_usage", "registry", "credential")
+}
+
+// unavailable skips a test when the deployment does not have the feature.
+func unavailable(t *testing.T, r result, feature string, commands ...string) {
+	t.Helper()
+	if r.code == 0 {
+		return
+	}
+	if strings.Contains(r.stderr, `"capability_unavailable"`) || strings.Contains(r.stderr, `"status": 501`) {
+		skip(t, "the deployment has no "+feature, commands...)
+	}
+	t.Fatalf("%s: exit status %d\n%s%s", feature, r.code, r.stdout, r.stderr)
+}
+
+// deleteCatalogItem deletes a template or Pack with its tags and revisions.
+func deleteCatalogItem(kind, id string) error {
+	var errs []error
+	read := func(args ...string) object {
+		r, err := call{args: append(args, "--json")}.run()
+		if err != nil || r.code != 0 {
+			return nil
+		}
+		return parseQuietly(r.stdout)
+	}
+	item := read(kind, "get", id)
+	tags, _ := item["tags"].(map[string]any)
+	for tag, revision := range tags {
+		errs = append(errs, remove(kind, "tag", "delete", id, tag, "--expected-revision", fmt.Sprint(revision)))
+	}
+	// Packs have no list of revisions, but the default one is always known.
+	for range 10 {
+		revision, _ := read(kind, "get", id)["default_revision"].(string)
+		if revision == "" {
+			break
+		}
+		errs = append(errs, remove(kind, "revision", "delete", id, revision))
+	}
+	return errors.Join(append(errs, remove(kind, "delete", id))...)
+}
+
+// TestRegister registers an image twice, moves tags and deletes everything.
+func TestRegister(t *testing.T) {
+	t.Parallel()
+	for kind, variable := range map[string]string{"template": "KIBOTOS_E2E_TEMPLATE_IMAGE", "pack": "KIBOTOS_E2E_PACK_IMAGE"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			image := os.Getenv(variable)
+			if image == "" && controlURL != "" {
+				image = "org-conformance/image@sha256:" + strings.Repeat("1", 64)
+			}
+			if image == "" {
+				skip(t, "there is no pushed image to register, set "+variable+" to repository@digest", kind+" register", kind+" revision register")
+			}
+			name := run + "-" + kind
+			created := asJSON(t, kind, "register", "--image", image, "--display-name", name, "--description", "Registered by a test", "--tag", "stable")
+			item := fmt.Sprint(created["id"])
+			if kind == "pack" { // the answer is the revision
+				item = fmt.Sprint(created["pack_id"])
+			}
+			t.Cleanup(func() {
+				if err := deleteCatalogItem(kind, item); err != nil {
+					t.Errorf("cleanup: %v", err)
+				}
+			})
+			first := fmt.Sprint(asJSON(t, kind, "get", item).at("tags", "stable"))
+			check(t, contains(t, item, kind, "list"), "%s is not in the list", item)
+			second := id(t, kind, "revision", "register", item, "--image", image)
+			check(t, second != first, "the second revision is %s again", second)
+			tags(t, kind, item, first, second)
+		})
+	}
+}
+
+// tags moves and deletes a tag, and deletes the second revision and the item.
+func tags(t *testing.T, kind, item, first, second string) {
+	t.Helper()
+	at := func(tag string) any { return asJSON(t, kind, "get", item).at("tags", tag) }
+	kibo(t, kind, "tag", "set", item, "e2e", first, "--expect-absent")
+	check(t, at("e2e") == first, "the tag is at %v", at("e2e"))
+	fails(t, 1, "conflict", kind, "tag", "set", item, "e2e", second, "--expected-revision", second)
+	kibo(t, kind, "tag", "set", item, "e2e", second, "--expected-revision", first)
+	check(t, at("e2e") == second, "the tag is at %v", at("e2e"))
+	failure := fails(t, 1, "resource_in_use", kind, "revision", "delete", item, second, "--yes")
+	check(t, strings.Contains(fmt.Sprint(failure["hint"]), "kibo "+kind+" tag"), "hint %v", failure["hint"])
+	kibo(t, kind, "tag", "delete", item, "e2e", "--expected-revision", second, "--yes")
+	check(t, at("e2e") == nil, "the tag is still at %v", at("e2e"))
+	need(t, deleteCatalogItem(kind, item))
+	fails(t, 1, kind+"_not_found", kind, "get", item)
+}
+
+var buildID = regexp.MustCompile(`bld_[0-9a-z]+`)
+
+func source(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, dir+"/Containerfile", "FROM "+base+"\nARG GREETING\nRUN echo \"$GREETING\"\nCOPY app /app\nRUN useradd -m app || true\nUSER app\n")
+	write(t, dir+"/app/main.py", "print('hello')\n")
+	write(t, dir+"/.dockerignore", "ignored\n")
+	write(t, dir+"/ignored", "must stay here")
+	return dir
+}
+
+func TestTemplateBuild(t *testing.T) {
+	t.Parallel()
+	dir := source(t)
+	name := run + "-build"
+	args := []string{"template", "build", dir, "--display-name", name, "--description", "Built by a test",
+		"--build-arg", "GREETING=hello from the build", "--tag", "stable", "--json"}
+	r := call{args: args}.try(t)
+	unavailable(t, r, "online builds", "template build", "template revision build", "pack build", "pack revision build",
+		"build list", "build get", "build logs", "build cancel")
+	covered(args)
+	check(t, strings.Contains(r.stderr, "hello from the build"), "the log is not on stderr: %q", r.stderr)
+	built := parse(t, args, r.stdout)
+	item, build := fmt.Sprint(built.at("result", "id")), fmt.Sprint(built["id"])
+	t.Cleanup(func() {
+		if err := deleteCatalogItem("template", item); err != nil {
+			t.Errorf("cleanup: %v", err)
+		}
+	})
+	first := fmt.Sprint(built.at("result", "revision"))
+	check(t, built["status"] == "succeeded" && built["kind"] == "template", "built %v", built)
+	got := asJSON(t, "template", "get", item)
+	check(t, got["display_name"] == name && got.at("tags", "stable") == first && got.at("tags", "latest") == first, "template %v", got)
+	if controlURL != "" {
+		var content []struct {
+			Name string `json:"name"`
+		}
+		need(t, control("GET", "/builds/"+build+"/content", nil, &content))
+		names := fmt.Sprint(content)
+		check(t, strings.Contains(names, "app/main.py") && !strings.Contains(names, "ignored}"), "the source has %s", names)
+	}
+
+	// The result starts.
+	ws := id(t, "workspace", "create", "--template", item, "--name", run+"-built", "--label", label, "--timeout", "10m", "--timeout-action", "delete")
+	cleanup(t, "workspace", "delete", ws)
+	kibo(t, "exec", ws, "--", "true")
+	kibo(t, "workspace", "delete", ws, "--yes")
+
+	second := id(t, "template", "revision", "build", item, dir, "--build-arg", "GREETING=again")
+	check(t, second != first, "the second revision is %s again", second)
+
+	check(t, contains(t, build, "build", "list", "--kind", "template", "--status", "succeeded"), "%s is not in the list", build)
+	check(t, asJSON(t, "build", "get", build)["status"] == "succeeded", "the build has another status")
+	check(t, strings.Contains(kibo(t, "build", "logs", build), "hello from the build"), "the log lacks a line")
+	log := asJSON(t, "build", "logs", build)
+	check(t, log["complete"] == true && strings.Contains(fmt.Sprint(log["data"]), "hello from the build"), "log %v", log)
+	check(t, strings.Contains(kibo(t, "build", "logs", "-f", build), "hello from the build"), "the followed log lacks a line")
+	tags(t, "template", item, first, second)
+}
+
+func TestPackBuild(t *testing.T) {
+	t.Parallel()
+	needsBuilds(t)
+	name := run + "-pack"
+	// From an image, without waiting.
+	started := asJSON(t, "pack", "build", "--image", base, "--display-name", name, "--description", "Built by a test", "--no-wait")
+	build := fmt.Sprint(started["id"])
+	check(t, buildID.MatchString(build) && started["result"] == nil, "started %v", started)
+	kibo(t, "build", "logs", "--follow", build)
+	built := asJSON(t, "build", "get", build)
+	check(t, built["status"] == "succeeded", "built %v", built)
+	item, first := fmt.Sprint(built.at("result", "id")), fmt.Sprint(built.at("result", "revision"))
+	t.Cleanup(func() {
+		if err := deleteCatalogItem("pack", item); err != nil {
+			t.Errorf("cleanup: %v", err)
+		}
+	})
+
+	// From an archive on stdin, with a secret that nothing prints.
+	secret := randomHex(12)
+	var archive bytes.Buffer
+	files := tar.NewWriter(&archive)
+	content := "FROM " + base + "\nRUN --mount=type=secret,id=token echo from the archive\n"
+	need(t, files.WriteHeader(&tar.Header{Name: "Containerfile", Mode: 0o644, Size: int64(len(content))}))
+	_, err := files.Write([]byte(content))
+	need(t, err)
+	need(t, files.Close())
+	args := []string{"pack", "revision", "build", item, "-", "--secret", "id=token,env=E2E_TOKEN", "--no-cache"}
+	r := call{args: args, stdin: &archive, env: []string{"E2E_TOKEN=" + secret}}.try(t)
+	check(t, r.code == 0 && strings.Contains(r.stderr, "from the archive") && !strings.Contains(r.stdout+r.stderr, secret), "result %+v", r)
+	covered(args)
+	second := fmt.Sprint(asJSON(t, "pack", "get", item).at("tags", "latest"))
+	if second == first {
+		second = "r2"
+	}
+	tags(t, "pack", item, first, second)
+}
+
+// needsBuilds skips the test when the deployment has no online builds.
+func needsBuilds(t *testing.T) {
+	t.Helper()
+	r := call{args: []string{"build", "list", "--limit", "1", "--json"}}.try(t)
+	unavailable(t, r, "online builds", "template build", "template revision build", "pack build", "pack revision build",
+		"build list", "build get", "build logs", "build cancel")
+}
+
+func TestBuildFailures(t *testing.T) {
+	t.Parallel()
+	needsBuilds(t)
+	dir := t.TempDir()
+	fails(t, 2, "invalid_usage", "template", "build", dir) // no Containerfile
+	fails(t, 2, "invalid_usage", "template", "build", dir+"/missing")
+	fails(t, 2, "invalid_usage", "pack", "build", "--image", base, "--file", "x")
+
+	write(t, dir+"/Dockerfile", "FROM "+base+"\nRUN echo before the failure\nRUN false\n")
+	failure := fails(t, 1, "build_failed", "pack", "build", dir, "--display-name", run+"-failed", "--description", "Fails")
+	check(t, strings.Contains(fmt.Sprint(failure["hint"]), "kibo build logs bld_"), "hint %v", failure["hint"])
+	build := buildID.FindString(fmt.Sprint(failure["hint"]))
+	check(t, asJSON(t, "build", "get", build).at("failure", "code") == "build_failed", "the build has another failure")
+	check(t, strings.Contains(kibo(t, "build", "logs", build), "before the failure"), "the log lacks a line")
+	failure = fails(t, 1, "invalid_state", "build", "cancel", build, "--yes")
+	check(t, strings.Contains(fmt.Sprint(failure["hint"]), "kibo build get"), "hint %v", failure["hint"])
+
+	// Ctrl-C leaves a started build alone and tells how to go on.
+	write(t, dir+"/Dockerfile", "FROM "+base+"\nRUN echo the build runs\nRUN sleep 60\n")
+	term := onTerminal(t, "pack", "build", dir, "--display-name", run+"-canceled", "--description", "Is canceled")
+	term.expect("the build runs")
+	term.send("\x03")
+	term.exits(1)
+	text := term.text()
+	build = buildID.FindString(text)
+	check(t, strings.Contains(text, "kibo build logs -f "+build) && strings.Contains(text, "kibo build cancel "+build), "output %q", text)
+	check(t, asJSON(t, "build", "get", build)["status"] == "building", "the build does not go on")
+	canceled := asJSON(t, "build", "cancel", build, "--yes")
+	check(t, canceled["id"] == build, "canceled %v", canceled)
+	eventually(t, "the end of the build", func() bool { return asJSON(t, "build", "get", build)["status"] == "canceled" })
+}

@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/coder/websocket v1.8.15
+	github.com/creack/pty v1.1.24
 	github.com/fatih/color v1.18.0
 	github.com/felinics/kibotos-sdk/sdks/go v0.0.0
 	github.com/mattn/go-isatty v0.0.20
