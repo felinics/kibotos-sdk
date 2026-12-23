@@ -1,6 +1,7 @@
 package kibotos
 
 import (
+	"errors"
 	"iter"
 	"net/http"
 )
@@ -27,9 +28,13 @@ func (p *Page[T]) Token() string {
 	return *p.NextPageToken
 }
 
+// errPageLoop is a list whose pages lead back to an earlier one.
+var errPageLoop = errors.New("kibotos: the list does not end, because a page token came back")
+
 // pages walks a list from the page token names.
 func pages[T any](token string, list func(token string) (*Page[T], error)) iter.Seq2[*Page[T], error] {
 	return func(yield func(*Page[T], error) bool) {
+		seen := map[string]bool{token: true}
 		for token := token; ; {
 			page, err := list(token)
 			if err != nil {
@@ -37,9 +42,14 @@ func pages[T any](token string, list func(token string) (*Page[T], error)) iter.
 				return
 			}
 			next := page.Token()
-			if !yield(page, nil) || next == "" || next == token {
+			if !yield(page, nil) || next == "" {
 				return
 			}
+			if seen[next] {
+				yield(nil, errPageLoop)
+				return
+			}
+			seen[next] = true
 			token = next
 		}
 	}
