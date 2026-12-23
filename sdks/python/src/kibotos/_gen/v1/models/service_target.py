@@ -21,8 +21,9 @@ class ServiceTarget:
         Attributes:
             tcp_family (LoopbackAddressFamily | None | str):
             tcp_port (int | None): TCP port the service listens on. Example: 5432.
-            unix_path (None | str): Absolute path of the Unix socket the service listens on, at most 107 bytes. It cannot be
-                combined with the TCP fields.
+            unix_path (None | str): Absolute path of the Unix socket the service listens on, at most 107 bytes. The socket
+                must be below `/run/kibotos/services`, belong to `root:root` and have mode `0600`; the connection is refused
+                otherwise. It cannot be combined with the TCP fields.
     """
 
     tcp_family: LoopbackAddressFamily | None | str = None

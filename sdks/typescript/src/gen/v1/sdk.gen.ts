@@ -32,7 +32,7 @@ export const listBuilds = <ThrowOnError extends boolean = false>(options?: Optio
 /**
  * Create a build
  *
- * Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+ * Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
  */
 export const createBuild = <ThrowOnError extends boolean = false>(options: Options<CreateBuildData, ThrowOnError>): RequestResult<CreateBuildResponses, CreateBuildErrors, ThrowOnError> => (options.client ?? client).post<CreateBuildResponses, CreateBuildErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -837,7 +837,7 @@ export const setWorkspaceTimeout = <ThrowOnError extends boolean = false>(option
 /**
  * Detach volume from workspace
  *
- * Detach the volume bound to a stopped or failed workspace.
+ * Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
  */
 export const detachWorkspaceVolume = <ThrowOnError extends boolean = false>(options: Options<DetachWorkspaceVolumeData, ThrowOnError>): RequestResult<DetachWorkspaceVolumeResponses, DetachWorkspaceVolumeErrors, ThrowOnError> => (options.client ?? client).delete<DetachWorkspaceVolumeResponses, DetachWorkspaceVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -848,7 +848,7 @@ export const detachWorkspaceVolume = <ThrowOnError extends boolean = false>(opti
 /**
  * Attach volume to workspace
  *
- * Attach an existing volume in the same zone to a stopped or failed workspace.
+ * Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
  */
 export const attachWorkspaceVolume = <ThrowOnError extends boolean = false>(options: Options<AttachWorkspaceVolumeData, ThrowOnError>): RequestResult<AttachWorkspaceVolumeResponses, AttachWorkspaceVolumeErrors, ThrowOnError> => (options.client ?? client).put<AttachWorkspaceVolumeResponses, AttachWorkspaceVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],

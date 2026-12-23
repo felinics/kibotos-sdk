@@ -86,15 +86,7 @@ func (s *Server) createBuild(c *call) (reply, error) {
 	}}
 	b.ctx, b.stop = context.WithCancel(context.Background())
 	if source.Type == "archive" {
-		patience := time.Duration(s.control.Settings().BuildStartSeconds * float64(time.Second))
-		b.StartDeadlineAt = pointer(now.Add(patience))
-		time.AfterFunc(patience, func() {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			if b.StartedAt == nil {
-				s.failBuild(b, "source_timeout", "The build was not started in time.", false)
-			}
-		})
+		b.StartDeadlineAt = pointer(now.Add(s.startPatience()))
 	}
 	if len(s.failures) > 0 {
 		b.doomed, s.failures = &s.failures[0], s.failures[1:]
@@ -122,6 +114,9 @@ func checkBuild(request v1.CreateBuildRequest) error {
 	}
 	if request.Kind != "template" && (request.Shell != nil || request.User != nil || value(request.AddUser, false)) {
 		return invalid("kind", "shell, user and add_user are only for a template.")
+	}
+	if request.User != nil && runsAsRoot(*request.User) {
+		return invalid("user", "user must name an account other than root.")
 	}
 	if shell := value(request.Shell, "/bin/sh"); !strings.HasPrefix(shell, "/") {
 		return invalid("shell", "shell must be an absolute path.")
@@ -370,21 +365,41 @@ func (s *Server) prepare(b *build) {
 			s.failBuild(b, "quota_exceeded", err.Error(), false)
 			return
 		}
-		b.workspace, b.WorkspaceID = w, &w.ID
+		b.workspace = w
 		s.setStatus(w, "creating")
 		s.later(w, func() {
 			s.boot(w)
 			if b.EndedAt != nil {
 				return
 			}
+			b.WorkspaceID = &w.ID
 			if b.Source.Type == "archive" {
-				s.setBuild(b, "awaiting_source")
+				s.awaitSource(b)
 				return
 			}
 			s.begun(b)
 			go s.work(b)
 		})
 		s.notify()
+	})
+}
+
+func (s *Server) startPatience() time.Duration {
+	return time.Duration(s.control.Settings().BuildStartSeconds * float64(time.Second))
+}
+
+// awaitSource lets the build take its archive. The deadline to start it counts
+// from here, however long it was preparing.
+func (s *Server) awaitSource(b *build) {
+	patience := s.startPatience()
+	b.StartDeadlineAt = pointer(time.Now().UTC().Add(patience))
+	s.setBuild(b, "awaiting_source")
+	time.AfterFunc(patience, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if b.StartedAt == nil {
+			s.failBuild(b, "source_timeout", "The build was not started in time.", false)
+		}
 	})
 }
 
@@ -409,8 +424,8 @@ func (s *Server) work(b *build) {
 		return
 	}
 	if !s.step(b, func() {
-		if b.Kind == "template" && runsAsRoot(value(b.request.User, image.user)) && !value(b.request.AddUser, false) {
-			s.failBuild(b, "image_invalid", "The image runs as root, which a template cannot. Name another account with USER or set add_user.", false)
+		if reason := image.refusal(b.request); reason != "" {
+			s.failBuild(b, "image_invalid", "The image cannot be published: "+reason+".", false)
 			return
 		}
 		s.setBuild(b, "registering")
@@ -427,11 +442,6 @@ func (s *Server) work(b *build) {
 		b.Result = &v1.BuildResult{ID: id, Revision: revision, BaseImages: image.bases}
 		s.endBuild(b, "succeeded")
 	})
-}
-
-func runsAsRoot(user string) bool {
-	name, _, _ := strings.Cut(user, ":")
-	return name == "" || name == "root" || name == "0"
 }
 
 // register makes the image a template or Pack, or a revision of one.

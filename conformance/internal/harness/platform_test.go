@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -177,6 +178,51 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	})
 }
 
+// TestSingleVolume uses the operations for one volume in a workspace that has
+// several: the one replaces them all, the other detaches them all.
+func TestSingleVolume(t *testing.T) {
+	c := start(t)
+	var ids []string
+	for range 3 {
+		volume := call[v1.Volume](c, http.StatusAccepted, "POST", "/volumes", object{"size_gib": 1})
+		call[v1.Volume](c, http.StatusOK, "GET", "/volumes/"+volume.ID+"/wait?status=available", nil)
+		ids = append(ids, volume.ID)
+	}
+	w := c.workspace(object{})
+	path := "/workspaces/" + w.ID
+	c.refused(http.StatusConflict, "invalid_state", "PUT", path+"/volume", object{"id": ids[0]}) // it runs
+	call[any](c, http.StatusAccepted, "POST", path+"/stop", nil)
+	call[any](c, http.StatusOK, "GET", path+"/wait?status=stopped", nil)
+	// bound checks which of the volumes belong to the workspace.
+	bound := func(got v1.Workspace, want ...string) {
+		t.Helper()
+		var volumes []string
+		for _, volume := range got.Volumes {
+			volumes = append(volumes, volume.ID)
+		}
+		if !slices.Equal(volumes, want) || (got.Volume != nil) != (len(want) == 1) {
+			t.Errorf("volumes %v and volume %+v, want %v", volumes, got.Volume, want)
+		}
+		for _, id := range ids {
+			volume := call[v1.Volume](c, http.StatusOK, "GET", "/volumes/"+id, nil)
+			if (volume.WorkspaceID != nil) != slices.Contains(want, id) {
+				t.Errorf("volume %s is bound to %v, want %v", id, volume.WorkspaceID, want)
+			}
+		}
+	}
+	two := object{"volumes": []object{{"id": ids[0], "mount_path": "/a"}, {"id": ids[1], "mount_path": "/b"}}}
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volumes", two), ids[0], ids[1])
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volume", object{"id": ids[2]}), ids[2])
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volume", object{"id": ids[0]}), ids[0])
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volumes", two), ids[0], ids[1])
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volume", object{"id": ids[1]}), ids[1]) // one of the two
+	c.refused(http.StatusNotFound, "volume_not_found", "PUT", path+"/volume", object{"id": "vol_missing"})
+	bound(call[v1.Workspace](c, http.StatusOK, "GET", path, nil), ids[1]) // a refusal changes nothing
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volumes", two), ids[0], ids[1])
+	bound(call[v1.Workspace](c, http.StatusOK, "DELETE", path+"/volume", nil))
+	bound(call[v1.Workspace](c, http.StatusOK, "DELETE", path+"/volume", nil)) // there is none left
+}
+
 func TestTagsAreCompareAndSet(t *testing.T) {
 	c := start(t)
 	digest := "sha256:" + strings.Repeat("ab", 32)
@@ -191,6 +237,48 @@ func TestTagsAreCompareAndSet(t *testing.T) {
 	call[any](c, http.StatusNoContent, "DELETE", path+"/revisions/"+created.Revision.ID, nil)
 	c.refused(http.StatusConflict, "template_unavailable", "POST", path+"/revisions", object{"repository": "a", "digest": "sha256:" + strings.Repeat("0", 64)})
 	c.refused(http.StatusForbidden, "permission_denied", "DELETE", "/templates/node-24", nil)
+}
+
+// TestRevisionInUse deletes revisions that a tag or a workspace refers to. The
+// platform has different codes for templates and Packs.
+func TestRevisionInUse(t *testing.T) {
+	c := start(t)
+	image := object{"display_name": "A", "description": "A", "repository": "a", "digest": "sha256:" + strings.Repeat("ab", 32)}
+	template := call[v1.TemplateWithRevision](c, http.StatusCreated, "POST", "/templates", image)
+	pack := call[v1.PackRevision](c, http.StatusCreated, "POST", "/packs", image)
+	w := c.workspace(object{"template": object{"id": template.ID}, "packs": []object{{"id": pack.PackID}}})
+	type refusal struct{ code, message string }
+	packState := refusal{"invalid_state", "The Pack or revision cannot be changed in its current state."}
+	items := []struct {
+		path, revision string
+		filled, used   refusal
+	}{
+		{"/templates/" + template.ID, template.Revision.ID,
+			refusal{"invalid_state", "The template's current state does not allow this operation."},
+			refusal{"resource_in_use", "The revision is still referenced by a tag or workspace."}},
+		{"/packs/" + pack.PackID, pack.ID, packState, packState},
+	}
+	refused := func(path string, want refusal) {
+		t.Helper()
+		if problem := c.refused(http.StatusConflict, want.code, "DELETE", path, nil); problem.Message != want.message {
+			t.Errorf("%s: %s", path, problem.Message)
+		}
+	}
+	for _, item := range items {
+		refused(item.path, item.filled)
+		refused(item.path+"/revisions/"+item.revision, item.used) // the tag latest
+		call[any](c, http.StatusNoContent, "DELETE", item.path+"/tags/latest?expected_revision="+item.revision, nil)
+		refused(item.path+"/revisions/"+item.revision, item.used) // the workspace
+	}
+	call[any](c, http.StatusAccepted, "DELETE", "/workspaces/"+w.ID, nil)
+	eventually(t, "the deletion of the workspace", func() bool {
+		got, _ := c.do("GET", c.APIURL+"/workspaces/"+w.ID, c.APIKey, nil, nil)
+		return got.StatusCode == http.StatusNotFound
+	})
+	for _, item := range items {
+		call[any](c, http.StatusNoContent, "DELETE", item.path+"/revisions/"+item.revision, nil)
+		call[any](c, http.StatusNoContent, "DELETE", item.path, nil)
+	}
 }
 
 func TestFaults(t *testing.T) {

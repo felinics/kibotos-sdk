@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -22,8 +23,42 @@ import (
 
 // image is what a build produced, as far as anyone can tell.
 type image struct {
+	imageConfig
 	bases []v1.BuildBaseImage
-	user  string
+}
+
+// imageConfig is what a stage of a Containerfile hands on to a stage that
+// starts from it. The labels are nil if this server cannot know them.
+type imageConfig struct {
+	user   string
+	labels map[string]string
+}
+
+const (
+	packSchema = "app.kibotos.pack.schema"
+	packMount  = "app.kibotos.pack.mount"
+)
+
+var mountName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// refusal says why the image cannot become a template or Pack, if it cannot.
+func (i *image) refusal(request v1.CreateBuildRequest) string {
+	switch {
+	case request.Kind == "template" && runsAsRoot(i.user) && !value(request.AddUser, false):
+		return fmt.Sprintf("its User is %q, but commands in a Workspace need an account other than root; name one with USER, or set add_user to true", i.user)
+	case request.Kind != "pack" || i.labels == nil:
+		return ""
+	case i.labels[packSchema] != "v1":
+		return fmt.Sprintf(`platform x86_64: %s is %q, a Pack image needs "v1"`, packSchema, i.labels[packSchema])
+	case !mountName.MatchString(i.labels[packMount]):
+		return fmt.Sprintf("%s %q must be 1 to 63 of [a-z0-9-], not starting or ending with -", packMount, i.labels[packMount])
+	}
+	return ""
+}
+
+func runsAsRoot(user string) bool {
+	name, _, _ := strings.Cut(user, ":")
+	return name == "" || name == "root" || name == "0"
 }
 
 // Entry is one entry of an uploaded archive.
@@ -90,7 +125,7 @@ func (s *Server) buildImage(b *build) (*image, *buildFailure) {
 	content, files, err := readArchive(archive.Content)
 	if errors.Is(err, errOpaque) {
 		s.line(b, "the archive is compressed with xz or zstd, which this server does not read; the build succeeds")
-		return &image{user: guest.User, bases: []v1.BuildBaseImage{}}, nil
+		return &image{imageConfig: imageConfig{user: guest.User}, bases: []v1.BuildBaseImage{}}, nil
 	}
 	if err != nil {
 		return nil, &buildFailure{"source_invalid", "The archive cannot be extracted: " + err.Error()}
@@ -189,6 +224,7 @@ func instructions(text string) []string {
 var (
 	argument = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?`)
 	option   = regexp.MustCompile(`^--[a-z]+(=\S+)?\s+`)
+	label    = regexp.MustCompile(`("[^"]*"|'[^']*'|[^\s=]+)=("(?:\\.|[^"\\])*"|'[^']*'|\S*)`)
 )
 
 // runContainerfile goes through the instructions up to the end of the target.
@@ -198,13 +234,16 @@ func (s *Server) runContainerfile(b *build, text string) (*image, *buildFailure)
 	steps := instructions(text)
 	result := &image{bases: []v1.BuildBaseImage{}}
 	arguments := map[string]string{}
-	users := map[string]string{} // by stage
-	stage := ""
+	stages := map[string]imageConfig{}
+	stage, started := "", false
 	for i, step := range steps {
 		name, rest, _ := strings.Cut(step, " ")
 		name, rest = strings.ToUpper(name), strings.TrimSpace(rest)
 		if name == "FROM" && b.Source.Target != nil && stage == *b.Source.Target {
 			break // the stage before this one was the target
+		}
+		if !started && name != "ARG" && name != "FROM" {
+			return nil, buildFailed("The Containerfile must start with FROM.")
 		}
 		s.line(b, "STEP %d/%d: %s", i+1, len(steps), step)
 		expanded := argument.ReplaceAllStringFunc(rest, func(match string) string {
@@ -228,32 +267,35 @@ func (s *Server) runContainerfile(b *build, text string) (*image, *buildFailure)
 			if len(words) == 0 {
 				return nil, buildFailed("FROM needs an image.")
 			}
-			earlier, isStage := users[words[0]]
-			if result.user = earlier; !isStage && words[0] != "scratch" {
+			earlier, isStage := stages[words[0]]
+			if !isStage && words[0] != "scratch" {
 				result.bases = append(result.bases, baseImage(words[0]))
 			}
+			started, result.imageConfig = true, imageConfig{user: earlier.user, labels: map[string]string{}}
+			maps.Copy(result.labels, earlier.labels)
 			if stage = ""; len(words) == 3 && strings.EqualFold(words[1], "AS") {
 				stage = words[2]
 			}
 		case "USER":
 			result.user = expanded
+		case "LABEL":
+			for _, pair := range label.FindAllStringSubmatch(expanded, -1) {
+				result.labels[strings.Trim(pair[1], `"'`)] = strings.Trim(pair[2], `"'`)
+			}
 		case "RUN":
 			if failure := s.runCommand(b, expanded); failure != nil {
 				return nil, failure
 			}
 		}
 		if stage != "" {
-			users[stage] = result.user
-		}
-		if len(result.bases) == 0 && len(users) == 0 && name != "ARG" && name != "FROM" {
-			return nil, buildFailed("The Containerfile must start with FROM.")
+			stages[stage] = result.imageConfig
 		}
 	}
 	if target := b.Source.Target; target != nil && stage != *target {
 		return nil, buildFailed("The Containerfile has no stage %s.", *target)
 	}
-	if len(steps) == 0 {
-		return nil, buildFailed("The Containerfile is empty.")
+	if !started {
+		return nil, buildFailed("The Containerfile has no FROM.")
 	}
 	return result, nil
 }

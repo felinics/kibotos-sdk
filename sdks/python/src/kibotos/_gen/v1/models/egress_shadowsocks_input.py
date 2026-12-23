@@ -16,7 +16,8 @@ class EgressShadowsocksInput:
     """The Shadowsocks 2022 (SIP022) server to use.
 
     Attributes:
-        address (str): Address of the server as `host:port`.
+        address (str): Address of the server as `host:port`. It must be public: private, loopback, link-local and other
+            special-purpose addresses are refused, as is a host name that resolves to one.
         method (ShadowsocksMethod | str):
         password (str): Key of the user in standard base64: 16 bytes for `2022-blake3-aes-128-gcm`, 32 bytes for the
             others. The AES methods accept up to three identity keys before it, separated by colons. It is never returned,

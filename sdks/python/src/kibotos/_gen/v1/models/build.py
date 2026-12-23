@@ -36,12 +36,13 @@ class Build:
             Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5.
         source (BuildSource): Where the content of a build comes from.
         start_deadline_at (datetime.datetime | None): When the build fails with `source_timeout` unless it has been
-            started. Null for a build from an image.
+            started. It is set again once the build reaches `awaiting_source`, so that `preparing` takes none of the time.
+            Null for a build from an image.
         started_at (datetime.datetime | None): When the build was started. Null until then.
         status (BuildStatus | str):
         tags (list[str]): Tags that move to the new revision. Example: ['latest'].
-        workspace_id (None | str): Workspace the build runs in. It is deleted when the build ends. Null until it has
-            been created. Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4.
+        workspace_id (None | str): Workspace the build runs in. It is deleted when the build ends. Null while the build
+            is `preparing`. Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4.
         zone (str): Zone of the build and of the template or Pack. Example: global-1.
     """
 

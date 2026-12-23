@@ -134,7 +134,7 @@ func (s *Server) deleteTemplate(c *call) (reply, error) {
 		return reply{}, err
 	}
 	if len(t.revisions) > 0 {
-		return reply{}, fail(http.StatusConflict, "invalid_state", "Delete all revisions of the template first.")
+		return reply{}, fail(http.StatusConflict, "invalid_state", "The template's current state does not allow this operation.")
 	}
 	s.templates = slices.DeleteFunc(s.templates, func(other *template) bool { return other == t })
 	return reply{status: http.StatusNoContent}, nil
@@ -185,7 +185,7 @@ func (s *Server) deleteTemplateRevision(c *call) (reply, error) {
 		return !w.deleted && w.Template == v1.WorkspaceTemplate{ID: t.ID, Revision: revision.ID}
 	})
 	if used || tagged(t.Tags, revision.ID) {
-		return reply{}, inUse("A tag or a workspace still refers to the revision.")
+		return reply{}, inUse("The revision is still referenced by a tag or workspace.")
 	}
 	t.revisions = slices.DeleteFunc(t.revisions, func(other *templateRevision) bool { return other == revision })
 	t.touch()
