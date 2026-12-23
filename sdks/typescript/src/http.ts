@@ -98,6 +98,26 @@ function checkPath(path: Record<string, unknown> | undefined): void {
   }
 }
 
+/**
+ * A generated client that does not see the option it was chosen by. It would pass `client` on to
+ * `new Request()`, where Deno takes it for one of its own options and fails.
+ */
+function withoutClientOption(config: Parameters<typeof createClient>[0]): Client {
+  const client = createClient(config);
+  const wrap = (method: 'get' | 'post' | 'put' | 'patch' | 'delete') => {
+    const send = client[method] as (options: object) => unknown;
+    return (options: object) => send({ ...options, client: undefined });
+  };
+  return {
+    ...client,
+    get: wrap('get'),
+    post: wrap('post'),
+    put: wrap('put'),
+    patch: wrap('patch'),
+    delete: wrap('delete'),
+  } as Client;
+}
+
 /** Sends the calls of the generated v1 client: authentication, retries, timeouts and errors. */
 export class HttpClient {
   /** Always ends in `/v1`. */
@@ -127,7 +147,7 @@ export class HttpClient {
     for (const [name, value] of Object.entries(options.defaultHeaders ?? {})) headers.set(name, value);
     this.headers = headers;
 
-    this.client = createClient(
+    this.client = withoutClientOption(
       createConfig({
         // The paths of the generated calls start with /v1.
         baseUrl: this.baseUrl.slice(0, -'/v1'.length),

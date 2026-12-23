@@ -1,6 +1,7 @@
 // Installs what `pnpm pack` makes into empty projects, the way a user gets it, and uses it there.
 // Runs with the Node.js that runs this script; `KIBOTOS_RUNTIMES=bun,deno` adds others.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,11 +19,10 @@ const run = (cwd, command, ...args) => {
   }
 };
 
-/** Uses each way to talk to a workspace once: the API, RPC, files, and a WebSocket through a local port. */
-const PROGRAM = `
-const { createServer } = NODE_HTTP
-const { connect } = NODE_NET
-const { createHash } = NODE_CRYPTO
+/** A workspace that can do just enough. It runs in Node.js, whatever runs the SDK. */
+const SERVER = `
+const { createServer } = require('node:http')
+const { createHash } = require('node:crypto')
 const files = new Map()
 const server = createServer(async (request, response) => {
   const chunks = []
@@ -59,10 +59,13 @@ server.on('upgrade', (request, socket) => {
   // Data "hi", the end, and the close frame with 1000.
   socket.write(Buffer.from([0x82, 3, 0, 0x68, 0x69, 0x82, 1, 2, 0x88, 2, 3, 0xe8]))
 })
+server.listen(0, '127.0.0.1', () => console.log(server.address().port))
+`;
 
+/** Uses each way to talk to a workspace once: the API, RPC, files, and a WebSocket through a local port. */
+const PROGRAM = `
 async function main() {
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const kibotos = new Kibotos({ apiKey: 'kb_test', baseUrl: 'http://127.0.0.1:' + server.address().port })
+  const kibotos = new Kibotos({ apiKey: 'kb_test', baseUrl: 'http://127.0.0.1:' + process.argv[2] })
   const zones = []
   for await (const zone of kibotos.zones.iterate()) zones.push(zone.id)
   const ws = kibotos.workspaces.ref('wks_1')
@@ -72,11 +75,9 @@ async function main() {
   const tunnel = await ws.forwardPort(80)
   const received = await new Promise((resolve, reject) => {
     let data = ''
-    connect(tunnel.localPort, '127.0.0.1').on('data', (chunk) => (data += chunk)).on('end', () => resolve(data)).on('error', reject)
+    NODE_NET.connect(tunnel.localPort, '127.0.0.1').on('data', (chunk) => (data += chunk)).on('end', () => resolve(data)).on('error', reject)
   })
   await tunnel.close()
-  server.close()
-  server.closeAllConnections()
   const result = JSON.stringify([zones, entry.path, text, received])
   if (result !== '[["global-1"],"/a","text","hi"]') throw new Error('unexpected result: ' + result)
   console.log('ok')
@@ -85,16 +86,11 @@ main().catch((error) => { console.error(error); process.exit(1) })
 `;
 
 const esm = `import { Kibotos } from '@kibotos/sdk'
-import * as NODE_HTTP from 'node:http'
 import * as NODE_NET from 'node:net'
-import * as NODE_CRYPTO from 'node:crypto'
-import { Buffer } from 'node:buffer'
 import process from 'node:process'
 ${PROGRAM}`;
 const cjs = `const { Kibotos } = require('@kibotos/sdk')
-const NODE_HTTP = require('node:http')
 const NODE_NET = require('node:net')
-const NODE_CRYPTO = require('node:crypto')
 ${PROGRAM}`;
 
 const typed = `import { Kibotos, NotFoundError, type CreateWorkspaceRequest, type ExecResult, type FileStream } from '@kibotos/sdk'
@@ -124,7 +120,10 @@ const project = (name, files, tarball) => {
   return cwd;
 };
 
+const server = spawn(process.execPath, ['-e', SERVER], { stdio: ['ignore', 'pipe', 'inherit'] });
+
 try {
+  const port = String((await once(server.stdout, 'data'))[0]).trim();
   run(root, 'pnpm', 'pack', '--pack-destination', directory);
   const tarball = join(directory, readdirSync(directory).find((name) => name.endsWith('.tgz')));
 
@@ -134,11 +133,11 @@ try {
     if (installed.join() !== '@kibotos') throw new Error(`The package brings others with it: ${installed.join(', ')}`);
     const { files } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
     for (const file of files) readdirSync(join(cwd, 'node_modules/@kibotos/sdk')).includes(file) || fail(`${file} is not in the package`);
-    run(cwd, process.execPath, 'main.js');
+    run(cwd, process.execPath, 'main.js', port);
     console.log(`${name}: works with Node.js ${process.version}`);
     for (const runtime of runtimes) {
       if (runtime === 'deno' && name === 'cjs') continue;
-      run(cwd, runtime, ...(runtime === 'deno' ? ['run', '--allow-net', '--allow-env', '--allow-read'] : []), 'main.js');
+      run(cwd, runtime, ...(runtime === 'deno' ? ['run', '--allow-net', '--allow-env'] : []), 'main.js', port);
       console.log(`${name}: works with ${runtime}`);
     }
   }
@@ -166,6 +165,7 @@ try {
     }
   }
 } finally {
+  server.kill();
   rmSync(directory, { recursive: true, force: true });
 }
 

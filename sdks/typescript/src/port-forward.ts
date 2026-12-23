@@ -27,11 +27,19 @@ export class PortForward {
   }
 
   /** Stops listening and ends the open connections. */
-  close(): Promise<void> {
-    return new Promise((resolve) => {
-      this.#server.close(() => resolve());
-      for (const socket of this.#sockets) socket.destroy();
-    });
+  async close(): Promise<void> {
+    // Nobody can connect from here on. Its callback would wait for all connections, which not every
+    // runtime counts right, so they are waited for here.
+    this.#server.close();
+    await Promise.all(
+      [...this.#sockets].map(
+        (socket) =>
+          new Promise<void>((resolve) => {
+            socket.once('close', () => resolve());
+            socket.destroy();
+          }),
+      ),
+    );
   }
 }
 
@@ -91,6 +99,8 @@ async function relay(socket: Socket, connect: (signal: AbortSignal) => Promise<C
     socket.end();
   } catch {
     // The local side sees a connection that was reset, as with any broken connection.
-    if (!socket.destroyed) socket.resetAndDestroy();
+    // Deno cannot reset a connection.
+    if (typeof socket.resetAndDestroy === 'function') socket.resetAndDestroy();
+    else (socket as Socket).destroy();
   }
 }
