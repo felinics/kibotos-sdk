@@ -306,6 +306,11 @@ func classifyErrorInner(err error, hc hintContext) (int, jsonErrorDetail) {
 		return exitCode, d
 	}
 
+	var buildErr *kibotos.BuildError
+	if errors.As(err, &buildErr) && buildErr.Build != nil {
+		return ExitError, buildErrorDetail(buildErr.Build)
+	}
+
 	var devErr *auth.DeviceAuthError
 	if errors.As(err, &devErr) {
 		code := devErr.Code

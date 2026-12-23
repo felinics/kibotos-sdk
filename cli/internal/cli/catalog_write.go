@@ -602,7 +602,7 @@ func (a *App) newTagSetCmd(kind *catalogKind) *cobra.Command {
 			return a.renderCatalogResource(result.Revision, result, []output.KV{{Key: "Tag", Value: result.Tag}, {Key: "Revision", Value: result.Revision}})
 		},
 	}
-	cmd.Flags().StringVar(&expected, "expected-revision", "", "Require the tag to point to this revision (default in a terminal: read from the " + kind.noun + ")")
+	cmd.Flags().StringVar(&expected, "expected-revision", "", "Require the tag to point to this revision (default in a terminal: read from the "+kind.noun+")")
 	cmd.Flags().BoolVar(&absent, "expect-absent", false, "Require the tag to be absent")
 	addTemplateWriteFlags(cmd)
 	return cmd

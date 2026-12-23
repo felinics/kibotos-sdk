@@ -80,7 +80,6 @@ func loadGuestMethods(file string) map[string]protoreflect.MethodDescriptor {
 	return methods
 }
 
-
 func guestResponse(status int, contentType string, body io.Reader) *http.Response {
 	return &http.Response{
 		StatusCode: status, Status: http.StatusText(status), Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,

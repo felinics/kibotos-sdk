@@ -148,6 +148,7 @@ func newRootCommand(app *App) *cobra.Command {
 		app.newProfileCmd(),
 		app.newZoneCmd(),
 		app.newTemplateCmd(),
+		app.newBuildsCmd(),
 		app.newRegistryCmd(),
 		app.newWorkspaceCmd(),
 		app.newDesktopCmd(),
