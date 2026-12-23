@@ -5,7 +5,16 @@ import pytest
 
 from kibotos import KibotosError, NotFoundError
 
-from ..deployment import DESCRIPTION, IMAGE, LABELS, RUN, TEMPLATE, Deployment, skip
+from ..deployment import (
+    DESCRIPTION,
+    LABELS,
+    PACK_IMAGE,
+    RUN,
+    TEMPLATE,
+    TEMPLATE_IMAGE,
+    Deployment,
+    skip,
+)
 from .tools import new_client
 
 
@@ -107,16 +116,16 @@ def test_the_catalog(shared: Deployment) -> None:
             assert revision.pack_id == pack.id
 
 
-def test_registering_images(shared: Deployment) -> None:
-    if IMAGE is None:
-        names = ["create", "create_revision", "delete_revision", "delete", "set_tag", "delete_tag"]
-        skip(
-            "KIBOTOS_E2E_IMAGE is not set",
-            *[f"{kind}.{name}" for kind in ("Templates", "Packs") for name in names],
-        )
-    repository, _, digest = IMAGE.partition("@")
+REGISTERING = ["create", "create_revision", "delete_revision", "delete", "set_tag", "delete_tag"]
+
+
+def test_registering_a_template(shared: Deployment) -> None:
+    if TEMPLATE_IMAGE is None:
+        methods = [f"Templates.{name}" for name in REGISTERING]
+        skip("KIBOTOS_E2E_TEMPLATE_IMAGE is not set", *methods)
+    repository, _, digest = TEMPLATE_IMAGE.partition("@")
     with new_client() as client:
-        templates, packs = client.templates, client.packs
+        templates = client.templates
         template = templates.create(
             display_name=RUN,
             description=DESCRIPTION,
@@ -140,6 +149,13 @@ def test_registering_images(shared: Deployment) -> None:
         with pytest.raises(NotFoundError):
             templates.get(template.id)
 
+
+def test_registering_a_pack(shared: Deployment) -> None:
+    if PACK_IMAGE is None:
+        skip("KIBOTOS_E2E_PACK_IMAGE is not set", *[f"Packs.{name}" for name in REGISTERING])
+    repository, _, digest = PACK_IMAGE.partition("@")
+    with new_client() as client:
+        packs = client.packs
         pack = packs.create(
             display_name=RUN, description=DESCRIPTION, repository=repository, digest=digest
         )

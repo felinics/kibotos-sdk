@@ -6,9 +6,11 @@ KIBOTOS_API_URL and KIBOTOS_API_KEY say where it is. Optional:
   faults are skipped.
 - KIBOTOS_E2E_TEMPLATE: the template of the workspaces, by default python-3.12. It needs python3,
   except on the conformance server.
-- KIBOTOS_E2E_IMAGE: <repository>@sha256:<digest>, an image in the registry of the default zone
-  that can become a template and a Pack.
-- KIBOTOS_E2E_PACK_IMAGE: the reference of an image anywhere that can become a Pack.
+- KIBOTOS_E2E_TEMPLATE_IMAGE: <repository>@sha256:<digest>, an image in the registry of the default
+  zone to register as a template.
+- KIBOTOS_E2E_PACK_IMAGE: the same for a Pack. It needs the label app.kibotos.pack.schema=v1, and
+  an image with that label cannot be a template.
+- KIBOTOS_E2E_PACK_SOURCE: the reference of such an image that a build can pull, from any registry.
 """
 
 from __future__ import annotations
@@ -33,12 +35,17 @@ from .services import missing_socket, start_services
 
 CONTROL_URL = os.environ.get("KIBOTOS_CONTROL_URL")
 TEMPLATE = os.environ.get("KIBOTOS_E2E_TEMPLATE", "python-3.12")
-IMAGE = os.environ.get("KIBOTOS_E2E_IMAGE") or (
-    f"prefix/app@sha256:{'ab' * 32}" if CONTROL_URL else None
-)
-PACK_IMAGE = os.environ.get("KIBOTOS_E2E_PACK_IMAGE") or (
-    "registry.example.com/pack:1" if CONTROL_URL else None
-)
+
+
+def _image(variable: str, simulated: str) -> str | None:
+    """An image the deployment has. The conformance server accepts any."""
+    return os.environ.get(variable) or (simulated if CONTROL_URL else None)
+
+
+_PUSHED = f"prefix/app@sha256:{'ab' * 32}"
+TEMPLATE_IMAGE = _image("KIBOTOS_E2E_TEMPLATE_IMAGE", _PUSHED)
+PACK_IMAGE = _image("KIBOTOS_E2E_PACK_IMAGE", _PUSHED)
+PACK_SOURCE = _image("KIBOTOS_E2E_PACK_SOURCE", "registry.example.com/pack:1")
 # Everything the tests create has this in its name and labels.
 RUN = f"sdk-py-{secrets.token_hex(4)}"
 LABELS = {"kibotos-sdk-e2e": RUN}

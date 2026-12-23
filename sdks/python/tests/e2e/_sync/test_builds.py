@@ -9,7 +9,7 @@ import pytest
 
 from kibotos import Build, KibotosError, NotFoundError, UnexpectedStatusError
 
-from ..deployment import DESCRIPTION, PACK_IMAGE, RUN, Deployment, skip
+from ..deployment import DESCRIPTION, PACK_SOURCE, RUN, Deployment, skip
 from .tools import new_client
 
 ALL = ["build", "create", "get", "list", "iterate", "upload", "start", "cancel", "wait", "logs"]
@@ -63,11 +63,11 @@ def test_a_template_from_a_directory(shared: Deployment, tmp_path: pathlib.Path)
 
 
 def test_a_pack_from_an_image(shared: Deployment) -> None:
-    if PACK_IMAGE is None:
-        skip("KIBOTOS_E2E_PACK_IMAGE is not set", "Packs.build")
+    if PACK_SOURCE is None:
+        skip("KIBOTOS_E2E_PACK_SOURCE is not set", "Packs.build")
     ready(shared)
     with new_client() as client:
-        revision = client.packs.build(image=PACK_IMAGE, display_name=RUN, description=DESCRIPTION)
+        revision = client.packs.build(image=PACK_SOURCE, display_name=RUN, description=DESCRIPTION)
         assert (client.packs.get(revision.pack_id)).display_name == RUN
 
 
