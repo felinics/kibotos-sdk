@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="EgressSocks5")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class EgressSocks5:
     """
     Attributes:
@@ -23,8 +23,8 @@ class EgressSocks5:
     """
 
     address: str
-    tls: EgressTLS | None
-    username: None | str
+    tls: EgressTLS | None = None
+    username: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -46,10 +46,12 @@ class EgressSocks5:
         field_dict.update(
             {
                 "address": address,
-                "tls": tls,
-                "username": username,
             }
         )
+        if tls is not None:
+            field_dict["tls"] = tls
+        if username is not None:
+            field_dict["username"] = username
 
         return field_dict
 
@@ -73,14 +75,14 @@ class EgressSocks5:
                 pass
             return cast(EgressTLS | None, data)
 
-        tls = _parse_tls(d.pop("tls"))
+        tls = _parse_tls(d.pop("tls", None))
 
         def _parse_username(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        username = _parse_username(d.pop("username"))
+        username = _parse_username(d.pop("username", None))
 
         egress_socks_5 = cls(
             address=address,

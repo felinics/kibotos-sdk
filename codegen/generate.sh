@@ -42,11 +42,11 @@ python)
   out=sdks/python/src/kibotos/_gen
   rm -rf "$out"
   mkdir -p "$out"
-  script codegen/spec.py contracts/v1.yaml "$work/v1.json" --skip-tag OpenAPI --open-enums
+  script codegen/spec.py contracts/v1.yaml "$work/v1.json" --skip-tag OpenAPI --open-enums --absent-as-none
   script codegen/spec.py contracts/dataplane/openapi.yaml "$work/files.json" --open-enums --drop-const
   for api in v1 files; do
     uv tool run --quiet --with ruff==0.15.22 openapi-python-client@0.30.0 generate --path "$work/$api.json" \
-      --config codegen/openapi-python-client.yaml --meta none --output-path "$out/$api" --fail-on-warning
+      --config codegen/openapi-python-client.yaml --custom-template-path codegen/python-templates --meta none --output-path "$out/$api" --fail-on-warning
   done
   script codegen/rpc_python.py contracts/dataplane/descriptor.binpb "$out/rpc.py"
   script codegen/service.py contracts/dataplane/asyncapi.yaml --python "$out/service.py"

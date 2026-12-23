@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="Workspace")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class Workspace:
     """
     Attributes:
@@ -60,23 +60,23 @@ class Workspace:
     directories: list[str]
     directories_revision: int
     directory_observations: list[WorkspaceDirectory]
-    failure: Failure | None
-    guest_observation: GuestObservation | None
     id: str
     labels: WorkspaceLabels
-    last_stop: None | WorkspaceStop
-    name: None | str
     network: WorkspaceNetwork
     packs: list[WorkspacePack]
     resources: WorkspaceResources
     status: str | WorkspaceStatus
     storage_observations: list[StorageObservation]
     template: WorkspaceTemplate
-    timeout: None | WorkspaceTimeout
     updated_at: datetime.datetime
-    volume: None | WorkspaceVolume
     volumes: list[WorkspaceVolume]
     zone: str
+    failure: Failure | None = None
+    guest_observation: GuestObservation | None = None
+    last_stop: None | WorkspaceStop = None
+    name: None | str = None
+    timeout: None | WorkspaceTimeout = None
+    volume: None | WorkspaceVolume = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -173,25 +173,31 @@ class Workspace:
                 "directories": directories,
                 "directories_revision": directories_revision,
                 "directory_observations": directory_observations,
-                "failure": failure,
-                "guest_observation": guest_observation,
                 "id": id,
                 "labels": labels,
-                "last_stop": last_stop,
-                "name": name,
                 "network": network,
                 "packs": packs,
                 "resources": resources,
                 "status": status,
                 "storage_observations": storage_observations,
                 "template": template,
-                "timeout": timeout,
                 "updated_at": updated_at,
-                "volume": volume,
                 "volumes": volumes,
                 "zone": zone,
             }
         )
+        if failure is not None:
+            field_dict["failure"] = failure
+        if guest_observation is not None:
+            field_dict["guest_observation"] = guest_observation
+        if last_stop is not None:
+            field_dict["last_stop"] = last_stop
+        if name is not None:
+            field_dict["name"] = name
+        if timeout is not None:
+            field_dict["timeout"] = timeout
+        if volume is not None:
+            field_dict["volume"] = volume
 
         return field_dict
 
@@ -239,7 +245,7 @@ class Workspace:
                 pass
             return cast(Failure | None, data)
 
-        failure = _parse_failure(d.pop("failure"))
+        failure = _parse_failure(d.pop("failure", None))
 
         def _parse_guest_observation(data: object) -> GuestObservation | None:
             if data is None:
@@ -254,7 +260,7 @@ class Workspace:
                 pass
             return cast(GuestObservation | None, data)
 
-        guest_observation = _parse_guest_observation(d.pop("guest_observation"))
+        guest_observation = _parse_guest_observation(d.pop("guest_observation", None))
 
         id = d.pop("id")
 
@@ -273,14 +279,14 @@ class Workspace:
                 pass
             return cast(None | WorkspaceStop, data)
 
-        last_stop = _parse_last_stop(d.pop("last_stop"))
+        last_stop = _parse_last_stop(d.pop("last_stop", None))
 
         def _parse_name(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        name = _parse_name(d.pop("name"))
+        name = _parse_name(d.pop("name", None))
 
         network = WorkspaceNetwork.from_dict(d.pop("network"))
 
@@ -328,7 +334,7 @@ class Workspace:
                 pass
             return cast(None | WorkspaceTimeout, data)
 
-        timeout = _parse_timeout(d.pop("timeout"))
+        timeout = _parse_timeout(d.pop("timeout", None))
 
         updated_at = datetime.datetime.fromisoformat(d.pop("updated_at"))
 
@@ -345,7 +351,7 @@ class Workspace:
                 pass
             return cast(None | WorkspaceVolume, data)
 
-        volume = _parse_volume(d.pop("volume"))
+        volume = _parse_volume(d.pop("volume", None))
 
         volumes = []
         _volumes = d.pop("volumes")

@@ -6,8 +6,6 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET, Unset
-
 if TYPE_CHECKING:
     from ..models.egress_tls_input import EgressTLSInput
 
@@ -15,20 +13,20 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="EgressSocks5Input")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class EgressSocks5Input:
     """
     Attributes:
         address (str): Address SOCKS5 endpoint as host:port. Example: proxy.example.com:1080.
-        password (None | str | Unset): Password Write-only. It is never returned, so a replacement must send it again.
-        tls (EgressTLSInput | None | Unset):
-        username (None | str | Unset):  Example: kibotos.
+        password (None | str): Password Write-only. It is never returned, so a replacement must send it again.
+        tls (EgressTLSInput | None):
+        username (None | str):  Example: kibotos.
     """
 
     address: str
-    password: None | str | Unset = UNSET
-    tls: EgressTLSInput | None | Unset = UNSET
-    username: None | str | Unset = UNSET
+    password: None | str = None
+    tls: EgressTLSInput | None = None
+    username: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -36,25 +34,17 @@ class EgressSocks5Input:
 
         address = self.address
 
-        password: None | str | Unset
-        if isinstance(self.password, Unset):
-            password = UNSET
-        else:
-            password = self.password
+        password: None | str
+        password = self.password
 
-        tls: dict[str, Any] | None | Unset
-        if isinstance(self.tls, Unset):
-            tls = UNSET
-        elif isinstance(self.tls, EgressTLSInput):
+        tls: dict[str, Any] | None
+        if isinstance(self.tls, EgressTLSInput):
             tls = self.tls.to_dict()
         else:
             tls = self.tls
 
-        username: None | str | Unset
-        if isinstance(self.username, Unset):
-            username = UNSET
-        else:
-            username = self.username
+        username: None | str
+        username = self.username
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -63,11 +53,11 @@ class EgressSocks5Input:
                 "address": address,
             }
         )
-        if password is not UNSET:
+        if password is not None:
             field_dict["password"] = password
-        if tls is not UNSET:
+        if tls is not None:
             field_dict["tls"] = tls
-        if username is not UNSET:
+        if username is not None:
             field_dict["username"] = username
 
         return field_dict
@@ -79,19 +69,15 @@ class EgressSocks5Input:
         d = dict(src_dict)
         address = d.pop("address")
 
-        def _parse_password(data: object) -> None | str | Unset:
+        def _parse_password(data: object) -> None | str:
             if data is None:
                 return data
-            if isinstance(data, Unset):
-                return data
-            return cast(None | str | Unset, data)
+            return cast(None | str, data)
 
-        password = _parse_password(d.pop("password", UNSET))
+        password = _parse_password(d.pop("password", None))
 
-        def _parse_tls(data: object) -> EgressTLSInput | None | Unset:
+        def _parse_tls(data: object) -> EgressTLSInput | None:
             if data is None:
-                return data
-            if isinstance(data, Unset):
                 return data
             try:
                 if not isinstance(data, dict):
@@ -101,18 +87,16 @@ class EgressSocks5Input:
                 return tls_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
-            return cast(EgressTLSInput | None | Unset, data)
+            return cast(EgressTLSInput | None, data)
 
-        tls = _parse_tls(d.pop("tls", UNSET))
+        tls = _parse_tls(d.pop("tls", None))
 
-        def _parse_username(data: object) -> None | str | Unset:
+        def _parse_username(data: object) -> None | str:
             if data is None:
                 return data
-            if isinstance(data, Unset):
-                return data
-            return cast(None | str | Unset, data)
+            return cast(None | str, data)
 
-        username = _parse_username(d.pop("username", UNSET))
+        username = _parse_username(d.pop("username", None))
 
         egress_socks_5_input = cls(
             address=address,

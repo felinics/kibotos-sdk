@@ -1,31 +1,30 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET, Unset
-
 T = TypeVar("T", bound="CreateExposureRequest")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class CreateExposureRequest:
     """
     Attributes:
         port (int):  Example: 8080.
-        ttl_seconds (int | Unset):  Example: 3600.
+        ttl_seconds (int | None):  Example: 3600.
     """
 
     port: int
-    ttl_seconds: int | Unset = UNSET
+    ttl_seconds: int | None = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         port = self.port
 
+        ttl_seconds: int | None
         ttl_seconds = self.ttl_seconds
 
         field_dict: dict[str, Any] = {}
@@ -35,7 +34,7 @@ class CreateExposureRequest:
                 "port": port,
             }
         )
-        if ttl_seconds is not UNSET:
+        if ttl_seconds is not None:
             field_dict["ttl_seconds"] = ttl_seconds
 
         return field_dict
@@ -45,7 +44,12 @@ class CreateExposureRequest:
         d = dict(src_dict)
         port = d.pop("port")
 
-        ttl_seconds = d.pop("ttl_seconds", UNSET)
+        def _parse_ttl_seconds(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        ttl_seconds = _parse_ttl_seconds(d.pop("ttl_seconds", None))
 
         create_exposure_request = cls(
             port=port,

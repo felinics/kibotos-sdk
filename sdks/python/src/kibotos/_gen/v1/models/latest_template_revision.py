@@ -11,7 +11,7 @@ from ..models.template_revision_status import TemplateRevisionStatus, check_temp
 T = TypeVar("T", bound="LatestTemplateRevision")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class LatestTemplateRevision:
     """
     Attributes:

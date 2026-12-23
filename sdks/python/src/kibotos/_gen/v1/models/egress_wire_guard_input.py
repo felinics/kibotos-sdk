@@ -6,29 +6,27 @@ from typing import Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET, Unset
-
 T = TypeVar("T", bound="EgressWireGuardInput")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class EgressWireGuardInput:
     """
     Attributes:
         addresses (list[str]): Addresses Tunnel client IPs, one per address family, without prefix lengths.
         endpoint (str):
+        mtu (int | None): MTU Accepts 1280 to 1420. Zero or omission selects 1420.
         peer_public_key (str):
+        preshared_key (None | str):
         private_key (str):
-        mtu (int | Unset): MTU Accepts 1280 to 1420. Zero or omission selects 1420.
-        preshared_key (None | str | Unset):
     """
 
     addresses: list[str]
     endpoint: str
     peer_public_key: str
     private_key: str
-    mtu: int | Unset = UNSET
-    preshared_key: None | str | Unset = UNSET
+    mtu: int | None = None
+    preshared_key: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -36,17 +34,15 @@ class EgressWireGuardInput:
 
         endpoint = self.endpoint
 
-        peer_public_key = self.peer_public_key
-
-        private_key = self.private_key
-
+        mtu: int | None
         mtu = self.mtu
 
-        preshared_key: None | str | Unset
-        if isinstance(self.preshared_key, Unset):
-            preshared_key = UNSET
-        else:
-            preshared_key = self.preshared_key
+        peer_public_key = self.peer_public_key
+
+        preshared_key: None | str
+        preshared_key = self.preshared_key
+
+        private_key = self.private_key
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -58,9 +54,9 @@ class EgressWireGuardInput:
                 "private_key": private_key,
             }
         )
-        if mtu is not UNSET:
+        if mtu is not None:
             field_dict["mtu"] = mtu
-        if preshared_key is not UNSET:
+        if preshared_key is not None:
             field_dict["preshared_key"] = preshared_key
 
         return field_dict
@@ -72,28 +68,31 @@ class EgressWireGuardInput:
 
         endpoint = d.pop("endpoint")
 
-        peer_public_key = d.pop("peer_public_key")
-
-        private_key = d.pop("private_key")
-
-        mtu = d.pop("mtu", UNSET)
-
-        def _parse_preshared_key(data: object) -> None | str | Unset:
+        def _parse_mtu(data: object) -> int | None:
             if data is None:
                 return data
-            if isinstance(data, Unset):
-                return data
-            return cast(None | str | Unset, data)
+            return cast(int | None, data)
 
-        preshared_key = _parse_preshared_key(d.pop("preshared_key", UNSET))
+        mtu = _parse_mtu(d.pop("mtu", None))
+
+        peer_public_key = d.pop("peer_public_key")
+
+        def _parse_preshared_key(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        preshared_key = _parse_preshared_key(d.pop("preshared_key", None))
+
+        private_key = d.pop("private_key")
 
         egress_wire_guard_input = cls(
             addresses=addresses,
             endpoint=endpoint,
-            peer_public_key=peer_public_key,
-            private_key=private_key,
             mtu=mtu,
+            peer_public_key=peer_public_key,
             preshared_key=preshared_key,
+            private_key=private_key,
         )
 
         egress_wire_guard_input.additional_properties = d

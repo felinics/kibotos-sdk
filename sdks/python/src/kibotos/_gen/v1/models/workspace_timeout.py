@@ -12,7 +12,7 @@ from ..models.timeout_action import TimeoutAction, check_timeout_action
 T = TypeVar("T", bound="WorkspaceTimeout")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceTimeout:
     """
     Attributes:

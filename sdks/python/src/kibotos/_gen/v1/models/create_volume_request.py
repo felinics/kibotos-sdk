@@ -1,45 +1,51 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET, Unset
-
 if TYPE_CHECKING:
-    from ..models.create_volume_request_labels import CreateVolumeRequestLabels
+    from ..models.create_volume_request_labels_type_0 import CreateVolumeRequestLabelsType0
 
 
 T = TypeVar("T", bound="CreateVolumeRequest")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class CreateVolumeRequest:
     """
     Attributes:
+        labels (CreateVolumeRequestLabelsType0 | None):
+        name (None | str):  Example: datasets.
         size_gib (int):  Example: 50.
-        labels (CreateVolumeRequestLabels | Unset):
-        name (str | Unset):  Example: datasets.
-        zone (str | Unset):  Example: global-1.
+        zone (None | str):  Example: global-1.
     """
 
     size_gib: int
-    labels: CreateVolumeRequestLabels | Unset = UNSET
-    name: str | Unset = UNSET
-    zone: str | Unset = UNSET
+    labels: CreateVolumeRequestLabelsType0 | None = None
+    name: None | str = None
+    zone: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        size_gib = self.size_gib
+        from ..models.create_volume_request_labels_type_0 import (
+            CreateVolumeRequestLabelsType0,  # noqa: PLC0415
+        )
 
-        labels: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.labels, Unset):
+        labels: dict[str, Any] | None
+        if isinstance(self.labels, CreateVolumeRequestLabelsType0):
             labels = self.labels.to_dict()
+        else:
+            labels = self.labels
 
+        name: None | str
         name = self.name
 
+        size_gib = self.size_gib
+
+        zone: None | str
         zone = self.zone
 
         field_dict: dict[str, Any] = {}
@@ -49,37 +55,58 @@ class CreateVolumeRequest:
                 "size_gib": size_gib,
             }
         )
-        if labels is not UNSET:
+        if labels is not None:
             field_dict["labels"] = labels
-        if name is not UNSET:
+        if name is not None:
             field_dict["name"] = name
-        if zone is not UNSET:
+        if zone is not None:
             field_dict["zone"] = zone
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.create_volume_request_labels import CreateVolumeRequestLabels  # noqa: PLC0415
+        from ..models.create_volume_request_labels_type_0 import (
+            CreateVolumeRequestLabelsType0,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
+
+        def _parse_labels(data: object) -> CreateVolumeRequestLabelsType0 | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                labels_type_0 = CreateVolumeRequestLabelsType0.from_dict(data)
+
+                return labels_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(CreateVolumeRequestLabelsType0 | None, data)
+
+        labels = _parse_labels(d.pop("labels", None))
+
+        def _parse_name(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        name = _parse_name(d.pop("name", None))
+
         size_gib = d.pop("size_gib")
 
-        _labels = d.pop("labels", UNSET)
-        labels: CreateVolumeRequestLabels | Unset
-        if isinstance(_labels, Unset):
-            labels = UNSET
-        else:
-            labels = CreateVolumeRequestLabels.from_dict(_labels)
+        def _parse_zone(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
 
-        name = d.pop("name", UNSET)
-
-        zone = d.pop("zone", UNSET)
+        zone = _parse_zone(d.pop("zone", None))
 
         create_volume_request = cls(
-            size_gib=size_gib,
             labels=labels,
             name=name,
+            size_gib=size_gib,
             zone=zone,
         )
 

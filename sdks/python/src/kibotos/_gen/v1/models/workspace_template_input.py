@@ -1,35 +1,35 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET, Unset
-
 T = TypeVar("T", bound="WorkspaceTemplateInput")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceTemplateInput:
     """
     Attributes:
         id (str):  Example: python-3.12.
-        revision (str | Unset):  Example: r42.
-        tag (str | Unset):
+        revision (None | str):  Example: r42.
+        tag (None | str):
     """
 
     id: str
-    revision: str | Unset = UNSET
-    tag: str | Unset = UNSET
+    revision: None | str = None
+    tag: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         id = self.id
 
+        revision: None | str
         revision = self.revision
 
+        tag: None | str
         tag = self.tag
 
         field_dict: dict[str, Any] = {}
@@ -39,9 +39,9 @@ class WorkspaceTemplateInput:
                 "id": id,
             }
         )
-        if revision is not UNSET:
+        if revision is not None:
             field_dict["revision"] = revision
-        if tag is not UNSET:
+        if tag is not None:
             field_dict["tag"] = tag
 
         return field_dict
@@ -51,9 +51,19 @@ class WorkspaceTemplateInput:
         d = dict(src_dict)
         id = d.pop("id")
 
-        revision = d.pop("revision", UNSET)
+        def _parse_revision(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
 
-        tag = d.pop("tag", UNSET)
+        revision = _parse_revision(d.pop("revision", None))
+
+        def _parse_tag(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        tag = _parse_tag(d.pop("tag", None))
 
         workspace_template_input = cls(
             id=id,

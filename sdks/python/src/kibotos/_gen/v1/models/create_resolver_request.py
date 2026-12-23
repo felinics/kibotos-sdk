@@ -7,10 +7,9 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.resolver_protocol import ResolverProtocol, check_resolver_protocol
-from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
-    from ..models.create_resolver_request_labels import CreateResolverRequestLabels
+    from ..models.create_resolver_request_labels_type_0 import CreateResolverRequestLabelsType0
     from ..models.resolver_address import ResolverAddress
     from ..models.resolver_https import ResolverHTTPS
 
@@ -18,59 +17,77 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="CreateResolverRequest")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class CreateResolverRequest:
     """
     Attributes:
+        https (None | ResolverHTTPS):
+        labels (CreateResolverRequestLabelsType0 | None):
+        name (None | str):  Example: corp-dns.
         protocol (ResolverProtocol | str):
-        https (ResolverHTTPS | Unset):
-        labels (CreateResolverRequestLabels | Unset):
-        name (str | Unset):  Example: corp-dns.
-        tcp (ResolverAddress | Unset):
-        tls (ResolverAddress | Unset):
-        udp (ResolverAddress | Unset):
-        zone (str | Unset):  Example: global-1.
+        tcp (None | ResolverAddress):
+        tls (None | ResolverAddress):
+        udp (None | ResolverAddress):
+        zone (None | str):  Example: global-1.
     """
 
     protocol: ResolverProtocol | str
-    https: ResolverHTTPS | Unset = UNSET
-    labels: CreateResolverRequestLabels | Unset = UNSET
-    name: str | Unset = UNSET
-    tcp: ResolverAddress | Unset = UNSET
-    tls: ResolverAddress | Unset = UNSET
-    udp: ResolverAddress | Unset = UNSET
-    zone: str | Unset = UNSET
+    https: None | ResolverHTTPS = None
+    labels: CreateResolverRequestLabelsType0 | None = None
+    name: None | str = None
+    tcp: None | ResolverAddress = None
+    tls: None | ResolverAddress = None
+    udp: None | ResolverAddress = None
+    zone: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.create_resolver_request_labels_type_0 import (
+            CreateResolverRequestLabelsType0,  # noqa: PLC0415
+        )
+        from ..models.resolver_address import ResolverAddress  # noqa: PLC0415
+        from ..models.resolver_https import ResolverHTTPS  # noqa: PLC0415
+
+        https: dict[str, Any] | None
+        if isinstance(self.https, ResolverHTTPS):
+            https = self.https.to_dict()
+        else:
+            https = self.https
+
+        labels: dict[str, Any] | None
+        if isinstance(self.labels, CreateResolverRequestLabelsType0):
+            labels = self.labels.to_dict()
+        else:
+            labels = self.labels
+
+        name: None | str
+        name = self.name
+
         protocol: str
         if isinstance(self.protocol, str):
             protocol = self.protocol
         else:
             protocol = self.protocol
 
-        https: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.https, Unset):
-            https = self.https.to_dict()
-
-        labels: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.labels, Unset):
-            labels = self.labels.to_dict()
-
-        name = self.name
-
-        tcp: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.tcp, Unset):
+        tcp: dict[str, Any] | None
+        if isinstance(self.tcp, ResolverAddress):
             tcp = self.tcp.to_dict()
+        else:
+            tcp = self.tcp
 
-        tls: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.tls, Unset):
+        tls: dict[str, Any] | None
+        if isinstance(self.tls, ResolverAddress):
             tls = self.tls.to_dict()
+        else:
+            tls = self.tls
 
-        udp: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.udp, Unset):
+        udp: dict[str, Any] | None
+        if isinstance(self.udp, ResolverAddress):
             udp = self.udp.to_dict()
+        else:
+            udp = self.udp
 
+        zone: None | str
         zone = self.zone
 
         field_dict: dict[str, Any] = {}
@@ -80,32 +97,69 @@ class CreateResolverRequest:
                 "protocol": protocol,
             }
         )
-        if https is not UNSET:
+        if https is not None:
             field_dict["https"] = https
-        if labels is not UNSET:
+        if labels is not None:
             field_dict["labels"] = labels
-        if name is not UNSET:
+        if name is not None:
             field_dict["name"] = name
-        if tcp is not UNSET:
+        if tcp is not None:
             field_dict["tcp"] = tcp
-        if tls is not UNSET:
+        if tls is not None:
             field_dict["tls"] = tls
-        if udp is not UNSET:
+        if udp is not None:
             field_dict["udp"] = udp
-        if zone is not UNSET:
+        if zone is not None:
             field_dict["zone"] = zone
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.create_resolver_request_labels import (
-            CreateResolverRequestLabels,  # noqa: PLC0415
+        from ..models.create_resolver_request_labels_type_0 import (
+            CreateResolverRequestLabelsType0,  # noqa: PLC0415
         )
         from ..models.resolver_address import ResolverAddress  # noqa: PLC0415
         from ..models.resolver_https import ResolverHTTPS  # noqa: PLC0415
 
         d = dict(src_dict)
+
+        def _parse_https(data: object) -> None | ResolverHTTPS:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                https_type_0 = ResolverHTTPS.from_dict(data)
+
+                return https_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | ResolverHTTPS, data)
+
+        https = _parse_https(d.pop("https", None))
+
+        def _parse_labels(data: object) -> CreateResolverRequestLabelsType0 | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                labels_type_0 = CreateResolverRequestLabelsType0.from_dict(data)
+
+                return labels_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(CreateResolverRequestLabelsType0 | None, data)
+
+        labels = _parse_labels(d.pop("labels", None))
+
+        def _parse_name(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        name = _parse_name(d.pop("name", None))
 
         def _parse_protocol(data: object) -> ResolverProtocol | str:
             try:
@@ -120,50 +174,63 @@ class CreateResolverRequest:
 
         protocol = _parse_protocol(d.pop("protocol"))
 
-        _https = d.pop("https", UNSET)
-        https: ResolverHTTPS | Unset
-        if isinstance(_https, Unset):
-            https = UNSET
-        else:
-            https = ResolverHTTPS.from_dict(_https)
+        def _parse_tcp(data: object) -> None | ResolverAddress:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                tcp_type_0 = ResolverAddress.from_dict(data)
 
-        _labels = d.pop("labels", UNSET)
-        labels: CreateResolverRequestLabels | Unset
-        if isinstance(_labels, Unset):
-            labels = UNSET
-        else:
-            labels = CreateResolverRequestLabels.from_dict(_labels)
+                return tcp_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | ResolverAddress, data)
 
-        name = d.pop("name", UNSET)
+        tcp = _parse_tcp(d.pop("tcp", None))
 
-        _tcp = d.pop("tcp", UNSET)
-        tcp: ResolverAddress | Unset
-        if isinstance(_tcp, Unset):
-            tcp = UNSET
-        else:
-            tcp = ResolverAddress.from_dict(_tcp)
+        def _parse_tls(data: object) -> None | ResolverAddress:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                tls_type_0 = ResolverAddress.from_dict(data)
 
-        _tls = d.pop("tls", UNSET)
-        tls: ResolverAddress | Unset
-        if isinstance(_tls, Unset):
-            tls = UNSET
-        else:
-            tls = ResolverAddress.from_dict(_tls)
+                return tls_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | ResolverAddress, data)
 
-        _udp = d.pop("udp", UNSET)
-        udp: ResolverAddress | Unset
-        if isinstance(_udp, Unset):
-            udp = UNSET
-        else:
-            udp = ResolverAddress.from_dict(_udp)
+        tls = _parse_tls(d.pop("tls", None))
 
-        zone = d.pop("zone", UNSET)
+        def _parse_udp(data: object) -> None | ResolverAddress:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                udp_type_0 = ResolverAddress.from_dict(data)
+
+                return udp_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | ResolverAddress, data)
+
+        udp = _parse_udp(d.pop("udp", None))
+
+        def _parse_zone(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        zone = _parse_zone(d.pop("zone", None))
 
         create_resolver_request = cls(
-            protocol=protocol,
             https=https,
             labels=labels,
             name=name,
+            protocol=protocol,
             tcp=tcp,
             tls=tls,
             udp=udp,

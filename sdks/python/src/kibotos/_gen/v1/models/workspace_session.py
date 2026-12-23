@@ -12,7 +12,7 @@ from ..models.workspace_session_scope import WorkspaceSessionScope, check_worksp
 T = TypeVar("T", bound="WorkspaceSession")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceSession:
     """Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow
     redirects.

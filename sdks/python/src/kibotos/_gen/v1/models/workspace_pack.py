@@ -9,7 +9,7 @@ from attrs import field as _attrs_field
 T = TypeVar("T", bound="WorkspacePack")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspacePack:
     """
     Attributes:
@@ -22,7 +22,7 @@ class WorkspacePack:
     id: str
     provided_capabilities: list[str]
     revision: str
-    tag: None | str
+    tag: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -42,9 +42,10 @@ class WorkspacePack:
                 "id": id,
                 "provided_capabilities": provided_capabilities,
                 "revision": revision,
-                "tag": tag,
             }
         )
+        if tag is not None:
+            field_dict["tag"] = tag
 
         return field_dict
 
@@ -62,7 +63,7 @@ class WorkspacePack:
                 return data
             return cast(None | str, data)
 
-        tag = _parse_tag(d.pop("tag"))
+        tag = _parse_tag(d.pop("tag", None))
 
         workspace_pack = cls(
             id=id,

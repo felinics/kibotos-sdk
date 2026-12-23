@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="WorkspaceNetwork")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceNetwork:
     """
     Attributes:
@@ -35,12 +35,12 @@ class WorkspaceNetwork:
     """
 
     allow: list[str]
-    applied: bool | None
     deny: list[str]
     egresses: list[NetworkEgressRule]
     mode: NetworkMode | str
     resolvers: list[NetworkResolverRule]
-    revision: int | None
+    applied: bool | None = None
+    revision: int | None = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -75,14 +75,16 @@ class WorkspaceNetwork:
         field_dict.update(
             {
                 "allow": allow,
-                "applied": applied,
                 "deny": deny,
                 "egresses": egresses,
                 "mode": mode,
                 "resolvers": resolvers,
-                "revision": revision,
             }
         )
+        if applied is not None:
+            field_dict["applied"] = applied
+        if revision is not None:
+            field_dict["revision"] = revision
 
         return field_dict
 
@@ -99,7 +101,7 @@ class WorkspaceNetwork:
                 return data
             return cast(bool | None, data)
 
-        applied = _parse_applied(d.pop("applied"))
+        applied = _parse_applied(d.pop("applied", None))
 
         deny = cast(list[str], d.pop("deny"))
 
@@ -135,7 +137,7 @@ class WorkspaceNetwork:
                 return data
             return cast(int | None, data)
 
-        revision = _parse_revision(d.pop("revision"))
+        revision = _parse_revision(d.pop("revision", None))
 
         workspace_network = cls(
             allow=allow,

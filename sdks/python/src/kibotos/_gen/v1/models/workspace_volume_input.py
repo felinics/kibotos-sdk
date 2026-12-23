@@ -1,35 +1,35 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET, Unset
-
 T = TypeVar("T", bound="WorkspaceVolumeInput")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceVolumeInput:
     """
     Attributes:
+        delete_with_workspace (bool | None):  Example: False.
         id (str):  Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5.
-        delete_with_workspace (bool | Unset):  Example: False.
-        mount_path (str | Unset):  Example: /data.
+        mount_path (None | str):  Example: /data.
     """
 
     id: str
-    delete_with_workspace: bool | Unset = UNSET
-    mount_path: str | Unset = UNSET
+    delete_with_workspace: bool | None = None
+    mount_path: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        id = self.id
-
+        delete_with_workspace: bool | None
         delete_with_workspace = self.delete_with_workspace
 
+        id = self.id
+
+        mount_path: None | str
         mount_path = self.mount_path
 
         field_dict: dict[str, Any] = {}
@@ -39,9 +39,9 @@ class WorkspaceVolumeInput:
                 "id": id,
             }
         )
-        if delete_with_workspace is not UNSET:
+        if delete_with_workspace is not None:
             field_dict["delete_with_workspace"] = delete_with_workspace
-        if mount_path is not UNSET:
+        if mount_path is not None:
             field_dict["mount_path"] = mount_path
 
         return field_dict
@@ -49,15 +49,26 @@ class WorkspaceVolumeInput:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
+
+        def _parse_delete_with_workspace(data: object) -> bool | None:
+            if data is None:
+                return data
+            return cast(bool | None, data)
+
+        delete_with_workspace = _parse_delete_with_workspace(d.pop("delete_with_workspace", None))
+
         id = d.pop("id")
 
-        delete_with_workspace = d.pop("delete_with_workspace", UNSET)
+        def _parse_mount_path(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
 
-        mount_path = d.pop("mount_path", UNSET)
+        mount_path = _parse_mount_path(d.pop("mount_path", None))
 
         workspace_volume_input = cls(
-            id=id,
             delete_with_workspace=delete_with_workspace,
+            id=id,
             mount_path=mount_path,
         )
 

@@ -4,3 +4,14 @@ content_type_overrides:
   application/partial-upload: application/octet-stream
   application/yaml: text/plain
 literal_enums: true
+# Names the generator makes up for unnamed schemas, and one that is an exception's name in the SDK.
+class_overrides:
+  APIError:
+    class_name: APIErrorBody
+    module_name: api_error_body
+  TemplateRevisionSourceType0:
+    class_name: TemplateRevisionSource
+    module_name: template_revision_source
+  WorkspacePackSelectorInputType1:
+    class_name: WorkspacePackSelectorInput
+    module_name: workspace_pack_selector_input

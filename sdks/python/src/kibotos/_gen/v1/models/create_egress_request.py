@@ -7,10 +7,9 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.egress_protocol import EgressProtocol, check_egress_protocol
-from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
-    from ..models.create_egress_request_labels import CreateEgressRequestLabels
+    from ..models.create_egress_request_labels_type_0 import CreateEgressRequestLabelsType0
     from ..models.egress_shadowsocks_input import EgressShadowsocksInput
     from ..models.egress_socks_5_input import EgressSocks5Input
     from ..models.egress_wire_guard_input import EgressWireGuardInput
@@ -19,62 +18,81 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="CreateEgressRequest")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class CreateEgressRequest:
     """
     Attributes:
+        icmp_enabled (bool | None): ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+        labels (CreateEgressRequestLabelsType0 | None):
+        name (None | str):  Example: corp-socks5.
         protocol (EgressProtocol | str):
-        icmp_enabled (bool | Unset): ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
-        labels (CreateEgressRequestLabels | Unset):
-        name (str | Unset):  Example: corp-socks5.
-        shadowsocks (EgressShadowsocksInput | Unset):
-        socks5 (EgressSocks5Input | Unset):
-        udp_enabled (bool | Unset): UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver
+        shadowsocks (EgressShadowsocksInput | None):
+        socks5 (EgressSocks5Input | None):
+        udp_enabled (bool | None): UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver
             queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled. Example: True.
-        wireguard (EgressWireGuardInput | Unset):
-        zone (str | Unset):  Example: global-1.
+        wireguard (EgressWireGuardInput | None):
+        zone (None | str):  Example: global-1.
     """
 
     protocol: EgressProtocol | str
-    icmp_enabled: bool | Unset = UNSET
-    labels: CreateEgressRequestLabels | Unset = UNSET
-    name: str | Unset = UNSET
-    shadowsocks: EgressShadowsocksInput | Unset = UNSET
-    socks5: EgressSocks5Input | Unset = UNSET
-    udp_enabled: bool | Unset = UNSET
-    wireguard: EgressWireGuardInput | Unset = UNSET
-    zone: str | Unset = UNSET
+    icmp_enabled: bool | None = None
+    labels: CreateEgressRequestLabelsType0 | None = None
+    name: None | str = None
+    shadowsocks: EgressShadowsocksInput | None = None
+    socks5: EgressSocks5Input | None = None
+    udp_enabled: bool | None = None
+    wireguard: EgressWireGuardInput | None = None
+    zone: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.create_egress_request_labels_type_0 import (
+            CreateEgressRequestLabelsType0,  # noqa: PLC0415
+        )
+        from ..models.egress_shadowsocks_input import EgressShadowsocksInput  # noqa: PLC0415
+        from ..models.egress_socks_5_input import EgressSocks5Input  # noqa: PLC0415
+        from ..models.egress_wire_guard_input import EgressWireGuardInput  # noqa: PLC0415
+
+        icmp_enabled: bool | None
+        icmp_enabled = self.icmp_enabled
+
+        labels: dict[str, Any] | None
+        if isinstance(self.labels, CreateEgressRequestLabelsType0):
+            labels = self.labels.to_dict()
+        else:
+            labels = self.labels
+
+        name: None | str
+        name = self.name
+
         protocol: str
         if isinstance(self.protocol, str):
             protocol = self.protocol
         else:
             protocol = self.protocol
 
-        icmp_enabled = self.icmp_enabled
-
-        labels: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.labels, Unset):
-            labels = self.labels.to_dict()
-
-        name = self.name
-
-        shadowsocks: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.shadowsocks, Unset):
+        shadowsocks: dict[str, Any] | None
+        if isinstance(self.shadowsocks, EgressShadowsocksInput):
             shadowsocks = self.shadowsocks.to_dict()
+        else:
+            shadowsocks = self.shadowsocks
 
-        socks5: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.socks5, Unset):
+        socks5: dict[str, Any] | None
+        if isinstance(self.socks5, EgressSocks5Input):
             socks5 = self.socks5.to_dict()
+        else:
+            socks5 = self.socks5
 
+        udp_enabled: bool | None
         udp_enabled = self.udp_enabled
 
-        wireguard: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.wireguard, Unset):
+        wireguard: dict[str, Any] | None
+        if isinstance(self.wireguard, EgressWireGuardInput):
             wireguard = self.wireguard.to_dict()
+        else:
+            wireguard = self.wireguard
 
+        zone: None | str
         zone = self.zone
 
         field_dict: dict[str, Any] = {}
@@ -84,33 +102,64 @@ class CreateEgressRequest:
                 "protocol": protocol,
             }
         )
-        if icmp_enabled is not UNSET:
+        if icmp_enabled is not None:
             field_dict["icmp_enabled"] = icmp_enabled
-        if labels is not UNSET:
+        if labels is not None:
             field_dict["labels"] = labels
-        if name is not UNSET:
+        if name is not None:
             field_dict["name"] = name
-        if shadowsocks is not UNSET:
+        if shadowsocks is not None:
             field_dict["shadowsocks"] = shadowsocks
-        if socks5 is not UNSET:
+        if socks5 is not None:
             field_dict["socks5"] = socks5
-        if udp_enabled is not UNSET:
+        if udp_enabled is not None:
             field_dict["udp_enabled"] = udp_enabled
-        if wireguard is not UNSET:
+        if wireguard is not None:
             field_dict["wireguard"] = wireguard
-        if zone is not UNSET:
+        if zone is not None:
             field_dict["zone"] = zone
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.create_egress_request_labels import CreateEgressRequestLabels  # noqa: PLC0415
+        from ..models.create_egress_request_labels_type_0 import (
+            CreateEgressRequestLabelsType0,  # noqa: PLC0415
+        )
         from ..models.egress_shadowsocks_input import EgressShadowsocksInput  # noqa: PLC0415
         from ..models.egress_socks_5_input import EgressSocks5Input  # noqa: PLC0415
         from ..models.egress_wire_guard_input import EgressWireGuardInput  # noqa: PLC0415
 
         d = dict(src_dict)
+
+        def _parse_icmp_enabled(data: object) -> bool | None:
+            if data is None:
+                return data
+            return cast(bool | None, data)
+
+        icmp_enabled = _parse_icmp_enabled(d.pop("icmp_enabled", None))
+
+        def _parse_labels(data: object) -> CreateEgressRequestLabelsType0 | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                labels_type_0 = CreateEgressRequestLabelsType0.from_dict(data)
+
+                return labels_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(CreateEgressRequestLabelsType0 | None, data)
+
+        labels = _parse_labels(d.pop("labels", None))
+
+        def _parse_name(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        name = _parse_name(d.pop("name", None))
 
         def _parse_protocol(data: object) -> EgressProtocol | str:
             try:
@@ -125,47 +174,70 @@ class CreateEgressRequest:
 
         protocol = _parse_protocol(d.pop("protocol"))
 
-        icmp_enabled = d.pop("icmp_enabled", UNSET)
+        def _parse_shadowsocks(data: object) -> EgressShadowsocksInput | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                shadowsocks_type_0 = EgressShadowsocksInput.from_dict(data)
 
-        _labels = d.pop("labels", UNSET)
-        labels: CreateEgressRequestLabels | Unset
-        if isinstance(_labels, Unset):
-            labels = UNSET
-        else:
-            labels = CreateEgressRequestLabels.from_dict(_labels)
+                return shadowsocks_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(EgressShadowsocksInput | None, data)
 
-        name = d.pop("name", UNSET)
+        shadowsocks = _parse_shadowsocks(d.pop("shadowsocks", None))
 
-        _shadowsocks = d.pop("shadowsocks", UNSET)
-        shadowsocks: EgressShadowsocksInput | Unset
-        if isinstance(_shadowsocks, Unset):
-            shadowsocks = UNSET
-        else:
-            shadowsocks = EgressShadowsocksInput.from_dict(_shadowsocks)
+        def _parse_socks5(data: object) -> EgressSocks5Input | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                socks5_type_0 = EgressSocks5Input.from_dict(data)
 
-        _socks5 = d.pop("socks5", UNSET)
-        socks5: EgressSocks5Input | Unset
-        if isinstance(_socks5, Unset):
-            socks5 = UNSET
-        else:
-            socks5 = EgressSocks5Input.from_dict(_socks5)
+                return socks5_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(EgressSocks5Input | None, data)
 
-        udp_enabled = d.pop("udp_enabled", UNSET)
+        socks5 = _parse_socks5(d.pop("socks5", None))
 
-        _wireguard = d.pop("wireguard", UNSET)
-        wireguard: EgressWireGuardInput | Unset
-        if isinstance(_wireguard, Unset):
-            wireguard = UNSET
-        else:
-            wireguard = EgressWireGuardInput.from_dict(_wireguard)
+        def _parse_udp_enabled(data: object) -> bool | None:
+            if data is None:
+                return data
+            return cast(bool | None, data)
 
-        zone = d.pop("zone", UNSET)
+        udp_enabled = _parse_udp_enabled(d.pop("udp_enabled", None))
+
+        def _parse_wireguard(data: object) -> EgressWireGuardInput | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                wireguard_type_0 = EgressWireGuardInput.from_dict(data)
+
+                return wireguard_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(EgressWireGuardInput | None, data)
+
+        wireguard = _parse_wireguard(d.pop("wireguard", None))
+
+        def _parse_zone(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        zone = _parse_zone(d.pop("zone", None))
 
         create_egress_request = cls(
-            protocol=protocol,
             icmp_enabled=icmp_enabled,
             labels=labels,
             name=name,
+            protocol=protocol,
             shadowsocks=shadowsocks,
             socks5=socks5,
             udp_enabled=udp_enabled,

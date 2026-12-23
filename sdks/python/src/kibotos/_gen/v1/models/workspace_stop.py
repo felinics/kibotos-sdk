@@ -15,7 +15,7 @@ from ..models.workspace_stop_durability import (
 T = TypeVar("T", bound="WorkspaceStop")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceStop:
     """
     Attributes:
@@ -25,8 +25,8 @@ class WorkspaceStop:
     """
 
     cause: str | WorkspaceStopCause
-    durability: None | str | WorkspaceStopDurability
-    message: None | str
+    durability: None | str | WorkspaceStopDurability = None
+    message: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -50,10 +50,12 @@ class WorkspaceStop:
         field_dict.update(
             {
                 "cause": cause,
-                "durability": durability,
-                "message": message,
             }
         )
+        if durability is not None:
+            field_dict["durability"] = durability
+        if message is not None:
+            field_dict["message"] = message
 
         return field_dict
 
@@ -87,14 +89,14 @@ class WorkspaceStop:
                 pass
             return cast(None | str | WorkspaceStopDurability, data)
 
-        durability = _parse_durability(d.pop("durability"))
+        durability = _parse_durability(d.pop("durability", None))
 
         def _parse_message(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        message = _parse_message(d.pop("message"))
+        message = _parse_message(d.pop("message", None))
 
         workspace_stop = cls(
             cause=cause,

@@ -7,7 +7,6 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.network_mode import NetworkMode, check_network_mode
-from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.network_egress_rule import NetworkEgressRule
@@ -17,66 +16,80 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="WorkspaceNetworkInput")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceNetworkInput:
     """
     Attributes:
-        mode (NetworkMode | str):
-        allow (list[str] | Unset): Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+        allow (list[str] | None): Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
             Example: ['203.0.113.0/24'].
-        deny (list[str] | Unset): Deny Canonical IP addresses or CIDRs refused for outbound traffic. Example:
+        deny (list[str] | None): Deny Canonical IP addresses or CIDRs refused for outbound traffic. Example:
             ['198.51.100.0/24'].
-        drain_seconds (int | Unset): DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing
+        drain_seconds (int | None): DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing
             route are cut immediately. Omit on create. Example: 60.
-        egresses (list[NetworkEgressRule] | Unset): Egresses At most one rule sending the listed destinations through an
+        egresses (list[NetworkEgressRule] | None): Egresses At most one rule sending the listed destinations through an
             egress.
-        expected_revision (int | Unset): Update the policy only when its current revision equals this value; otherwise
+        expected_revision (int | None): Update the policy only when its current revision equals this value; otherwise
             the request fails with `409 conflict` and nothing changes. Omit it to replace the policy unconditionally. Send
             an `Idempotency-Key` with it so automatic retries are safe. Example: 3.
-        resolvers (list[NetworkResolverRule] | Unset): Resolvers At most one rule replacing the default DNS upstream.
+        mode (NetworkMode | str):
+        resolvers (list[NetworkResolverRule] | None): Resolvers At most one rule replacing the default DNS upstream.
     """
 
     mode: NetworkMode | str
-    allow: list[str] | Unset = UNSET
-    deny: list[str] | Unset = UNSET
-    drain_seconds: int | Unset = UNSET
-    egresses: list[NetworkEgressRule] | Unset = UNSET
-    expected_revision: int | Unset = UNSET
-    resolvers: list[NetworkResolverRule] | Unset = UNSET
+    allow: list[str] | None = None
+    deny: list[str] | None = None
+    drain_seconds: int | None = None
+    egresses: list[NetworkEgressRule] | None = None
+    expected_revision: int | None = None
+    resolvers: list[NetworkResolverRule] | None = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        allow: list[str] | None
+        if isinstance(self.allow, list):
+            allow = self.allow
+
+        else:
+            allow = self.allow
+
+        deny: list[str] | None
+        if isinstance(self.deny, list):
+            deny = self.deny
+
+        else:
+            deny = self.deny
+
+        drain_seconds: int | None
+        drain_seconds = self.drain_seconds
+
+        egresses: list[dict[str, Any]] | None
+        if isinstance(self.egresses, list):
+            egresses = []
+            for egresses_type_0_item_data in self.egresses:
+                egresses_type_0_item = egresses_type_0_item_data.to_dict()
+                egresses.append(egresses_type_0_item)
+
+        else:
+            egresses = self.egresses
+
+        expected_revision: int | None
+        expected_revision = self.expected_revision
+
         mode: str
         if isinstance(self.mode, str):
             mode = self.mode
         else:
             mode = self.mode
 
-        allow: list[str] | Unset = UNSET
-        if not isinstance(self.allow, Unset):
-            allow = self.allow
-
-        deny: list[str] | Unset = UNSET
-        if not isinstance(self.deny, Unset):
-            deny = self.deny
-
-        drain_seconds = self.drain_seconds
-
-        egresses: list[dict[str, Any]] | Unset = UNSET
-        if not isinstance(self.egresses, Unset):
-            egresses = []
-            for egresses_item_data in self.egresses:
-                egresses_item = egresses_item_data.to_dict()
-                egresses.append(egresses_item)
-
-        expected_revision = self.expected_revision
-
-        resolvers: list[dict[str, Any]] | Unset = UNSET
-        if not isinstance(self.resolvers, Unset):
+        resolvers: list[dict[str, Any]] | None
+        if isinstance(self.resolvers, list):
             resolvers = []
-            for resolvers_item_data in self.resolvers:
-                resolvers_item = resolvers_item_data.to_dict()
-                resolvers.append(resolvers_item)
+            for resolvers_type_0_item_data in self.resolvers:
+                resolvers_type_0_item = resolvers_type_0_item_data.to_dict()
+                resolvers.append(resolvers_type_0_item)
+
+        else:
+            resolvers = self.resolvers
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -85,17 +98,17 @@ class WorkspaceNetworkInput:
                 "mode": mode,
             }
         )
-        if allow is not UNSET:
+        if allow is not None:
             field_dict["allow"] = allow
-        if deny is not UNSET:
+        if deny is not None:
             field_dict["deny"] = deny
-        if drain_seconds is not UNSET:
+        if drain_seconds is not None:
             field_dict["drain_seconds"] = drain_seconds
-        if egresses is not UNSET:
+        if egresses is not None:
             field_dict["egresses"] = egresses
-        if expected_revision is not UNSET:
+        if expected_revision is not None:
             field_dict["expected_revision"] = expected_revision
-        if resolvers is not UNSET:
+        if resolvers is not None:
             field_dict["resolvers"] = resolvers
 
         return field_dict
@@ -106,6 +119,70 @@ class WorkspaceNetworkInput:
         from ..models.network_resolver_rule import NetworkResolverRule  # noqa: PLC0415
 
         d = dict(src_dict)
+
+        def _parse_allow(data: object) -> list[str] | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                allow_type_0 = cast(list[str], data)
+
+                return allow_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[str] | None, data)
+
+        allow = _parse_allow(d.pop("allow", None))
+
+        def _parse_deny(data: object) -> list[str] | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                deny_type_0 = cast(list[str], data)
+
+                return deny_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[str] | None, data)
+
+        deny = _parse_deny(d.pop("deny", None))
+
+        def _parse_drain_seconds(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        drain_seconds = _parse_drain_seconds(d.pop("drain_seconds", None))
+
+        def _parse_egresses(data: object) -> list[NetworkEgressRule] | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                egresses_type_0 = []
+                _egresses_type_0 = data
+                for egresses_type_0_item_data in _egresses_type_0:
+                    egresses_type_0_item = NetworkEgressRule.from_dict(egresses_type_0_item_data)
+
+                    egresses_type_0.append(egresses_type_0_item)
+
+                return egresses_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[NetworkEgressRule] | None, data)
+
+        egresses = _parse_egresses(d.pop("egresses", None))
+
+        def _parse_expected_revision(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        expected_revision = _parse_expected_revision(d.pop("expected_revision", None))
 
         def _parse_mode(data: object) -> NetworkMode | str:
             try:
@@ -120,39 +197,35 @@ class WorkspaceNetworkInput:
 
         mode = _parse_mode(d.pop("mode"))
 
-        allow = cast(list[str], d.pop("allow", UNSET))
+        def _parse_resolvers(data: object) -> list[NetworkResolverRule] | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                resolvers_type_0 = []
+                _resolvers_type_0 = data
+                for resolvers_type_0_item_data in _resolvers_type_0:
+                    resolvers_type_0_item = NetworkResolverRule.from_dict(
+                        resolvers_type_0_item_data
+                    )
 
-        deny = cast(list[str], d.pop("deny", UNSET))
+                    resolvers_type_0.append(resolvers_type_0_item)
 
-        drain_seconds = d.pop("drain_seconds", UNSET)
+                return resolvers_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[NetworkResolverRule] | None, data)
 
-        _egresses = d.pop("egresses", UNSET)
-        egresses: list[NetworkEgressRule] | Unset = UNSET
-        if _egresses is not UNSET:
-            egresses = []
-            for egresses_item_data in _egresses:
-                egresses_item = NetworkEgressRule.from_dict(egresses_item_data)
-
-                egresses.append(egresses_item)
-
-        expected_revision = d.pop("expected_revision", UNSET)
-
-        _resolvers = d.pop("resolvers", UNSET)
-        resolvers: list[NetworkResolverRule] | Unset = UNSET
-        if _resolvers is not UNSET:
-            resolvers = []
-            for resolvers_item_data in _resolvers:
-                resolvers_item = NetworkResolverRule.from_dict(resolvers_item_data)
-
-                resolvers.append(resolvers_item)
+        resolvers = _parse_resolvers(d.pop("resolvers", None))
 
         workspace_network_input = cls(
-            mode=mode,
             allow=allow,
             deny=deny,
             drain_seconds=drain_seconds,
             egresses=egresses,
             expected_revision=expected_revision,
+            mode=mode,
             resolvers=resolvers,
         )
 

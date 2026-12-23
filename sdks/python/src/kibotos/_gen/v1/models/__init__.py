@@ -1,22 +1,22 @@
 """Contains all the data models used in inputs/outputs"""
 
-from .api_error import APIError
-from .api_error_details import APIErrorDetails
+from .api_error_body import APIErrorBody
+from .api_error_body_details import APIErrorBodyDetails
 from .catalog_owner import CatalogOwner
 from .create_egress_request import CreateEgressRequest
-from .create_egress_request_labels import CreateEgressRequestLabels
+from .create_egress_request_labels_type_0 import CreateEgressRequestLabelsType0
 from .create_exposure_request import CreateExposureRequest
 from .create_pack_request import CreatePackRequest
 from .create_pack_revision_request import CreatePackRevisionRequest
 from .create_registry_credential_request import CreateRegistryCredentialRequest
 from .create_resolver_request import CreateResolverRequest
-from .create_resolver_request_labels import CreateResolverRequestLabels
+from .create_resolver_request_labels_type_0 import CreateResolverRequestLabelsType0
 from .create_template_request import CreateTemplateRequest
 from .create_template_revision_request import CreateTemplateRevisionRequest
 from .create_volume_request import CreateVolumeRequest
-from .create_volume_request_labels import CreateVolumeRequestLabels
+from .create_volume_request_labels_type_0 import CreateVolumeRequestLabelsType0
 from .create_workspace_request import CreateWorkspaceRequest
-from .create_workspace_request_labels import CreateWorkspaceRequestLabels
+from .create_workspace_request_labels_type_0 import CreateWorkspaceRequestLabelsType0
 from .create_workspace_session_request import CreateWorkspaceSessionRequest
 from .directory_unmounted_reason import DirectoryUnmountedReason
 from .egress import Egress
@@ -86,7 +86,7 @@ from .template_process import TemplateProcess
 from .template_process_env import TemplateProcessEnv
 from .template_revision import TemplateRevision
 from .template_revision_page import TemplateRevisionPage
-from .template_revision_source_type_0 import TemplateRevisionSourceType0
+from .template_revision_source import TemplateRevisionSource
 from .template_revision_status import TemplateRevisionStatus
 from .template_tag import TemplateTag
 from .template_tags import TemplateTags
@@ -94,13 +94,13 @@ from .template_with_revision import TemplateWithRevision
 from .template_with_revision_tags import TemplateWithRevisionTags
 from .timeout_action import TimeoutAction
 from .update_egress_request import UpdateEgressRequest
-from .update_egress_request_labels import UpdateEgressRequestLabels
+from .update_egress_request_labels_type_0 import UpdateEgressRequestLabelsType0
 from .update_resolver_request import UpdateResolverRequest
-from .update_resolver_request_labels import UpdateResolverRequestLabels
+from .update_resolver_request_labels_type_0 import UpdateResolverRequestLabelsType0
 from .update_volume_request import UpdateVolumeRequest
-from .update_volume_request_labels import UpdateVolumeRequestLabels
+from .update_volume_request_labels_type_0 import UpdateVolumeRequestLabelsType0
 from .update_workspace_request import UpdateWorkspaceRequest
-from .update_workspace_request_labels import UpdateWorkspaceRequestLabels
+from .update_workspace_request_labels_type_0 import UpdateWorkspaceRequestLabelsType0
 from .volume import Volume
 from .volume_labels import VolumeLabels
 from .volume_page import VolumePage
@@ -115,7 +115,7 @@ from .workspace_network import WorkspaceNetwork
 from .workspace_network_create_input import WorkspaceNetworkCreateInput
 from .workspace_network_input import WorkspaceNetworkInput
 from .workspace_pack import WorkspacePack
-from .workspace_pack_selector_input_type_1 import WorkspacePackSelectorInputType1
+from .workspace_pack_selector_input import WorkspacePackSelectorInput
 from .workspace_page import WorkspacePage
 from .workspace_resources import WorkspaceResources
 from .workspace_resources_input import WorkspaceResourcesInput
@@ -136,23 +136,23 @@ from .zone_page import ZonePage
 from .zone_status import ZoneStatus
 
 __all__ = (
-    "APIError",
-    "APIErrorDetails",
+    "APIErrorBody",
+    "APIErrorBodyDetails",
     "CatalogOwner",
     "CreateEgressRequest",
-    "CreateEgressRequestLabels",
+    "CreateEgressRequestLabelsType0",
     "CreateExposureRequest",
     "CreatePackRequest",
     "CreatePackRevisionRequest",
     "CreateRegistryCredentialRequest",
     "CreateResolverRequest",
-    "CreateResolverRequestLabels",
+    "CreateResolverRequestLabelsType0",
     "CreateTemplateRequest",
     "CreateTemplateRevisionRequest",
     "CreateVolumeRequest",
-    "CreateVolumeRequestLabels",
+    "CreateVolumeRequestLabelsType0",
     "CreateWorkspaceRequest",
-    "CreateWorkspaceRequestLabels",
+    "CreateWorkspaceRequestLabelsType0",
     "CreateWorkspaceSessionRequest",
     "DirectoryUnmountedReason",
     "Egress",
@@ -222,7 +222,7 @@ __all__ = (
     "TemplateProcessEnv",
     "TemplateRevision",
     "TemplateRevisionPage",
-    "TemplateRevisionSourceType0",
+    "TemplateRevisionSource",
     "TemplateRevisionStatus",
     "TemplateTag",
     "TemplateTags",
@@ -230,13 +230,13 @@ __all__ = (
     "TemplateWithRevisionTags",
     "TimeoutAction",
     "UpdateEgressRequest",
-    "UpdateEgressRequestLabels",
+    "UpdateEgressRequestLabelsType0",
     "UpdateResolverRequest",
-    "UpdateResolverRequestLabels",
+    "UpdateResolverRequestLabelsType0",
     "UpdateVolumeRequest",
-    "UpdateVolumeRequestLabels",
+    "UpdateVolumeRequestLabelsType0",
     "UpdateWorkspaceRequest",
-    "UpdateWorkspaceRequestLabels",
+    "UpdateWorkspaceRequestLabelsType0",
     "Volume",
     "VolumeLabels",
     "VolumePage",
@@ -251,7 +251,7 @@ __all__ = (
     "WorkspaceNetworkCreateInput",
     "WorkspaceNetworkInput",
     "WorkspacePack",
-    "WorkspacePackSelectorInputType1",
+    "WorkspacePackSelectorInput",
     "WorkspacePage",
     "WorkspaceResources",
     "WorkspaceResourcesInput",

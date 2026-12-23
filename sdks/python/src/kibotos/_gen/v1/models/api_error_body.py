@@ -7,18 +7,18 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 if TYPE_CHECKING:
-    from ..models.api_error_details import APIErrorDetails
+    from ..models.api_error_body_details import APIErrorBodyDetails
 
 
-T = TypeVar("T", bound="APIError")
+T = TypeVar("T", bound="APIErrorBody")
 
 
-@_attrs_define
-class APIError:
+@_attrs_define(kw_only=True)
+class APIErrorBody:
     """
     Attributes:
         code (str):  Example: invalid_state.
-        details (APIErrorDetails):
+        details (APIErrorBodyDetails):
         message (str):  Example: Human-readable message.
         request_id (str):  Example: req_01jd8k3m9qv7x2n4p6r8t0w2y7.
         retryable (bool):  Example: False.
@@ -26,7 +26,7 @@ class APIError:
     """
 
     code: str
-    details: APIErrorDetails
+    details: APIErrorBodyDetails
     message: str
     request_id: str
     retryable: bool
@@ -63,12 +63,12 @@ class APIError:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.api_error_details import APIErrorDetails  # noqa: PLC0415
+        from ..models.api_error_body_details import APIErrorBodyDetails  # noqa: PLC0415
 
         d = dict(src_dict)
         code = d.pop("code")
 
-        details = APIErrorDetails.from_dict(d.pop("details"))
+        details = APIErrorBodyDetails.from_dict(d.pop("details"))
 
         message = d.pop("message")
 
@@ -78,7 +78,7 @@ class APIError:
 
         status = d.pop("status")
 
-        api_error = cls(
+        api_error_body = cls(
             code=code,
             details=details,
             message=message,
@@ -87,8 +87,8 @@ class APIError:
             status=status,
         )
 
-        api_error.additional_properties = d
-        return api_error
+        api_error_body.additional_properties = d
+        return api_error_body
 
     @property
     def additional_keys(self) -> list[str]:

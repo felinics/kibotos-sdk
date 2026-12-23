@@ -7,34 +7,31 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.timeout_action import TimeoutAction, check_timeout_action
-from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="WorkspaceTimeoutInput")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceTimeoutInput:
     """
     Attributes:
+        action (None | str | TimeoutAction):
         seconds (int): Seconds from now until the workspace expires. Pass 0 to disable automatic expiration (allowed by
             default; organizations may restrict it). Example: 3600.
-        action (str | TimeoutAction | Unset):
     """
 
     seconds: int
-    action: str | TimeoutAction | Unset = UNSET
+    action: None | str | TimeoutAction = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        seconds = self.seconds
-
-        action: str | Unset
-        if isinstance(self.action, Unset):
-            action = UNSET
-        elif isinstance(self.action, str):
+        action: None | str
+        if isinstance(self.action, str):
             action = self.action
         else:
             action = self.action
+
+        seconds = self.seconds
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -43,7 +40,7 @@ class WorkspaceTimeoutInput:
                 "seconds": seconds,
             }
         )
-        if action is not UNSET:
+        if action is not None:
             field_dict["action"] = action
 
         return field_dict
@@ -51,10 +48,9 @@ class WorkspaceTimeoutInput:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        seconds = d.pop("seconds")
 
-        def _parse_action(data: object) -> str | TimeoutAction | Unset:
-            if isinstance(data, Unset):
+        def _parse_action(data: object) -> None | str | TimeoutAction:
+            if data is None:
                 return data
             try:
                 if not isinstance(data, str):
@@ -64,13 +60,15 @@ class WorkspaceTimeoutInput:
                 return action_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
-            return cast(str | TimeoutAction | Unset, data)
+            return cast(None | str | TimeoutAction, data)
 
-        action = _parse_action(d.pop("action", UNSET))
+        action = _parse_action(d.pop("action", None))
+
+        seconds = d.pop("seconds")
 
         workspace_timeout_input = cls(
-            seconds=seconds,
             action=action,
+            seconds=seconds,
         )
 
         workspace_timeout_input.additional_properties = d

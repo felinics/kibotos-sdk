@@ -6,12 +6,10 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET, Unset
-
 if TYPE_CHECKING:
-    from ..models.create_workspace_request_labels import CreateWorkspaceRequestLabels
+    from ..models.create_workspace_request_labels_type_0 import CreateWorkspaceRequestLabelsType0
     from ..models.workspace_network_create_input import WorkspaceNetworkCreateInput
-    from ..models.workspace_pack_selector_input_type_1 import WorkspacePackSelectorInputType1
+    from ..models.workspace_pack_selector_input import WorkspacePackSelectorInput
     from ..models.workspace_resources_input import WorkspaceResourcesInput
     from ..models.workspace_template_input import WorkspaceTemplateInput
     from ..models.workspace_timeout_input import WorkspaceTimeoutInput
@@ -21,88 +19,118 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="CreateWorkspaceRequest")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class CreateWorkspaceRequest:
     """
     Attributes:
-        template (WorkspaceTemplateInput):
-        directories (list[str] | Unset): Directories adds up to 16 distinct, non-nested absolute paths on the writable
+        directories (list[str] | None): Directories adds up to 16 distinct, non-nested absolute paths on the writable
             layer.
-        labels (CreateWorkspaceRequestLabels | Unset):
-        name (str | Unset):  Example: agent-runner.
-        network (WorkspaceNetworkCreateInput | Unset):
-        packs (list[str | WorkspacePackSelectorInputType1] | Unset):
-        resources (WorkspaceResourcesInput | Unset):
-        timeout (WorkspaceTimeoutInput | Unset):
-        volume (WorkspaceVolumeInput | Unset):
-        volumes (list[WorkspaceVolumeInput] | Unset):
-        zone (str | Unset):  Example: global-1.
+        labels (CreateWorkspaceRequestLabelsType0 | None):
+        name (None | str):  Example: agent-runner.
+        network (None | WorkspaceNetworkCreateInput):
+        packs (list[str | WorkspacePackSelectorInput] | None):
+        resources (None | WorkspaceResourcesInput):
+        template (WorkspaceTemplateInput):
+        timeout (None | WorkspaceTimeoutInput):
+        volume (None | WorkspaceVolumeInput):
+        volumes (list[WorkspaceVolumeInput] | None):
+        zone (None | str):  Example: global-1.
     """
 
     template: WorkspaceTemplateInput
-    directories: list[str] | Unset = UNSET
-    labels: CreateWorkspaceRequestLabels | Unset = UNSET
-    name: str | Unset = UNSET
-    network: WorkspaceNetworkCreateInput | Unset = UNSET
-    packs: list[str | WorkspacePackSelectorInputType1] | Unset = UNSET
-    resources: WorkspaceResourcesInput | Unset = UNSET
-    timeout: WorkspaceTimeoutInput | Unset = UNSET
-    volume: WorkspaceVolumeInput | Unset = UNSET
-    volumes: list[WorkspaceVolumeInput] | Unset = UNSET
-    zone: str | Unset = UNSET
+    directories: list[str] | None = None
+    labels: CreateWorkspaceRequestLabelsType0 | None = None
+    name: None | str = None
+    network: None | WorkspaceNetworkCreateInput = None
+    packs: list[str | WorkspacePackSelectorInput] | None = None
+    resources: None | WorkspaceResourcesInput = None
+    timeout: None | WorkspaceTimeoutInput = None
+    volume: None | WorkspaceVolumeInput = None
+    volumes: list[WorkspaceVolumeInput] | None = None
+    zone: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        from ..models.workspace_pack_selector_input_type_1 import (
-            WorkspacePackSelectorInputType1,  # noqa: PLC0415
+        from ..models.create_workspace_request_labels_type_0 import (
+            CreateWorkspaceRequestLabelsType0,  # noqa: PLC0415
         )
+        from ..models.workspace_network_create_input import (
+            WorkspaceNetworkCreateInput,  # noqa: PLC0415
+        )
+        from ..models.workspace_pack_selector_input import (
+            WorkspacePackSelectorInput,  # noqa: PLC0415
+        )
+        from ..models.workspace_resources_input import WorkspaceResourcesInput  # noqa: PLC0415
+        from ..models.workspace_timeout_input import WorkspaceTimeoutInput  # noqa: PLC0415
+        from ..models.workspace_volume_input import WorkspaceVolumeInput  # noqa: PLC0415
+
+        directories: list[str] | None
+        if isinstance(self.directories, list):
+            directories = self.directories
+
+        else:
+            directories = self.directories
+
+        labels: dict[str, Any] | None
+        if isinstance(self.labels, CreateWorkspaceRequestLabelsType0):
+            labels = self.labels.to_dict()
+        else:
+            labels = self.labels
+
+        name: None | str
+        name = self.name
+
+        network: dict[str, Any] | None
+        if isinstance(self.network, WorkspaceNetworkCreateInput):
+            network = self.network.to_dict()
+        else:
+            network = self.network
+
+        packs: list[dict[str, Any] | str] | None
+        if isinstance(self.packs, list):
+            packs = []
+            for packs_type_0_item_data in self.packs:
+                packs_type_0_item: dict[str, Any] | str
+                if isinstance(packs_type_0_item_data, WorkspacePackSelectorInput):
+                    packs_type_0_item = packs_type_0_item_data.to_dict()
+                else:
+                    packs_type_0_item = packs_type_0_item_data
+                packs.append(packs_type_0_item)
+
+        else:
+            packs = self.packs
+
+        resources: dict[str, Any] | None
+        if isinstance(self.resources, WorkspaceResourcesInput):
+            resources = self.resources.to_dict()
+        else:
+            resources = self.resources
 
         template = self.template.to_dict()
 
-        directories: list[str] | Unset = UNSET
-        if not isinstance(self.directories, Unset):
-            directories = self.directories
-
-        labels: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.labels, Unset):
-            labels = self.labels.to_dict()
-
-        name = self.name
-
-        network: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.network, Unset):
-            network = self.network.to_dict()
-
-        packs: list[dict[str, Any] | str] | Unset = UNSET
-        if not isinstance(self.packs, Unset):
-            packs = []
-            for packs_item_data in self.packs:
-                packs_item: dict[str, Any] | str
-                if isinstance(packs_item_data, WorkspacePackSelectorInputType1):
-                    packs_item = packs_item_data.to_dict()
-                else:
-                    packs_item = packs_item_data
-                packs.append(packs_item)
-
-        resources: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.resources, Unset):
-            resources = self.resources.to_dict()
-
-        timeout: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.timeout, Unset):
+        timeout: dict[str, Any] | None
+        if isinstance(self.timeout, WorkspaceTimeoutInput):
             timeout = self.timeout.to_dict()
+        else:
+            timeout = self.timeout
 
-        volume: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.volume, Unset):
+        volume: dict[str, Any] | None
+        if isinstance(self.volume, WorkspaceVolumeInput):
             volume = self.volume.to_dict()
+        else:
+            volume = self.volume
 
-        volumes: list[dict[str, Any]] | Unset = UNSET
-        if not isinstance(self.volumes, Unset):
+        volumes: list[dict[str, Any]] | None
+        if isinstance(self.volumes, list):
             volumes = []
-            for volumes_item_data in self.volumes:
-                volumes_item = volumes_item_data.to_dict()
-                volumes.append(volumes_item)
+            for volumes_type_0_item_data in self.volumes:
+                volumes_type_0_item = volumes_type_0_item_data.to_dict()
+                volumes.append(volumes_type_0_item)
 
+        else:
+            volumes = self.volumes
+
+        zone: None | str
         zone = self.zone
 
         field_dict: dict[str, Any] = {}
@@ -112,39 +140,39 @@ class CreateWorkspaceRequest:
                 "template": template,
             }
         )
-        if directories is not UNSET:
+        if directories is not None:
             field_dict["directories"] = directories
-        if labels is not UNSET:
+        if labels is not None:
             field_dict["labels"] = labels
-        if name is not UNSET:
+        if name is not None:
             field_dict["name"] = name
-        if network is not UNSET:
+        if network is not None:
             field_dict["network"] = network
-        if packs is not UNSET:
+        if packs is not None:
             field_dict["packs"] = packs
-        if resources is not UNSET:
+        if resources is not None:
             field_dict["resources"] = resources
-        if timeout is not UNSET:
+        if timeout is not None:
             field_dict["timeout"] = timeout
-        if volume is not UNSET:
+        if volume is not None:
             field_dict["volume"] = volume
-        if volumes is not UNSET:
+        if volumes is not None:
             field_dict["volumes"] = volumes
-        if zone is not UNSET:
+        if zone is not None:
             field_dict["zone"] = zone
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.create_workspace_request_labels import (
-            CreateWorkspaceRequestLabels,  # noqa: PLC0415
+        from ..models.create_workspace_request_labels_type_0 import (
+            CreateWorkspaceRequestLabelsType0,  # noqa: PLC0415
         )
         from ..models.workspace_network_create_input import (
             WorkspaceNetworkCreateInput,  # noqa: PLC0415
         )
-        from ..models.workspace_pack_selector_input_type_1 import (
-            WorkspacePackSelectorInputType1,  # noqa: PLC0415
+        from ..models.workspace_pack_selector_input import (
+            WorkspacePackSelectorInput,  # noqa: PLC0415
         )
         from ..models.workspace_resources_input import WorkspaceResourcesInput  # noqa: PLC0415
         from ..models.workspace_template_input import WorkspaceTemplateInput  # noqa: PLC0415
@@ -152,89 +180,175 @@ class CreateWorkspaceRequest:
         from ..models.workspace_volume_input import WorkspaceVolumeInput  # noqa: PLC0415
 
         d = dict(src_dict)
+
+        def _parse_directories(data: object) -> list[str] | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                directories_type_0 = cast(list[str], data)
+
+                return directories_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[str] | None, data)
+
+        directories = _parse_directories(d.pop("directories", None))
+
+        def _parse_labels(data: object) -> CreateWorkspaceRequestLabelsType0 | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                labels_type_0 = CreateWorkspaceRequestLabelsType0.from_dict(data)
+
+                return labels_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(CreateWorkspaceRequestLabelsType0 | None, data)
+
+        labels = _parse_labels(d.pop("labels", None))
+
+        def _parse_name(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        name = _parse_name(d.pop("name", None))
+
+        def _parse_network(data: object) -> None | WorkspaceNetworkCreateInput:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                network_type_0 = WorkspaceNetworkCreateInput.from_dict(data)
+
+                return network_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | WorkspaceNetworkCreateInput, data)
+
+        network = _parse_network(d.pop("network", None))
+
+        def _parse_packs(data: object) -> list[str | WorkspacePackSelectorInput] | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                packs_type_0 = []
+                _packs_type_0 = data
+                for packs_type_0_item_data in _packs_type_0:
+
+                    def _parse_packs_type_0_item(data: object) -> str | WorkspacePackSelectorInput:
+                        try:
+                            if not isinstance(data, dict):
+                                raise TypeError()
+                            componentsschemas_workspace_pack_selector_input_type_1 = (
+                                WorkspacePackSelectorInput.from_dict(data)
+                            )
+
+                            return componentsschemas_workspace_pack_selector_input_type_1
+                        except (TypeError, ValueError, AttributeError, KeyError):
+                            pass
+                        return cast(str | WorkspacePackSelectorInput, data)
+
+                    packs_type_0_item = _parse_packs_type_0_item(packs_type_0_item_data)
+
+                    packs_type_0.append(packs_type_0_item)
+
+                return packs_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[str | WorkspacePackSelectorInput] | None, data)
+
+        packs = _parse_packs(d.pop("packs", None))
+
+        def _parse_resources(data: object) -> None | WorkspaceResourcesInput:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                resources_type_0 = WorkspaceResourcesInput.from_dict(data)
+
+                return resources_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | WorkspaceResourcesInput, data)
+
+        resources = _parse_resources(d.pop("resources", None))
+
         template = WorkspaceTemplateInput.from_dict(d.pop("template"))
 
-        directories = cast(list[str], d.pop("directories", UNSET))
+        def _parse_timeout(data: object) -> None | WorkspaceTimeoutInput:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                timeout_type_0 = WorkspaceTimeoutInput.from_dict(data)
 
-        _labels = d.pop("labels", UNSET)
-        labels: CreateWorkspaceRequestLabels | Unset
-        if isinstance(_labels, Unset):
-            labels = UNSET
-        else:
-            labels = CreateWorkspaceRequestLabels.from_dict(_labels)
+                return timeout_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | WorkspaceTimeoutInput, data)
 
-        name = d.pop("name", UNSET)
+        timeout = _parse_timeout(d.pop("timeout", None))
 
-        _network = d.pop("network", UNSET)
-        network: WorkspaceNetworkCreateInput | Unset
-        if isinstance(_network, Unset):
-            network = UNSET
-        else:
-            network = WorkspaceNetworkCreateInput.from_dict(_network)
+        def _parse_volume(data: object) -> None | WorkspaceVolumeInput:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                volume_type_0 = WorkspaceVolumeInput.from_dict(data)
 
-        _packs = d.pop("packs", UNSET)
-        packs: list[str | WorkspacePackSelectorInputType1] | Unset = UNSET
-        if _packs is not UNSET:
-            packs = []
-            for packs_item_data in _packs:
+                return volume_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | WorkspaceVolumeInput, data)
 
-                def _parse_packs_item(data: object) -> str | WorkspacePackSelectorInputType1:
-                    try:
-                        if not isinstance(data, dict):
-                            raise TypeError()
-                        componentsschemas_workspace_pack_selector_input_type_1 = (
-                            WorkspacePackSelectorInputType1.from_dict(data)
-                        )
+        volume = _parse_volume(d.pop("volume", None))
 
-                        return componentsschemas_workspace_pack_selector_input_type_1
-                    except (TypeError, ValueError, AttributeError, KeyError):
-                        pass
-                    return cast(str | WorkspacePackSelectorInputType1, data)
+        def _parse_volumes(data: object) -> list[WorkspaceVolumeInput] | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                volumes_type_0 = []
+                _volumes_type_0 = data
+                for volumes_type_0_item_data in _volumes_type_0:
+                    volumes_type_0_item = WorkspaceVolumeInput.from_dict(volumes_type_0_item_data)
 
-                packs_item = _parse_packs_item(packs_item_data)
+                    volumes_type_0.append(volumes_type_0_item)
 
-                packs.append(packs_item)
+                return volumes_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[WorkspaceVolumeInput] | None, data)
 
-        _resources = d.pop("resources", UNSET)
-        resources: WorkspaceResourcesInput | Unset
-        if isinstance(_resources, Unset):
-            resources = UNSET
-        else:
-            resources = WorkspaceResourcesInput.from_dict(_resources)
+        volumes = _parse_volumes(d.pop("volumes", None))
 
-        _timeout = d.pop("timeout", UNSET)
-        timeout: WorkspaceTimeoutInput | Unset
-        if isinstance(_timeout, Unset):
-            timeout = UNSET
-        else:
-            timeout = WorkspaceTimeoutInput.from_dict(_timeout)
+        def _parse_zone(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
 
-        _volume = d.pop("volume", UNSET)
-        volume: WorkspaceVolumeInput | Unset
-        if isinstance(_volume, Unset):
-            volume = UNSET
-        else:
-            volume = WorkspaceVolumeInput.from_dict(_volume)
-
-        _volumes = d.pop("volumes", UNSET)
-        volumes: list[WorkspaceVolumeInput] | Unset = UNSET
-        if _volumes is not UNSET:
-            volumes = []
-            for volumes_item_data in _volumes:
-                volumes_item = WorkspaceVolumeInput.from_dict(volumes_item_data)
-
-                volumes.append(volumes_item)
-
-        zone = d.pop("zone", UNSET)
+        zone = _parse_zone(d.pop("zone", None))
 
         create_workspace_request = cls(
-            template=template,
             directories=directories,
             labels=labels,
             name=name,
             network=network,
             packs=packs,
             resources=resources,
+            template=template,
             timeout=timeout,
             volume=volume,
             volumes=volumes,

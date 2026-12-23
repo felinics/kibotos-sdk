@@ -1,36 +1,36 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET, Unset
-
 T = TypeVar("T", bound="SetTemplateTagRequest")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class SetTemplateTagRequest:
     """
     Attributes:
+        expect_absent (bool | None):
+        expected_revision (None | str):
         revision (str):
-        expect_absent (bool | Unset):
-        expected_revision (str | Unset):
     """
 
     revision: str
-    expect_absent: bool | Unset = UNSET
-    expected_revision: str | Unset = UNSET
+    expect_absent: bool | None = None
+    expected_revision: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        revision = self.revision
-
+        expect_absent: bool | None
         expect_absent = self.expect_absent
 
+        expected_revision: None | str
         expected_revision = self.expected_revision
+
+        revision = self.revision
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -39,9 +39,9 @@ class SetTemplateTagRequest:
                 "revision": revision,
             }
         )
-        if expect_absent is not UNSET:
+        if expect_absent is not None:
             field_dict["expect_absent"] = expect_absent
-        if expected_revision is not UNSET:
+        if expected_revision is not None:
             field_dict["expected_revision"] = expected_revision
 
         return field_dict
@@ -49,16 +49,27 @@ class SetTemplateTagRequest:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
+
+        def _parse_expect_absent(data: object) -> bool | None:
+            if data is None:
+                return data
+            return cast(bool | None, data)
+
+        expect_absent = _parse_expect_absent(d.pop("expect_absent", None))
+
+        def _parse_expected_revision(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        expected_revision = _parse_expected_revision(d.pop("expected_revision", None))
+
         revision = d.pop("revision")
 
-        expect_absent = d.pop("expect_absent", UNSET)
-
-        expected_revision = d.pop("expected_revision", UNSET)
-
         set_template_tag_request = cls(
-            revision=revision,
             expect_absent=expect_absent,
             expected_revision=expected_revision,
+            revision=revision,
         )
 
         set_template_tag_request.additional_properties = d

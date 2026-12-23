@@ -7,7 +7,7 @@
 The files below contracts/ are copies of the published contracts and are never
 edited here. What a generator cannot digest is adjusted in its input only:
 
-    uv run codegen/spec.py IN.yaml OUT.json [--skip-tag TAG] [--open-enums] [--drop-const]
+    uv run codegen/spec.py IN.yaml OUT.json [--skip-tag TAG] [--open-enums] [--drop-const] [--absent-as-none]
 """
 
 import argparse
@@ -85,6 +85,48 @@ def drop_const(spec: dict) -> dict:
     return walk(spec, visit)
 
 
+def absent_as_none(spec: dict) -> dict:
+    """Let an optional property be null instead, so that one value says "not there".
+
+    Null and absent differ only in the body of a PATCH, where null clears the
+    value. Such properties are left alone.
+    """
+
+    def nullable(schema: dict) -> bool:
+        kind = schema.get("type")
+        return (isinstance(kind, list) and "null" in kind) or any(
+            option.get("type") == "null" for key in ("anyOf", "oneOf") for option in schema.get(key, []))
+
+    def relax(schema: dict, patch: bool) -> dict:
+        def visit(node: dict) -> dict:
+            properties = node.get("properties")
+            if not isinstance(properties, dict) or node.get("type") != "object":
+                return node
+            required = list(node.get("required", []))
+            for name, value in properties.items():
+                if name in required or (patch and nullable(value)):
+                    continue
+                required.append(name)
+                if not nullable(value):
+                    notes = {key: value[key] for key in ("description", "example") if key in value}
+                    options = value["anyOf"] if "anyOf" in value else [value]
+                    properties[name] = {"anyOf": [*options, {"type": "null"}], **notes}
+            return {**node, "required": required}
+
+        return walk(schema, visit)
+
+    patched = {
+        media["schema"]["$ref"].removeprefix(SCHEMAS)
+        for item in spec["paths"].values()
+        for media in item.get("patch", {}).get("requestBody", {}).get("content", {}).values()
+        if "$ref" in media.get("schema", {})
+    }
+    schemas = spec["components"]["schemas"]
+    for name in schemas:
+        schemas[name] = relax(schemas[name], name in patched)
+    return spec
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("source", type=pathlib.Path)
@@ -92,6 +134,7 @@ def main() -> None:
     parser.add_argument("--skip-tag", action="append", default=[])
     parser.add_argument("--open-enums", action="store_true")
     parser.add_argument("--drop-const", action="store_true")
+    parser.add_argument("--absent-as-none", action="store_true")
     options = parser.parse_args()
 
     spec = yaml.load(options.source.read_text(encoding="utf-8"), Loader)
@@ -101,6 +144,8 @@ def main() -> None:
         spec = drop_const(spec)
     if options.open_enums:
         spec = open_enums(spec)
+    if options.absent_as_none:
+        spec = absent_as_none(spec)
     options.target.parent.mkdir(parents=True, exist_ok=True)
     options.target.write_text(json.dumps(spec, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 

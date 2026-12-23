@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="WorkspaceMetrics")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceMetrics:
     """
     Attributes:
@@ -25,10 +25,10 @@ class WorkspaceMetrics:
         step_seconds (int):
     """
 
-    earliest_time: datetime.datetime | None
     guest: list[WorkspaceGuestMetricsPoint]
     host: list[WorkspaceHostMetricsPoint]
     step_seconds: int
+    earliest_time: datetime.datetime | None = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -54,12 +54,13 @@ class WorkspaceMetrics:
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
-                "earliest_time": earliest_time,
                 "guest": guest,
                 "host": host,
                 "step_seconds": step_seconds,
             }
         )
+        if earliest_time is not None:
+            field_dict["earliest_time"] = earliest_time
 
         return field_dict
 
@@ -85,7 +86,7 @@ class WorkspaceMetrics:
                 pass
             return cast(datetime.datetime | None, data)
 
-        earliest_time = _parse_earliest_time(d.pop("earliest_time"))
+        earliest_time = _parse_earliest_time(d.pop("earliest_time", None))
 
         guest = []
         _guest = d.pop("guest")

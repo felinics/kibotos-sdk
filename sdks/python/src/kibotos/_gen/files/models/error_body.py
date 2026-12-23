@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="ErrorBody")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class ErrorBody:
     """The body of every error response that has one, with
     `Content-Type: application/json`.
