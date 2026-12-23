@@ -49,7 +49,7 @@ type fake struct {
 	onSession  func()
 
 	files     *fakeFiles
-	actions   []*ctrlv1.DesktopAction // of the last call
+	performed [][]*ctrlv1.DesktopAction // the actions of every request
 	processes map[string]*fakeProcess
 	onStart   func(*ctrlv1.StartRequest) (*fakeProcess, error)
 	onControl func(name string) error // before a control call takes effect
@@ -461,6 +461,9 @@ func (f *fake) SendInput(ctx context.Context, req *ctrlv1.SendInputRequest) (*ct
 				return
 			}
 			data := req.Data
+			if len(data) > 64<<10 {
+				f.t.Errorf("%d bytes of input at once", len(data))
+			}
 			if req.Writer != nil && p.writers {
 				seen := p.writerSeen[req.Writer.Id]
 				if req.Writer.Offset > seen {

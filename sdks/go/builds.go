@@ -2,10 +2,28 @@ package kibotos
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"iter"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
+
+	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
+)
+
+const (
+	// uploadGrantWait is how long the server waits until a build is ready for
+	// its archive.
+	uploadGrantWait = 30 * time.Second
+	// followWait is how long one request waits for new text of a log.
+	followWait = time.Minute
 )
 
 // BuildsService builds templates and Packs step by step.
@@ -108,39 +126,100 @@ func (e *BuildError) Error() string {
 // Create creates a build. A build from an image starts by itself. For one from
 // an archive go on with [BuildsService.Upload] and [BuildsService.Start].
 func (s *BuildsService) Create(ctx context.Context, req CreateBuildRequest, opts ...RequestOption) (*Build, error) {
-	panic(todo)
+	return fetch[Build](ctx, s.client, opts)(v1.NewCreateBuildRequest(s.client.server, nil, req))
 }
 
 // List returns one page of builds, the newest first.
 func (s *BuildsService) List(ctx context.Context, req ListBuildsRequest, opts ...RequestOption) (*Page[Build], error) {
-	panic(todo)
+	return fetch[Page[Build]](ctx, s.client, opts)(v1.NewListBuildsRequest(s.client.server, &v1.ListBuildsParams{
+		Kind: optional(req.Kind), Status: optional(req.Status), Zone: optional(req.Zone),
+		Limit: optional(req.Limit), PageToken: optional(req.PageToken),
+	}))
 }
 
 // Iter iterates over all builds, the newest first.
 func (s *BuildsService) Iter(ctx context.Context, req ListBuildsRequest, opts ...RequestOption) iter.Seq2[Build, error] {
-	panic(todo)
+	return items(pages(req.PageToken, func(token string) (*Page[Build], error) {
+		req := req
+		req.PageToken = token
+		return s.List(ctx, req, opts...)
+	}))
 }
 
 // Get returns a build.
 func (s *BuildsService) Get(ctx context.Context, id string, opts ...RequestOption) (*Build, error) {
-	panic(todo)
+	if err := needID(id); err != nil {
+		return nil, err
+	}
+	return fetch[Build](ctx, s.client, opts)(v1.NewGetBuildRequest(s.client.server, id))
 }
 
 // Upload sends the archive of a build: a tar file, plain or compressed with
 // gzip, xz or zstd. It waits until the build is ready for it. Uploading again
 // replaces the archive.
 func (s *BuildsService) Upload(ctx context.Context, id string, archive io.Reader, opts ...RequestOption) error {
-	panic(todo)
+	if err := needID(id); err != nil {
+		return err
+	}
+	options, err := collect(opts)
+	if err != nil {
+		return err
+	}
+	var target *uploadTarget
+	u := &upload{client: s.client, repeatable: true}
+	u.with = func(ctx context.Context, call func(uploadTarget) error) error {
+		for first := target == nil; ; first = true {
+			if target == nil {
+				if target, err = s.uploadTarget(ctx, id, options); err != nil {
+					return sessionError{err}
+				}
+				options.idempotencyKey = "" // it would only return the same credential again
+			}
+			err := call(*target)
+			if first || !matches(err, func(e *APIError) bool { return e.Status == http.StatusUnauthorized }) {
+				return err
+			}
+			target = nil // the credential has expired
+		}
+	}
+	return u.run(ctx, archive)
+}
+
+// uploadTarget asks where to send the archive, until the build is ready.
+func (s *BuildsService) uploadTarget(ctx context.Context, id string, options requestOptions) (*uploadTarget, error) {
+	options.attemptTimeout, options.waiting = uploadGrantWait+s.client.waitGrace, true
+	for {
+		grant, err := doRequest[v1.BuildUpload](ctx, s.client, options)(v1.NewCreateBuildUploadRequest(s.client.server, id, nil))
+		if err == nil {
+			address, err := url.Parse(grant.URL)
+			if err != nil || address.Host == "" || address.User != nil || address.Scheme != "https" && (address.Scheme != "http" || !strings.HasPrefix(s.client.server, "http://")) {
+				return nil, errors.New("kibotos: the API returned an invalid address for the upload")
+			}
+			return &uploadTarget{url: address, credential: grant.Credential, maxBody: int64(grant.MaxRequestBodyBytes)}, nil
+		}
+		if ctx.Err() != nil || !IsWaitTimeout(err) && !errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
+		if err := s.client.pause(ctx, 0, err); err != nil {
+			return nil, err
+		}
+	}
 }
 
 // Start starts a build whose archive was uploaded.
 func (s *BuildsService) Start(ctx context.Context, id string, opts ...RequestOption) (*Build, error) {
-	panic(todo)
+	if err := needID(id); err != nil {
+		return nil, err
+	}
+	return fetch[Build](ctx, s.client, opts)(v1.NewStartBuildRequest(s.client.server, id, nil))
 }
 
 // Cancel cancels a build that has not ended.
 func (s *BuildsService) Cancel(ctx context.Context, id string, opts ...RequestOption) (*Build, error) {
-	panic(todo)
+	if err := needID(id); err != nil {
+		return nil, err
+	}
+	return fetch[Build](ctx, s.client, opts)(v1.NewCancelBuildRequest(s.client.server, id, nil))
 }
 
 // Wait waits until a build has one of the statuses, by default
@@ -148,17 +227,168 @@ func (s *BuildsService) Cancel(ctx context.Context, id string, opts ...RequestOp
 // as the build takes. When the build can no longer reach any of them, the
 // error matches [IsUnexpectedStatus].
 func (s *BuildsService) Wait(ctx context.Context, id string, statuses ...BuildStatus) (*Build, error) {
-	panic(todo)
+	if err := needID(id); err != nil {
+		return nil, err
+	}
+	if len(statuses) == 0 {
+		statuses = []BuildStatus{BuildStatusSucceeded}
+	}
+	return wait[Build](ctx, s.client, waiter[BuildStatus]{
+		kind: ResourceKindBuild, id: id, statuses: statuses,
+		request: func(statuses []BuildStatus, seconds *int) (*http.Request, error) {
+			return v1.NewWaitBuildRequest(s.client.server, id, &v1.WaitBuildParams{Status: statuses, Timeout: seconds})
+		},
+	})
 }
 
 // Logs returns a part of the log.
 func (s *BuildsService) Logs(ctx context.Context, id string, req BuildLogsRequest, opts ...RequestOption) (*BuildLogs, error) {
-	panic(todo)
+	if err := needID(id); err != nil {
+		return nil, err
+	}
+	options, err := collect(opts)
+	if err != nil {
+		return nil, err
+	}
+	if s.client.timeout > 0 {
+		options.attemptTimeout = s.client.timeout + req.Wait
+	}
+	return doRequest[BuildLogs](ctx, s.client, options)(v1.NewGetBuildLogsRequest(s.client.server, id, &v1.GetBuildLogsParams{
+		Offset: optional(req.Offset), Timeout: optional(int(math.Ceil(req.Wait.Seconds()))),
+	}))
 }
 
-// FollowLogs writes the log to w until the build has ended.
-func (s *BuildsService) FollowLogs(ctx context.Context, id string, w io.Writer) error { panic(todo) }
+// FollowLogs writes the log to w until the build has ended. The server keeps
+// only the end of a very long log; what is gone already is left out.
+func (s *BuildsService) FollowLogs(ctx context.Context, id string, w io.Writer) error {
+	offset := 0
+	for {
+		asked := time.Now()
+		part, err := s.Logs(ctx, id, BuildLogsRequest{Offset: offset, Wait: followWait})
+		if err != nil {
+			return err
+		}
+		if _, err := io.WriteString(w, part.Data); err != nil {
+			return err
+		}
+		if part.Complete {
+			return nil
+		}
+		if part.NextOffset <= offset && time.Since(asked) < time.Second {
+			// It did not wait for new text.
+			if err := s.client.pause(ctx, 0, nil); err != nil {
+				return err
+			}
+		}
+		offset = part.NextOffset
+	}
+}
 
+// run builds something from the beginning to the end. The options are for the
+// request that creates the build.
 func (s *BuildsService) run(ctx context.Context, kind BuildKind, req BuildRequest, opts []RequestOption) (*BuildResult, error) {
-	panic(todo)
+	sources := 0
+	for _, given := range []bool{req.Dir != "", req.FS != nil, req.Archive != nil, req.Image != ""} {
+		if given {
+			sources++
+		}
+	}
+	if sources != 1 {
+		return nil, errors.New("kibotos: a build needs exactly one of Dir, FS, Archive and Image")
+	}
+	dir, containerfile := req.FS, req.Containerfile
+	if req.Dir != "" {
+		if _, err := os.Stat(req.Dir); err != nil {
+			return nil, err
+		}
+		dir, containerfile = os.DirFS(req.Dir), filepath.ToSlash(containerfile)
+	}
+	if dir != nil {
+		// Better now than after a workspace was started for the build.
+		found, err := findContainerfile(dir, containerfile)
+		if err != nil {
+			return nil, err
+		}
+		containerfile = found
+	}
+	source := CreateBuildSource{
+		Type: BuildSourceTypeArchive, Containerfile: containerfile, Target: req.Target, BuildArgs: req.Args, NoCache: req.NoCache,
+	}
+	if req.Image != "" {
+		source.Type, source.Image = BuildSourceTypeImage, req.Image
+	}
+	build, err := s.Create(ctx, CreateBuildRequest{
+		Kind: kind, Source: source, DisplayName: req.DisplayName, Description: req.Description, RevisionOf: req.RevisionOf,
+		Tags: req.Tags, Zone: req.Zone, User: req.User, AddUser: req.AddUser, Shell: req.Shell,
+		Secrets: req.Secrets, RegistryLogins: req.RegistryLogins, BuilderResources: req.Resources,
+	}, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if req.OnCreate != nil {
+		req.OnCreate(build)
+	}
+
+	if source.Type == BuildSourceTypeArchive {
+		if err := s.send(ctx, build.ID, req.Archive, dir, containerfile); err != nil {
+			return nil, s.abandon(ctx, build.ID, err)
+		}
+	}
+	var logErr error
+	if req.Log != nil {
+		logErr = s.FollowLogs(ctx, build.ID, req.Log)
+	}
+	ended, err := s.Wait(ctx, build.ID)
+	if err != nil {
+		// The timeout is the deadline of ctx, which can be reported a moment
+		// before ctx says so itself.
+		var timeout *WaitTimeoutError
+		if ctx.Err() == nil && !errors.As(err, &timeout) && !IsUnexpectedStatus(err) {
+			return nil, fmt.Errorf("kibotos: build %s: %w", build.ID, err)
+		}
+		return nil, s.abandon(ctx, build.ID, err)
+	}
+	if ended.Result == nil {
+		return nil, fmt.Errorf("kibotos: build %s succeeded without a result", build.ID)
+	}
+	if logErr != nil {
+		return ended.Result, fmt.Errorf("kibotos: build %s succeeded, but its log is not complete: %w", build.ID, logErr)
+	}
+	return ended.Result, nil
+}
+
+// send uploads the archive, or the directory if there is none, and starts the
+// build.
+func (s *BuildsService) send(ctx context.Context, id string, archive io.Reader, dir fs.FS, containerfile string) error {
+	if archive == nil {
+		reader, writer := io.Pipe()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			writer.CloseWithError(ArchiveDir(ctx, writer, dir, containerfile))
+		}()
+		defer func() {
+			reader.Close()
+			<-done
+		}()
+		archive = reader
+	}
+	if err := s.Upload(ctx, id, archive); err != nil {
+		return err
+	}
+	_, err := s.Start(ctx, id)
+	return err
+}
+
+// abandon returns why a build has no result. A build that still runs is
+// canceled.
+func (s *BuildsService) abandon(ctx context.Context, id string, cause error) error {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelTimeout)
+	defer cancel()
+	build, err := s.Get(cleanup, id)
+	if err == nil && (build.Status == BuildStatusFailed || build.Status == BuildStatusCanceled) {
+		return &BuildError{Build: build}
+	}
+	_, _ = s.Cancel(cleanup, id)
+	return fmt.Errorf("kibotos: build %s: %w", id, cause)
 }

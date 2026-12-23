@@ -2,8 +2,11 @@ package kibotos
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -41,20 +44,91 @@ func TestDesktopActions(t *testing.T) {
 		if err := protojson.Unmarshal([]byte(tt.want), &want); err != nil {
 			t.Fatal(name, err)
 		}
-		if got := (&ctrlv1.PerformActionsRequest{Actions: f.actions}); !proto.Equal(got, &want) {
+		if got := (&ctrlv1.PerformActionsRequest{Actions: f.performed[len(f.performed)-1]}); !proto.Equal(got, &want) {
 			t.Errorf("%s sent %v, want %v", name, got, &want)
 		}
+	}
+}
+
+// What is too much for one action or request is split.
+func TestDesktopSplits(t *testing.T) {
+	f := newFake(t)
+	text := strings.Repeat("aé漢🙂", 1000) // 10 bytes
+	if err := f.ws.Desktop.Type(t.Context(), text); err != nil {
+		t.Fatal(err)
+	}
+	var typed strings.Builder
+	for _, request := range f.performed {
+		size := 0
+		for _, action := range request {
+			part := action.GetTypeText().GetText()
+			if len(part) == 0 || len(part) > 1024 || !utf8.ValidString(part) {
+				t.Errorf("a part of %d bytes", len(part))
+			}
+			size += len(part)
+			typed.WriteString(part)
+		}
+		if size > 4096 {
+			t.Errorf("a request with %d bytes", size)
+		}
+	}
+	if typed.String() != text || len(f.performed) != 3 {
+		t.Errorf("typed %d bytes in %d requests", typed.Len(), len(f.performed))
+	}
+
+	f.performed = nil
+	if err := f.ws.Desktop.Scroll(t.Context(), 1, 2, ScrollDown, 2000); err != nil {
+		t.Fatal(err)
+	}
+	steps := 0
+	for _, request := range f.performed {
+		if len(request) > 64 {
+			t.Errorf("a request with %d actions", len(request))
+		}
+		for _, action := range request {
+			if n := int(action.GetScrollPointer().Amount); n < 1 || n > 16 {
+				t.Errorf("an action with %d steps", n)
+			} else {
+				steps += n
+			}
+		}
+	}
+	if steps != 2000 || len(f.performed) != 2 {
+		t.Errorf("%d steps in %d requests", steps, len(f.performed))
+	}
+
+	pause, err := Pause{4*time.Second + time.Microsecond}.steps()
+	if err != nil || len(pause) != 3 || pause[0].GetWait().DurationMs != 2000 || pause[2].GetWait().DurationMs != 1 {
+		t.Errorf("Pause: %v, %v", pause, err)
+	}
+	if err := f.ws.Desktop.Type(t.Context(), ""); err != nil {
+		t.Errorf("typing nothing: %v", err)
 	}
 }
 
 func TestDesktopPerform(t *testing.T) {
 	f := newFake(t)
 	for _, action := range []DesktopAction{
-		nil, MouseMove{Point{-1, 0}}, MouseClick{Button: "side"}, MouseClick{Count: -1}, MouseScroll{}, Pause{-time.Second},
+		nil, MouseMove{Point{-1, 0}}, MouseClick{Button: "side"}, MouseClick{Count: -1}, MouseClick{Count: 4}, MouseScroll{}, Pause{-time.Second},
+		MouseScroll{Direction: ScrollUp, Amount: 1025}, Pause{10*time.Second + 1}, KeyPress{}, KeyPress{make([]string, 9)},
+		TypeText{}, TypeText{"\xff"}, TypeText{strings.Repeat("x", 4097)}, WriteClipboard{strings.Repeat("x", 65537)}, WriteClipboard{"\xff"},
 	} {
 		if _, err := f.ws.Desktop.Perform(t.Context(), action); err == nil {
 			t.Errorf("%#v was accepted", action)
 		}
+	}
+	for limit, actions := range map[string][]DesktopAction{
+		"64":   slices.Repeat([]DesktopAction{MouseMove{}}, 65),
+		"4096": {TypeText{strings.Repeat("x", 4096)}, TypeText{"x"}},
+		"10s":  {Pause{9 * time.Second}, Pause{1500 * time.Millisecond}},
+		"no":   {},
+	} {
+		if _, err := f.ws.Desktop.Perform(t.Context(), actions...); err == nil || !strings.Contains(err.Error(), limit) {
+			t.Errorf("Perform = %v, want the limit %s", err, limit)
+		}
+	}
+	if err := f.ws.Desktop.Scroll(t.Context(), 1, 1, ScrollDown, 0); err == nil {
+		t.Error("Scroll by nothing was accepted")
 	}
 	if n := f.called("PerformActions"); n != 0 {
 		t.Errorf("%d calls with invalid actions", n)

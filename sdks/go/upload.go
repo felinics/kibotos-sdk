@@ -248,7 +248,11 @@ func appendHeader(offset int64, complete bool) http.Header {
 // send sends a request for an upload that exists.
 func (u *upload) send(ctx context.Context, method string, location *url.URL, header http.Header, data []byte) (response *http.Response, err error) {
 	err = u.with(ctx, func(target uploadTarget) error {
-		response, err = u.sendTo(ctx, target, method, location, header, data)
+		// A credential goes only to the origin it was issued for, also when a
+		// new one belongs to another origin than the upload.
+		address := *location
+		address.Scheme, address.Host = target.url.Scheme, target.url.Host
+		response, err = u.sendTo(ctx, target, method, &address, header, data)
 		return err
 	})
 	if !isSessionError(err) && IsNotFound(err) {

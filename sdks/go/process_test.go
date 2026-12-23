@@ -465,6 +465,48 @@ func TestInputIsNotRepeated(t *testing.T) {
 	}
 }
 
+// The fake refuses more than 64 KiB at once, as a workspace does.
+func TestLargeInputIsSplit(t *testing.T) {
+	content := string(randomBytes(300_000))
+	f := newFake(t)
+	p := f.runs(newFakeProcess())
+	process, err := f.ws.Command("x").Spawn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	f.afterCall = func(string) error {
+		if n++; n%3 == 0 {
+			return errBreak
+		}
+		return nil
+	}
+	if err := process.SendInput(t.Context(), []byte(content)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := p.received(); got != content {
+		t.Errorf("the process received %d bytes, which are not the %d that were sent", len(got), len(content))
+	}
+
+	f = newFake(t)
+	p = f.runs(newFakeProcess())
+	cmd := f.ws.Command("cat")
+	cmd.Stdin = strings.NewReader(content)
+	if err := cmd.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for eof := false; !eof; time.Sleep(time.Millisecond) {
+		_, eof = p.received()
+	}
+	p.exit(0)
+	if err := cmd.Wait(t.Context()); err != nil {
+		t.Error(err)
+	}
+	if got, _ := p.received(); got != content {
+		t.Errorf("Stdin: the process received %d bytes, which are not the %d that were sent", len(got), len(content))
+	}
+}
+
 func TestInputAfterACanceledSend(t *testing.T) {
 	f := newFake(t)
 	p := f.runs(newFakeProcess())

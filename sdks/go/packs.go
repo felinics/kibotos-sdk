@@ -107,7 +107,8 @@ func (s *PacksService) DeleteTag(ctx context.Context, id, tag, expectedRevision 
 
 // Build builds a Pack from a directory, an archive or an image, registers it
 // and returns its ID and revision. It returns a [*BuildError] when the build
-// fails.
+// fails. When ctx ends before the build does, the build is canceled. The
+// options are for the request that creates it.
 func (s *PacksService) Build(ctx context.Context, req BuildRequest, opts ...RequestOption) (*BuildResult, error) {
 	return s.client.Builds.run(ctx, BuildKindPack, req, opts)
 }
