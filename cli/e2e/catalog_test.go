@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -65,6 +66,10 @@ func unavailable(t *testing.T, r result, feature string, commands ...string) {
 	t.Fatalf("%s: exit status %d\n%s%s", feature, r.code, r.stdout, r.stderr)
 }
 
+// packRevisions has the revisions of each Pack that may have lost their tags:
+// there is no list of the revisions of a Pack.
+var packRevisions sync.Map
+
 // deleteCatalogItem deletes a template or Pack with its tags and revisions.
 func deleteCatalogItem(kind, id string) error {
 	var errs []error
@@ -86,8 +91,8 @@ func deleteCatalogItem(kind, id string) error {
 		for _, revision := range read(kind, "revision", "list", id).list("data") {
 			revisions = append(revisions, fmt.Sprint(revision["id"]))
 		}
-	} else { // there is no list of the revisions of a Pack
-		revisions = append(revisions, "r1", "r2", "r3")
+	} else if known, ok := packRevisions.Load(id); ok {
+		revisions = append(revisions, known.([]string)...)
 	}
 	slices.Sort(revisions)
 	for _, revision := range slices.Compact(revisions) {
@@ -132,6 +137,9 @@ func TestRegister(t *testing.T) {
 // tags moves and deletes a tag, and deletes the second revision and the item.
 func tags(t *testing.T, kind, item, first, second string) {
 	t.Helper()
+	if kind == "pack" {
+		packRevisions.Store(item, []string{first, second})
+	}
 	at := func(tag string) any { return asJSON(t, kind, "get", item).at("tags", tag) }
 	kibo(t, kind, "tag", "set", item, "e2e", first, "--expect-absent")
 	check(t, at("e2e") == first, "the tag is at %v", at("e2e"))
