@@ -138,7 +138,8 @@ func tags(t *testing.T, kind, item, first, second string) {
 	fails(t, 1, "conflict", kind, "tag", "set", item, "e2e", second, "--expected-revision", second)
 	kibo(t, kind, "tag", "set", item, "e2e", second, "--expected-revision", first)
 	check(t, at("e2e") == second, "the tag is at %v", at("e2e"))
-	failure := fails(t, 1, "invalid_state", kind, "revision", "delete", item, second, "--yes")
+	inUse := map[string]string{"template": "resource_in_use", "pack": "invalid_state"}[kind]
+	failure := fails(t, 1, inUse, kind, "revision", "delete", item, second, "--yes")
 	check(t, strings.Contains(fmt.Sprint(failure["hint"]), "kibo "+kind+" tag"), "hint %v", failure["hint"])
 	kibo(t, kind, "tag", "delete", item, "e2e", "--expected-revision", second, "--yes")
 	check(t, at("e2e") == nil, "the tag is still at %v", at("e2e"))

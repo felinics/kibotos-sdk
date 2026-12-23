@@ -123,7 +123,7 @@ func TestBuildFailureHints(t *testing.T) {
 }
 
 // TestImageHints checks what is said about an image that the platform refuses
-// without a reason, and about one that is no Pack.
+// without a reason, about one that is no Pack, and about one that is in use.
 func TestImageHints(t *testing.T) {
 	const template, pack = "Set USER in the image, or pass --user.", "app.kibotos.pack.schema=v1"
 	for args, want := range map[string]string{
@@ -143,6 +143,19 @@ func TestImageHints(t *testing.T) {
 			t.Errorf("%s: exit %d", args, code)
 		}
 		requireText(t, stderr, "Hint: Check that the image exists in the managed registry of the zone", want)
+	}
+
+	// A revision that is in use has another code for a template than for a Pack.
+	for code, args := range map[string]string{"resource_in_use": "template revision delete base r1 --yes", "invalid_state": "pack revision delete tools r1 --yes"} {
+		h := newTestHarness(t, &http.Client{Transport: cliRoundTripFunc(func(*http.Request) (*http.Response, error) {
+			w := httptest.NewRecorder()
+			writeAPIError(w, http.StatusConflict, code, "Still in use.", false)
+			return w.Result(), nil
+		})})
+		h.env["KIBOTOS_API_KEY"] = "kb_test"
+		_, _, stderr := h.run(append(strings.Fields(args), "--no-input")...)
+		kind, _, _ := strings.Cut(args, " ")
+		requireText(t, stderr, "Hint: Move or delete the tags that point to it with `kibo "+kind+" tag set`")
 	}
 
 	h := wave3Harness(t,
