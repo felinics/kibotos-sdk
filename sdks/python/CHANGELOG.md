@@ -4,7 +4,7 @@ All notable changes to the `kibotos` Python SDK are documented in this file.
 
 ## [0.3.0] - Unreleased
 
-A new SDK on top of generated code. A workspace is now an object with methods, commands and files go straight to the workspace over connections the SDK looks after, and port forwarding, the desktop and image builds are part of it. **Most calls have changed since 0.2**; the table below says what replaces what.
+A new SDK on top of generated code. A workspace is now an object with methods, commands and files go straight to the workspace over connections the SDK looks after, and port forwarding, the desktop and image builds are part of it. **Most calls have changed since 0.2**, and those of 0.2 for commands, files, tunnels and the desktop use endpoints the API no longer has. The table below says what replaces what.
 
 ### Added
 
@@ -21,7 +21,9 @@ A new SDK on top of generated code. A workspace is now an object with methods, c
 
 - Python 3.11 or later. The dependencies are `httpx2`, `attrs` and `websockets`; `httpx` and `pydantic` are gone.
 - `workspaces.create`, `start` and `stop` wait until the workspace is ready. Pass `wait=False` for the behaviour of 0.2.
+- `exec` has no time limit unless you pass `timeout`. In 0.2 a command ended after 30 seconds. It keeps up to 10 MiB of output instead of 1 MiB.
 - Errors of a workspace are the same classes as those of the API, with the new attribute `reason`.
+- `delete` of a workspace returns nothing.
 - An API key is no longer sent to a workspace. The SDK gets a separate short-lived credential for it.
 
 ### What replaces what
