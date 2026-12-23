@@ -1,337 +1,313 @@
 ---
 title: Exec, Files & Tunnels
-description: Run commands, stream output, transfer files, read metrics, and open WebSocket sessions, tunnels, proxy, and desktop connections on Kibotos workspaces with @kibotos/sdk.
+description: Run commands and terminals, read, write and watch files, forward ports, and control the desktop of Kibotos workspaces with @kibotos/sdk.
 ---
 
-Data-plane methods live on `client.workspaces` and need an `'available'` workspace. `getMetrics` is the exception and also returns retained metrics for deleted workspaces.
+These methods are on a `Workspace`, which has to be `available`. The SDK gets the access they need by itself and renews it.
 
 ## Run a Command
 
-`client.workspaces.exec(id: string, body: ExecRequest, opts?: RequestOptions): Promise<ExecResponse>`
+`ws.exec(argv: string[], options?: ExecOptions): Promise<ExecResult>`
 
-Runs a command once and returns its output (`POST /v1/workspaces/{id}/exec`). `argv` is passed to the process as-is, without a shell. A non-zero exit code is part of the result and does not throw.
+Runs a command and returns its output when it has ended.
 
 ```ts
-import { Kibotos } from '@kibotos/sdk';
-
-const client = new Kibotos();
-
-const result = await client.workspaces.exec('wks_01j9...', {
-  argv: ['/bin/sh', '-c', 'python3 main.py | tail -n 20'],
-  working_dir: '/app',
+const result = await ws.exec(['python3', 'main.py'], {
+  cwd: '/app',
   env: { MODE: 'test' },
-  timeout_seconds: 60,
+  timeoutMs: 60_000,
 });
-
-console.log(result.exit_code, result.termination_reason, `${result.duration_ms}ms`);
-console.log(result.stdout);
-if (result.truncated) console.warn('Output exceeded max_output_bytes');
+console.log(result.exitCode, result.stdout, result.stderr);
 ```
 
-### `ExecRequest` Fields
+The command runs directly, without a shell. For pipes and variables, start one: `ws.exec(['sh', '-c', 'cat *.log | wc -l'])`.
 
-| Field | Type | Description |
+| Option | Type | Description |
 | --- | --- | --- |
-| `argv` | `string[]` | Command and arguments. Use `['/bin/sh', '-c', '...']` for shell syntax. |
-| `env` | `Record<string, string>` | Extra environment variables. |
-| `working_dir` | `string \| null` | Working directory. Defaults to the selected user's home. Relative paths resolve against it. |
-| `user` | `string \| null` | Template default user when omitted. Accepts a user declared by the template or `'root'`. |
-| `stdin` | `string \| null` | Written to the process after it starts, then standard input is closed. |
-| `timeout_seconds` | `number` | Defaults to `30`. `exec` accepts at most `600`. Use `execStream` or a WebSocket process for longer runs. |
-| `max_output_bytes` | `number` | Cap on combined stdout and stderr for `exec`. Defaults to `1048576`, at most `4194304`. |
+| `cwd` | `string` | Working directory. Defaults to the home directory of the user, where a relative path starts too. |
+| `env` | `Record<string, string>` | Environment variables, added to those of the workspace. |
+| `user` | `string` | The account to run as: the one of the template by default, or `'root'`. |
+| `stdin` | `string \| Uint8Array` | What the command reads from its standard input. |
+| `timeoutMs` | `number` | Ends the command after this time. No limit by default. |
+| `maxOutputBytes` | `number` | How much of `stdout` and of `stderr` to keep. The rest is dropped. Default 16 MiB. |
+| `check` | `boolean` | Throw a `CommandError` unless the command exits with 0. |
+| `signal` | `AbortSignal` | Kills the command and rejects. |
 
-### `ExecResponse` Fields
-
-| Field | Type | Description |
+| Result | Type | Description |
 | --- | --- | --- |
-| `exit_code` | `number \| null` | Process exit code, or `null`. |
-| `signal` | `number \| null` | Number of the signal that ended the process, or `null`. |
-| `termination_reason` | `'exited' \| 'signaled' \| 'timed_out' \| 'canceled' \| 'failed' \| 'memory_saturated' \| 'out_of_memory'` | Why the process ended. |
-| `stdout`, `stderr` | `string` | Captured output. |
-| `truncated` | `boolean` | Output exceeded `max_output_bytes` and the remainder was dropped. |
-| `duration_ms` | `number` | Run time in milliseconds. |
+| `exitCode` | `number` | The exit code, or `-1` if a signal ended the command. |
+| `signal` | `number \| null` | The number of that signal. |
+| `terminationReason` | `string` | `'exited'`, `'signaled'`, `'timed_out'`, `'memory_saturated'` or `'out_of_memory'`. |
+| `stdout`, `stderr` | `string` | The output as text. |
+| `stdoutBytes`, `stderrBytes` | `Uint8Array` | The output as it is. |
+| `truncated` | `boolean` | Whether output is missing because there was more than `maxOutputBytes`. |
 
-`exec` sets its HTTP timeout to `timeout_seconds` (or `30`) plus 15 seconds unless you pass `timeoutMs`.
-
-## Stream Command Output (SSE)
-
-`client.workspaces.execStream(id: string, body: ExecRequest, opts?: RequestOptions): AsyncGenerator<ExecEvent>`
-
-Sends the same request with `Accept: text/event-stream` and yields events as they arrive, with no output limit:
+A command that fails is a result, not an error. With `check: true` it is one:
 
 ```ts
-for await (const { event, data } of client.workspaces.execStream('wks_01j9...', {
-  argv: ['python3', '-u', 'train.py'],
-  timeout_seconds: 900,
-})) {
-  if (event === 'stdout') process.stdout.write((data as { data: string }).data);
-  if (event === 'stderr') process.stderr.write((data as { data: string }).data);
-  if (event === 'exited') console.log('exit code:', (data as { exit_code: number | null }).exit_code);
-  if (event === 'error') console.error('exec failed:', data);
+import { CommandError } from '@kibotos/sdk';
+
+try {
+  await ws.exec(['make', 'build'], { check: true });
+} catch (error) {
+  if (error instanceof CommandError) console.error(error.message, error.result.exitCode);
+  else throw error;
 }
 ```
 
-`ExecEvent.data` is the decoded JSON payload (typed `unknown`):
+## Processes
 
-| `event` | `data` |
+`ws.spawn(argv: string[], options?: SpawnOptions): Promise<Process>`
+
+Starts a process and returns while it runs. `cwd`, `env`, `user` and `timeoutMs` are the same as for `exec`.
+
+```ts
+const proc = await ws.spawn(['python3', '-u', 'train.py'], { cwd: '/app' });
+for await (const chunk of proc.output) {
+  process[chunk.stream].write(chunk.data);
+}
+const { exitCode } = await proc.wait();
+```
+
+`output` yields `{ stream, data, offset }`, where `stream` is `'stdout'` or `'stderr'` and `data` a `Uint8Array`. Each chunk is delivered once, so read it in one place. If nobody reads, the newest 16 MiB are kept.
+
+| Method | Description |
 | --- | --- |
-| `started` | `{ pid, incarnation }` |
-| `stdout`, `stderr` | `{ data: string }` |
-| `heartbeat` | `{}` |
-| `exited` | `{ exit_code, signal, termination_reason, duration_ms }` |
-| `error` | API error body (`code`, `message`, `status`, `request_id`, ...) |
+| `write(data)` | Writes to the standard input. |
+| `closeStdin()` | Ends the standard input. |
+| `resize({ rows, columns })` | Changes the size of the terminal. |
+| `signal('SIGTERM')` | Sends `SIGTERM` or `SIGKILL` to the process and its children. |
+| `kill()` | Ends the process at once. |
+| `wait()` | Waits for the end. Returns `exitCode`, `signal` and `terminationReason`. |
+| `detach()` | Stops following the process, which goes on. |
 
-A failure that happens after the stream opens arrives as an `error` event and is not thrown. `execStream` has no default client deadline. Pass `timeoutMs` or `signal` to bound it. Breaking out of the loop cancels the request.
+To write to the standard input, open it with `stdin: true`:
+
+```ts
+const sort = await ws.spawn(['sort'], { stdin: true });
+await sort.write('banana\napple\n');
+await sort.closeStdin();
+for await (const chunk of sort.output) process.stdout.write(chunk.data);
+```
+
+### Terminals
+
+With `pty`, the process runs in a terminal, whose standard input is always open. Everything it shows comes as `stdout`.
+
+```ts
+const sh = await ws.spawn(['bash'], { pty: { rows: 24, columns: 80 } });
+await sh.write('ls\n');
+await sh.resize({ rows: 40, columns: 120 });
+await sh.write('exit\n');
+for await (const chunk of sh.output) process.stdout.write(chunk.data);
+```
+
+To end the input of a terminal, write `'\x04'` (Ctrl+D).
+
+### Return to a Process
+
+`ws.attach(process: string | number, options?: AttachOptions): Promise<Process>`
+
+A process goes on when your program ends. Find it again by its `id` or its `pid`, while it runs and for a few minutes after:
+
+```ts
+const server = await ws.spawn(['python3', 'server.py']);
+const { id } = server;
+server.detach();
+
+// Later, or in another program:
+const again = await ws.attach(id, { resumeFrom: { stdout: 0, stderr: 0 } });
+for await (const chunk of again.output) process[chunk.stream].write(chunk.data);
+```
+
+- Without `resumeFrom` only new output comes. With it, output comes from these offsets on, as far as it is kept: about 1 MiB of each stream. If some is gone, `offset` of the first chunk is larger than asked for.
+- `proc.offsets` says how far `output` was read, for a program that goes on from there.
+- One program follows a process at a time. Attaching disconnects the one before.
+
+### Broken Connections
+
+If the connection breaks, the SDK tries for 30 seconds to connect again. The output goes on where it stopped, and input is not written twice. If the workspace was restarted, the process is gone and `output` and `wait` fail.
 
 ## Files
 
-Paths are absolute, or relative to the home directory of the selected user. Every file method accepts `user` to act as another workspace user.
+`ws.files` reads and writes the files of the workspace. A path without a `/` in front starts at the home directory of the user.
 
 ```ts
-const ws = client.workspaces;
-const id = 'wks_01j9...';
-
-// Create a directory (throws ConflictError file_exists when the path exists)
-await ws.makeDir(id, { path: '/app/data', mode: '0755' });
-
-// Write a file: string, Uint8Array, Blob, or ReadableStream<Uint8Array>
-const written = await ws.writeFile(id, '/app/data/config.json', JSON.stringify({ debug: true }), {
-  mode: '0644',
-  createOnly: true,
-});
-console.log(written.path, written.size_bytes, written.sha256);
-
-// List a directory two levels deep
-const listing = await ws.listFiles(id, '/app', { depth: 2 });
-for (const entry of listing.entries) {
-  console.log(entry.type, entry.mode, entry.size_bytes, entry.path);
-}
-
-// Inspect, move, and delete
-const stat = await ws.statFile(id, '/app/data/config.json');
-await ws.moveFile(id, { source: '/app/data/config.json', destination: '/app/config.json' });
-await ws.deleteFile(id, '/app/data');
+await ws.files.write('/app/config.json', '{"debug": true}');
+const text = await ws.files.readText('/app/config.json');
+const bytes = await ws.files.read('/app/logo.png');
 ```
 
-| Method | Returns | Notes |
+| Method | Returns | Description |
 | --- | --- | --- |
-| `listFiles(id, path, opts?: ListFilesOptions)` | `Promise<FileList>` | `depth` sets how many directory levels to include. |
-| `statFile(id, path, opts?: FileOptions)` | `Promise<FileEntry>` | `{ path, name, type, mode, modified_at, size_bytes }`. |
-| `readFile(id, path, opts?: ReadFileOptions)` | `Promise<Response>` by default | See below. |
-| `writeFile(id, path, content: FileContent, opts?: WriteFileOptions)` | `Promise<FileWriteResult>` | Creates or replaces the file. Body up to 1 GiB. `mode` takes octal bits such as `'0644'`. `createOnly` fails with `file_exists` instead of replacing. |
-| `makeDir(id, body: MakeDirectoryRequest, opts?)` | `Promise<FileEntry>` | `{ path, mode?, user? }`. |
-| `moveFile(id, body: MoveFileRequest, opts?)` | `Promise<FileEntry>` | `{ source, destination, user? }`. Moves or renames a file or directory. |
-| `deleteFile(id, path, opts?: FileOptions)` | `Promise<void>` | Deletes a file or directory. |
+| `read(path)` | `Uint8Array` | The whole file. |
+| `readText(path)` | `string` | The whole file as UTF-8. |
+| `stream(path, { offset?, length? })` | `FileStream` | The file, or a part of it, as it arrives. |
+| `write(path, data, { mode?, createOnly? })` | `WrittenFile` | Creates or replaces a file from a `string`, `Uint8Array` or `ArrayBuffer`. |
+| `upload(source, path, { mode?, createOnly? })` | `WrittenFile` | Creates or replaces a file from a local file, a `Blob` or a stream. |
+| `download(path, localPath)` | — | Copies a file to a local path. |
+| `list(path, { depth? })` | `FileEntry[]` | What is in a directory, sorted by path. `depth` is from 1, the default, to 64. |
+| `stat(path)` | `FileEntry` | Describes a file, a directory or a symbolic link itself. |
+| `exists(path)` | `boolean` | |
+| `makeDir(path, { mode? })` | `FileEntry` | Creates a directory and those above it. Throws a `ConflictError` if it exists. |
+| `move(source, destination)` | `FileEntry` | Moves or renames a file or directory. |
+| `remove(path)` | — | Removes a file, or a directory with everything in it. |
+| `watch(path)` | `FileWatcher` | Reports changes in a directory. |
 
-### Read a File
-
-`readFile` returns the raw `Response` by default so you can inspect status and headers. Pass `as: 'bytes'` for a `Uint8Array` or `as: 'stream'` for the `ReadableStream<Uint8Array>` body.
+- All of them also take `user`, the account that accesses the file: the one of the template by default, or `'root'`.
+- `write` and `upload` create missing directories. The file appears, or changes, when all of it is there.
+- `mode` is a number such as `0o755`. A new file has `0o600` by default, and a directory `0o755`.
+- With `createOnly: true`, a file that exists stays and a `ConflictError` is thrown.
+- `WrittenFile` has `path`, `size` and `sha256`.
 
 ```ts
-// Whole file as bytes
-const bytes = await ws.readFile(id, '/app/output.bin', { as: 'bytes' });
-
-// Byte range: status 206 with Content-Range
-const part = await ws.readFile(id, '/app/output.bin', { range: 'bytes=0-1048575' });
-console.log(part.status, part.headers.get('Content-Range'));
-
-// Revalidate a cached copy: status 304 when the ETag still matches
-const etag = part.headers.get('ETag') ?? undefined;
-const check = await ws.readFile(id, '/app/output.bin', { ifNoneMatch: etag });
-if (check.status !== 304) {
-  const fresh = new Uint8Array(await check.arrayBuffer());
+for (const file of await ws.files.list('/app', { depth: 2 })) {
+  console.log(file.type, file.path, file.size, file.modifiedAt);
 }
 ```
 
-Use `range` to fetch files larger than 1 GiB in parts.
+`type` is `'file'`, `'directory'`, `'symlink'` or `'other'`. A `FileEntry` also has `name`, `mode`, `uid`, `gid` and, for a symbolic link, `symlinkTarget`.
 
-`readFile` and `writeFile` have no default client deadline. Pass `timeoutMs` or `signal` to bound a transfer. `exec`, `execStream`, `writeFile`, `makeDir`, `moveFile`, and `deleteFile` are sent once and never retried.
+### Upload and Download
 
-## Metrics
-
-`client.workspaces.getMetrics(id: string, params?: WorkspaceMetricsParams, opts?: RequestOptions): Promise<WorkspaceMetrics>`
-
-Reads host and guest time series, including retained metrics for deleted workspaces. `start` and `end` accept RFC 3339 strings or `Date` values.
+Files of any size can be moved. They are not held in memory, and a broken connection does not start a large upload over.
 
 ```ts
-const metrics = await client.workspaces.getMetrics('wks_01j9...', {
-  start: new Date(Date.now() - 60 * 60 * 1000),
-  end: new Date(),
-});
+const { sha256 } = await ws.files.upload('./model.bin', '/app/model.bin');
+await ws.files.download('/app/result.csv', './result.csv');
 
-console.log('step:', metrics.step_seconds, 'earliest:', metrics.earliest_time);
-for (const point of metrics.guest) {
-  console.log(point.time, point.cpu_used_percent, point.memory_used_bytes, point.disk_used_bytes);
+// From a stream:
+const response = await fetch('https://example.com/data.csv');
+if (response.body) await ws.files.upload(response.body, '/app/data.csv');
+```
+
+A local path needs Node.js, Bun or Deno.
+
+### Read a Part
+
+`stream` starts reading and returns the content together with what is known about the file:
+
+```ts
+const { body, length, size, etag } = await ws.files.stream('/var/log/app.log', { offset: 1_000_000 });
+console.log(`${length} of ${size} bytes`, etag);
+for await (const chunk of body) process.stdout.write(chunk);
+```
+
+`length` is how many bytes `body` delivers, and `size` how many the whole file has. When `etag` differs from the one before, the file has other content.
+
+### Watch a Directory
+
+```ts
+const watcher = ws.files.watch('/app');
+await watcher.ready; // From here on nothing is missed.
+for await (const event of watcher) {
+  console.log(event.type, event.path, event.entry?.size);
+  if (event.path.endsWith('/done')) break;
 }
-for (const point of metrics.host) {
-  console.log(point.time, point.cpu_cores, point.memory_bytes);
-}
 ```
 
-Guest points always carry `cpu_count`, `cpu_used_percent`, `memory_total_bytes`, `memory_used_bytes`, `memory_cache_bytes`, `disk_total_bytes`, and `disk_used_bytes`. Host fields (CPU cores, memory bytes, CPU / memory / IO pressure ratios, network rates) are optional and omitted when a measurement is unavailable.
+- `type` is `'create'`, `'write'`, `'remove'`, `'rename'` or `'chmod'`. For a rename, `path` is the old one, and the new one comes as a `'create'`.
+- Only changes directly in the directory are reported, not those in the directories below it.
+- `watcher.close()` or a `signal` ends the loop.
+- When the connection is lost, the loop throws. Changes may have been missed, so list the directory and watch it again.
 
-## Interactive Sessions over WebSocket
+## Ports and Sockets
 
-`client.workspaces.connectWS(id: string, opts?: WebSocketConnectOptions): WorkspaceSocket`
+These need Node.js, Bun or Deno. To give a port a public address, use [`ws.expose`](./exposures).
 
-Opens the multiplexed workspace channel (`GET /v1/workspaces/{id}/ws`). One connection carries any number of streams, each identified by a non-zero 32-bit stream ID you choose:
+### Forward a Port
 
-| Stream kind | Purpose |
+`ws.forwardPort(port: number, options?: PortForwardOptions): Promise<PortForward>`
+
+Listens on a local port and forwards every connection to a port of the workspace. Nobody else can reach it.
+
+```ts
+const tunnel = await ws.forwardPort(5432);
+console.log(`postgres://localhost:${tunnel.localPort}`);
+// ...
+await tunnel.close();
+```
+
+The service has to listen on `127.0.0.1` or on all addresses. `localPort` picks the local port. `host` is the local address to listen on, `127.0.0.1` by default. With another one, other machines can connect.
+
+### Connect Directly
+
+`ws.connect(port)` and `ws.connectSocket(path)` open one connection, without a local port. The path of a Unix socket has to be absolute.
+
+```ts
+const connection = await ws.connectSocket('/var/run/app.sock');
+const writer = connection.writable.getWriter();
+await writer.write(new TextEncoder().encode('status\n'));
+await writer.close(); // Nothing more comes. The service can still answer.
+console.log(await new Response(connection.readable).text());
+```
+
+`connect` takes `family: 'ipv6'` for a service that only listens on `::1`. `close()` ends both directions at once.
+
+## Desktop
+
+`ws.desktop` controls the screen, mouse and keyboard of a workspace that has a Pack with a desktop.
+
+```ts
+import { writeFile } from 'node:fs/promises';
+
+const shot = await ws.desktop.screenshot();
+await writeFile('screen.png', shot.image); // A PNG of shot.width × shot.height pixels.
+
+await ws.desktop.click(320, 180);
+await ws.desktop.type('echo hello');
+await ws.desktop.press('enter');
+```
+
+| Method | Description |
 | --- | --- |
-| `process` | PTY terminals and pipe commands, with reattach. |
-| `fs.watch` | Directory change events. |
-| `tunnel` | Byte stream to a port or Unix socket in the workspace. |
+| `screenshot()` | Returns `{ image, width, height }`. |
+| `click(x, y, { button?, count? })` | Clicks with the `'left'` (the default), `'middle'` or `'right'` button, up to three times. |
+| `doubleClick(x, y, { button? })` | |
+| `move(x, y)` | Moves the pointer. |
+| `drag(from, to, { button? })` | Moves from one `{ x, y }` to another with a button held. |
+| `scroll(direction, { amount?, x?, y? })` | Turns the wheel `'up'`, `'down'`, `'left'` or `'right'`. |
+| `type(text)` | Types text of any length. |
+| `press(...keys)` | Presses up to 8 keys together. |
+| `writeClipboard(text)` | Puts up to 64 KiB of text on the clipboard. |
+| `wait(durationMs)` | Waits in the workspace. |
+| `perform(actions)` | Performs several steps in one request. |
 
-Text frames carry JSON control messages. Binary frames carry a 6-byte header (version `0x01`, big-endian 32-bit stream ID, channel byte) followed by raw bytes.
+Positions are pixels from the top left corner. If the workspace has no desktop, the methods throw a `CapabilityUnavailableError`.
 
-### Run a Process
+### Keys
 
-```ts
-import { Kibotos, WorkspaceChannel } from '@kibotos/sdk';
+A key is a single character, such as `a` or `/`, or one of these names. The case does not matter.
 
-const client = new Kibotos();
-const conn = client.workspaces.connectWS('wks_01j9...');
-const decoder = new TextDecoder();
-const encoder = new TextEncoder();
-
-conn.onFrame((message) => {
-  if (message.type === 'binary') {
-    const { channel, payload } = message.frame;
-    if (channel === WorkspaceChannel.stdout) process.stdout.write(decoder.decode(payload));
-    if (channel === WorkspaceChannel.stderr) process.stderr.write(decoder.decode(payload));
-    return;
-  }
-
-  const frame = message.frame;
-  if (frame.type === 'opened') {
-    conn.sendBinary(1, WorkspaceChannel.stdin, encoder.encode('hello\n'));
-    conn.sendControl({ type: 'close_stdin', stream_id: 1 });
-  } else if (frame.type === 'exited') {
-    console.log('exit code:', frame.exit_code);
-    conn.close();
-  } else if (frame.type === 'error') {
-    console.error(frame.code, frame.message);
-  }
-});
-
-conn.socket.addEventListener('open', () => {
-  conn.open(1, 'process', { action: 'start', mode: 'pipe', argv: ['cat'] });
-});
-```
-
-`process` open parameters:
-
-| Parameter | Description |
+| Kind | Names |
 | --- | --- |
-| `action` | `'start'` a new process or `'attach'` to a running one. |
-| `mode` | `'pipe'` (separate stdin / stdout / stderr channels) or `'pty'` (one `pty` channel). |
-| `argv`, `env`, `working_dir`, `user`, `timeout_seconds` | Same meaning as in `ExecRequest`. |
-| `rows`, `cols` | Initial terminal size for `'pty'`. |
-| `pid`, `incarnation`, `resume_from` | Identify the process for `'attach'`, with optional per-channel resume offsets. |
-
-### Open a Terminal (PTY)
+| Held with others | `shift`, `ctrl`, `alt`, `super` |
+| Editing | `enter`, `tab`, `escape`, `backspace`, `delete`, `insert`, `space` |
+| Movement | `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown` |
+| Function | `f1` to `f12` |
 
 ```ts
-conn.socket.addEventListener('open', () => {
-  conn.open(1, 'process', {
-    action: 'start',
-    mode: 'pty',
-    argv: ['/bin/bash', '-l'],
-    rows: 24,
-    cols: 80,
-  });
-});
+await ws.desktop.press('ctrl', 'shift', 't');
 
-// Keystrokes go in and terminal output comes back on the pty channel
-conn.sendBinary(1, WorkspaceChannel.pty, encoder.encode('ls -la\n'));
-
-// Follow terminal size changes, or interrupt the foreground process
-conn.sendControl({ type: 'resize', stream_id: 1, rows: 40, cols: 120 });
-conn.sendControl({ type: 'signal', stream_id: 1, signal: 'SIGINT' });
+// Faster than typing for long text.
+await ws.desktop.writeClipboard('a long text');
+await ws.desktop.press('ctrl', 'v');
 ```
 
-### `WorkspaceSocket` API
+### Several Steps at Once
 
-| Member | Description |
-| --- | --- |
-| `socket` | The underlying `WebSocket` (`binaryType` is set to `'arraybuffer'`). |
-| `onFrame(listener)` | Subscribes to decoded frames: `{ type: 'control', frame }` or `{ type: 'binary', frame: { stream_id, channel, payload } }`. Returns an unsubscribe function. |
-| `open(streamId, kind, params?)` | Sends an `open` control for a `'process'`, `'fs.watch'`, or `'tunnel'` stream. |
-| `sendControl(frame)` | Sends a JSON control: `resize`, `signal`, `close_stdin`, `close`, or `ping`. |
-| `sendBinary(streamId, channel, payload)` | Sends stream bytes on a `WorkspaceChannel`: `stdin` (0), `stdout` (1), `stderr` (2), `pty` (3), `tunnel` (4). |
-| `close(code?, reason?)` | Closes the connection. |
-
-Server control types are `opened`, `exited`, `fs.event`, `heartbeat`, `closed`, `error`, and `pong`. To build frames for your own transport, use the exported `encodeBinaryFrame`, `decodeBinaryFrame`, and `decodeWorkspaceFrame`.
-
-Watch a directory on the same connection with `conn.open(2, 'fs.watch', { path: '/app' })`. Changes arrive as `fs.event` controls.
-
-## Tunnels, Proxy, and Desktop
-
-These helpers return a raw `WebSocket` with no multiplexing header. The matching URL builders let you bring your own client.
-
-| Connect | URL builder | Endpoint |
-| --- | --- | --- |
-| `connectTunnel(id, target, opts?)` | `tunnelWSUrl(id, target)` | Raw bytes of one connection to a TCP port or Unix socket in the workspace. |
-| `connectProxy(id, port, opts?)` | `proxyWSUrl(id, port, path?, query?)` | WebSocket upgrade to an HTTP service on a loopback port. |
-| `connectDesktop(id, opts?)` | `desktopVNCUrl(id)` | RFB (VNC) stream of the workspace desktop, compatible with noVNC. |
-| — | `proxyUrl(id, port, path?, query?)` | HTTP(S) URL of a loopback service, for use with `fetch`. |
-| `connectWS(id, opts?)` | `wsUrl(id)` | The multiplexed channel above. |
-
-### Tunnel to a Port or Unix Socket
-
-`TunnelTarget` is either `{ port, family? }` (`family` is `'ipv4'` by default, or `'ipv6'`) or `{ unix_path }`:
+`perform` sends several steps in one request, with nothing from elsewhere in between. It returns where the pointer is.
 
 ```ts
-const tunnel = client.workspaces.connectTunnel('wks_01j9...', { port: 5432 });
-tunnel.binaryType = 'arraybuffer';
-
-tunnel.addEventListener('open', () => tunnel.send(new Uint8Array([0x00])));
-tunnel.addEventListener('message', (event) => {
-  const bytes = new Uint8Array(event.data as ArrayBuffer);
-  console.log('received', bytes.byteLength, 'bytes');
-});
-
-const docker = client.workspaces.connectTunnel('wks_01j9...', { unix_path: '/var/run/docker.sock' });
+const pointer = await ws.desktop.perform([
+  { type: 'pointerDown', x: 100, y: 100 },
+  { type: 'move', x: 300, y: 200 },
+  { type: 'wait', durationMs: 200 },
+  { type: 'pointerUp' },
+]);
+console.log(pointer.x, pointer.y);
 ```
 
-### Proxy to a Workspace Service
+The types are `'move'`, `'click'`, `'pointerDown'`, `'pointerUp'`, `'scroll'`, `'type'`, `'press'`, `'writeClipboard'` and `'wait'`. Buttons that are still down at the end are released.
 
-The proxy forwards requests to an HTTP service listening on a loopback port without creating a public [exposure](./exposures). Headers, body, and status code pass through unchanged.
-
-```ts
-const url = client.workspaces.proxyUrl('wks_01j9...', 8080, '/api/health', new URLSearchParams({ verbose: '1' }));
-const res = await fetch(url, { headers: client.workspaces.wsHeaders() });
-console.log(res.status, await res.text());
-
-// WebSocket upgrade to the same service
-const socket = client.workspaces.connectProxy('wks_01j9...', 8080, { path: '/ws' });
-```
-
-`proxyUrl` throws `RangeError` for a port outside `1`–`65535` and `TypeError` for a path containing `.` or `..` segments. `wsHeaders(overrides?)` returns the `Authorization` and default headers for any request you send yourself.
-
-### Remote Desktop
-
-```ts
-const vnc = client.workspaces.connectDesktop('wks_01j9...', { protocols: 'binary' });
-vnc.binaryType = 'arraybuffer';
-```
-
-The connection fails with `409 desktop_not_enabled` unless the workspace has a Pack that provides `desktop.v1`. See [Packs & Networking](./packs-and-networking#packs).
-
-### WebSocket Runtime Support
-
-`WebSocketConnectOptions` accepts `protocols`, extra handshake `headers`, and a `factory`.
-
-- **Node.js**: The SDK passes the `Authorization` header through Node's built-in `WebSocket`. Node 22 and later expose it by default. Node 20 exposes it from 20.10 behind `--experimental-websocket`.
-- **Runtimes whose `WebSocket` cannot set handshake headers** (Cloudflare Workers, browsers): Supply a `factory` that receives the URL, headers, and requested subprotocols. Without one the SDK throws `APIConnectionError`.
-
-A factory built on the `ws` package:
-
-```ts
-import WebSocket from 'ws';
-
-const conn = client.workspaces.connectWS('wks_01j9...', {
-  factory: (url, { headers, protocols }) =>
-    new WebSocket(url, protocols, { headers }) as unknown as globalThis.WebSocket,
-});
-```
+One call takes 64 steps, 4096 bytes of text to type and 10 seconds of waiting. One step takes 3 clicks, a scroll by 16, 8 keys, 1024 bytes of text, or a wait of 2 seconds. Beyond that `perform` throws, and nothing is done. `type`, `scroll` and `wait` have no such limits: they send as many requests as they need.

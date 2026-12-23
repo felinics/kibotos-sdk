@@ -1,17 +1,17 @@
 ---
 title: TypeScript SDK
-description: Install, configure, and get started with @kibotos/sdk — the official zero-dependency TypeScript and JavaScript SDK for Kibotos.
+description: Install, configure, and get started with @kibotos/sdk, the official TypeScript and JavaScript SDK for Kibotos.
 ---
 
-`@kibotos/sdk` is the official zero-dependency TypeScript and JavaScript SDK for the **Kibotos** v1 API. It is built on standard Web APIs (`fetch`, `ReadableStream`, `AbortSignal`, `WebSocket`, `crypto.randomUUID`) and covers the control plane (workspaces, volumes, exposures, Packs, egresses, resolvers) and the workspace data plane (exec, files, metrics, tunnels, proxy, desktop).
+`@kibotos/sdk` is the official TypeScript and JavaScript SDK for **Kibotos**. It creates workspaces and works in them: run commands, move files, reach ports, and control a desktop.
 
-## Requirements & Runtime Compatibility
+## Requirements
 
-- **Node.js**: 20.0.0 or later
-- **Bun**, **Deno**, **Cloudflare Workers**, and other edge runtimes with global `fetch`
-- **Module formats**: Dual ESM (`import`) and CommonJS (`require`) with bundled `.d.ts` / `.d.cts` type definitions
+- **Node.js** 22 or later, **Bun**, or **Deno**
+- ESM (`import`) and CommonJS (`require`), with type definitions for both
+- No dependencies
 
-The HTTP API works in every runtime above. Authenticated WebSocket helpers (`connectWS`, `connectTunnel`, `connectDesktop`, `connectProxy`) use Node's built-in `WebSocket` and need a `factory` option in runtimes whose `WebSocket` cannot send handshake headers. See [WebSocket runtime support](./exec-files-and-tunnels#websocket-runtime-support).
+In other runtimes with a global `fetch`, such as edge workers, everything works except what needs a local file or a TCP socket: [`files.upload` with a path and `files.download`](./exec-files-and-tunnels#upload-and-download), [`forwardPort`, `connect` and `connectSocket`](./exec-files-and-tunnels#ports-and-sockets), and [builds from a local directory](./templates-and-zones#build-a-template).
 
 ## Installation
 
@@ -19,7 +19,7 @@ The HTTP API works in every runtime above. Authenticated WebSocket helpers (`con
 npm install @kibotos/sdk
 ```
 
-Or with your preferred package manager:
+Or with another package manager:
 
 ```bash
 pnpm add @kibotos/sdk
@@ -29,121 +29,126 @@ bun add @kibotos/sdk
 
 ## Quickstart
 
-Set `KIBOTOS_API_KEY` in your environment (or pass `apiKey` to `new Kibotos(...)`):
+Set your API key:
 
 ```bash
 export KIBOTOS_API_KEY="kb_..."
 ```
 
-Create a workspace, run a command in it, expose a port, and clean up:
+Then create a workspace, run a command, and clean up:
 
 ```ts
 import { Kibotos } from '@kibotos/sdk';
 
-const client = new Kibotos();
+const kibotos = new Kibotos(); // Reads KIBOTOS_API_KEY.
 
-// 1. Create a workspace (asynchronous; returns the initial Workspace)
-const created = await client.workspaces.create({
-  name: 'agent-runner',
-  template: { id: 'python-3.12' },
+// Returns when the workspace is available.
+const ws = await kibotos.workspaces.create({
+  template: 'python-3.12',
   resources: { vcpus: 2, memory_mib: 4096 },
   timeout: { seconds: 3600, action: 'stop' },
-  labels: { env: 'dev' },
 });
 
-// 2. Wait until it is available (timeouts over 60s are chunked automatically)
-const workspace = await client.workspaces.wait(created.id, {
-  status: ['available', 'failed'],
-  timeoutSeconds: 120,
-});
-console.log('Workspace ready:', workspace.id, workspace.status);
+try {
+  // Run a command and get its output.
+  const result = await ws.exec(['python3', '--version']);
+  console.log(result.exitCode, result.stdout);
 
-// 3. Run a command
-const result = await client.workspaces.exec(workspace.id, {
-  argv: ['python3', '--version'],
-});
-console.log(result.exit_code, result.stdout);
+  // Move files.
+  await ws.files.write('/app/config.json', '{"debug": true}');
+  console.log(await ws.files.readText('/app/config.json'));
 
-// 4. Expose port 8080 on a temporary HTTPS URL
-const exposure = await client.exposures.create(workspace.id, {
-  port: 8080,
-  ttl_seconds: 3600,
-});
-console.log('Public URL:', exposure.url);
+  // Follow a process while it runs.
+  const server = await ws.spawn(['python3', '-m', 'http.server', '8080']);
 
-// 5. Clean up
-await client.exposures.revoke(workspace.id, exposure.id);
-await client.workspaces.delete(workspace.id);
-```
+  // Give a port a public HTTPS address.
+  const { url } = await ws.expose(8080, { ttlSeconds: 3600 });
+  console.log(url);
 
-## Client Configuration
-
-Pass a `KibotosClientOptions` object to `new Kibotos(options)`:
-
-```ts
-import { Kibotos } from '@kibotos/sdk';
-
-const client = new Kibotos({
-  apiKey: 'kb_...',
-  baseUrl: 'https://api.kibo.to/v1',
-  maxRetries: 3,
-  timeoutMs: 30_000,
-  defaultHeaders: { 'X-App': 'my-service' },
-  fetch: globalThis.fetch,
-});
-```
-
-### `KibotosClientOptions`
-
-| Option | Type | Env Fallback | Default | Description |
-| --- | --- | --- | --- | --- |
-| `apiKey` | `string` | `KIBOTOS_API_KEY` | `undefined` | Organization API key (`kb_...`). Sent as `Authorization: Bearer <apiKey>`. |
-| `baseUrl` | `string` | `KIBOTOS_API_URL` | `'https://api.kibo.to/v1'` | API base URL. Trailing slashes are trimmed and `/v1` is appended when missing. |
-| `maxRetries` | `number` | — | `3` | Maximum retry attempts for retryable API errors and network errors. Set `0` to disable retries. |
-| `timeoutMs` | `number` | — | `30000` | Default per-request HTTP timeout in milliseconds. |
-| `fetch` | `typeof globalThis.fetch` | — | `globalThis.fetch` | Custom `fetch` implementation for testing or custom runtimes. |
-| `defaultHeaders` | `Record<string, string>` | — | `{}` | Additional headers merged into every request and WebSocket handshake. |
-
-The read-only `client.baseUrl` getter returns the normalized base URL (always ending in `/v1`).
-
-> **Cloudflare Workers and browser-like runtimes**: `process.env` is unavailable, so read the secret from your worker `env` binding and pass `new Kibotos({ apiKey: env.KIBOTOS_API_KEY })`.
-
-## Resource Namespaces
-
-| Namespace | Guide | Methods |
-| --- | --- | --- |
-| `client.workspaces` | [Workspaces](./workspaces) | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `setTimeout`, `setNetwork`, `setVolumes`, `setPacks`, `attachVolume`, `detachVolume`, `wait` |
-| `client.workspaces` | [Exec, Files & Tunnels](./exec-files-and-tunnels) | `exec`, `execStream`, `listFiles`, `statFile`, `readFile`, `writeFile`, `makeDir`, `moveFile`, `deleteFile`, `getMetrics`, `connectWS`, `connectTunnel`, `connectDesktop`, `connectProxy`, `wsUrl`, `tunnelWSUrl`, `desktopVNCUrl`, `proxyUrl`, `proxyWSUrl`, `wsHeaders` |
-| `client.volumes` | [Volumes](./volumes) | `create`, `list`, `iterate`, `get`, `update`, `resize`, `delete`, `wait` |
-| `client.exposures` | [Exposures](./exposures) | `create`, `list`, `iterate`, `get`, `revoke` |
-| `client.packs` | [Packs & Networking](./packs-and-networking) | `list`, `get`, `getRevision` |
-| `client.egresses` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
-| `client.resolvers` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
-| `client.registry` | [Templates & Zones](./templates-and-zones) | `createCredential` |
-| `client.templates` | [Templates & Zones](./templates-and-zones) | `list`, `iterate`, `get`, `listRevisions`, `getRevision`, `create`, `delete`, `createRevision`, `deleteRevision`, `setTag`, `deleteTag` |
-| `client.zones` | [Templates & Zones](./templates-and-zones) | `list`, `iterate` |
-
-`client.packs`, `client.egresses`, and `client.resolvers` have no `iterate` helper. Pass `next_page_token` from the previous page as `page_token`.
-
-## Per-Request Options
-
-Every HTTP method accepts an optional trailing `opts?: RequestOptions` argument:
-
-```ts
-interface RequestOptions {
-  idempotencyKey?: string;
-  signal?: AbortSignal;
-  timeoutMs?: number;
-  headers?: Record<string, string>;
+  await server.kill();
+} finally {
+  await ws.delete();
 }
 ```
 
-File methods extend it with a workspace `user` (`FileOptions`), plus `depth` for listings, `range` / `ifNoneMatch` / `as` for reads, and `mode` / `createOnly` for writes.
-
-All request, response, and option types are exported from the package root:
+## Configuration
 
 ```ts
-import type { CreateWorkspaceRequest, ExecResponse, Workspace } from '@kibotos/sdk';
+import { Kibotos } from '@kibotos/sdk';
+
+const kibotos = new Kibotos({
+  apiKey: 'kb_...',
+  maxRetries: 5,
+  timeoutMs: 10_000,
+});
 ```
 
-See [Errors & Retries](./errors-and-retries) for automatic retries, `Idempotency-Key` handling, and cancellation with `AbortSignal`.
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `apiKey` | `string` | `KIBOTOS_API_KEY` | API key. |
+| `baseUrl` | `string` | `KIBOTOS_API_URL`, then `https://api.kibo.to/v1` | URL of the API, with or without the trailing `/v1`. |
+| `maxRetries` | `number` | `3` | How often a request that failed in a way that can pass is repeated. `0` for never. |
+| `timeoutMs` | `number` | `30000` | Time limit of one attempt in milliseconds. |
+| `defaultHeaders` | `Record<string, string>` | — | Headers for every request to the API. |
+| `organization` | `string` | — | The organization to act for. Only a session token of a user needs it. An API key belongs to one organization. |
+| `fetch` | `typeof fetch` | the global one | Your own `fetch`, for example with a proxy. |
+
+Where there are no environment variables, pass `apiKey` yourself.
+
+### Options of a Call
+
+Every method takes these options in its last argument:
+
+| Option | Description |
+| --- | --- |
+| `signal` | An `AbortSignal` that cancels the call. |
+| `timeoutMs` | The time limit of one attempt, instead of that of the client. |
+| `idempotencyKey` | The `Idempotency-Key` of a change through the API. The SDK makes one up by default. |
+| `headers` | More headers for this request to the API. |
+
+Methods that work inside a workspace, such as those for files, take `signal` and `timeoutMs`. For `exec` and `spawn`, `timeoutMs` ends the command. See [Errors & Retries](./errors-and-retries).
+
+## Names
+
+Requests and objects of the API keep the names of the API, such as `memory_mib` and `created_at`. The options and results of the SDK itself are in camel case, such as `exitCode` and `ttlSeconds`.
+
+## What Is Where
+
+| On the client | Page |
+| --- | --- |
+| `kibotos.workspaces` | [Workspaces](./workspaces) |
+| `kibotos.volumes` | [Volumes](./volumes) |
+| `kibotos.exposures` | [Exposures](./exposures) |
+| `kibotos.packs`, `kibotos.egresses`, `kibotos.resolvers` | [Packs & Networking](./packs-and-networking) |
+| `kibotos.templates`, `kibotos.builds`, `kibotos.registry`, `kibotos.zones` | [Templates & Zones](./templates-and-zones) |
+
+| On a workspace | Page |
+| --- | --- |
+| `ws.exec`, `ws.spawn`, `ws.attach` | [Commands](./exec-files-and-tunnels#run-a-command) |
+| `ws.files` | [Files](./exec-files-and-tunnels#files) |
+| `ws.expose` | [Exposures](./exposures) |
+| `ws.forwardPort`, `ws.connect`, `ws.connectSocket` | [Ports and sockets](./exec-files-and-tunnels#ports-and-sockets) |
+| `ws.desktop` | [Desktop](./exec-files-and-tunnels#desktop) |
+
+## Lists
+
+`list` returns one page, and `iterate` walks all of them:
+
+```ts
+const page = await kibotos.workspaces.list({ status: 'available', limit: 50 });
+console.log(page.data.length, page.next_page_token);
+
+for await (const ws of kibotos.workspaces.iterate({ labels: { team: 'ml' } })) {
+  console.log(ws.id, ws.name);
+}
+```
+
+A list that covers several zones names those that did not answer, because what they hold is missing from it. A page has them in `unavailable_zones`. For `iterate`, keep the iterator:
+
+```ts
+const workspaces = kibotos.workspaces.iterate();
+for await (const ws of workspaces) console.log(ws.id);
+if (workspaces.unavailableZones.length > 0) {
+  console.warn('Incomplete, no answer from', workspaces.unavailableZones);
+}
+```

@@ -1,267 +1,206 @@
 ---
 title: Workspaces
-description: Create, list, update, resize, start, stop, configure timeouts, networking, volumes, and Packs, and wait for Kibotos workspaces with @kibotos/sdk.
+description: Create, find, start, stop, resize, and configure Kibotos workspaces with @kibotos/sdk.
 ---
 
-Manage microVM workspaces through `client.workspaces` (`WorkspacesResource`). Running commands, transferring files, and opening tunnels are covered in [Exec, Files & Tunnels](./exec-files-and-tunnels).
+`kibotos.workspaces` creates and finds workspaces. Everything that can be done with one is on the `Workspace` it returns. Commands, files, ports and the desktop have [their own page](./exec-files-and-tunnels).
 
 ## Create a Workspace
 
-`client.workspaces.create(body: CreateWorkspaceRequest, opts?: RequestOptions): Promise<Workspace>`
+`kibotos.workspaces.create(body: CreateWorkspaceRequest, opts?: WorkspaceWaitOptions): Promise<Workspace>`
 
-Creates a workspace asynchronously (`POST /v1/workspaces`, HTTP `202 Accepted`). Only `template.id` is required.
+Creates a workspace and returns when it is available. Only `template` is required.
 
 ```ts
-import { Kibotos, type CreateWorkspaceRequest } from '@kibotos/sdk';
-
-const client = new Kibotos();
-
-const req: CreateWorkspaceRequest = {
+const ws = await kibotos.workspaces.create({
   name: 'ml-sandbox',
   zone: 'global-1',
-  template: { id: 'python-3.12', revision: 'rev_20260101' },
+  template: 'python-3.12',
   resources: { vcpus: 4, memory_mib: 8192, disk_mib: 20480 },
-  network: { mode: 'public_internet', deny: ['10.0.0.0/8'] },
-  volumes: [
-    { id: 'vol_data', mount_path: '/data' },
-    { id: 'vol_cache', mount_path: '/cache', delete_with_workspace: true },
-  ],
+  network: { mode: 'public_internet', deny: ['203.0.113.0/24'] },
+  volumes: [{ id: 'vol_data', mount_path: '/data' }],
   packs: ['node-22'],
   timeout: { seconds: 3600, action: 'stop' },
   labels: { team: 'ml', env: 'staging' },
-};
-
-const created = await client.workspaces.create(req);
-console.log(created.id, created.status); // e.g. wks_... creating
+});
+console.log(ws.id, ws.status); // wks_... available
 ```
 
-### `CreateWorkspaceRequest` Fields
+| Field | Type | Description |
+| --- | --- | --- |
+| `template` | `string \| { id, tag?, revision? }` | The template to start from. The ID alone uses the tag `latest`. |
+| `name` | `string` | Display name. |
+| `zone` | `string` | Defaults to the default zone of the organization. |
+| `resources` | `{ vcpus?, memory_mib?, disk_mib? }` | Each one you omit has a default. |
+| `network` | `WorkspaceNetworkCreateInput` | What the workspace can reach. See [Packs & Networking](./packs-and-networking#network-policy). |
+| `volumes` | `WorkspaceVolumeInput[]` | Up to four [volumes](./volumes#use-a-volume-in-a-workspace). |
+| `packs` | `WorkspacePackSelectorInput[]` | Up to four [Packs](./packs-and-networking#use-packs-in-a-workspace). |
+| `directories` | `string[]` | Up to 16 directories to mount from the writable layer. See [Directories](#directories). |
+| `timeout` | `{ seconds, action? }` | When the workspace expires, and whether it then stops (`'stop'`, the default) or is deleted (`'delete'`). By default it stops after one hour. |
+| `labels` | `Record<string, string>` | Your own key-value pairs. |
 
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `template` | `WorkspaceTemplateInput` | Yes | Template ID and optionally either a named tag or a pinned revision. |
-| `name` | `string` | No | Human-readable workspace name. |
-| `zone` | `string` | No | Target zone ID (defaults to the organization's default zone). |
-| `resources` | `WorkspaceResourcesInput` (`{ vcpus?: number; memory_mib?: number; disk_mib?: number }`) | No | Compute resource overrides. |
-| `network` | `WorkspaceNetworkInput` | No | Outbound policy: `mode` plus optional `allow`, `deny`, `egresses`, and `resolvers`. See [Packs & Networking](./packs-and-networking#outbound-network-policy). |
-| `volumes` | `WorkspaceVolumeAttachmentInput[]` (`{ id: string; mount_path?: string; delete_with_workspace?: boolean }`) | No | Volumes to attach at creation. Each must be in the workspace's zone. |
-| `volume` | `WorkspaceVolumeAttachmentInput` | No | Legacy single-volume form of `volumes`. |
-| `packs` | `Array<string \| WorkspacePackSelectorInput>` | No | Up to four unique Pack selections. |
-| `timeout` | `WorkspaceTimeoutInput` (`{ seconds: number; action?: 'stop' \| 'delete' }`) | No | Auto-timeout policy. |
-| `labels` | `Record<string, string>` | No | Key-value metadata labels. |
+### Waiting
 
-The returned `Workspace` reports attachments in `volumes` (and the legacy `volume` field), bound Packs in `packs` (`{ id, tag, revision, provided_capabilities }`), and the active policy in `network`.
-
-## Wait for a Target Status
-
-`client.workspaces.wait(id: string, params: WaitWorkspaceParams, opts?: RequestOptions): Promise<Workspace>`
-
-Long-polls `GET /v1/workspaces/{id}/wait` until the workspace reaches one of the requested statuses. When `timeoutSeconds` exceeds the server's 60-second limit, the SDK loops across `<= 60s` wait calls until the total budget elapses.
+`create`, `start` and `stop` wait for the result, at most five minutes. If the workspace fails, they throw an `UnexpectedStatusError` that says why. Change this with the second argument:
 
 ```ts
-const workspace = await client.workspaces.wait(created.id, {
-  status: ['available', 'failed'],
-  timeoutSeconds: 180,
-});
+// Wait longer.
+await kibotos.workspaces.create({ template: 'python-3.12' }, { waitTimeoutSeconds: 600 });
 
-if (workspace.status === 'failed') {
-  console.error('Provisioning failed:', workspace.failure?.code, workspace.failure?.message);
+// Do not wait.
+const ws = await kibotos.workspaces.create({ template: 'python-3.12' }, { wait: false });
+console.log(ws.status); // creating
+await ws.wait({ status: 'available', timeoutSeconds: 120 });
+```
+
+A workspace whose creation fails, or takes longer than you wait, still exists. To be sure that it is deleted in the end, take it first and wait then:
+
+```ts
+const ws = await kibotos.workspaces.create({ template: 'python-3.12' }, { wait: false });
+try {
+  await ws.wait({ status: 'available', timeoutSeconds: 300 });
+  await ws.exec(['make', 'test']);
+} finally {
+  await ws.delete();
 }
 ```
 
-- `params.status`: A single `WorkspaceStatus` or an array (`'creating'`, `'available'`, `'stopping'`, `'stopped'`, `'starting'`, `'deleting'`, `'failed'`, `'unknown'`).
-- `params.timeoutSeconds`: Total wait budget in seconds (defaults to `30`).
-- Throws `WaitTimeoutError` (`408`) if the budget elapses, or `UnexpectedStatusError` (`409`) if the workspace reaches a terminal or unexpected status not listed in `status`.
-
-## List and Iterate Workspaces
-
-Pass `guest_condition` to filter by `responding` or `unresponsive`. The filter applies to single-page and paginated requests.
-
-### Single Page (`list`)
-
-`client.workspaces.list(params?: ListWorkspacesParams, opts?: RequestOptions): Promise<MultiZonePage<Workspace>>`
+## Find a Workspace
 
 ```ts
-const page = await client.workspaces.list({
+const ws = await kibotos.workspaces.get('wks_01j9...');
+
+for await (const ws of kibotos.workspaces.iterate({
   status: 'available',
-  guest_condition: 'responding',
-  zone: 'global-1',
   labels: { team: 'ml' },
-  limit: 20,
-});
-
-console.log('Workspaces:', page.data.length);
-console.log('Next token:', page.next_page_token);
-if (page.unavailable_zones.length > 0) {
-  console.warn('Unavailable zones:', page.unavailable_zones);
-}
-```
-
-`ListWorkspacesParams` supports `status` (a `WorkspaceStatus` or an array), `zone`, `labels` (serialized as `label.<key>=<value>`), `limit`, and `page_token`.
-
-### Auto-Pagination (`iterate`)
-
-`client.workspaces.iterate(params?: ListWorkspacesParams, opts?: RequestOptions): AsyncIterable<Workspace>`
-
-Lazily fetches pages until `next_page_token` is `null`:
-
-```ts
-for await (const ws of client.workspaces.iterate({
-  status: 'available',
-  labels: { env: 'prod' },
-  limit: 50,
 })) {
   console.log(ws.id, ws.name, ws.zone);
 }
 ```
 
-### Stop and guest observations
+`list` and `iterate` filter by `status`, `guest_condition` (`'responding'` or `'unresponsive'`), `zone` and `labels`.
 
-| Workspace field | What it reports |
+With the ID alone, `ref` makes a workspace without a request. All methods work. Its fields can be read after `refresh()`:
+
+```ts
+const ws = kibotos.workspaces.ref('wks_01j9...');
+await ws.exec(['make', 'test']);
+```
+
+## Fields
+
+A `Workspace` has the fields of the API: `id`, `name`, `status`, `zone`, `template`, `resources`, `network`, `volumes`, `packs`, `directories`, `timeout`, `labels`, `failure`, `created_at`, `updated_at` and those below. They are as of the last answer of the API. Methods that change the workspace update them, and `refresh()` gets the current ones.
+
+| Field | What it reports |
 | --- | --- |
-| `last_stop` | Nullable stop record with a cause, nullable durability (`confirmed` or `unconfirmed`), and an optional message. |
-| `storage_observations` | Timestamped observations of the writable layer or a volume. Each includes `target`, nullable `volume_id`, and `observed_at`. |
-| `guest_observation` | Nullable snapshot with `observed_at`, responsiveness, `unresponsive_since`, and a nullable error. Memory fields include `memory_condition`, `memory_saturated_since`, `memory_kill_count`, and nullable `latest_memory_kill`. |
+| `last_stop` | Why the workspace stopped last, and whether everything written was confirmed to be saved. |
+| `guest_observation` | Whether the system in the workspace responds, and how it does for memory, processes and accounts. |
+| `storage_observations` | Disks on which a read or write failed during the current run. Data written to them may be lost. |
+| `directory_observations` | What the latest start did with each of the [directories](#directories). |
 
-The latest memory kill includes the command, PID, memory and process counts, and the two durations `window_ms` and `saturated_for_ms` in milliseconds. A guest snapshot also reports nullable `process_limits`, per-mount `tmpfs` usage in bytes, and nullable `default_account` availability.
+`JSON.stringify(ws)` and `ws.toJSON()` give the plain fields.
 
-## Get, Update, and Delete
+## Wait for a Status
+
+`ws.wait(params: WaitWorkspaceParams, opts?: RequestOptions): Promise<Workspace>`
 
 ```ts
-// Fetch a workspace by ID
-const ws = await client.workspaces.get('wks_01j9...');
-
-// Update name and/or labels (pass null to clear the name or delete a label key)
-const updated = await client.workspaces.update(ws.id, {
-  name: 'renamed-sandbox',
-  labels: {
-    owner: 'platform',
-    deprecated_tag: null, // removes the label
-  },
-});
-
-// Clear the workspace name
-await client.workspaces.update(ws.id, { name: null });
-
-// Delete asynchronously (202 Accepted)
-const deleting = await client.workspaces.delete(ws.id);
-console.log(deleting.status); // 'deleting'
+await ws.wait({ status: ['available', 'failed'], timeoutSeconds: 180 });
+if (ws.status === 'failed') console.error(ws.failure?.message);
 ```
 
-## Resize a Workspace
+- `status` is one of `'creating'`, `'available'`, `'stopping'`, `'stopped'`, `'starting'`, `'deleting'`, `'failed'` and `'unknown'`, or several of them.
+- `timeoutSeconds` is how long to wait altogether. The default is 30.
+- When the time is over it throws a `WaitTimeoutError`. When the workspace can no longer get there it throws an `UnexpectedStatusError`.
 
-`update` also accepts `resources`. A workspace must be `'stopped'` or `'failed'` to change vCPUs or memory or to grow the root disk. The root disk cannot shrink.
+## Start, Stop and Delete
 
 ```ts
-await client.workspaces.stop(ws.id);
-await client.workspaces.wait(ws.id, { status: 'stopped', timeoutSeconds: 120 });
+await ws.stop(); // Returns when the workspace is stopped. Its files stay.
+await ws.start({ timeout: { seconds: 7200, action: 'stop' } });
 
-const resized = await client.workspaces.update(ws.id, {
-  resources: { vcpus: 4, memory_mib: 8192, disk_mib: 40960 },
-});
-console.log(resized.resources);
+// Stop at once. Recent writes may be lost.
+await ws.stop({ force: true });
 
-await client.workspaces.start(ws.id);
+await ws.delete(); // Does not wait until the workspace is gone.
 ```
 
-## Start and Stop
+Processes end when a workspace stops. The network policy, volumes, Packs and directories stay.
+
+## Change a Workspace
+
+### Name and Labels
 
 ```ts
-// Gracefully stop an available workspace
-await client.workspaces.stop(ws.id);
-await client.workspaces.wait(ws.id, { status: 'stopped', timeoutSeconds: 60 });
-
-// Force an immediate power-off
-await client.workspaces.stop(ws.id, { force: true });
-
-// Start a stopped or failed workspace, optionally with a fresh timeout
-await client.workspaces.start(ws.id, {
-  timeout: { seconds: 7200, action: 'stop' },
-});
-await client.workspaces.wait(ws.id, { status: 'available', timeoutSeconds: 120 });
-```
-
-## Update Timeout Policy
-
-`client.workspaces.setTimeout(id: string, body: SetWorkspaceTimeoutRequest, opts?: RequestOptions): Promise<Workspace>`
-
-Resets or disables the expiration policy on an available workspace:
-
-```ts
-const extended = await client.workspaces.setTimeout(ws.id, {
-  seconds: 7200,
-  action: 'stop', // 'stop' | 'delete'
-});
-console.log('New expiry:', extended.timeout?.expires_at);
-
-// Disable automatic expiration (sends seconds: 0)
-await client.workspaces.clearTimeout(ws.id);
-```
-
-You can also pass `noTimeout: true` to `client.workspaces.create(...)` or `client.workspaces.start(...)` so the workspace does not expire automatically.
-
-## Configure Outbound Network
-
-`client.workspaces.setNetwork(id: string, body: SetWorkspaceNetworkRequest, opts?: RequestOptions): Promise<Workspace>`
-
-Replaces the whole outbound policy (`PUT /v1/workspaces/{id}/network`). `network.applied` is `null` while the workspace is not running and becomes `true` once a running workspace has confirmed the policy.
-
-```ts
-const isolated = await client.workspaces.setNetwork(ws.id, { mode: 'deny_all' });
-console.log(isolated.network.mode, isolated.network.applied);
-```
-
-Allow and deny lists, egresses, resolvers, and `drain_seconds` are covered in [Packs & Networking](./packs-and-networking#outbound-network-policy).
-
-## Attach and Detach Volumes
-
-`client.workspaces.setVolumes(id: string, body: SetWorkspaceVolumesRequest, opts?: RequestOptions): Promise<Workspace>`
-
-Replaces all volume bindings on a `'stopped'` or `'failed'` workspace (`PUT /v1/workspaces/{id}/volumes`). Send every binding you want to keep. An empty array detaches all volumes.
-
-```ts
-const withVolumes = await client.workspaces.setVolumes(ws.id, {
-  volumes: [
-    { id: 'vol_data', mount_path: '/data' },
-    { id: 'vol_cache', mount_path: '/cache', delete_with_workspace: true },
-  ],
-});
-console.log(withVolumes.volumes?.map((v) => `${v.id} at ${v.mount_path}`));
-
-// Detach everything
-await client.workspaces.setVolumes(ws.id, { volumes: [] });
-```
-
-The single-volume methods remain available. `attachVolume` leaves the workspace with only the given volume and `detachVolume` removes every attachment, so use `setVolumes` when a workspace has more than one volume.
-
-```ts
-await client.workspaces.attachVolume(ws.id, {
-  id: 'vol_01j9...',
-  mount_path: '/data',
-  delete_with_workspace: false,
-});
-await client.workspaces.detachVolume(ws.id);
-```
-
-## Set Packs
-
-`client.workspaces.setPacks(id: string, body: SetWorkspacePacksRequest, opts?: RequestOptions): Promise<Workspace>`
-
-Replaces the Pack list with up to four unique Pack selections (`PUT /v1/workspaces/{id}/packs`). The change takes effect on the next start. An empty array clears the list.
-
-```ts
-const withPacks = await client.workspaces.setPacks(ws.id, { packs: ['node-22'] });
-console.log(withPacks.packs);
-```
-
-Use the same ordered array on `create` and `setPacks`. A string follows the latest revision.
-
-```ts
-await client.workspaces.setPacks(workspaceId, {
-  packs: ['desktop', { id: 'compiler', tag: 'stable' }, { id: 'node', revision: 'r2' }],
+await ws.update({
+  name: 'renamed',
+  labels: { owner: 'platform', old: null }, // null removes the label.
 });
 ```
 
-The response includes the resolved revision and a nullable tag for each Pack. A template or Pack selector can specify one of tag and revision.
+Labels you do not name stay as they are, and `name: null` removes the name.
 
-Browse available Packs with `client.packs`. See [Packs & Networking](./packs-and-networking#packs).
+### Resources
+
+While a workspace is stopped or failed, `update` also changes its CPUs and memory and grows its disk. A disk cannot shrink.
+
+```ts
+await ws.stop();
+await ws.update({ resources: { vcpus: 4, memory_mib: 8192, disk_mib: 40960 } });
+await ws.start();
+```
+
+### Timeout
+
+```ts
+await ws.setTimeout({ seconds: 7200, action: 'stop' }); // From now on.
+console.log(ws.timeout?.expires_at);
+
+await ws.setTimeout({ seconds: 0 }); // Never, if the organization allows it.
+```
+
+### Network
+
+`setNetwork` replaces the [network policy](./packs-and-networking#network-policy), also while the workspace runs:
+
+```ts
+await ws.setNetwork({ mode: 'deny_all' });
+```
+
+### Volumes and Packs
+
+`setVolumes` and `setPacks` replace the whole list, so name everything you want to keep. Volumes can be changed while the workspace is stopped or failed. Packs change on the next start.
+
+```ts
+await ws.setVolumes([{ id: 'vol_data', mount_path: '/data' }]);
+await ws.setPacks(['node-22', { id: 'compiler', tag: 'stable' }]);
+```
+
+`attachVolume` and `detachVolume` are for a workspace with a single volume.
+
+### Directories
+
+The next start mounts these directories from the writable layer of the workspace, as `VOLUME` does in an image. Those that the template declares are not in the list.
+
+```ts
+await ws.setDirectories(['/var/lib/postgresql']);
+console.log(ws.directories, ws.directories_revision);
+```
+
+If the list was changed elsewhere since the fields of `ws` were read, this throws a `ConflictError`. Call `refresh()` and decide again. Taking a directory off the list does not erase what is stored in it.
+
+## Metrics
+
+`ws.metrics(params?: { start?, end? }, opts?: RequestOptions): Promise<WorkspaceMetrics>`
+
+Returns the use of CPU, memory, disk and network over time. `start` and `end` are a `Date` or an RFC 3339 string.
+
+```ts
+const { host, guest, step_seconds } = await ws.metrics({
+  start: new Date(Date.now() - 60 * 60 * 1000),
+});
+for (const point of host) console.log(point.time, point.cpu_cores, point.memory_bytes);
+for (const point of guest) console.log(point.time, point.disk_used_bytes);
+```
+
+`host` is measured from outside the workspace, `guest` inside it. The metrics of a deleted workspace can still be read through `ref`.

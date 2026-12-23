@@ -247,7 +247,7 @@ export class Workspace {
     return this.#update((base) => detachWorkspaceVolume({ ...base, path: { id: this.#id } }), opts);
   }
 
-  /** Replaces the directories that keep their content apart from the template. */
+  /** Replaces the directories that a start mounts from the writable layer, as `VOLUME` does in an image. */
   async setDirectories(directories: string[], opts: SetDirectoriesOptions = {}): Promise<this> {
     if (opts.expectedRevision === undefined && !this.#data) await this.refresh({ signal: opts.signal });
     const expected_directories_revision = opts.expectedRevision ?? this.directories_revision;

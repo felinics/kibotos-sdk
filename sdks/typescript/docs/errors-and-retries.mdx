@@ -1,247 +1,127 @@
 ---
 title: Errors & Retries
-description: Handle typed KibotosError subclasses, automatic retries, Retry-After backoff, Idempotency-Key safety, and AbortSignal cancellation in @kibotos/sdk.
+description: Handle the errors of @kibotos/sdk, and see what it retries, how long it waits, and how to cancel a call.
 ---
 
-`@kibotos/sdk` throws typed errors, retries transient failures, generates `Idempotency-Key` headers for `POST` mutations, and supports cancellation with `AbortSignal`.
+## Errors
 
-## Error Hierarchy
-
-Every error thrown by `@kibotos/sdk` extends `KibotosError`:
+Every error of the SDK is a `KibotosError`:
 
 ```text
 KibotosError
-├── APIConnectionError          (network failure or client-side request timeout)
-└── KibotosAPIError             (non-2xx HTTP response)
-    ├── AuthenticationError     (HTTP 401)
-    ├── PermissionDeniedError   (HTTP 403)
-    ├── NotFoundError           (HTTP 404)
-    ├── WaitTimeoutError        (HTTP 408 wait_timeout)
-    ├── StorageFullError        (HTTP 507 or storage_full)
-    ├── CapabilityUnavailableError (HTTP 501 or capability_unavailable)
-    ├── ConflictError           (HTTP 409)
-    │   └── UnexpectedStatusError (HTTP 409 with code 'unexpected_status')
-    └── RateLimitError          (HTTP 429, exposes retryAfterMs)
+├── APIConnectionError             No connection, or no answer in time
+├── CommandError                   A command failed, with check: true
+└── KibotosAPIError                The API or a workspace refused or failed a request
+    ├── AuthenticationError        The API key is missing or not valid
+    ├── PermissionDeniedError      The API key or account may not do this
+    ├── NotFoundError              No such workspace, file, process, ...
+    ├── ConflictError              The state does not allow this
+    │   └── UnexpectedStatusError  A workspace, volume or build failed while you waited
+    ├── WaitTimeoutError           The time to wait is over
+    ├── RateLimitError             Too many requests, or a limit of the workspace is reached
+    ├── StorageFullError           No space left in the zone or the workspace
+    └── CapabilityUnavailableError The zone or the workspace does not support this
 ```
 
-### `KibotosAPIError` Properties
-
-| Property | Type | Description |
-| --- | --- | --- |
-| `status` | `number` | HTTP status code returned by the API. |
-| `code` | `string` | Machine-readable error code (e.g. `'workspace_not_found'`, `'invalid_state'`). |
-| `message` | `string` | Human-readable error message. |
-| `requestId` | `string \| undefined` | Server `request_id` (or `Request-Id` response header) for support and tracing. |
-| `retryable` | `boolean` | Whether the API marked this error as safe to retry. |
-| `details` | `Record<string, unknown> \| undefined` | Optional structured metadata from the API error envelope. |
-| `headers` | `Headers \| undefined` | Raw HTTP response headers. |
-
-`RateLimitError` additionally exposes `retryAfterMs: number | undefined`, parsed from the response's `Retry-After` header (supporting both delta-seconds and HTTP-date formats).
-
-### Common Error Codes
-
-| Code | Class | When |
-| --- | --- | --- |
-| `invalid_state` | `ConflictError` | The workspace is in the wrong status, such as `setVolumes` or a resize on a running workspace. |
-| `volume_attached` | `ConflictError` | Deleting a volume that is bound to a workspace. |
-| `resource_in_use` | `ConflictError` | Deleting an egress or resolver that a workspace policy still references. |
-| `file_exists` | `ConflictError` | `makeDir` on an existing path, or `writeFile` with `createOnly` on an existing file. |
-| `desktop_not_enabled` | `ConflictError` | Opening the desktop stream on a workspace without a `desktop.v1` Pack. |
-| `unexpected_status` | `UnexpectedStatusError` | `wait()` observed a status outside the requested targets. |
-| `wait_timeout` | `WaitTimeoutError` | `wait()` ran out of time. |
-
-### Error Predicate Helpers
-
-Every helper accepts `unknown` and looks through the `cause` chain, so it works on wrapped errors:
-
-| Helper | Matches |
-| --- | --- |
-| `isNotFound(err)` | HTTP `404` or a `*_not_found` code such as `workspace_not_found`. |
-| `isUnauthenticated(err)` | HTTP `401` or code `unauthenticated`. |
-| `isPermissionDenied(err)` | HTTP `403` or code `permission_denied`. |
-| `isRateLimited(err)` | HTTP `429` or code `rate_limited`. |
-| `isWaitTimeout(err)` | A `WaitTimeoutError`, HTTP `408`, or code `wait_timeout`. |
-| `isUnexpectedStatus(err)` | Code `unexpected_status`. |
-| `isRetryable(err)` | The API marked the error `retryable`. |
-| `isConflict(err)` | HTTP `409`. |
-| `isStorageFull(err)` | HTTP `507` or code `storage_full`. |
-| `isCapabilityUnavailable(err)` | HTTP `501` or code `capability_unavailable`. |
-| `isTemplateUnavailable(err)` / `isPackUnavailable(err)` | Template or Pack selection conflicts. |
-| `isResourceInUse(err)` / `isInvalidState(err)` / `isResourceExhausted(err)` / `isOperationInProgress(err)` / `isCapacityUnavailable(err)` | The matching error code. |
-| `hasErrorCode(err, ...codes)` | The API error code equals any of `codes`. Use it for codes without a dedicated helper. |
-
-### `WaitTimeoutError`
-
-`wait()` throws `WaitTimeoutError` (code `wait_timeout`, status `408`, `retryable: true`) when its time budget runs out. Besides the `KibotosAPIError` properties it exposes:
-
-| Property | Type | Description |
-| --- | --- | --- |
-| `resourceKind` | `'workspace' \| 'volume' \| undefined` | The kind of resource being waited on. |
-| `resourceId` | `string \| undefined` | The resource ID. |
-| `targetStatuses` | `string[]` | The statuses `wait()` was waiting for. |
-| `lastStatus` | `string` | The last status the server reported, or `''`. |
-| `timeoutSeconds` | `number \| undefined` | The wait budget in seconds. |
-| `resource` | `ResourceSnapshot \| undefined` | The resource snapshot from `details`, when present. |
+The classes are the same for the API and for what happens inside a workspace: a missing workspace and a missing file are both a `NotFoundError`.
 
 ```ts
-import { WaitTimeoutError } from '@kibotos/sdk';
+import { APIConnectionError, KibotosAPIError, NotFoundError } from '@kibotos/sdk';
 
 try {
-  await client.workspaces.wait('wks_01j9...', { status: 'available', timeoutSeconds: 120 });
-} catch (err) {
-  if (err instanceof WaitTimeoutError) {
-    console.error(
-      `${err.resourceKind} ${err.resourceId} is still ${err.lastStatus} after ${err.timeoutSeconds}s`,
-      'wanted:', err.targetStatuses,
-    );
-    // Keep waiting: the change continues on the server.
-  } else {
-    throw err;
-  }
+  await ws.files.readText('/app/config.json');
+} catch (error) {
+  if (error instanceof NotFoundError) console.log('No configuration yet');
+  else if (error instanceof KibotosAPIError) console.error(error.code, error.message, error.requestId);
+  else if (error instanceof APIConnectionError) console.error('No connection:', error.message);
+  else throw error;
 }
 ```
 
-### Reading the Failed Resource (`resourceFromError`)
+### Properties
 
-When a wait ends because the resource can no longer reach the target status, the API returns `unexpected_status` with the resource in `details`. `resourceFromError(err)` returns it as a `ResourceSnapshot` (`kind`, `id`, `status`, `zone`, `failure`, plus the full `workspace` or `volume`), or `undefined` when the error carries none. `UnexpectedStatusError` and `WaitTimeoutError` also expose it as `err.resource`.
+| Property of `KibotosAPIError` | Type | Description |
+| --- | --- | --- |
+| `code` | `string` | What went wrong, for programs, such as `'invalid_state'`. |
+| `message` | `string` | What went wrong, for people. |
+| `reason` | `string \| undefined` | For a failure inside a workspace, more precise than `code`, such as `'storage_full'`. |
+| `status` | `number` | The HTTP status, or the one that corresponds to `code`. |
+| `requestId` | `string \| undefined` | Name it when you ask for help. |
+| `retryable` | `boolean` | Whether the same request can succeed later. |
+| `details` | `Record<string, unknown> \| undefined` | More about the error. |
+| `headers` | `Headers \| undefined` | The headers of the answer. |
+
+- `RateLimitError` has `retryAfterMs` if the server says when to try again.
+- `WaitTimeoutError` has `resourceId`, `lastStatus`, `targetStatuses` and `timeoutSeconds`. What you waited for goes on, so you can wait again.
+- `CommandError` has the `result` that `exec` would have returned.
+- `APIConnectionError` has `timedOut`.
+
+### What Failed
+
+An `UnexpectedStatusError`, and often a `WaitTimeoutError`, carries the workspace, volume or build it is about. `resourceFromError` returns it:
 
 ```ts
 import { resourceFromError } from '@kibotos/sdk';
 
 try {
-  await client.workspaces.wait('wks_01j9...', { status: 'available', timeoutSeconds: 300 });
-} catch (err) {
-  const res = resourceFromError(err);
-  if (res?.failure) {
-    console.error(`${res.kind} ${res.id} failed in ${res.zone}: ${res.failure.message}`);
-    console.error(res.failure.retryable ? 'Retry later or use another zone.' : 'Delete it and recreate.');
+  await kibotos.workspaces.create({ template: 'python-3.12' });
+} catch (error) {
+  const resource = resourceFromError(error);
+  if (resource?.failure) {
+    console.error(`${resource.kind} ${resource.id} in ${resource.zone}: ${resource.failure.message}`);
   }
-  throw err;
+  throw error;
 }
 ```
 
-### Catching Specific Errors
+### Check for an Error
 
-```ts
-import {
-  APIConnectionError,
-  AuthenticationError,
-  ConflictError,
-  Kibotos,
-  KibotosAPIError,
-  NotFoundError,
-  PermissionDeniedError,
-  RateLimitError,
-  UnexpectedStatusError,
-  WaitTimeoutError,
-} from '@kibotos/sdk';
+These functions take any value, and also look at the `cause` of an error:
 
-const client = new Kibotos();
-
-try {
-  await client.workspaces.wait('wks_01j9...', {
-    status: 'available',
-    timeoutSeconds: 60,
-  });
-} catch (err) {
-  if (err instanceof AuthenticationError) {
-    console.error('Check KIBOTOS_API_KEY:', err.requestId);
-  } else if (err instanceof PermissionDeniedError) {
-    console.error('Quota or permission error:', err.code, err.details);
-  } else if (err instanceof NotFoundError) {
-    console.error('Workspace does not exist:', err.code);
-  } else if (err instanceof UnexpectedStatusError) {
-    console.error('Workspace reached unexpected state:', err.details);
-  } else if (err instanceof WaitTimeoutError) {
-    console.error('Timed out waiting:', err.details);
-  } else if (err instanceof ConflictError) {
-    console.error('State conflict:', err.code, err.message);
-  } else if (err instanceof RateLimitError) {
-    console.error('Rate limited; retry after ms:', err.retryAfterMs);
-  } else if (err instanceof KibotosAPIError) {
-    console.error('API error:', err.status, err.code, err.requestId);
-  } else if (err instanceof APIConnectionError) {
-    console.error('Network or timeout failure:', err.message);
-  } else {
-    throw err;
-  }
-}
-```
-
-## Automatic Retries & `Retry-After`
-
-By default, `new Kibotos()` retries up to `maxRetries: 3` times with exponential backoff and jitter (`500ms` initial delay, capped at `8000ms`, jitter factor `[0.5, 1.0)`).
-
-Requests are automatically retried when:
-
-- A transient network or timeout error occurs (`APIConnectionError`)
-- The API returns HTTP `429`, `500`, `502`, `503`, or `504` when the envelope omits `retryable`
-- The API returns `error.retryable === true` (except `408 wait_timeout` inside `wait()`, which is handled directly by the chunked wait loop)
-
-An explicit `retryable: false` stops retries. Storage exhaustion (507), an unavailable capability (501), and 409 conflicts with codes `template_unavailable`, `pack_unavailable`, or `resource_exhausted` always reach the caller immediately.
-
-When the server includes a `Retry-After` header (delta-seconds or HTTP-date), the SDK honors that exact delay instead of exponential backoff.
-
-To disable retries globally:
-
-```ts
-const client = new Kibotos({ maxRetries: 0 });
-```
-
-### Requests That Are Never Retried
-
-`exec`, `execStream`, `writeFile`, `makeDir`, `moveFile`, and `deleteFile` are sent exactly once, regardless of `maxRetries`. They can have side effects or carry a body that cannot be replayed, so decide in your own code whether a failed call is safe to repeat.
-
-## Idempotency (`Idempotency-Key`)
-
-For every control-plane `POST` request (`workspaces.create`, `workspaces.start`, `workspaces.stop`, `workspaces.setTimeout`, `volumes.create`, `volumes.resize`, `exposures.create`, `egresses.create`, `resolvers.create`), the SDK generates a UUID v4 `Idempotency-Key` header if one is not provided, and **reuses the exact same key across all retry attempts**.
-
-`exec`, `makeDir`, and `moveFile` are not idempotent and never send an `Idempotency-Key`.
-
-To supply your own deterministic key across process restarts or job retries:
-
-```ts
-const workspace = await client.workspaces.create(
-  {
-    name: 'job-42',
-    template: { id: 'python-3.12' },
-  },
-  {
-    idempotencyKey: 'job-42-workspace-create-v1',
-  },
-);
-```
-
-## Request Timeouts & `AbortSignal` Cancellation
-
-Pass `signal` or `timeoutMs` in `RequestOptions` on any method to cancel in-flight requests, pending retry backoff sleeps, or chunked `wait()` loops:
-
-```ts
-const controller = new AbortController();
-setTimeout(() => controller.abort(new Error('User cancelled')), 10_000);
-
-const workspace = await client.workspaces.wait(
-  'wks_01j9...',
-  { status: 'available', timeoutSeconds: 180 },
-  { signal: controller.signal },
-);
-```
-
-Caller-initiated aborts propagate immediately without triggering retries.
-
-### Default Timeouts
-
-| Method | Default client timeout |
+| Function | True for |
 | --- | --- |
-| Most methods | `timeoutMs` from the client options (`30000`). |
-| `wait` | Each request asks the server to wait `ceil(remaining)` seconds, capped at `60`. The client-side limit for that request is the chunk (or the remaining budget, if smaller) plus `15` seconds. |
-| `exec` | `timeout_seconds` (or `30`) plus 15 seconds. |
-| `execStream`, `readFile`, `writeFile` | No deadline. Pass `timeoutMs` or `signal`. |
+| `hasErrorCode(error, ...codes)` | One of these values of `code` or `reason`. |
+| `isNotFound`, `isConflict`, `isUnauthenticated`, `isPermissionDenied`, `isRateLimited`, `isStorageFull`, `isCapabilityUnavailable`, `isWaitTimeout`, `isUnexpectedStatus` | The errors of the class with that name. |
+| `isInvalidState`, `isOperationInProgress`, `isResourceInUse`, `isResourceExhausted`, `isCapacityUnavailable`, `isTemplateUnavailable`, `isPackUnavailable` | The `code` with that name. |
+| `isRetryable` | Errors that say so in `retryable`. |
 
-A per-request `timeoutMs` overrides the default in every case.
+## Retries
 
-## Streaming and WebSocket Errors
+What failed in a way that can pass is repeated, up to three times, with a growing delay or the one the server asks for (`Retry-After`):
 
-- `execStream` throws a `KibotosAPIError` when the request itself is rejected. A failure after the stream opens is delivered as an `error` event instead.
-- `connectWS`, `connectTunnel`, `connectDesktop`, and `connectProxy` return a `WebSocket` immediately. Handshake and connection failures surface through its `error` and `close` events. Stream-level failures on the multiplexed channel arrive as `error` control frames.
-- `APIConnectionError` is thrown synchronously when no usable `WebSocket` implementation is available. See [WebSocket runtime support](./exec-files-and-tunnels#websocket-runtime-support).
+- connections that failed, and attempts that took too long
+- the statuses 429, 500, 502, 503 and 504, unless the answer says that a retry does not help
+
+Set `maxRetries` of the client to change how often. `0` turns retries off.
+
+No change is made twice:
+
+- Changes through the API carry an `Idempotency-Key`, which is the same for every attempt. Pass your own `idempotencyKey` to repeat a call safely from another run of your program.
+- The output of a process, its input and large uploads go on where the connection broke, if it comes back within 30 seconds.
+- `exec`, `spawn`, `makeDir`, `move`, `remove` and the actions on the desktop are not repeated, because the workspace may have done them before the connection broke. You get the error, and decide.
+
+```ts
+await kibotos.workspaces.create({ template: 'python-3.12', name: 'job-42' }, { idempotencyKey: 'create-job-42' });
+```
+
+## Time Limits
+
+`timeoutMs`, of the client or a call, limits one attempt. The default is 30 seconds. What takes longer has limits of its own:
+
+| Call | Limit |
+| --- | --- |
+| `workspaces.create`, `start`, `stop` | `waitTimeoutSeconds`, 300 by default. |
+| `wait` of a workspace, volume or build | `timeoutSeconds`, 30 by default. |
+| `exec`, `spawn` | None. `timeoutMs` ends the command. |
+| `upload`, `download`, `stream` | None, as long as data moves. |
+| `templates.build`, `packs.build` | None. Kibotos ends a build that takes too long. |
+
+## Cancel a Call
+
+Every method takes a `signal`. It ends the request, a delay before a retry, or the wait:
+
+```ts
+await ws.files.upload('./model.bin', '/app/model.bin', { signal: AbortSignal.timeout(600_000) });
+```
+
+The call then throws the reason of the signal. For `exec` the signal kills the command, and for `build` it cancels the build. What the server has begun, such as creating a workspace, goes on.
