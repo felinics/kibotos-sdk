@@ -4,7 +4,7 @@ All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks
 
 ## [0.3.0] - Unreleased
 
-The SDK was rewritten. Requests and answers are generated from the API contracts, and commands, files and connections use the direct connection to a workspace. The endpoints that version 0.2 used for them no longer exist, so version 0.2 cannot run commands or transfer files any more.
+The SDK was rewritten. Requests and answers are generated from the API contracts, and commands, files and connections use the direct connection to a workspace.
 
 It needs Go 1.26 or later.
 

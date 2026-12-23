@@ -295,6 +295,11 @@ func (f *fake) PerformActions(ctx context.Context, req *ctrlv1.PerformActionsReq
 	f.mu.Lock()
 	f.calls = append(f.calls, "PerformActions")
 	f.performed = append(f.performed, req.Actions)
+	limit := time.Duration(-1)
+	if deadline, ok := ctx.Deadline(); ok {
+		limit = time.Until(deadline)
+	}
+	f.limits = append(f.limits, limit)
 	f.mu.Unlock()
 	for _, action := range req.Actions {
 		if wait := action.GetWait(); wait != nil {

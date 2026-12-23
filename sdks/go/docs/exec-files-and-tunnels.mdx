@@ -292,6 +292,8 @@ err = ws.Desktop.Press(ctx, "ctrl", "s")
 
 There are also `Move`, `DoubleClick`, `RightClick`, `Drag`, `Scroll` and `WriteClipboard`. Positions are pixels from the upper left corner.
 
+`Type` types one character after the other, which takes about a minute for 4096 characters. Pasting a long text is faster, as the next example does.
+
 `Perform` carries out several steps in one request, which is faster. All steps are checked before the first one:
 
 ```go

@@ -150,3 +150,50 @@ func TestDesktopPerform(t *testing.T) {
 		t.Errorf("Screenshot = %+v, %v", shot, err)
 	}
 }
+
+// Typing takes time, and the limit of the request leaves it. The fake sees the
+// limit as the server does.
+func TestDesktopTimeLimit(t *testing.T) {
+	const ascii, mixed = 4096, "a漢"
+	short, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	long, cancel := context.WithTimeout(t.Context(), time.Hour)
+	defer cancel()
+	for name, tt := range map[string]struct {
+		ctx     context.Context
+		actions []DesktopAction
+		want    time.Duration
+	}{
+		"a click":              {t.Context(), []DesktopAction{MouseClick{}}, 30 * time.Second},
+		"4096 characters":      {t.Context(), []DesktopAction{TypeText{strings.Repeat("x", ascii)}}, 30*time.Second + ascii*30*time.Millisecond},
+		"several texts":        {t.Context(), []DesktopAction{TypeText{"ab"}, Pause{3 * time.Second}, TypeText{"cd"}}, 33*time.Second + 120*time.Millisecond},
+		"other characters":     {t.Context(), []DesktopAction{TypeText{strings.Repeat(mixed, 100)}}, 30*time.Second + 200*30*time.Millisecond + 100*500*time.Millisecond},
+		"an earlier deadline":  {short, []DesktopAction{TypeText{strings.Repeat("x", ascii)}}, 20 * time.Second},
+		"a later deadline":     {long, []DesktopAction{TypeText{"x"}}, time.Hour},
+		"a click with an hour": {long, []DesktopAction{MouseClick{}}, 30 * time.Second},
+	} {
+		f := newFake(t)
+		if _, err := f.ws.Desktop.Perform(tt.ctx, tt.actions...); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got := f.limits[0]; got > tt.want || got < tt.want-10*time.Second {
+			t.Errorf("%s had %v, want %v", name, got, tt.want)
+		}
+	}
+
+	// Every request of a long text has its own limit.
+	f := newFake(t)
+	if err := f.ws.Desktop.Type(t.Context(), strings.Repeat("x", 2*ascii)); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.limits) != 2 || min(f.limits[0], f.limits[1]) < 150*time.Second {
+		t.Errorf("limits %v", f.limits)
+	}
+
+	// Without a limit of the client there is none.
+	f = newFake(t, WithTimeout(0))
+	if err := f.ws.Desktop.Type(t.Context(), "x"); err != nil || f.limits[0] != -1 {
+		t.Errorf("limits %v, %v", f.limits, err)
+	}
+}
