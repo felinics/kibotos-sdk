@@ -33,8 +33,10 @@ if (status === 0) {
     cwd: fileURLToPath(new URL('../', import.meta.url)),
     env: { ...process.env, KIBOTOS_API_URL: api_url, KIBOTOS_API_KEY: api_key, KIBOTOS_CONTROL_URL: control_url },
   });
-  // The two that return the contract itself are not for an SDK.
-  const report = ['report', '--url', control_url, '--allow', 'getOpenAPIJSON,getOpenAPIYAML'];
+  // Two return the contract itself. The other two replace or remove all volumes of a workspace;
+  // attachVolume and detachVolume change one of them, with setWorkspaceVolumes.
+  const leftOut = ['getOpenAPIJSON', 'getOpenAPIYAML', 'attachWorkspaceVolume', 'detachWorkspaceVolume'];
+  const report = ['report', '--url', control_url, '--allow', leftOut.join(',')];
   // With arguments, only some of the tests may have run.
   if (args.length === 0) report.push('--require-all');
   status = run(binary, report) || status;
