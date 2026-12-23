@@ -1,4 +1,4 @@
-import { Code } from '@connectrpc/connect';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { expect, it } from 'vitest';
 import {
   DesktopService,
@@ -6,7 +6,7 @@ import {
   ScrollDirection,
   type DesktopAction,
 } from '../src/gen/rpc/kibotos/ctrl/v1/desktop_service_pb';
-import { CapabilityUnavailableError } from '../src/index';
+import { CapabilityUnavailableError, KibotosError } from '../src/index';
 import { FakeWorkspace, failure } from './fake-workspace';
 
 it('performs every action', async () => {
@@ -76,22 +76,44 @@ function recorder() {
 
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 
-it('types long text in pieces that end between characters', async () => {
+it('types long text in requests that end in time and between characters', async () => {
   const { desktop, requests } = recorder();
-  // 1, 2, 3 and 4 bytes, so that the limits are somewhere within a character.
-  const text = 'aü€😀'.repeat(1000);
-  await desktop.type(text);
-  const typed = requests.map((actions) => actions.map((action) => (action.case === 'typeText' ? action.value.text : '')));
-  expect(typed.flat().join('')).toBe(text);
-  expect(typed).toHaveLength(3);
-  for (const texts of typed) {
-    for (const piece of texts) expect(bytes(piece)).toBeLessThanOrEqual(1024);
-    expect(texts.reduce((sum, piece) => sum + bytes(piece), 0)).toBeLessThanOrEqual(4096);
+  // The last one has 1, 2, 3 and 4 bytes, so that the limits are somewhere within a character.
+  for (const [text, count] of [
+    ['x'.repeat(4096), 7],
+    ['x'.repeat(666), 1],
+    ['x'.repeat(667), 2],
+    ['😀'.repeat(1024), 2],
+    ['aü€😀'.repeat(1000), 10],
+    ['', 0],
+  ] as [string, number][]) {
+    requests.length = 0;
+    await desktop.type(text);
+    const typed = requests.map((actions) => actions.map((action) => (action.case === 'typeText' ? action.value.text : '')));
+    expect(typed.flat().join('')).toBe(text);
+    expect(typed).toHaveLength(count);
+    for (const texts of typed) {
+      for (const piece of texts) expect(bytes(piece)).toBeLessThanOrEqual(1024);
+      expect(bytes(texts.join(''))).toBeLessThanOrEqual(4096);
+      expect([...texts.join('')].length * 30).toBeLessThanOrEqual(20_000);
+    }
   }
-  requests.length = 0;
-  await desktop.type('x'.repeat(4096));
-  await desktop.type('');
-  expect(requests.map((actions) => actions.length)).toEqual([4]);
+});
+
+it('stops typing at the first request that fails', async () => {
+  const typed: string[] = [];
+  const server = new FakeWorkspace({
+    rpc: (router) =>
+      router.service(DesktopService, {
+        performActions: ({ actions }) => {
+          for (const { action } of actions) if (action.case === 'typeText') typed.push(action.value.text);
+          if (typed.length === 2) throw new ConnectError('i/o timeout', Code.Unavailable);
+          return {};
+        },
+      }),
+  });
+  await expect(server.workspace.desktop.type('x'.repeat(4096))).rejects.toBeInstanceOf(KibotosError);
+  expect(typed).toEqual(['x'.repeat(666), 'x'.repeat(666)]);
 });
 
 it('scrolls and waits longer than one action can', async () => {
@@ -118,7 +140,9 @@ it('names the limit before it sends too much', async () => {
     [[{ type: 'press', keys: Array(9).fill('a') }], 'from 1 to 8'],
     [[{ type: 'type', text: '' }], 'from 1 to 1024'],
     [[{ type: 'type', text: `${text}x` }], 'from 1 to 1024, not 1025'],
-    [Array(5).fill({ type: 'type', text }), 'all texts typed in one request has to be from 1 to 4096'],
+    [Array(5).fill({ type: 'type', text: '😀'.repeat(256) }), 'all texts typed in one request has to be from 1 to 4096'],
+    [[{ type: 'type', text: 'x'.repeat(667) }], 'and wait in one request has to be from 1 to 20000, not 20010'],
+    [[{ type: 'type', text: 'x'.repeat(600) }, { type: 'wait', durationMs: 2000 }, { type: 'wait', durationMs: 1 }], 'not 20001'],
     [[{ type: 'writeClipboard', text: 'ü'.repeat(32_769) }], 'from 1 to 65536, not 65538'],
     [[{ type: 'wait', durationMs: 2001 }], 'from 1 to 2000'],
     [Array(6).fill({ type: 'wait', durationMs: 2000 }), 'all wait actions in one request has to be from 1 to 10000'],
@@ -131,7 +155,7 @@ it('names the limit before it sends too much', async () => {
   expect(requests).toEqual([]);
   // As much as is possible.
   await desktop.perform([
-    ...Array<{ type: 'type'; text: string }>(4).fill({ type: 'type', text }),
+    { type: 'type', text: 'x'.repeat(333) },
     ...Array<{ type: 'wait'; durationMs: number }>(5).fill({ type: 'wait', durationMs: 2000 }),
     { type: 'writeClipboard', text: 'x'.repeat(65_536) },
   ]);
@@ -165,14 +189,14 @@ it('allows for the time that typing and waiting take', async () => {
   });
   const { desktop } = server.workspace;
   await desktop.click(1, 2);
-  await desktop.type('a'.repeat(4096));
+  await desktop.type('a'.repeat(700));
   // Characters count, not bytes.
-  await desktop.type('😀'.repeat(1024));
+  await desktop.type('😀'.repeat(256));
   await desktop.perform([{ type: 'wait', durationMs: 2000 }, { type: 'type', text: 'ab' }, { type: 'wait', durationMs: 500 }]);
   await desktop.type('abc', { timeoutMs: 1000 });
-  expect(limits).toEqual([30_000, 30_000 + 4096 * 30, 30_000 + 1024 * 30, 30_000 + 2500 + 60, 1000 + 90]);
+  expect(limits).toEqual([30_000, 30_000 + 666 * 30, 30_000 + 34 * 30, 30_000 + 256 * 30, 30_000 + 2500 + 60, 1000 + 90]);
 
   busyMs = 300;
-  await desktop.type('a'.repeat(4096), { timeoutMs: 100 });
+  await desktop.type('a'.repeat(600), { timeoutMs: 100 });
   await expect(desktop.click(1, 2, { timeoutMs: 100 })).rejects.toMatchObject({ timedOut: true });
 });

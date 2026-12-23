@@ -140,9 +140,39 @@ const LIMITS = {
   clipboardBytes: 65_536,
   waitMs: 2_000,
   allWaitsMs: 10_000,
+  /** Typing and waiting, as {@link measure} counts it. After 30 seconds the platform ends a request. */
+  durationMs: 20_000,
 };
 
+/** More than the platform needs to type a character, which it does one after the other. */
+const TYPING_MS = 30;
+
 const byteLength = (text: string): number => new TextEncoder().encode(text).byteLength;
+
+/** What actions take together of the limits of one request. */
+function measure(actions: DesktopAction[]): { textBytes: number; waitsMs: number; durationMs: number } {
+  let textBytes = 0;
+  let waitsMs = 0;
+  let characters = 0;
+  for (const action of actions) {
+    if (action.type === 'type') {
+      textBytes += byteLength(action.text);
+      characters += [...action.text].length;
+    }
+    if (action.type === 'wait') waitsMs += action.durationMs;
+  }
+  return { textBytes, waitsMs, durationMs: characters * TYPING_MS + waitsMs };
+}
+
+function fitOneRequest(actions: DesktopAction[]): boolean {
+  const { textBytes, waitsMs, durationMs } = measure(actions);
+  return (
+    actions.length <= LIMITS.actions &&
+    textBytes <= LIMITS.allTextBytes &&
+    waitsMs <= LIMITS.allWaitsMs &&
+    durationMs <= LIMITS.durationMs
+  );
+}
 
 /** Fails unless a request with these actions is one the workspace takes. */
 function checkActions(actions: DesktopAction[]): void {
@@ -152,8 +182,6 @@ function checkActions(actions: DesktopAction[]): void {
     }
   };
   check('The number of actions in one request', actions.length, LIMITS.actions);
-  let text = 0;
-  let waits = 0;
   for (const action of actions) {
     switch (action.type) {
       case 'click':
@@ -165,52 +193,43 @@ function checkActions(actions: DesktopAction[]): void {
       case 'press':
         check('The number of keys pressed together', action.keys.length, LIMITS.keys);
         break;
-      case 'type': {
-        const size = byteLength(action.text);
-        check('The size in bytes of a text that is typed', size, LIMITS.textBytes);
-        text += size;
+      case 'type':
+        check('The size in bytes of a text that is typed', byteLength(action.text), LIMITS.textBytes);
         break;
-      }
       case 'writeClipboard':
         check('The size in bytes of the text for the clipboard', byteLength(action.text), LIMITS.clipboardBytes);
         break;
       case 'wait':
         check('The time in ms of a wait action', action.durationMs, LIMITS.waitMs);
-        waits += action.durationMs;
         break;
     }
   }
-  if (text > 0) check('The size in bytes of all texts typed in one request', text, LIMITS.allTextBytes);
-  if (waits > 0) check('The time in ms of all wait actions in one request', waits, LIMITS.allWaitsMs);
-}
-
-/** More than the platform needs to type a character, which it does one after the other. */
-const TYPING_MS = 30;
-
-/** How long the actions themselves take, on top of an ordinary request. */
-function durationMs(actions: DesktopAction[]): number {
-  let duration = 0;
-  for (const action of actions) {
-    if (action.type === 'type') duration += [...action.text].length * TYPING_MS;
-    if (action.type === 'wait') duration += action.durationMs;
+  const { textBytes, waitsMs, durationMs } = measure(actions);
+  if (textBytes > 0) check('The size in bytes of all texts typed in one request', textBytes, LIMITS.allTextBytes);
+  if (waitsMs > 0) check('The time in ms of all wait actions in one request', waitsMs, LIMITS.allWaitsMs);
+  if (durationMs > 0) {
+    const what = `The time in ms to type (${TYPING_MS} for a character) and wait in one request`;
+    check(what, durationMs, LIMITS.durationMs);
   }
-  return duration;
 }
 
-/** Cuts text into pieces that one action can type, and never a character in two. */
+/** Cuts text into pieces that one action and one request can type, and never a character in two. */
 function splitText(text: string): string[] {
   const pieces: string[] = [];
   let piece = '';
   let size = 0;
+  let characters = 0;
   for (const character of text) {
     const bytes = byteLength(character);
-    if (size + bytes > LIMITS.textBytes) {
+    if (size + bytes > LIMITS.textBytes || (characters + 1) * TYPING_MS > LIMITS.durationMs) {
       pieces.push(piece);
       piece = '';
       size = 0;
+      characters = 0;
     }
     piece += character;
     size += bytes;
+    characters += 1;
   }
   if (piece) pieces.push(piece);
   return pieces;
@@ -272,7 +291,6 @@ export class WorkspaceDesktop {
     const steps = splitNumber('The amount', amount, LIMITS.scroll);
     await this.#inTurn(
       steps.map((amount) => ({ type: 'scroll', direction, amount, x, y })),
-      LIMITS.actions,
       opts,
     );
   }
@@ -280,11 +298,13 @@ export class WorkspaceDesktop {
   /**
    * Types text of any length, character by character. Long text takes time: a thousand characters
    * need 12 seconds or more. Pasting is faster: {@link writeClipboard}, then `press('ctrl', 'v')`.
+   *
+   * Text of more than 666 characters is sent in several requests, one after the other. If one of
+   * them fails, it is not repeated, and what was typed until then stays.
    */
   async type(text: string, opts?: CallOptions): Promise<void> {
     await this.#inTurn(
       splitText(text).map((piece) => ({ type: 'type', text: piece })),
-      LIMITS.allTextBytes / LIMITS.textBytes,
       opts,
     );
   }
@@ -303,7 +323,6 @@ export class WorkspaceDesktop {
   async wait(durationMs: number, opts?: CallOptions): Promise<void> {
     await this.#inTurn(
       splitNumber('The time', durationMs, LIMITS.waitMs).map((durationMs) => ({ type: 'wait', durationMs })),
-      LIMITS.allWaitsMs / LIMITS.waitMs,
       opts,
     );
   }
@@ -312,12 +331,13 @@ export class WorkspaceDesktop {
    * Performs several steps in one request, with nothing from elsewhere in between. Buttons that are
    * still down at the end are released. Returns where the pointer is.
    *
-   * One request takes 64 steps, 4096 bytes of text to type and waits of 10 seconds in all. More is
-   * an error and nothing is done. The time limit of the request grows with the text and the waits.
+   * One request takes 64 steps, 4096 bytes of text to type, and waits of 10 seconds in all. Typing
+   * and waiting may take 20 seconds together, at 30 ms for a character. More is an error and nothing
+   * is done. The time limit of the request grows by the time that typing and waiting take.
    */
   async perform(actions: DesktopAction[], opts?: CallOptions): Promise<Position> {
     checkActions(actions);
-    const timeoutMs = (opts?.timeoutMs ?? this.#dataPlane.http.timeoutMs) + durationMs(actions);
+    const timeoutMs = (opts?.timeoutMs ?? this.#dataPlane.http.timeoutMs) + measure(actions).durationMs;
     const { pointer } = await this.#dataPlane.unary(
       'write',
       (clients, options) => clients.desktop.performActions({ actions: actions.map(toMessage) }, options),
@@ -326,10 +346,16 @@ export class WorkspaceDesktop {
     return { x: pointer?.x ?? 0, y: pointer?.y ?? 0 };
   }
 
-  /** Performs any number of actions, `limit` of them in one request. */
-  async #inTurn(actions: DesktopAction[], limit: number, opts?: CallOptions): Promise<void> {
-    for (let start = 0; start < actions.length; start += limit) {
-      await this.perform(actions.slice(start, start + limit), opts);
+  /** Performs any number of actions, as many as possible in each request. */
+  async #inTurn(actions: DesktopAction[], opts?: CallOptions): Promise<void> {
+    let request: DesktopAction[] = [];
+    for (const action of actions) {
+      if (!fitOneRequest([...request, action])) {
+        await this.perform(request, opts);
+        request = [];
+      }
+      request.push(action);
     }
+    if (request.length > 0) await this.perform(request, opts);
   }
 }
