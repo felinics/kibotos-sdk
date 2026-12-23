@@ -184,6 +184,19 @@ function checkActions(actions: DesktopAction[]): void {
   if (waits > 0) check('The time in ms of all wait actions in one request', waits, LIMITS.allWaitsMs);
 }
 
+/** More than the platform needs to type a character, which it does one after the other. */
+const TYPING_MS = 30;
+
+/** How long the actions themselves take, on top of an ordinary request. */
+function durationMs(actions: DesktopAction[]): number {
+  let duration = 0;
+  for (const action of actions) {
+    if (action.type === 'type') duration += [...action.text].length * TYPING_MS;
+    if (action.type === 'wait') duration += action.durationMs;
+  }
+  return duration;
+}
+
 /** Cuts text into pieces that one action can type, and never a character in two. */
 function splitText(text: string): string[] {
   const pieces: string[] = [];
@@ -264,7 +277,10 @@ export class WorkspaceDesktop {
     );
   }
 
-  /** Types text of any length, character by character. For long text, the clipboard is faster. */
+  /**
+   * Types text of any length, character by character. Long text takes time: a thousand characters
+   * need 12 seconds or more. Pasting is faster: {@link writeClipboard}, then `press('ctrl', 'v')`.
+   */
   async type(text: string, opts?: CallOptions): Promise<void> {
     await this.#inTurn(
       splitText(text).map((piece) => ({ type: 'type', text: piece })),
@@ -297,17 +313,19 @@ export class WorkspaceDesktop {
    * still down at the end are released. Returns where the pointer is.
    *
    * One request takes 64 steps, 4096 bytes of text to type and waits of 10 seconds in all. More is
-   * an error and nothing is done.
+   * an error and nothing is done. The time limit of the request grows with the text and the waits.
    */
   async perform(actions: DesktopAction[], opts?: CallOptions): Promise<Position> {
     checkActions(actions);
+    const timeoutMs = (opts?.timeoutMs ?? this.#dataPlane.http.timeoutMs) + durationMs(actions);
     const { pointer } = await this.#dataPlane.unary(
       'write',
       (clients, options) => clients.desktop.performActions({ actions: actions.map(toMessage) }, options),
-      opts,
+      { ...opts, timeoutMs },
     );
     return { x: pointer?.x ?? 0, y: pointer?.y ?? 0 };
   }
+
   /** Performs any number of actions, `limit` of them in one request. */
   async #inTurn(actions: DesktopAction[], limit: number, opts?: CallOptions): Promise<void> {
     for (let start = 0; start < actions.length; start += limit) {

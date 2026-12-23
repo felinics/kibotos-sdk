@@ -114,6 +114,7 @@ await kibotos.workspaces.create({ template: 'python-3.12', name: 'job-42' }, { i
 | `wait` of a workspace, volume or build | `timeoutSeconds`, 300 by default. |
 | `exec`, `spawn` | None. `timeoutMs` ends the command. |
 | `upload`, `download`, `stream` | None, as long as data moves. |
+| `type`, `wait` and `perform` of the desktop | `timeoutMs`, plus 30 ms for every character to type and the time to wait. |
 | `templates.build`, `packs.build` | None. Kibotos ends a build that takes too long. |
 
 ## Cancel a Call
