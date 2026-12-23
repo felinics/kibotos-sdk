@@ -2,6 +2,7 @@ package kibotos
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -50,6 +51,8 @@ type fakeUpload struct {
 func newFakeFiles(f *fake) *fakeFiles {
 	s := &fakeFiles{fake: f, files: map[string][]byte{}, uploads: map[string]*fakeUpload{}, events: make(chan *ctrlv1.WatchDirResponse, 16)}
 	f.files = s
+	f.mux.HandleFunc("PUT /archives/{path}", s.guard(s.write)) // of a build
+	f.mux.HandleFunc("POST /archives/{path}", s.guard(s.create))
 	f.mux.HandleFunc("GET /v1/files", s.guard(s.read))
 	f.mux.HandleFunc("PUT /v1/files", s.guard(s.write))
 	f.mux.HandleFunc("POST /v1/files", s.guard(s.create))
@@ -75,7 +78,7 @@ func (s *fakeFiles) guard(next http.HandlerFunc) http.HandlerFunc {
 		s.requests = append(s.requests, strings.TrimSpace(r.Method+" "+r.Header.Get("Upload-Complete")))
 		n, fail := len(s.requests), s.fail
 		s.mu.Unlock()
-		if r.URL.Path != "/v1/files" && r.Header.Get("Upload-Draft-Interop-Version") != "11" {
+		if strings.HasPrefix(r.URL.Path, "/v1/uploads/") && r.Header.Get("Upload-Draft-Interop-Version") != "11" {
 			s.fake.t.Errorf("%s without the version of the protocol", r.Method)
 		}
 		if fail != nil {
@@ -148,6 +151,9 @@ func (s *fakeFiles) write(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := r.URL.Query()
+	if archive := r.PathValue("path"); archive != "" {
+		query.Set("path", archive)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.queries = append(s.queries, r.URL.RawQuery)
@@ -167,7 +173,7 @@ func (s *fakeFiles) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := fmt.Sprintf("%016x", len(s.uploads)+1)
-	s.uploads[id] = &fakeUpload{path: r.URL.Query().Get("path"), createOnly: r.URL.Query().Get("create_only") == "true"}
+	s.uploads[id] = &fakeUpload{path: cmp.Or(r.PathValue("path"), r.URL.Query().Get("path")), createOnly: r.URL.Query().Get("create_only") == "true"}
 	w.Header().Set("Location", "/v1/uploads/"+id)
 	w.Header().Set("Upload-Offset", "0")
 	w.WriteHeader(201)
@@ -279,4 +285,28 @@ func (f *fake) WatchDir(ctx context.Context, req *ctrlv1.WatchDirRequest, stream
 			return ctx.Err()
 		}
 	}
+}
+
+func (f *fake) Screenshot(context.Context, *ctrlv1.ScreenshotRequest) (*ctrlv1.ScreenshotResponse, error) {
+	return &ctrlv1.ScreenshotResponse{Format: ctrlv1.ScreenshotFormat_SCREENSHOT_FORMAT_PNG, Width: 1280, Height: 800, Image: []byte("png")}, nil
+}
+
+func (f *fake) PerformActions(ctx context.Context, req *ctrlv1.PerformActionsRequest) (*ctrlv1.PerformActionsResponse, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, "PerformActions")
+	f.performed = append(f.performed, req.Actions)
+	f.mu.Unlock()
+	for _, action := range req.Actions {
+		if wait := action.GetWait(); wait != nil {
+			select {
+			case <-time.After(time.Duration(wait.DurationMs) * time.Millisecond):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if action.GetTypeText().GetText() == "break" {
+			panic(http.ErrAbortHandler)
+		}
+	}
+	return &ctrlv1.PerformActionsResponse{Pointer: &ctrlv1.ScreenPosition{X: 3, Y: 4}}, nil
 }

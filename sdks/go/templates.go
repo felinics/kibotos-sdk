@@ -135,7 +135,8 @@ func (s *TemplatesService) DeleteTag(ctx context.Context, id, tag, expectedRevis
 
 // Build builds a template from a directory, an archive or an image, registers
 // it and returns its ID and revision. It returns a [*BuildError] when the
-// build fails.
+// build fails. When ctx ends before the build does, the build is canceled. The
+// options are for the request that creates it.
 func (s *TemplatesService) Build(ctx context.Context, req BuildRequest, opts ...RequestOption) (*BuildResult, error) {
 	return s.client.Builds.run(ctx, BuildKindTemplate, req, opts)
 }

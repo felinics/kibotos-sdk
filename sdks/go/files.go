@@ -340,11 +340,14 @@ func (f *Files) ReadDir(ctx context.Context, path string) ([]FileInfo, error) {
 	return f.ReadTree(ctx, path, 1)
 }
 
+// maxDepth is how deep a workspace lists directories.
+const maxDepth = 64
+
 // ReadTree returns the entries of a directory and of the directories in it, up
-// to depth levels deep.
+// to depth levels deep, which is between 1 and 64.
 func (f *Files) ReadTree(ctx context.Context, path string, depth int) ([]FileInfo, error) {
-	if depth <= 0 {
-		return nil, errors.New("kibotos: the depth must be positive")
+	if depth < 1 || depth > maxDepth {
+		return nil, fmt.Errorf("kibotos: the depth must be between 1 and %d", maxDepth)
 	}
 	var response *ctrlv1.ListDirResponse
 	err := f.ws.call(ctx, true, func(ctx context.Context, s *session) (err error) {

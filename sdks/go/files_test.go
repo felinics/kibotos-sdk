@@ -357,8 +357,10 @@ func TestStatAndMkdirAll(t *testing.T) {
 	if err := f.ws.Files.Remove(t.Context(), "/file"); !IsConnectionError(err) || f.called("Remove") != 1 {
 		t.Errorf("Remove = %v after %d calls", err, f.called("Remove"))
 	}
-	if _, err := f.ws.Files.ReadTree(t.Context(), "/dir", 0); err == nil {
-		t.Error("a depth of 0 was accepted")
+	for _, depth := range []int{0, 65} {
+		if _, err := f.ws.Files.ReadTree(t.Context(), "/dir", depth); err == nil || !strings.Contains(err.Error(), "between 1 and 64") {
+			t.Errorf("ReadTree with depth %d: %v", depth, err)
+		}
 	}
 }
 

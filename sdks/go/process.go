@@ -178,8 +178,8 @@ type processInput struct {
 	offset *uint64
 }
 
-// inputChunk is the largest part of the input sent at once.
-const inputChunk = 256 << 10
+// inputChunk is the most a workspace accepts as input at once.
+const inputChunk = 64 << 10
 
 var errDetached = errors.New("kibotos: detached from the process")
 
