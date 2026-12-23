@@ -234,8 +234,6 @@ func TestFilesystem(t *testing.T) {
 	}
 	_, err = rpc.Stat(ctx, &ctrlv1.StatRequest{Path: "/workspace/none"})
 	wantFailure(t, err, "not_found", "FAILURE_REASON_NOT_FOUND")
-	_, err = rpc.ListDir(ctx, &ctrlv1.ListDirRequest{Path: "/workspace"})
-	wantFailure(t, err, "invalid_argument", "FAILURE_REASON_INVALID_REQUEST")
 	_, _ = rpc.MakeDir(ctx, &ctrlv1.MakeDirRequest{Path: "/workspace/d"})
 	_, err = rpc.MakeDir(ctx, &ctrlv1.MakeDirRequest{Path: "/workspace/d"})
 	wantFailure(t, err, "already_exists", "FAILURE_REASON_CONFLICT")

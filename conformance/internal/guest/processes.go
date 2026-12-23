@@ -295,7 +295,7 @@ func (p *Process) Send(request *ctrlv1.SendInputRequest) (*ctrlv1.SendInputRespo
 	}
 	switch {
 	case len(data) > maxInput:
-		return nil, invalid("data is longer than 65536 bytes")
+		return nil, beyond("data has %d bytes, but one SendInput carries at most %d", len(data), maxInput)
 	case writer != nil && request.InputOffset != nil:
 		return nil, invalid("input_offset and writer exclude each other")
 	case writer != nil && !validID(writer.GetId()):

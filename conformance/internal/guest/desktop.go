@@ -37,7 +37,8 @@ const (
 	maxTotalMillis = 10000
 )
 
-// keyNames are the keys that are not a character.
+// keyNames are the keys that are not a character. Upper and lower case do not
+// matter.
 var keyNames = func() map[string]bool {
 	names := map[string]bool{}
 	for _, name := range strings.Fields("shift ctrl alt super enter tab escape backspace delete insert space home end pageup pagedown up down left right f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12") {
@@ -85,12 +86,13 @@ func (d *Desktop) Screenshot() ([]byte, error) {
 // not spent.
 func (d *Desktop) Perform(actions []*ctrlv1.DesktopAction) (*ctrlv1.ScreenPosition, error) {
 	if len(actions) < 1 || len(actions) > maxActions {
-		return nil, invalid(fmt.Sprintf("a request carries 1 to %d actions", maxActions))
+		return nil, beyond("the request has %d actions, but must have 1 to %d", len(actions), maxActions)
 	}
 	text, waited := 0, 0
 	for i, action := range actions {
-		if problem := check(action, &text, &waited); problem != "" {
-			return nil, invalid(fmt.Sprintf("action %d: %s", i+1, problem))
+		if problem := check(action, &text, &waited); problem != nil {
+			problem.Message = fmt.Sprintf("action %d: %s", i+1, problem.Message)
+			return nil, problem
 		}
 	}
 	d.mu.Lock()
@@ -125,25 +127,26 @@ func position(action *ctrlv1.DesktopAction) *ctrlv1.ScreenPosition {
 	return nil
 }
 
-// check returns what is wrong with an action, or nothing.
-func check(action *ctrlv1.DesktopAction, text, waited *int) string {
+// check returns what is wrong with an action, or nil. It adds up the text and
+// the waits of the request.
+func check(action *ctrlv1.DesktopAction, text, waited *int) *Failure {
 	if at := position(action); at != nil && (at.GetX() >= ScreenWidth || at.GetY() >= ScreenHeight) {
-		return "the position is outside the screen"
+		return invalid("the position is outside the screen")
 	}
-	button := func(button ctrlv1.PointerButton) string {
+	button := func(button ctrlv1.PointerButton) *Failure {
 		if button < ctrlv1.PointerButton_POINTER_BUTTON_LEFT || button > ctrlv1.PointerButton_POINTER_BUTTON_RIGHT {
-			return "the button is not known"
+			return invalid("the button is not known")
 		}
-		return ""
+		return nil
 	}
 	switch action := action.GetAction().(type) {
 	case *ctrlv1.DesktopAction_MovePointer:
 		if action.MovePointer.GetPosition() == nil {
-			return "a move needs a position"
+			return invalid("a move needs a position")
 		}
 	case *ctrlv1.DesktopAction_ClickPointer:
 		if count := action.ClickPointer.GetCount(); count < 1 || count > maxClicks {
-			return fmt.Sprintf("count must be 1 to %d", maxClicks)
+			return beyond("count is %d, but must be 1 to %d", count, maxClicks)
 		}
 		return button(action.ClickPointer.GetButton())
 	case *ctrlv1.DesktopAction_PressPointer:
@@ -152,38 +155,44 @@ func check(action *ctrlv1.DesktopAction, text, waited *int) string {
 		return button(action.ReleasePointer.GetButton())
 	case *ctrlv1.DesktopAction_ScrollPointer:
 		scroll := action.ScrollPointer
-		if scroll.GetAmount() < 1 || scroll.GetAmount() > maxScroll {
-			return fmt.Sprintf("amount must be 1 to %d", maxScroll)
+		if amount := scroll.GetAmount(); amount < 1 || amount > maxScroll {
+			return beyond("amount is %d, but must be 1 to %d", amount, maxScroll)
 		}
 		if scroll.GetDirection() < ctrlv1.ScrollDirection_SCROLL_DIRECTION_UP || scroll.GetDirection() > ctrlv1.ScrollDirection_SCROLL_DIRECTION_RIGHT {
-			return "the direction is not known"
+			return invalid("the direction is not known")
 		}
 	case *ctrlv1.DesktopAction_PressKeys:
 		keys := action.PressKeys.GetKeys()
 		if len(keys) < 1 || len(keys) > maxChord {
-			return fmt.Sprintf("a chord has 1 to %d keys", maxChord)
+			return beyond("the chord has %d keys, but must have 1 to %d", len(keys), maxChord)
 		}
 		for _, key := range keys {
-			if utf8.RuneCountInString(key) != 1 && !keyNames[key] {
-				return fmt.Sprintf("%q is not a key name", key)
+			if utf8.RuneCountInString(key) != 1 && !keyNames[strings.ToLower(key)] {
+				return invalid(fmt.Sprintf("%q is not a key name", key))
 			}
 		}
 	case *ctrlv1.DesktopAction_TypeText:
 		size := len(action.TypeText.GetText())
-		if *text += size; size < 1 || size > maxTextBytes || *text > maxAllText {
-			return fmt.Sprintf("text has 1 to %d bytes and all texts of a request at most %d", maxTextBytes, maxAllText)
+		if size < 1 || size > maxTextBytes {
+			return beyond("the text to type has %d bytes, but must have 1 to %d", size, maxTextBytes)
+		}
+		if *text += size; *text > maxAllText {
+			return beyond("all texts to type have more than %d bytes together", maxAllText)
 		}
 	case *ctrlv1.DesktopAction_WriteClipboard:
 		if size := len(action.WriteClipboard.GetText()); size < 1 || size > maxClipboard {
-			return fmt.Sprintf("the clipboard takes 1 to %d bytes", maxClipboard)
+			return beyond("the clipboard text has %d bytes, but must have 1 to %d", size, maxClipboard)
 		}
 	case *ctrlv1.DesktopAction_Wait:
 		millis := int(action.Wait.GetDurationMs())
-		if *waited += millis; millis < 1 || millis > maxWaitMillis || *waited > maxTotalMillis {
-			return fmt.Sprintf("a wait takes 1 to %d ms and all of them at most %d ms", maxWaitMillis, maxTotalMillis)
+		if millis < 1 || millis > maxWaitMillis {
+			return beyond("the wait takes %d ms, but must take 1 to %d", millis, maxWaitMillis)
+		}
+		if *waited += millis; *waited > maxTotalMillis {
+			return beyond("all waits take more than %d ms together", maxTotalMillis)
 		}
 	default:
-		return "the action is empty or not known"
+		return invalid("the action is empty or not known")
 	}
-	return ""
+	return nil
 }

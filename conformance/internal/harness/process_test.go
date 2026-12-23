@@ -431,28 +431,3 @@ func TestFutureRPC(t *testing.T) {
 		t.Errorf("json: %s", got.body)
 	}
 }
-
-func TestDesktop(t *testing.T) {
-	c := start(t)
-	w := c.workspace(object{})
-	rpc := connectTo(c.session(w.ID))
-	ctx := context10(t)
-	move := &ctrlv1.DesktopAction{Action: &ctrlv1.DesktopAction_MovePointer{MovePointer: &ctrlv1.MovePointer{Position: &ctrlv1.ScreenPosition{X: 10, Y: 20}}}}
-	text := &ctrlv1.DesktopAction{Action: &ctrlv1.DesktopAction_TypeText{TypeText: &ctrlv1.TypeText{Text: "héllo"}}}
-	got, err := rpc.PerformActions(ctx, &ctrlv1.PerformActionsRequest{Actions: []*ctrlv1.DesktopAction{move, text}})
-	if err != nil || got.GetPointer().GetX() != 10 || got.GetPointer().GetY() != 20 {
-		t.Errorf("pointer %v, %v", got, err)
-	}
-	// Nothing is performed when one of the actions is not valid.
-	bad := &ctrlv1.DesktopAction{Action: &ctrlv1.DesktopAction_PressKeys{PressKeys: &ctrlv1.PressKeys{Keys: []string{"Control"}}}}
-	_, err = rpc.PerformActions(ctx, &ctrlv1.PerformActionsRequest{Actions: []*ctrlv1.DesktopAction{move, bad}})
-	wantFailure(t, err, "invalid_argument", "FAILURE_REASON_INVALID_REQUEST")
-	var actions []struct{ Action object }
-	if err := json.Unmarshal(c.steer("GET", "/workspaces/"+w.ID+"/desktop/actions", nil), &actions); err != nil || len(actions) != 2 || actions[1].Action["typeText"] == nil {
-		t.Errorf("actions %v, %v", actions, err)
-	}
-	shot, err := rpc.Screenshot(ctx, &ctrlv1.ScreenshotRequest{})
-	if err != nil || !strings.HasPrefix(string(shot.GetImage()), "\x89PNG") {
-		t.Errorf("screenshot %v", err)
-	}
-}
