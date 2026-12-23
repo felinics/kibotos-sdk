@@ -64,13 +64,12 @@ func TestFilesLocalPathsBeforeAuth(t *testing.T) {
 		hint string
 	}{
 		{[]string{"files", "put", "wks_test", "./a"}, `local file "./a" does not exist`, ""},
-		{[]string{"files", "put", "wks_test", "adir"}, `local path "adir" is a directory; kibo copies one file`, "Pass a file path, or archive the directory first."},
+		{[]string{"files", "put", "wks_test", "adir"}, `local path "adir" is a directory`, "Use `kibo cp` to copy a directory."},
 		{[]string{"files", "put", "wks_test", "-"}, "Remote destination path is required", ""},
 		{[]string{"files", "put", "wks_test", "-", "/app/"}, `remote path "/app/" needs a file name when uploading from stdin`, ""},
 		{[]string{"files", "get", "wks_test", "/x", "./out/x"}, `local directory "./out" does not exist`, ""},
 		{[]string{"files", "get", "wks_test", "/", "."}, `cannot derive a file name from remote path "/"`, ""},
 		{[]string{"cp", "./a", "wks_test:/x"}, `local file "./a" does not exist`, ""},
-		{[]string{"cp", "adir", "wks_test:/x"}, `local path "adir" is a directory`, ""},
 		{[]string{"cp", "wks_test:/x", "./out/x"}, `local directory "./out" does not exist`, ""},
 		{[]string{"cp", "file.txt", ":/x"}, "workspace", "Name the workspace before the colon, for example `kibo cp ./a dev:/x`."},
 	} {
@@ -91,7 +90,7 @@ func TestFilesLocalPathsBeforeAuth(t *testing.T) {
 }
 
 func TestFilesDownloadIntoDirectory(t *testing.T) {
-	const get = "/v1/workspaces/wks_test/files/content?path=%2Fdata%2Freport.txt"
+	const get = "/v1/files?path=%2Fdata%2Freport.txt"
 	for _, target := range []string{"dir", "dir/", "."} {
 		t.Run(target, func(t *testing.T) {
 			root := t.TempDir()
@@ -117,7 +116,7 @@ func TestFilesPutDefaults(t *testing.T) {
 	if err := os.WriteFile(source, []byte("data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	const put = "/v1/workspaces/wks_test/files/content?path="
+	const put = "/v1/files?path="
 	h := wave3Harness(t,
 		expectedRequest{"PUT", put + ".%2Fupload.txt", "data", `{"path":"./upload.txt"}`},
 		expectedRequest{"PUT", put + "%2Fapp%2Fupload.txt", "data", `{"path":"/app/upload.txt"}`},
@@ -129,7 +128,7 @@ func TestFilesPutDefaults(t *testing.T) {
 }
 
 func TestCopyGuided(t *testing.T) {
-	const files = wave3Workspace + "/files/content"
+	const files = "/v1/files"
 	source := filepath.Join(t.TempDir(), "upload.txt")
 	if err := os.WriteFile(source, []byte("upload body"), 0o600); err != nil {
 		t.Fatal(err)
@@ -144,22 +143,22 @@ func TestCopyGuided(t *testing.T) {
 		wantFile    string
 	}{
 		{"menu upload", "1\n\n" + source + "\n", nil,
-			[]expectedRequest{list, {"PUT", files + "?path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}},
-			[]string{"What do you want to copy?", "Upload a local file to a workspace", "Download a workspace file to this machine", "Select an available workspace:", "Local file path:"},
+			[]expectedRequest{list, {"PUT", files + "?mode=600&path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}},
+			[]string{"What do you want to copy?", "Upload a local file or directory to a workspace", "Download a workspace file or directory to this machine", "Select an available workspace:", "Local file path:"},
 			[]string{"offline", "Remote destination path"}, ""},
 		{"menu download", "2\n\n/app/file\n\n", nil,
 			[]expectedRequest{list, {"GET", files + "?path=%2Fapp%2Ffile", "", "file bytes"}},
 			[]string{"What do you want to copy?", "Remote path:", "Local file (- for stdout) [./file]:"}, []string{"offline"}, "file"},
 		{"lone local", "\n", []string{source},
-			[]expectedRequest{list, {"PUT", files + "?path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}},
+			[]expectedRequest{list, {"PUT", files + "?mode=600&path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}},
 			[]string{"Select an available workspace:", "dev (wks_test)"}, []string{"offline", "wks_other"}, ""},
 		{"lone remote", "", []string{"wks_test:/app/file"},
 			[]expectedRequest{{"GET", files + "?path=%2Fapp%2Ffile", "", "file bytes"}}, nil, nil, "file"},
 		{"missing workspace", "\n", []string{source, ":/app/x"},
-			[]expectedRequest{list, {"PUT", files + "?path=%2Fapp%2Fx", "upload body", `{"path":"/app/x"}`}},
+			[]expectedRequest{list, {"PUT", files + "?mode=600&path=%2Fapp%2Fx", "upload body", `{"path":"/app/x"}`}},
 			[]string{"Select an available workspace:"}, []string{"offline", "wks_other"}, ""},
 		{"workspace only upload", "", []string{source, "wks_test:"},
-			[]expectedRequest{{"PUT", files + "?path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}}, nil, nil, ""},
+			[]expectedRequest{{"PUT", files + "?mode=600&path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}}, nil, nil, ""},
 		{"workspace only download", "/app/file\n", []string{"wks_test:"},
 			[]expectedRequest{{"GET", files + "?path=%2Fapp%2Ffile", "", "file bytes"}}, []string{"Remote path:"}, nil, "file"},
 	} {

@@ -363,6 +363,13 @@ func (a *App) newRegisterCmd(kind *catalogKind, revision bool) *cobra.Command {
 		if err := validateTagFlags(body.Tags); err != nil {
 			return err
 		}
+		if revision {
+			for name, value := range map[string]string{"display-name": body.DisplayName, "description": body.Description} {
+				if err := validateNonEmptyFlag(cmd, name, value); err != nil {
+					return err
+				}
+			}
+		}
 		if revision && (utf8.RuneCountInString(body.DisplayName) > 63 || utf8.RuneCountInString(body.Description) > 1024) {
 			return usageError("use at most 63 characters for --display-name and 1024 for --description")
 		}

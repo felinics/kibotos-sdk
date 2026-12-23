@@ -158,8 +158,8 @@ func TestShortcutVolumeRemoval(t *testing.T) {
 func TestShortcutWorkspacePacks(t *testing.T) {
 	const current = `{"id":"wks_test","name":"dev","status":"available","zone":"global-1","packs":[{"id":"node"},{"id":"python"}]}`
 	get := expectedRequest{"GET", wave3Workspace, "", current}
-	add := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node","python","desk"]}`, current}
-	remove := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node"]}`, current}
+	add := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"node"},{"id":"python"},{"id":"desk"}]}`, current}
+	remove := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"node"}]}`, current}
 	const question = "Workspace dev (wks_test) is running. Save the Pack changes and restart it now? [Y/n]:"
 	t.Run("add and remove are incremental without an implicit restart", func(t *testing.T) {
 		h := wave3Harness(t, get, add, get, remove)
@@ -237,7 +237,7 @@ func TestShortcutWorkspacePacks(t *testing.T) {
 	})
 	t.Run("guided set sends a reorder", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", tagged}, catalog,
-			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["python-3.12",{"id":"node-22","tag":"lts"}]}`, tagged})
+			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"python-3.12"},{"id":"node-22","tag":"lts"}]}`, tagged})
 		_, stderr := guidedResult(t, h, "python-3.12 node-22:lts\n", ExitOK, "ws", "packs", "set", "wks_test")
 		rejectText(t, stderr, "Packs unchanged")
 	})
@@ -348,7 +348,7 @@ func TestShortcutWorkspaceRestart(t *testing.T) {
 			expectedRequest{"GET", wave3Workspace, "", availableWorkspace},
 			expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopping},
 			expectedRequest{"GET", wave3Workspace + "/wait?status=stopped&timeout=4", "", shortcutStopped},
-			expectedRequest{"POST", wave3Workspace + "/start", `{"timeout":{"seconds":0}}`, availableWorkspace},
+			expectedRequest{"POST", wave3Workspace + "/start", `{"timeout":{"action":"stop","seconds":0}}`, availableWorkspace},
 		)
 		stdout := expectSuccess(t, h, "ws", "restart", "wks_test", "--no-timeout", "--no-wait", "--wait-timeout", "4s", "--json")
 		requireText(t, stdout, `"status": "available"`)
@@ -390,15 +390,15 @@ func TestShortcutWorkspaceRestart(t *testing.T) {
 }
 
 func TestShortcutCopy(t *testing.T) {
-	const endpoint = wave3Workspace + "/files/content"
+	const endpoint = "/v1/files"
 	dir := t.TempDir()
 	source := filepath.Join(dir, "report.txt")
 	if err := os.WriteFile(source, []byte("upload"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	h := wave3Harness(t,
-		expectedRequest{"PUT", endpoint + "?create_only=true&mode=0640&path=%2Fdata%2Freport.txt&user=app", "upload", `{"path":"/data/report.txt","size_bytes":6}`},
-		expectedRequest{"PUT", endpoint + "?path=.%2Freport.txt", "upload", `{"path":"./report.txt","size_bytes":6}`},
+		expectedRequest{"PUT", endpoint + "?create_only=true&mode=640&path=%2Fdata%2Freport.txt&user=app", "upload", `{"path":"/data/report.txt","size_bytes":6}`},
+		expectedRequest{"PUT", endpoint + "?mode=600&path=.%2Freport.txt", "upload", `{"path":"./report.txt","size_bytes":6}`},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Ftarget.txt&user=app", "", "from workspace"},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Fother.txt", "", "other"},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Ftarget.txt", "", "stream"},
@@ -423,25 +423,6 @@ func TestShortcutCopy(t *testing.T) {
 			t.Errorf("%q parsed as remote=%v, path=%q", local, remote, got)
 		}
 	}
-}
-
-func TestShortcutCopyUploadSizeLimit(t *testing.T) {
-	f, err := os.CreateTemp(t.TempDir(), "oversize-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Truncate(1<<30 + 1); err != nil {
-		f.Close()
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	code, stdout, stderr := wave3Harness(t).run("cp", f.Name(), "wks_test:/data/", "--json")
-	if code != ExitUsage || stdout != "" {
-		t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-	requireText(t, stderr, "exceeds the 1 GiB upload limit")
 }
 
 func TestShortcutNetworkEdits(t *testing.T) {

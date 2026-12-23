@@ -14,28 +14,28 @@ const (
 	manifestDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	templateJSON   = `{"id":"base","owner":"organization","display_name":"Base","zone":"z1","tags":{"stable":"r1","beta":"r2"}}`
 	revisionJSON   = `{"id":"r2","template_id":"base","selection_state":"selectable","selection_reason":"selected","delivery_state":"pending","delivery_reason":"replicating"}`
-	registryJSON   = `{"zone":"z1","registry":"oci.example","repository_prefix":"org/","username":"writer","password":"temporary","expires_at":"2026-01-01T12:00:00Z"}`
+	registryJSON   = `{"zone":"z1","registry":"oci.example","repository_prefix":"org/","repository":"images/runner","username":"writer","password":"temporary","expires_at":"2026-01-01T12:00:00Z"}`
 	wgPublicJSON   = `{"id":"egr_wg","protocol":"wireguard","icmp_enabled":true,"udp_enabled":true,"wireguard":{"public_key":"derived","peer_public_key":"peer","endpoint":"wg.example:51820","addresses":["10.0.0.2","fd00::2"],"mtu":1400,"private_key":"secret-fixture","preshared_key":"secret-fixture"}}`
 	ssPublicJSON   = `{"id":"egr_ss","protocol":"shadowsocks","udp_enabled":true,"shadowsocks":{"address":"ss.example:443","method":"2022-blake3-aes-128-gcm","password":"secret-fixture"}}`
 )
 
 func TestRegistryCredentialOutputs(t *testing.T) {
 	const uri = "/v1/registry/credentials"
-	h := wave3Harness(t, expectedRequest{"POST", uri, `{"zone":"z1","lifetime_seconds":60}`, registryJSON},
-		expectedRequest{"POST", uri, `{"lifetime_seconds":3600}`, registryJSON}, expectedRequest{"POST", uri, `{}`, registryJSON})
-	stdout, stderr := guidedResult(t, h, "", ExitOK, "registry", "credential", "-z", "z1", "--lifetime", "1m", "--json", "--no-input")
+	h := wave3Harness(t, expectedRequest{"POST", uri, `{"repository":"images/runner","zone":"z1","lifetime_seconds":60}`, registryJSON},
+		expectedRequest{"POST", uri, `{"repository":"images/runner","lifetime_seconds":3600}`, registryJSON}, expectedRequest{"POST", uri, `{"repository":"images/runner"}`, registryJSON})
+	stdout, stderr := guidedResult(t, h, "", ExitOK, "registry", "credential", "images/runner", "-z", "z1", "--lifetime", "1m", "--json", "--no-input")
 	var fields map[string]string
-	if err := json.Unmarshal([]byte(stdout), &fields); err != nil || len(fields) != 6 || fields["password"] != "temporary" || stderr != "" {
+	if err := json.Unmarshal([]byte(stdout), &fields); err != nil || len(fields) != 7 || fields["password"] != "temporary" || stderr != "" {
 		t.Fatalf("stdout=%q stderr=%q", stdout, stderr)
 	}
-	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "credentials", "--lifetime", "1h", "-q")
+	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "credentials", "images/runner", "--lifetime", "1h", "-q")
 	if stdout != "temporary\n" || stderr != "" {
 		t.Fatalf("quiet stdout=%q stderr=%q", stdout, stderr)
 	}
-	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "cred")
-	requireText(t, stdout, "Zone:", "Registry:", "Repository Prefix:", "Username:", "Password:", "Expires At:", "temporary")
+	stdout, stderr = guidedResult(t, h, "images/runner\n", ExitOK, "registry", "cred")
+	requireText(t, stdout, "Zone:", "Registry:", "Repository Prefix:", "Repository:", "Username:", "Password:", "Expires At:", "temporary")
 	requireText(t, stderr, "docker login oci.example", "--password-stdin")
-	requireText(t, stderr, "Push to oci.example/org/<name>, then run `kibo template register --image org/<name>@sha256:…`.")
+	requireText(t, stderr, "Push to oci.example/org/images/runner, then run `kibo template register --image org/images/runner@sha256:…`.")
 	rejectText(t, stderr, "temporary")
 }
 
@@ -123,7 +123,7 @@ func TestTemplateGuidedRegistrationAndTag(t *testing.T) {
 	h := wave3Harness(t,
 		expectedRequest{"POST", "/v1/templates", `{"display_name":"tools","description":"tools","repository":"org/tools","digest":"` + manifestDigest + `"}`, `{"id":"base","revision":{"id":"r1"}}`},
 		expectedRequest{"GET", list, "", `{"data":[` + tpl + `]}`},
-		expectedRequest{"POST", "/v1/templates/base/revisions", `{"description":"","digest":"` + manifestDigest + `","repository":"org/base"}`, revisionJSON},
+		expectedRequest{"POST", "/v1/templates/base/revisions", `{"digest":"` + manifestDigest + `","repository":"org/base"}`, revisionJSON},
 		expectedRequest{"GET", list, "", `{"data":[` + tpl + `]}`},
 		expectedRequest{"POST", "/v1/templates/base/revisions", `{"digest":"` + manifestDigest + `","repository":"org/base"}`, revisionJSON},
 		expectedRequest{"GET", "/v1/templates/base", "", tpl},
@@ -136,7 +136,7 @@ func TestTemplateGuidedRegistrationAndTag(t *testing.T) {
 		expectedRequest{"GET", "/v1/templates/base/revisions", "", revs})
 	_, stderr := guidedResult(t, h, "org/tools@"+manifestDigest+"\n\n\n", ExitOK, "template", "register")
 	requireText(t, stderr, "Image (repository@sha256:digest):", "Display name [tools]:", "Description [tools]:")
-	_, stderr = guidedResult(t, h, "\n", ExitOK, "template", "revision", "create", "--description=", "--repository", "org/base", "--digest", manifestDigest)
+	_, stderr = guidedResult(t, h, "\n", ExitOK, "template", "revision", "create", "--repository", "org/base", "--digest", manifestDigest)
 	requireText(t, stderr, "Select an organization template:", "default r1 · tags: beta, stable · z1")
 	rejectText(t, stderr, "Image (", "Digest (")
 	_, stderr = guidedResult(t, h, "\norg/base@"+manifestDigest+"\n", ExitOK, "template", "revision", "register")
@@ -323,7 +323,7 @@ func TestTemplateAndPackCatalogDetails(t *testing.T) {
 
 func TestWorkspacePackSelectorRequestsAndObservations(t *testing.T) {
 	const ws = `{"id":"wks_test","status":"stopped","packs":[{"id":"tools","revision":"r2","tag":"beta"},{"id":"node","revision":"r1","tag":null}],"last_stop":{"cause":"shutdown","durability":"retained","message":"maintenance"},"storage_observations":[{"target":"writable_layer"},{"target":"volume","volume_id":"vol_2"}],"guest_observation":{"condition":"responding","memory_condition":"normal","memory_kill_count":2,"default_account":{"name":"runner","available":true},"process_limits":{"managed_task_limit_hits":3},"tmpfs":[{"path":"/tmp","used_bytes":9,"size_bytes":20}]}}`
-	const packs = `["base",{"id":"tools","tag":"beta"},{"id":"node","revision":"r1"}]`
+	const packs = `[{"id":"base"},{"id":"tools","tag":"beta"},{"id":"node","revision":"r1"}]`
 	get := expectedRequest{"GET", wave3Workspace, "", ws}
 	h := wave3Harness(t,
 		expectedRequest{"POST", "/v1/workspaces", `{"template":{"id":"base","tag":"stable"},"packs":` + packs + `}`, ws},

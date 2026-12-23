@@ -27,11 +27,11 @@ func TestDesktopWorkspaceCreate(t *testing.T) {
 		browserError  error
 		opens         bool
 	}{
-		{"human with browser warning", `{"template":{"id":"debian"},"zone":"global-1","packs":["node-22","kibotos-desktop-env"]}`,
+		{"human with browser warning", `{"template":{"id":"debian"},"zone":"global-1","packs":[{"id":"node-22"},{"id":"kibotos-desktop-env"}]}`,
 			[]string{"--pack", "node-22", "--console-url", "https://dash.example.test/", "--org", "org_create"}, errors.New("browser unavailable"), true},
-		{"json with explicit Pack", `{"template":{"id":"debian"},"zone":"global-1","packs":["kibotos-desktop-env"]}`,
+		{"json with explicit Pack", `{"template":{"id":"debian"},"zone":"global-1","packs":[{"id":"kibotos-desktop-env"}]}`,
 			[]string{"--pack", "kibotos-desktop-env", "--json"}, nil, false},
-		{"quiet", `{"template":{"id":"debian"},"zone":"global-1","packs":["kibotos-desktop-env"]}`,
+		{"quiet", `{"template":{"id":"debian"},"zone":"global-1","packs":[{"id":"kibotos-desktop-env"}]}`,
 			[]string{"-q"}, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -76,7 +76,7 @@ func TestDesktopWorkspaceCreate(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", "/v1/zones", "", `{"data":[{"id":"eu-1"},{"id":"global-1","default":true}]}`},
 			expectedRequest{"GET", "/v1/packs?zone=global-1", "", `{"data":[{"id":"custom-desktop","provided_capabilities":["desktop.v1"]},{"id":"other","provided_capabilities":["desktop.v1"]}]}`},
-			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"},"packs":["custom-desktop"]}`, creating},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"},"packs":[{"id":"custom-desktop"}]}`, creating},
 		)
 		stdout, _ := guidedResult(t, h, "", ExitOK, "ws", "create", "-t", "debian", "--desktop", "--no-wait")
 		requireText(t, stdout, "Desktop URL: "+desktopTestURL)
@@ -89,7 +89,7 @@ func TestDesktopWorkspaceCreate(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", "/v1/zones", "", `{"data":[{"id":"eu-1"},{"id":"global-1"}]}`},
 			expectedRequest{"GET", "/v1/packs", "", desktopCatalog},
-			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"},"packs":["kibotos-desktop-env"]}`, creating},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"},"packs":[{"id":"kibotos-desktop-env"}]}`, creating},
 			expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", availableWorkspace},
 		)
 		guidedResult(t, h, "", ExitOK, "ws", "create", "-t", "debian", "--desktop")
@@ -101,7 +101,7 @@ func TestDesktopWorkspaceCreate(t *testing.T) {
 	t.Run("no-open skips the browser", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", "/v1/packs?zone=global-1", "", desktopCatalog},
-			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"},"zone":"global-1","packs":["kibotos-desktop-env"]}`, creating},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"debian"},"zone":"global-1","packs":[{"id":"kibotos-desktop-env"}]}`, creating},
 			expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", availableWorkspace},
 		)
 		stdout, _ := guidedResult(t, h, "", ExitOK, "ws", "create", "-t", "debian", "-z", "global-1", "--desktop", "--no-open")
@@ -207,7 +207,7 @@ func TestDesktopStartStoppedWorkspace(t *testing.T) {
 			}
 			if tc.run {
 				requests = append(requests,
-					expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node-22","kibotos-desktop-env"]}`, stoppedWithPack},
+					expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"node-22"},{"id":"kibotos-desktop-env"}]}`, stoppedWithPack},
 					expectedRequest{"POST", wave3Workspace + "/start", "", `{"id":"wks_test","status":"starting"}`},
 					expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", desktopReady},
 				)
@@ -328,7 +328,7 @@ func TestDesktopRestartAvailableWorkspace(t *testing.T) {
 				{"GET", "/v1/packs?zone=global-1", "", desktopCatalog},
 			}
 			if tc.exit == ExitOK {
-				requests = append(requests, expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["kibotos-desktop-env"]}`, desktopReady})
+				requests = append(requests, expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"kibotos-desktop-env"}]}`, desktopReady})
 			}
 			status := kibotos.WorkspaceStatusAvailable
 			if tc.restart {
@@ -441,7 +441,7 @@ func TestDesktopWarningsSurviveQuietAndJSON(t *testing.T) {
 	pending := []expectedRequest{
 		{"GET", wave3Workspace, "", availableWorkspace},
 		{"GET", "/v1/packs?zone=global-1", "", desktopCatalog},
-		{"PUT", wave3Workspace + "/packs", `{"packs":["kibotos-desktop-env"]}`, desktopReady},
+		{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"kibotos-desktop-env"}]}`, desktopReady},
 	}
 	for _, tc := range []struct {
 		name     string

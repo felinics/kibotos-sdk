@@ -141,8 +141,8 @@ func (a *App) newVolumeAttachCmd() *cobra.Command {
 				}
 			}
 			updated, err := a.withStoppedWorkspace(ctx, client, ws, workspaceChange{Action: "update volumes"}, opts, func(ws *kibotos.Workspace) error {
-				if len(bindings) == 0 {
-					// Without a path the first volume gets the API's default.
+				if len(bindings) == 0 && input.MountPath == "" {
+					// The first volume uses the API's default mount path.
 					return ws.AttachVolume(ctx, input)
 				}
 				return ws.SetVolumes(ctx, append(volumeInputs(bindings), input))

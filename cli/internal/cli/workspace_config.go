@@ -67,6 +67,9 @@ func parseCreateVolumes(values []string) ([]kibotos.VolumeMount, string, error) 
 		}
 		return nil, volume, nil
 	}
+	if len(values) == 0 {
+		return nil, "", nil
+	}
 	volumes, err := parseVolumeBindings(values)
 	return volumes, "", err
 }

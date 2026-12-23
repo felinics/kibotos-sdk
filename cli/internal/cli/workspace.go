@@ -609,7 +609,7 @@ func (a *App) newWorkspaceDeleteCmd() *cobra.Command {
 			}
 
 			ws := picked
-			if err := ws.Delete(ctx, kibotos.WithoutWait()); err != nil {
+			if err := ws.Delete(ctx); err != nil {
 				return err
 			}
 

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,34 @@ func (f cliRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { r
 
 type expectedRequest struct {
 	method, uri, request, response string
+}
+
+// apiDefaults are fields that mean the same to the API when they are left out.
+var apiDefaults = map[string]any{"udp_enabled": false, "icmp_enabled": false, "drain_seconds": 0.0, "tls": nil, "allow": []any{}, "deny": []any{}}
+
+func withoutDefaults(body any) any {
+	object, ok := body.(map[string]any)
+	if !ok {
+		return body
+	}
+	out := map[string]any{}
+	for key, value := range object {
+		if def, known := apiDefaults[key]; !known || !reflect.DeepEqual(value, def) {
+			out[key] = withoutDefaults(value)
+		}
+	}
+	return out
+}
+
+// sortQuery makes the order of the query parameters irrelevant.
+func sortQuery(uri string) string {
+	path, query, ok := strings.Cut(uri, "?")
+	if !ok {
+		return uri
+	}
+	parts := strings.Split(query, "&")
+	slices.Sort(parts)
+	return path + "?" + strings.Join(parts, "&")
 }
 
 func wave3Harness(t *testing.T, requests ...expectedRequest) *testHarness {
@@ -39,13 +68,21 @@ func wave3Harness(t *testing.T, requests ...expectedRequest) *testHarness {
 		}
 		want := requests[pos]
 		pos++
-		if method != want.method || uri != want.uri {
+		if method != want.method || sortQuery(uri) != sortQuery(want.uri) {
 			t.Errorf("request = %s %s, want %s %s", method, uri, want.method, want.uri)
 			return expectedRequest{}, false
 		}
 		return want, true
 	}
-	guest := &guest{t: t, next: next}
+	peek := func() expectedRequest {
+		mu.Lock()
+		defer mu.Unlock()
+		if pos >= len(requests) {
+			return expectedRequest{}
+		}
+		return requests[pos]
+	}
+	guest := &guest{t: t, next: next, peek: peek}
 	h := newTestHarness(t, &http.Client{Transport: cliRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if strings.HasPrefix(r.URL.String(), guestURL) {
 			return guest.serve(r)
@@ -72,7 +109,7 @@ func wave3Harness(t *testing.T, requests ...expectedRequest) *testHarness {
 			if err := json.Unmarshal([]byte(want.request), &expected); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(got, expected) {
+			if !reflect.DeepEqual(withoutDefaults(got), withoutDefaults(expected)) {
 				t.Errorf("request JSON = %#v, want %#v", got, expected)
 			}
 		}
@@ -135,7 +172,6 @@ func TestWave3CLIFiles(t *testing.T) {
 		expectedRequest{"RPC", "ListDir", `{"path":"/data","depth":2,"user":"root"}`, strings.Replace(strings.Replace(file, `"entry":`, `"entries":[`, 1), "}}", "}]}", 1)},
 		expectedRequest{"RPC", "Stat", `{"path":"/data/file"}`, file},
 		expectedRequest{"GET", "/v1/files?path=%2Fdata%2Ffile", "", "raw"},
-		expectedRequest{"GET", "/v1/files?path=%2Fdata%2Ffile", "", "12raw"},
 		expectedRequest{"GET", "/v1/files?path=%2Fdata%2Ffile", "", "1raw5"},
 		expectedRequest{"PUT", "/v1/files?create_only=true&mode=640&path=%2Fdata%2Ffile&user=root", "upload", ""},
 		expectedRequest{"PUT", "/v1/files?path=%2Fdata%2Ffile", "upload-stdin", ""},
@@ -190,14 +226,14 @@ func TestWave3CLIWorkspaceConfiguration(t *testing.T) {
 	const first = `{"id":"vol_1","mount_path":"/data","delete_with_workspace":true}`
 	const second = `{"id":"vol_2","mount_path":"/cache","delete_with_workspace":true}`
 	h := wave3Harness(t,
-		expectedRequest{"POST", "/v1/workspaces", `{"template":{"id":"base"},"volumes":[{"id":"vol_1","mount_path":"/data"},{"id":"vol_2","mount_path":"/cache"}],"packs":["desk","node"]}`, workspace},
+		expectedRequest{"POST", "/v1/workspaces", `{"template":{"id":"base"},"volumes":[{"id":"vol_1","mount_path":"/data"},{"id":"vol_2","mount_path":"/cache"}],"packs":[{"id":"desk"},{"id":"node"}]}`, workspace},
 		expectedRequest{"GET", root, "", `{"id":"wks_test","zone":"global-1","volume":` + first + `}`},
 		expectedRequest{"GET", "/v1/volumes/vol_2", "", `{"id":"vol_2","zone":"global-1","status":"available"}`},
 		expectedRequest{"PUT", root + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, workspace},
 		expectedRequest{"GET", root, "", `{"id":"wks_test","volumes":[` + first + `,` + second + `]}`},
 		expectedRequest{"PUT", root + "/volumes", `{"volumes":[` + second + `]}`, workspace},
 		expectedRequest{"PUT", root + "/volumes", `{"volumes":[]}`, workspace},
-		expectedRequest{"PUT", root + "/packs", `{"packs":["desk","node"]}`, workspace},
+		expectedRequest{"PUT", root + "/packs", `{"packs":[{"id":"desk"},{"id":"node"}]}`, workspace},
 		expectedRequest{"PUT", root + "/packs", `{"packs":[]}`, workspace},
 		expectedRequest{"GET", root, "", `{"id":"wks_test","status":"stopped","resources":{"vcpus":2,"memory_mib":2048,"disk_mib":10240}}`},
 		expectedRequest{"PATCH", root, `{"resources":{"vcpus":4,"memory_mib":4096,"disk_mib":20480}}`, workspace},

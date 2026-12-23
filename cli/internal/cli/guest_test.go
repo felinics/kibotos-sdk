@@ -31,13 +31,15 @@ import (
 //
 //   - the method GET or PUT and the URI of the file API,
 //   - "RPC" and the name of a method, with both messages in JSON; a response
-//     "!not_found" is an error,
+//     "!not_found" is an error. A Stat that is not listed finds a file with
+//     mode 0644, or a directory for a path that ends like one,
 //   - "EXEC" and "" for a process, with argv, working_dir, env, user,
 //     timeout_seconds and stdin in the request, and exit_code, signal,
 //     termination_reason, stdout and stderr in the response.
 type guest struct {
 	t    *testing.T
 	next func(method, uri string) (expectedRequest, bool)
+	peek func() expectedRequest
 
 	mu      sync.Mutex
 	process *guestProcess
@@ -48,7 +50,7 @@ type guestProcess struct {
 	eof   chan struct{}
 }
 
-const guestURL = "http://guest.invalid"
+const guestURL = "https://guest.invalid"
 
 // guestMethods are the RPCs by name. They are loaded before any test changes
 // the working directory.
@@ -87,6 +89,11 @@ func guestResponse(status int, contentType string, body io.Reader) *http.Respons
 	}
 }
 
+// refused is an answer that the SDK does not try again.
+func refused() *http.Response {
+	return guestResponse(http.StatusBadRequest, "application/json", strings.NewReader(`{"code":"invalid_argument","message":"the test does not expect this"}`))
+}
+
 // session answers the request for access to the workspace.
 func (g *guest) session() *http.Response {
 	body, _ := json.Marshal(map[string]any{
@@ -114,7 +121,8 @@ func (g *guest) serve(r *http.Request) (*http.Response, error) {
 	name := path.Base(r.URL.Path)
 	method := guestMethods[name]
 	if method == nil {
-		return nil, fmt.Errorf("unexpected call of the workspace: %s", r.URL.Path)
+		g.t.Errorf("unexpected call of the workspace: %s", r.URL.Path)
+		return refused(), nil
 	}
 	if method.IsStreamingServer() {
 		body = body[5:]
@@ -133,9 +141,13 @@ func (g *guest) serve(r *http.Request) (*http.Response, error) {
 	case "SendInput", "CloseStdin":
 		return g.input(name, raw)
 	}
+	if name == "Stat" && g.peek().uri != "Stat" {
+		return guestResponse(http.StatusOK, "application/proto", bytes.NewReader(g.encode(method, g.stat(raw)))), nil
+	}
 	want, ok := g.next("RPC", name)
 	if !ok {
-		return nil, fmt.Errorf("unexpected call of %s with %s", name, raw)
+		g.t.Logf("%s was called with %s", name, raw)
+		return refused(), nil
 	}
 	g.compare(name, raw, want.request)
 	if code, failed := strings.CutPrefix(want.response, "!"); failed {
@@ -143,6 +155,23 @@ func (g *guest) serve(r *http.Request) (*http.Response, error) {
 		return guestResponse(status, "application/json", strings.NewReader(`{"code":"`+code+`","message":"it failed"}`)), nil
 	}
 	return guestResponse(http.StatusOK, "application/proto", bytes.NewReader(g.encode(method, want.response))), nil
+}
+
+func (g *guest) stat(request []byte) string {
+	var params struct{ Path string }
+	if err := json.Unmarshal(request, &params); err != nil {
+		g.t.Error(err)
+	}
+	kind := "FILE"
+	if base := path.Base(params.Path); base == "." || base == ".." || base == "/" || strings.HasSuffix(params.Path, "/") {
+		kind = "DIRECTORY"
+	}
+	full := params.Path
+	if !path.IsAbs(full) {
+		full = path.Join("/home/user", full)
+	}
+	entry, _ := json.Marshal(map[string]any{"entry": map[string]any{"path": full, "name": path.Base(full), "type": "ENTRY_TYPE_" + kind, "mode": 0o644}})
+	return string(entry)
 }
 
 func (g *guest) compare(name string, got []byte, want string) {
@@ -177,7 +206,7 @@ func (g *guest) file(r *http.Request, body []byte) (*http.Response, error) {
 	uri := r.URL.RequestURI()
 	want, ok := g.next(r.Method, uri)
 	if !ok {
-		return nil, fmt.Errorf("unexpected request %s %s", r.Method, uri)
+		return refused(), nil
 	}
 	if r.Method == http.MethodPut {
 		if string(body) != want.request {
@@ -248,7 +277,8 @@ func (g *guest) start(method protoreflect.MethodDescriptor, raw []byte) (*http.R
 	}
 	want, ok := g.next("EXEC", "")
 	if !ok {
-		return nil, fmt.Errorf("unexpected process %s", raw)
+		g.t.Logf("the process was %s", raw)
+		return refused(), nil
 	}
 	var result struct {
 		ExitCode int    `json:"exit_code"`
