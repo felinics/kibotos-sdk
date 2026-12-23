@@ -136,7 +136,7 @@ type jsonResource struct {
 	ID      string               `json:"id"`
 	Status  string               `json:"status,omitempty"`
 	Zone    string               `json:"zone,omitempty"`
-	Failure *kibotos.FailureInfo `json:"failure,omitempty"`
+	Failure *kibotos.Failure     `json:"failure,omitempty"`
 }
 
 // waitTarget describes the resource and statuses a command is waiting for.
@@ -487,17 +487,17 @@ func summarizeResource(res *kibotos.ResourceSnapshot) (message, details string) 
 		if ws.Template.ID != "" {
 			parts = append(parts, "template="+ws.Template.ID)
 		}
-		if ws.Resources.VCPUs > 0 || ws.Resources.MemoryMiB > 0 {
-			r := fmt.Sprintf("%d vCPU / %d MiB", ws.Resources.VCPUs, ws.Resources.MemoryMiB)
-			if ws.Resources.DiskMiB > 0 {
-				r += fmt.Sprintf(" / %d MiB disk", ws.Resources.DiskMiB)
+		if ws.Resources.Vcpus > 0 || ws.Resources.MemoryMib > 0 {
+			r := fmt.Sprintf("%d vCPU / %d MiB", ws.Resources.Vcpus, ws.Resources.MemoryMib)
+			if ws.Resources.DiskMib > 0 {
+				r += fmt.Sprintf(" / %d MiB disk", ws.Resources.DiskMib)
 			}
 			parts = append(parts, r)
 		}
 	case res.Kind == kibotos.ResourceKindVolume && res.Volume != nil:
 		vol := res.Volume
-		if vol.SizeGiB > 0 {
-			parts = append(parts, fmt.Sprintf("size=%d GiB", vol.SizeGiB))
+		if vol.SizeGib > 0 {
+			parts = append(parts, fmt.Sprintf("size=%d GiB", vol.SizeGib))
 		}
 		if vol.WorkspaceID != nil && *vol.WorkspaceID != "" {
 			parts = append(parts, "workspace="+*vol.WorkspaceID)

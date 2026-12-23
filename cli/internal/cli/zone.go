@@ -38,27 +38,15 @@ func (a *App) newZoneCmd() *cobra.Command {
 			ctx := cmd.Context()
 			p := a.printer()
 
-			var page *kibotos.Page[kibotos.Zone]
+			req := kibotos.ListZonesRequest{Limit: limit, PageToken: pageToken}
+			page := &kibotos.Page[kibotos.Zone]{}
 			if cmd.Flags().Changed("limit") || cmd.Flags().Changed("page-token") {
-				page, err = client.Zones.List(ctx, &kibotos.ZoneListParams{
-					Limit:     limit,
-					PageToken: pageToken,
-				})
-				if err != nil {
-					return err
-				}
+				page, err = client.Zones.List(ctx, req)
 			} else {
-				var items []kibotos.Zone
-				for z, iterErr := range client.Zones.Iter(ctx, nil) {
-					if iterErr != nil {
-						return iterErr
-					}
-					items = append(items, z)
-				}
-				if items == nil {
-					items = []kibotos.Zone{}
-				}
-				page = &kibotos.Page[kibotos.Zone]{Data: items}
+				page.Data, err = collectItems(client.Zones.Iter(ctx, req))
+			}
+			if err != nil {
+				return err
 			}
 
 			if p.IsJSON() {

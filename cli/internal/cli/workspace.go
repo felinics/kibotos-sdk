@@ -83,29 +83,21 @@ func (a *App) newWorkspaceListCmd() *cobra.Command {
 			ctx := cmd.Context()
 			p := a.printer()
 
-			params := &kibotos.WorkspaceListParams{
-				Status: parsedStatus, GuestCondition: guestCondition,
+			req := kibotos.ListWorkspacesRequest{
+				Status: parsedStatus, GuestCondition: kibotos.GuestCondition(guestCondition),
 				Zone:      strings.TrimSpace(zone),
 				Labels:    parsedLabels,
 				Limit:     limit,
 				PageToken: pageToken,
 			}
 
-			var page *kibotos.MultiZonePage[kibotos.Workspace]
-			if cmd.Flags().Changed("limit") || cmd.Flags().Changed("page-token") {
-				page, err = client.Workspaces.List(ctx, params)
-				if err != nil {
-					return err
-				}
-			} else {
-				page, err = collectAllWorkspaces(ctx, client, params)
-				if err != nil {
-					return err
-				}
+			page, err := readPages(cmd, "workspaces", client.Workspaces.Pages(ctx, req))
+			if err != nil {
+				return err
 			}
 
 			if p.IsJSON() {
-				return p.JSON(page)
+				return p.JSON(viewPage(page, viewWorkspace))
 			}
 			if len(page.UnavailableZones) > 0 {
 				p.Warnf("unavailable zones: %s", strings.Join(page.UnavailableZones, ", "))
@@ -124,7 +116,7 @@ func (a *App) newWorkspaceListCmd() *cobra.Command {
 			rows := make([][]string, 0, len(page.Data))
 			for _, ws := range page.Data {
 				volStr := "-"
-				if volumes := workspaceVolumes(&ws); len(volumes) > 0 {
+				if volumes := workspaceVolumes(ws); len(volumes) > 0 {
 					ids := make([]string, 0, len(volumes))
 					for _, vol := range volumes {
 						ids = append(ids, vol.ID)
@@ -141,7 +133,7 @@ func (a *App) newWorkspaceListCmd() *cobra.Command {
 				}
 				rows = append(rows, []string{
 					ws.ID,
-					output.EmptyDash(ws.Name),
+					output.EmptyDash(deref(ws.Name)),
 					ws.Zone,
 					tplStr,
 					p.FormatStatus(string(ws.Status)),
@@ -326,13 +318,13 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 			}
 
 			// Resolve and check everything the request needs before the first question.
-			var volumeSpec *kibotos.WorkspaceVolumeSpec
+			var volumeSpec kibotos.VolumeMount
 			if legacyVolume != "" {
 				volID, _, err := a.resolveVolume(ctx, client, legacyVolume, nil, "", "")
 				if err != nil {
 					return err
 				}
-				volumeSpec = &kibotos.WorkspaceVolumeSpec{
+				volumeSpec = kibotos.VolumeMount{
 					ID:                  volID,
 					MountPath:           strings.TrimSpace(mountPath),
 					DeleteWithWorkspace: deleteWithWorkspace,
@@ -354,7 +346,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 					if len(packs) >= 4 {
 						return packLimitError()
 					}
-					packs = append(packs, kibotos.WorkspacePackSelectorInput{ID: packID})
+					packs = append(packs, kibotos.PackRef{ID: packID})
 				}
 			}
 
@@ -379,22 +371,22 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				}
 			}
 
-			params := kibotos.CreateWorkspaceParams{
-				Volumes:       volumeInputs,
-				PackSelectors: packs,
-				Name:          strings.TrimSpace(name),
-				Zone:          strings.TrimSpace(zone),
-				Template: kibotos.WorkspaceTemplateSpec{
+			params := kibotos.CreateWorkspaceRequest{
+				Volumes: volumeInputs,
+				Packs:   packs,
+				Name:    strings.TrimSpace(name),
+				Zone:    strings.TrimSpace(zone),
+				Template: kibotos.TemplateRef{
 					ID:       tplID,
 					Revision: tplRev, Tag: templateTag,
 				},
 			}
 
 			if vcpus > 0 || memMiB > 0 || diskMiB > 0 {
-				params.Resources = &kibotos.WorkspaceResourcesSpec{
-					VCPUs:     vcpus,
-					MemoryMiB: memMiB,
-					DiskMiB:   diskMiB,
+				params.Resources = kibotos.Resources{
+					Vcpus:     vcpus,
+					MemoryMib: memMiB,
+					DiskMib:   diskMiB,
 				}
 			}
 
@@ -403,22 +395,17 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				params.Network = &kibotos.WorkspaceNetworkSpec{Mode: mode}
+				params.Network = kibotos.NetworkPolicy{Mode: mode}
 			}
 
 			params.Volume = volumeSpec
-
-			if noTimeout {
-				params.NoTimeout = true
-			} else {
-				params.Timeout = timeoutSpec
-			}
+			params.Timeout = timeoutSpec
 
 			if len(parsedLabels) > 0 {
 				params.Labels = parsedLabels
 			}
 
-			ws, err := client.Workspaces.Create(ctx, params)
+			ws, err := client.Workspaces.Create(ctx, params, kibotos.WithoutWait())
 			if err != nil {
 				return err
 			}
@@ -537,7 +524,7 @@ func (a *App) newWorkspaceUpdateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				curName := existing.Name
+				curName := deref(existing.Name)
 				newName, err := a.prompter().Input("New workspace name", curName, func(v string) error {
 					v = strings.TrimSpace(v)
 					if v == "" {
@@ -556,7 +543,7 @@ func (a *App) newWorkspaceUpdateCmd() *cobra.Command {
 				nameChanged = true
 			}
 
-			params := kibotos.UpdateWorkspaceParams{
+			params := kibotos.UpdateWorkspaceRequest{
 				Labels: parsedLabels,
 			}
 			if nameChanged {
@@ -565,8 +552,8 @@ func (a *App) newWorkspaceUpdateCmd() *cobra.Command {
 				params.Name = kibotos.Null[string]()
 			}
 
-			ws, err := client.Workspaces.Update(cmd.Context(), wsID, params)
-			if err != nil {
+			ws := client.Workspaces.Ref(wsID)
+			if err := ws.Update(cmd.Context(), params); err != nil {
 				return err
 			}
 			return a.renderWorkspace(ws)
@@ -611,7 +598,7 @@ func (a *App) newWorkspaceDeleteCmd() *cobra.Command {
 				}
 			}
 			if picked == nil {
-				picked = &kibotos.Workspace{ID: wsID}
+				picked = client.Workspaces.Ref(wsID)
 			}
 			ok, err := a.confirmDestructive(deleteWorkspacePrompt(picked))
 			if err != nil {
@@ -621,8 +608,8 @@ func (a *App) newWorkspaceDeleteCmd() *cobra.Command {
 				return prompt.ErrCancelled
 			}
 
-			ws, err := client.Workspaces.Delete(ctx, wsID)
-			if err != nil {
+			ws := picked
+			if err := ws.Delete(ctx, kibotos.WithoutWait()); err != nil {
 				return err
 			}
 
@@ -646,13 +633,13 @@ func (a *App) newWorkspaceDeleteCmd() *cobra.Command {
 }
 
 // deletableWorkspace reports whether the API accepts a delete request.
-func deletableWorkspace(w kibotos.Workspace) bool {
+func deletableWorkspace(w *kibotos.Workspace) bool {
 	return w.Status != kibotos.WorkspaceStatusDeleting
 }
 
 // deleteWorkspacePrompt names the workspace and the volumes that go with it.
 func deleteWorkspacePrompt(ws *kibotos.Workspace) string {
-	label := resourceLabel(ws.ID, ws.Name)
+	label := workspaceLabel(ws)
 	var owned []kibotos.WorkspaceVolume
 	for _, v := range workspaceVolumes(ws) {
 		if v.DeleteWithWorkspace {
@@ -687,7 +674,7 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 		Short: "Start a stopped or failed workspace",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			params, err := parseStartWorkspaceParams(cmd, timeoutRaw, timeoutAction, noTimeout)
+			start, err := startOptions(cmd, timeoutRaw, timeoutAction, noTimeout)
 			if err != nil {
 				return err
 			}
@@ -707,8 +694,8 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 				return err
 			}
 
-			ws, err := client.Workspaces.Start(ctx, wsID, params)
-			if err != nil {
+			ws := client.Workspaces.Ref(wsID)
+			if err := ws.Start(ctx, append(start, kibotos.WithoutWait())...); err != nil {
 				return err
 			}
 
@@ -730,32 +717,17 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 	return cmd
 }
 
-func parseStartWorkspaceParams(cmd *cobra.Command, timeoutRaw, timeoutAction string, noTimeout bool) (*kibotos.StartWorkspaceParams, error) {
-	if noTimeout {
-		if cmd.Flags().Changed("timeout") || cmd.Flags().Changed("timeout-action") {
-			return nil, usageError("--no-timeout cannot be combined with --timeout or --timeout-action")
-		}
-		return &kibotos.StartWorkspaceParams{NoTimeout: true}, nil
-	}
-	if !cmd.Flags().Changed("timeout") {
-		if cmd.Flags().Changed("timeout-action") {
-			return nil, missingFlagError("--timeout", "Pass --timeout with --timeout-action, for example --timeout 1h.")
-		}
-		return nil, nil
-	}
-	seconds, err := parseDurationSeconds(timeoutRaw, "timeout")
-	if err != nil {
+// startOptions turns the timeout flags of start and restart into options.
+func startOptions(cmd *cobra.Command, timeoutRaw, timeoutAction string, noTimeout bool) ([]kibotos.RequestOption, error) {
+	timeout, err := parseTimeoutFlags(cmd, timeoutRaw, timeoutAction, noTimeout)
+	if err != nil || timeout == (kibotos.Timeout{}) {
 		return nil, err
 	}
-	action, err := parseTimeoutAction(timeoutAction)
-	if err != nil {
-		return nil, err
-	}
-	return &kibotos.StartWorkspaceParams{Timeout: &kibotos.TimeoutSpec{Seconds: seconds, Action: action}}, nil
+	return []kibotos.RequestOption{kibotos.WithStartTimeout(timeout)}, nil
 }
 
 // startableWorkspace reports whether the API accepts a start request.
-func startableWorkspace(w kibotos.Workspace) bool {
+func startableWorkspace(w *kibotos.Workspace) bool {
 	return w.Status == kibotos.WorkspaceStatusStopped || w.Status == kibotos.WorkspaceStatusFailed
 }
 
@@ -768,7 +740,7 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 		Example: "  kibo ws restart\n  kibo ws restart wks_123 --timeout 1h --no-input --json",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			params, err := parseStartWorkspaceParams(cmd, timeoutRaw, timeoutAction, noTimeout)
+			start, err := startOptions(cmd, timeoutRaw, timeoutAction, noTimeout)
 			if err != nil {
 				return err
 			}
@@ -786,17 +758,17 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if startableWorkspace(*ws) {
+			if startableWorkspace(ws) {
 				// Nothing is running, so there is nothing to stop or force.
-				a.printer().Statusf("Workspace %s is %s; starting it.", resourceLabel(ws.ID, ws.Name), ws.Status)
-				ws, err = a.startWorkspace(ctx, client, ws, params, shouldWait, timeout)
+				a.printer().Statusf("Workspace %s is %s; starting it.", workspaceLabel(ws), ws.Status)
+				ws, err = a.startWorkspace(ctx, client, ws, start, shouldWait, timeout)
 				if err != nil {
 					return err
 				}
 				return a.renderWorkspace(ws)
 			}
 			if force {
-				ok, err := a.confirmDestructive(fmt.Sprintf("Force power-off workspace %s before starting it again?", resourceLabel(ws.ID, ws.Name)))
+				ok, err := a.confirmDestructive(fmt.Sprintf("Force power-off workspace %s before starting it again?", workspaceLabel(ws)))
 				if err != nil {
 					return err
 				}
@@ -804,7 +776,7 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 					return prompt.ErrCancelled
 				}
 			}
-			ws, err = a.restartWorkspaceAndWait(ctx, client, ws, restartOptions{Params: params, Force: force, Wait: shouldWait, Timeout: timeout})
+			ws, err = a.restartWorkspaceAndWait(ctx, client, ws, restartOptions{Start: start, Force: force, Wait: shouldWait, Timeout: timeout})
 			if err != nil {
 				return err
 			}
@@ -822,7 +794,7 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 
 // forceStoppableWorkspace reports whether a forced stop can still change the
 // workspace: it is running, stuck stopping, or in an unknown or failed state.
-func forceStoppableWorkspace(w kibotos.Workspace) bool {
+func forceStoppableWorkspace(w *kibotos.Workspace) bool {
 	switch w.Status {
 	case kibotos.WorkspaceStatusAvailable, kibotos.WorkspaceStatusStopping, kibotos.WorkspaceStatusUnknown, kibotos.WorkspaceStatusFailed:
 		return true
@@ -849,7 +821,7 @@ func (a *App) newWorkspaceStopCmd() *cobra.Command {
 			}
 
 			ctx := cmd.Context()
-			filter, empty, title := func(w kibotos.Workspace) bool { return w.Status == kibotos.WorkspaceStatusAvailable },
+			filter, empty, title := isAvailableWorkspace,
 				"no available workspaces found to stop", "Select a workspace to stop:"
 			if force {
 				filter, empty, title = forceStoppableWorkspace, "no workspaces found to force stop", "Select a workspace to force stop:"
@@ -869,7 +841,7 @@ func (a *App) newWorkspaceStopCmd() *cobra.Command {
 				}
 				targetLabel := wsID
 				if picked != nil {
-					targetLabel = resourceLabel(picked.ID, picked.Name)
+					targetLabel = workspaceLabel(picked)
 				}
 				ok, err := a.confirmDestructive(fmt.Sprintf("Force power-off workspace %s immediately?", targetLabel))
 				if err != nil {
@@ -880,13 +852,12 @@ func (a *App) newWorkspaceStopCmd() *cobra.Command {
 				}
 			}
 
-			var params *kibotos.StopWorkspaceParams
+			stop := []kibotos.RequestOption{kibotos.WithoutWait()}
 			if force {
-				params = &kibotos.StopWorkspaceParams{Force: true}
+				stop = append(stop, kibotos.WithForce())
 			}
-
-			ws, err := client.Workspaces.Stop(ctx, wsID, params)
-			if err != nil {
+			ws := client.Workspaces.Ref(wsID)
+			if err := ws.Stop(ctx, stop...); err != nil {
 				return err
 			}
 
@@ -930,7 +901,7 @@ func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 				}
 				timeoutRaw = args[1]
 			}
-			var spec *kibotos.TimeoutSpec
+			var spec kibotos.Timeout
 			if noTimeout || cmd.Flags().Changed("timeout") {
 				var err error
 				if spec, err = parseTimeoutFlags(cmd, timeoutRaw, timeoutAction, noTimeout); err != nil {
@@ -942,7 +913,7 @@ func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if spec == nil && !noTimeout && !a.isInteractive() {
+			if spec == (kibotos.Timeout{}) && !a.isInteractive() {
 				return missingFlagError("--timeout", "Pass a duration such as `kibo ws timeout <workspace> 2h`, or --no-timeout to disable expiration.")
 			}
 
@@ -957,15 +928,7 @@ func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 				return err
 			}
 
-			if noTimeout {
-				ws, err := client.Workspaces.ClearTimeout(ctx, wsID)
-				if err != nil {
-					return err
-				}
-				return a.renderWorkspace(ws)
-			}
-
-			if spec == nil {
+			if spec == (kibotos.Timeout{}) {
 				durInput, err := a.prompter().Input("Timeout from now (e.g. 1h, 30m)", "1h", validateDurationInput)
 				if err != nil {
 					return err
@@ -974,14 +937,11 @@ func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				spec = &kibotos.TimeoutSpec{Seconds: seconds, Action: act}
+				spec = kibotos.Timeout{Seconds: seconds, Action: act}
 			}
 
-			ws, err := client.Workspaces.SetTimeout(ctx, wsID, kibotos.SetWorkspaceTimeoutParams{
-				Seconds: spec.Seconds,
-				Action:  spec.Action,
-			})
-			if err != nil {
+			ws := client.Workspaces.Ref(wsID)
+			if err := ws.SetTimeout(ctx, spec); err != nil {
 				return err
 			}
 			return a.renderWorkspace(ws)
@@ -1043,7 +1003,7 @@ func (a *App) newWorkspaceWaitCmd() *cobra.Command {
 func (a *App) renderWorkspace(ws *kibotos.Workspace) error {
 	p := a.printer()
 	if p.IsJSON() {
-		return p.JSON(ws)
+		return p.JSON(viewWorkspace(ws))
 	}
 	if p.IsQuiet() {
 		return p.ID(ws.ID)
@@ -1053,7 +1013,7 @@ func (a *App) renderWorkspace(ws *kibotos.Workspace) error {
 		tpl += "@" + ws.Template.Revision
 	}
 	resStr := fmt.Sprintf("%d vCPU / %d MiB RAM / %d MiB disk",
-		ws.Resources.VCPUs, ws.Resources.MemoryMiB, ws.Resources.DiskMiB)
+		ws.Resources.Vcpus, ws.Resources.MemoryMib, ws.Resources.DiskMib)
 	applied := "pending start"
 	if ws.Network.Applied != nil {
 		applied = fmt.Sprint(*ws.Network.Applied)
@@ -1079,7 +1039,7 @@ func (a *App) renderWorkspace(ws *kibotos.Workspace) error {
 
 	items := []output.KV{
 		{Key: "ID", Value: ws.ID},
-		{Key: "Name", Value: output.EmptyDash(ws.Name)},
+		{Key: "Name", Value: output.EmptyDash(deref(ws.Name))},
 		{Key: "Zone", Value: ws.Zone},
 		{Key: "Status", Value: p.FormatStatus(string(ws.Status))},
 		{Key: "Template", Value: tpl},
@@ -1098,7 +1058,7 @@ func (a *App) renderWorkspace(ws *kibotos.Workspace) error {
 	if len(ws.StorageObservations) > 0 {
 		targets := make([]string, 0, len(ws.StorageObservations))
 		for _, obs := range ws.StorageObservations {
-			target := obs.Target
+			target := string(obs.Target)
 			if obs.VolumeID != nil {
 				target = "volume " + *obs.VolumeID
 			}
@@ -1137,10 +1097,9 @@ func (a *App) waitWorkspaceDeleted(ctx context.Context, client *kibotos.Client, 
 		ws, err := client.Workspaces.Get(waitCtx, initial.ID)
 		if err != nil {
 			if kibotos.IsNotFound(err) {
-				deleted := *last
-				deleted.Status = kibotos.WorkspaceStatus("deleted")
+				last.Status = "deleted"
 				a.activeWait = nil
-				return &deleted, nil
+				return last, nil
 			}
 			return nil, a.pollTimeout(waitCtx, err, kibotos.ResourceKindWorkspace, initial.ID, "deleted", string(last.Status), timeout)
 		}
@@ -1187,41 +1146,9 @@ func (a *App) waitWorkspaceNetworkApplied(ctx context.Context, client *kibotos.C
 	}
 }
 
-func collectAllWorkspaces(ctx context.Context, client *kibotos.Client, base *kibotos.WorkspaceListParams) (*kibotos.MultiZonePage[kibotos.Workspace], error) {
-	var p kibotos.WorkspaceListParams
-	if base != nil {
-		p = *base
-	}
-	all := []kibotos.Workspace{}
-	unavailSeen := make(map[string]struct{})
-	unavail := []string{}
-	for {
-		page, err := client.Workspaces.List(ctx, &p)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, page.Data...)
-		for _, z := range page.UnavailableZones {
-			if _, ok := unavailSeen[z]; !ok {
-				unavailSeen[z] = struct{}{}
-				unavail = append(unavail, z)
-			}
-		}
-		next := page.Token()
-		if next == "" || next == p.PageToken {
-			break
-		}
-		p.PageToken = next
-	}
-	return &kibotos.MultiZonePage[kibotos.Workspace]{
-		Data:             all,
-		UnavailableZones: unavail,
-	}, nil
-}
-
 // defaultZoneID returns the zone marked default, or "" when none is.
 func defaultZoneID(ctx context.Context, client *kibotos.Client) (string, error) {
-	for z, err := range client.Zones.Iter(ctx, nil) {
+	for z, err := range client.Zones.Iter(ctx, kibotos.ListZonesRequest{}) {
 		if err != nil {
 			return "", err
 		}
@@ -1242,7 +1169,7 @@ func (a *App) pickCreateTemplate(ctx context.Context, client *kibotos.Client, zo
 			return nil, err
 		}
 	}
-	page, err := collectAllTemplates(ctx, client, &kibotos.TemplateListParams{Zone: zone})
+	page, err := collectPages("templates", client.Templates.Pages(ctx, kibotos.ListTemplatesRequest{Zone: zone}))
 	if err != nil {
 		return nil, err
 	}
@@ -1251,7 +1178,7 @@ func (a *App) pickCreateTemplate(ctx context.Context, client *kibotos.Client, zo
 		if zone != "" && len(t.Zones) > 0 && !slices.Contains(t.Zones, zone) {
 			continue
 		}
-		if (tag == "" && t.DefaultRevision == "") || (tag != "" && t.Tags[tag] == "") {
+		if (tag == "" && deref(t.DefaultRevision) == "") || (tag != "" && t.Tags[tag] == "") {
 			continue
 		}
 		usable = append(usable, t)
@@ -1273,7 +1200,7 @@ func (a *App) pickCreateTemplate(ctx context.Context, client *kibotos.Client, zo
 		if name == t.ID {
 			name = ""
 		}
-		desc := "default " + t.DefaultRevision
+		desc := "default " + deref(t.DefaultRevision)
 		if tag != "" {
 			desc = fmt.Sprintf("%s → %s", tag, t.Tags[tag])
 		}

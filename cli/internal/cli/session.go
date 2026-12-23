@@ -25,12 +25,12 @@ func requirePTY(command string) error {
 
 // sessionEligible reports whether a workspace can be listed for a terminal or
 // desktop session: it is available, or can become available (starting, stopped).
-func sessionEligible(w kibotos.Workspace) bool {
+func sessionEligible(w *kibotos.Workspace) bool {
 	return sessionRank(w) < 3
 }
 
 // sessionRank orders eligible workspaces: available, starting, then stopped.
-func sessionRank(w kibotos.Workspace) int {
+func sessionRank(w *kibotos.Workspace) int {
 	switch w.Status {
 	case kibotos.WorkspaceStatusAvailable:
 		return 0
@@ -42,7 +42,7 @@ func sessionRank(w kibotos.Workspace) int {
 	return 3
 }
 
-func compareSessionWorkspaces(left, right kibotos.Workspace) int {
+func compareSessionWorkspaces(left, right *kibotos.Workspace) int {
 	return sessionRank(left) - sessionRank(right)
 }
 
@@ -124,9 +124,9 @@ func (a *App) resolveSessionWorkspace(ctx context.Context, client *kibotos.Clien
 	switch {
 	case ws.Status == kibotos.WorkspaceStatusAvailable:
 		return id, ws, nil
-	case startableWorkspace(*ws):
+	case startableWorkspace(ws):
 		if !start {
-			label := resourceLabel(id, ws.Name)
+			label := workspaceLabel(ws)
 			if !a.isInteractive() {
 				return "", nil, &CLIError{ExitCode: ExitError, Code: "invalid_state",
 					Message: fmt.Sprintf("workspace %s is %s", label, ws.Status),

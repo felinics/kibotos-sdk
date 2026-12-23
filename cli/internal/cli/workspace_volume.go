@@ -14,12 +14,12 @@ import (
 
 // volumeWorkspace lists the workspaces whose volume bindings may change: the
 // API only accepts a stopped workspace, and a running one is stopped first.
-func volumeWorkspace(w kibotos.Workspace) bool {
+func volumeWorkspace(w *kibotos.Workspace) bool {
 	return stoppedOrAvailableWorkspace(w) || w.Status == kibotos.WorkspaceStatusFailed
 }
 
-func volumeWorkspaceWithBindings(w kibotos.Workspace) bool {
-	return volumeWorkspace(w) && len(workspaceVolumes(&w)) > 0
+func volumeWorkspaceWithBindings(w *kibotos.Workspace) bool {
+	return volumeWorkspace(w) && len(workspaceVolumes(w)) > 0
 }
 
 func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
@@ -87,7 +87,7 @@ func (a *App) newVolumeAttachCmd() *cobra.Command {
 			bindings := workspaceVolumes(ws)
 			if !mountSet && len(bindings) > 0 && !a.isInteractive() {
 				return missingFlagError("--mount", fmt.Sprintf("Workspace %s already mounts %s. Pass --mount with another absolute path, for example --mount /cache.",
-					resourceLabel(ws.ID, ws.Name), describeBindings(bindings)))
+					workspaceLabel(ws), describeBindings(bindings)))
 			}
 			if mountSet {
 				if clash, ok := bindingAtPath(bindings, mount); ok {
@@ -125,32 +125,28 @@ func (a *App) newVolumeAttachCmd() *cobra.Command {
 			if vol != nil {
 				known[volID] = vol
 			}
-			input := kibotos.WorkspaceVolumeInput{ID: volID, MountPath: mount, DeleteWithWorkspace: deleteWithWorkspace}
-			if err := a.checkVolumeEligibility(ctx, client, ws, []kibotos.WorkspaceVolumeInput{input}, known); err != nil {
+			input := kibotos.VolumeMount{ID: volID, MountPath: mount, DeleteWithWorkspace: deleteWithWorkspace}
+			if err := a.checkVolumeEligibility(ctx, client, ws, []kibotos.VolumeMount{input}, known); err != nil {
 				return err
 			}
 
 			if !mountSet && len(bindings) > 0 {
 				name := ""
 				if v := known[volID]; v != nil {
-					name = v.Name
+					name = deref(v.Name)
 				}
 				input.MountPath, err = a.promptMountPath(ws, name)
 				if err != nil {
 					return err
 				}
 			}
-			var mutate func() (*kibotos.Workspace, error)
-			if len(bindings) == 0 && input.MountPath == "" {
-				// The first volume uses the API's default mount path.
-				mutate = func() (*kibotos.Workspace, error) {
-					return client.Workspaces.AttachVolume(ctx, ws.ID, kibotos.AttachVolumeParams{ID: volID, DeleteWithWorkspace: deleteWithWorkspace})
+			updated, err := a.withStoppedWorkspace(ctx, client, ws, workspaceChange{Action: "update volumes"}, opts, func(ws *kibotos.Workspace) error {
+				if len(bindings) == 0 {
+					// Without a path the first volume gets the API's default.
+					return ws.AttachVolume(ctx, input)
 				}
-			} else {
-				next := append(volumeInputs(bindings), input)
-				mutate = func() (*kibotos.Workspace, error) { return client.Workspaces.SetVolumes(ctx, ws.ID, next) }
-			}
-			updated, err := a.withStoppedWorkspace(ctx, client, ws, workspaceChange{Action: "update volumes"}, opts, mutate)
+				return ws.SetVolumes(ctx, append(volumeInputs(bindings), input))
+			})
 			if err != nil {
 				return err
 			}
@@ -216,7 +212,7 @@ func (a *App) newVolumeDetachCmd() *cobra.Command {
 			loaded := picked != nil || needed
 			bindings := workspaceVolumes(ws)
 			if loaded && len(bindings) == 0 && volumeRef == "" {
-				_, _ = fmt.Fprintf(a.stderr, "No volumes are attached to %s; nothing to detach.\n", resourceLabel(ws.ID, ws.Name))
+				_, _ = fmt.Fprintf(a.stderr, "No volumes are attached to %s; nothing to detach.\n", workspaceLabel(ws))
 				return a.renderWorkspace(ws)
 			}
 
@@ -338,8 +334,8 @@ func (a *App) newVolumeSetCmd() *cobra.Command {
 			if err := a.checkVolumeEligibility(ctx, client, ws, merged, known); err != nil {
 				return err
 			}
-			updated, err := a.withStoppedWorkspace(ctx, client, ws, workspaceChange{Action: "update volumes"}, opts, func() (*kibotos.Workspace, error) {
-				return client.Workspaces.SetVolumes(ctx, ws.ID, merged)
+			updated, err := a.withStoppedWorkspace(ctx, client, ws, workspaceChange{Action: "update volumes"}, opts, func(ws *kibotos.Workspace) error {
+				return ws.SetVolumes(ctx, merged)
 			})
 			if err != nil {
 				return err
@@ -355,21 +351,21 @@ func (a *App) newVolumeSetCmd() *cobra.Command {
 // detachOne removes one binding. Removing the last one clears the workspace's
 // volumes, so it asks (or, on a running workspace, joins the transition question).
 func (a *App) detachOne(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, binding kibotos.WorkspaceVolume, opts transitionOptions) error {
-	remaining := make([]kibotos.WorkspaceVolumeInput, 0, len(workspaceVolumes(ws)))
+	remaining := make([]kibotos.VolumeMount, 0, len(workspaceVolumes(ws)))
 	for _, other := range workspaceVolumes(ws) {
 		if other.ID != binding.ID {
-			remaining = append(remaining, kibotos.WorkspaceVolumeInput(other))
+			remaining = append(remaining, kibotos.VolumeMount(other))
 		}
 	}
 	change := workspaceChange{Action: fmt.Sprintf("detach volume %s", binding.ID)}
 	if len(remaining) == 0 {
-		change.Clears = fmt.Sprintf("Detach the last volume from %s?", resourceLabel(ws.ID, ws.Name))
+		change.Clears = fmt.Sprintf("Detach the last volume from %s?", workspaceLabel(ws))
 		if err := a.confirmVolumeRemoval(ws, opts.Restart, change.Clears); err != nil {
 			return err
 		}
 	}
-	updated, err := a.withStoppedWorkspace(ctx, client, ws, change, opts, func() (*kibotos.Workspace, error) {
-		return client.Workspaces.SetVolumes(ctx, ws.ID, remaining)
+	updated, err := a.withStoppedWorkspace(ctx, client, ws, change, opts, func(ws *kibotos.Workspace) error {
+		return ws.SetVolumes(ctx, remaining)
 	})
 	if err != nil {
 		return err
@@ -380,17 +376,17 @@ func (a *App) detachOne(ctx context.Context, client *kibotos.Client, ws *kibotos
 // detachAll removes every binding with DELETE /volume. loaded is false when
 // the workspace was not read, in which case the API enforces state.
 func (a *App) detachAll(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, loaded bool, opts transitionOptions) error {
-	question := fmt.Sprintf("Detach all volumes from %s?", resourceLabel(ws.ID, ws.Name))
+	question := fmt.Sprintf("Detach all volumes from %s?", workspaceLabel(ws))
 	change := workspaceChange{Action: "detach all volumes", Clears: question}
 	if only := workspaceVolumes(ws); loaded && len(only) == 1 {
-		question = fmt.Sprintf("Detach volume %s from %s?", only[0].ID, resourceLabel(ws.ID, ws.Name))
+		question = fmt.Sprintf("Detach volume %s from %s?", only[0].ID, workspaceLabel(ws))
 		change = workspaceChange{Action: fmt.Sprintf("detach volume %s", only[0].ID), Clears: question}
 	}
 	if err := a.confirmVolumeRemoval(ws, opts.Restart, question); err != nil {
 		return err
 	}
-	updated, err := a.withStoppedWorkspace(ctx, client, ws, change, opts, func() (*kibotos.Workspace, error) {
-		return client.Workspaces.DetachVolume(ctx, ws.ID)
+	updated, err := a.withStoppedWorkspace(ctx, client, ws, change, opts, func(ws *kibotos.Workspace) error {
+		return ws.DetachVolume(ctx)
 	})
 	if err != nil {
 		return err
@@ -400,12 +396,12 @@ func (a *App) detachAll(ctx context.Context, client *kibotos.Client, ws *kibotos
 
 // clearBindings replaces the binding list with an empty one.
 func (a *App) clearBindings(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, opts transitionOptions) error {
-	question := fmt.Sprintf("Detach all volumes from %s?", resourceLabel(ws.ID, ws.Name))
+	question := fmt.Sprintf("Detach all volumes from %s?", workspaceLabel(ws))
 	if err := a.confirmVolumeRemoval(ws, opts.Restart, question); err != nil {
 		return err
 	}
-	updated, err := a.withStoppedWorkspace(ctx, client, ws, workspaceChange{Action: "detach all volumes", Clears: question}, opts, func() (*kibotos.Workspace, error) {
-		return client.Workspaces.SetVolumes(ctx, ws.ID, []kibotos.WorkspaceVolumeInput{})
+	updated, err := a.withStoppedWorkspace(ctx, client, ws, workspaceChange{Action: "detach all volumes", Clears: question}, opts, func(ws *kibotos.Workspace) error {
+		return ws.SetVolumes(ctx, nil)
 	})
 	if err != nil {
 		return err
@@ -479,18 +475,18 @@ func (a *App) resolveBoundVolume(ctx context.Context, client *kibotos.Client, ws
 	}
 	var candidates []kibotos.WorkspaceVolume
 	if !strings.HasPrefix(ref, "vol_") {
-		page, err := collectAllVolumes(ctx, client, nil)
+		page, err := collectPages("volumes", client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{}))
 		if err != nil {
 			return kibotos.WorkspaceVolume{}, err
 		}
 		var exact, folded []kibotos.WorkspaceVolume
 		for _, vol := range page.Data {
 			binding, ok := findBinding(bindings, vol.ID)
-			switch {
-			case !ok || vol.Name == "":
-			case vol.Name == ref:
+			switch name := deref(vol.Name); {
+			case !ok || name == "":
+			case name == ref:
 				exact = append(exact, binding)
-			case strings.EqualFold(vol.Name, ref):
+			case strings.EqualFold(name, ref):
 				folded = append(folded, binding)
 			}
 		}
@@ -508,7 +504,7 @@ func (a *App) resolveBoundVolume(ctx context.Context, client *kibotos.Client, ws
 		return kibotos.WorkspaceVolume{}, &CLIError{
 			ExitCode: ExitError,
 			Code:     "volume_not_attached",
-			Message:  fmt.Sprintf("volume %s is not attached to workspace %s", ref, resourceLabel(ws.ID, ws.Name)),
+			Message:  fmt.Sprintf("volume %s is not attached to workspace %s", ref, workspaceLabel(ws)),
 			Hint:     fmt.Sprintf("Attached: %s. Run `kibo ws get %s` to see all bindings.", attached, ws.ID),
 		}
 	case 1:
@@ -539,7 +535,7 @@ func (a *App) resolveBoundVolume(ctx context.Context, client *kibotos.Client, ws
 // checkVolumeEligibility verifies, before anything is stopped, that every
 // volume newly added to the workspace can be mounted. known caches volumes the
 // caller already read; fetched volumes are added to it.
-func (a *App) checkVolumeEligibility(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, bindings []kibotos.WorkspaceVolumeInput, known map[string]*kibotos.Volume) error {
+func (a *App) checkVolumeEligibility(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, bindings []kibotos.VolumeMount, known map[string]*kibotos.Volume) error {
 	current := workspaceVolumes(ws)
 	for _, binding := range bindings {
 		if _, attached := findBinding(current, binding.ID); attached {
@@ -563,14 +559,14 @@ func (a *App) checkVolumeEligibility(ctx context.Context, client *kibotos.Client
 }
 
 func volumeEligibility(ws *kibotos.Workspace, vol *kibotos.Volume) error {
-	volume := "volume " + resourceLabel(vol.ID, vol.Name)
+	volume := "volume " + resourceLabel(vol.ID, deref(vol.Name))
 	fail := func(hint, format string, args ...any) error {
 		return &CLIError{ExitCode: ExitError, Code: "volume_not_eligible", Message: fmt.Sprintf(format, args...), Hint: hint}
 	}
 	switch {
 	case ws.Zone != "" && vol.Zone != "" && vol.Zone != ws.Zone:
 		return fail(fmt.Sprintf("Run `kibo volume list --zone %s --attached false`.", ws.Zone),
-			"%s is in zone %s, but workspace %s is in %s", volume, vol.Zone, resourceLabel(ws.ID, ws.Name), ws.Zone)
+			"%s is in zone %s, but workspace %s is in %s", volume, vol.Zone, workspaceLabel(ws), ws.Zone)
 	case vol.WorkspaceID != nil && *vol.WorkspaceID != "" && *vol.WorkspaceID != ws.ID:
 		return fail(fmt.Sprintf("Detach it first with `kibo ws volume detach %s %s`.", *vol.WorkspaceID, vol.ID),
 			"%s is already attached to workspace %s", volume, *vol.WorkspaceID)
@@ -582,8 +578,8 @@ func volumeEligibility(ws *kibotos.Workspace, vol *kibotos.Volume) error {
 }
 
 // mergeVolumeBindings keeps delete_with_workspace for volumes that stay bound.
-func mergeVolumeBindings(current []kibotos.WorkspaceVolume, next []kibotos.WorkspaceVolumeInput) []kibotos.WorkspaceVolumeInput {
-	merged := make([]kibotos.WorkspaceVolumeInput, len(next))
+func mergeVolumeBindings(current []kibotos.WorkspaceVolume, next []kibotos.VolumeMount) []kibotos.VolumeMount {
+	merged := make([]kibotos.VolumeMount, len(next))
 	for i, binding := range next {
 		if existing, ok := findBinding(current, binding.ID); ok {
 			binding.DeleteWithWorkspace = binding.DeleteWithWorkspace || existing.DeleteWithWorkspace
@@ -595,7 +591,7 @@ func mergeVolumeBindings(current []kibotos.WorkspaceVolume, next []kibotos.Works
 
 // promptVolumeBindings asks for the whole binding list, defaulting to the
 // current one. The bool is false when the answer leaves the bindings unchanged.
-func (a *App) promptVolumeBindings(ws *kibotos.Workspace) ([]kibotos.WorkspaceVolumeInput, bool, error) {
+func (a *App) promptVolumeBindings(ws *kibotos.Workspace) ([]kibotos.VolumeMount, bool, error) {
 	current := workspaceVolumes(ws)
 	fields := make([]string, len(current))
 	for i, binding := range current {
@@ -611,13 +607,13 @@ func (a *App) promptVolumeBindings(ws *kibotos.Workspace) ([]kibotos.WorkspaceVo
 	if err != nil {
 		return nil, false, err
 	}
-	var next []kibotos.WorkspaceVolumeInput
+	var next []kibotos.VolumeMount
 	if !strings.EqualFold(strings.TrimSpace(raw), "none") {
 		if next, err = parseVolumeBindings(strings.Fields(raw)); err != nil {
 			return nil, false, err
 		}
 	} else {
-		next = []kibotos.WorkspaceVolumeInput{}
+		next = []kibotos.VolumeMount{}
 	}
 	merged := mergeVolumeBindings(current, next)
 	return merged, !sameBindings(current, merged), nil
@@ -626,7 +622,7 @@ func (a *App) promptVolumeBindings(ws *kibotos.Workspace) ([]kibotos.WorkspaceVo
 // printAvailableVolumes lists the unbound volumes the workspace could use and
 // caches every volume it reads for the eligibility check.
 func (a *App) printAvailableVolumes(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, known map[string]*kibotos.Volume) error {
-	page, err := collectAllVolumes(ctx, client, nil)
+	page, err := collectPages("volumes", client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{}))
 	if err != nil {
 		return err
 	}
@@ -636,7 +632,7 @@ func (a *App) printAvailableVolumes(ctx context.Context, client *kibotos.Client,
 		known[vol.ID] = vol
 		if vol.Status == kibotos.VolumeStatusAvailable && (ws.Zone == "" || vol.Zone == ws.Zone) &&
 			(vol.WorkspaceID == nil || *vol.WorkspaceID == "") {
-			labels = append(labels, resourceLabel(vol.ID, vol.Name))
+			labels = append(labels, resourceLabel(vol.ID, deref(vol.Name)))
 		}
 	}
 	list := "none"
@@ -671,16 +667,16 @@ func describeBindings(bindings []kibotos.WorkspaceVolume) string {
 	return strings.Join(parts, ", ")
 }
 
-func volumeInputs(bindings []kibotos.WorkspaceVolume) []kibotos.WorkspaceVolumeInput {
-	inputs := make([]kibotos.WorkspaceVolumeInput, len(bindings))
+func volumeInputs(bindings []kibotos.WorkspaceVolume) []kibotos.VolumeMount {
+	inputs := make([]kibotos.VolumeMount, len(bindings))
 	for i, binding := range bindings {
-		inputs[i] = kibotos.WorkspaceVolumeInput(binding)
+		inputs[i] = kibotos.VolumeMount(binding)
 	}
 	return inputs
 }
 
 // sameBindings compares binding lists regardless of order.
-func sameBindings(current []kibotos.WorkspaceVolume, next []kibotos.WorkspaceVolumeInput) bool {
+func sameBindings(current []kibotos.WorkspaceVolume, next []kibotos.VolumeMount) bool {
 	if len(current) != len(next) {
 		return false
 	}

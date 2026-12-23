@@ -70,29 +70,19 @@ func (a *App) newVolumeListCmd() *cobra.Command {
 			ctx := cmd.Context()
 			p := a.printer()
 
-			params := &kibotos.VolumeListParams{
+			page, err := readPages(cmd, "volumes", client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{
 				Zone:      strings.TrimSpace(zone),
 				Attached:  attachedPtr,
 				Labels:    parsedLabels,
 				Limit:     limit,
 				PageToken: pageToken,
-			}
-
-			var page *kibotos.MultiZonePage[kibotos.Volume]
-			if cmd.Flags().Changed("limit") || cmd.Flags().Changed("page-token") {
-				page, err = client.Volumes.List(ctx, params)
-				if err != nil {
-					return err
-				}
-			} else {
-				page, err = collectAllVolumes(ctx, client, params)
-				if err != nil {
-					return err
-				}
+			}))
+			if err != nil {
+				return err
 			}
 
 			if p.IsJSON() {
-				return p.JSON(page)
+				return p.JSON(viewPage(page, viewVolume))
 			}
 			if len(page.UnavailableZones) > 0 {
 				p.Warnf("unavailable zones: %s", strings.Join(page.UnavailableZones, ", "))
@@ -116,9 +106,9 @@ func (a *App) newVolumeListCmd() *cobra.Command {
 				}
 				rows = append(rows, []string{
 					v.ID,
-					output.EmptyDash(v.Name),
+					output.EmptyDash(deref(v.Name)),
 					v.Zone,
-					strconv.Itoa(v.SizeGiB),
+					strconv.Itoa(v.SizeGib),
 					p.FormatStatus(string(v.Status)),
 					wsID,
 				})
@@ -258,10 +248,10 @@ func (a *App) newVolumeCreateCmd() *cobra.Command {
 				}
 			}
 
-			vol, err := client.Volumes.Create(ctx, kibotos.CreateVolumeParams{
+			vol, err := client.Volumes.Create(ctx, kibotos.CreateVolumeRequest{
 				Name:    strings.TrimSpace(name),
 				Zone:    strings.TrimSpace(zone),
-				SizeGiB: sizeGiB,
+				SizeGib: sizeGiB,
 				Labels:  parsedLabels,
 			})
 			if err != nil {
@@ -333,7 +323,7 @@ func (a *App) newVolumeUpdateCmd() *cobra.Command {
 			if !nameChanged && !clearName && len(parsedLabels) == 0 {
 				curName := ""
 				if existing != nil {
-					curName = existing.Name
+					curName = deref(existing.Name)
 				}
 				newName, err := a.prompter().Input("New volume name", curName, func(v string) error {
 					_, err := validateResourceName(v, true)
@@ -349,7 +339,7 @@ func (a *App) newVolumeUpdateCmd() *cobra.Command {
 				nameChanged = true
 			}
 
-			params := kibotos.UpdateVolumeParams{
+			params := kibotos.UpdateVolumeRequest{
 				Labels: parsedLabels,
 			}
 			if nameChanged {
@@ -418,16 +408,16 @@ func (a *App) newVolumeResizeCmd() *cobra.Command {
 
 			if sizeGiB == 0 {
 				promptLabel := "New size (e.g. 100Gi)"
-				if picked != nil && picked.SizeGiB > 0 {
-					promptLabel = fmt.Sprintf("New size (current %d GiB)", picked.SizeGiB)
+				if picked != nil && picked.SizeGib > 0 {
+					promptLabel = fmt.Sprintf("New size (current %d GiB)", picked.SizeGib)
 				}
 				sizeInput, err := a.prompter().Input(promptLabel, "", func(v string) error {
 					n, err := parseSizeGiB(v, "size")
 					if err != nil {
 						return err
 					}
-					if picked != nil && n <= picked.SizeGiB {
-						return fmt.Errorf("new size (%d GiB) must be larger than current size (%d GiB)", n, picked.SizeGiB)
+					if picked != nil && n <= picked.SizeGib {
+						return fmt.Errorf("new size (%d GiB) must be larger than current size (%d GiB)", n, picked.SizeGib)
 					}
 					return nil
 				})
@@ -435,13 +425,11 @@ func (a *App) newVolumeResizeCmd() *cobra.Command {
 					return err
 				}
 				sizeGiB, _ = parseSizeGiB(sizeInput, "size")
-			} else if picked != nil && picked.SizeGiB > 0 && sizeGiB <= picked.SizeGiB {
-				return usageError("new size (%d GiB) must be larger than current volume size (%d GiB)", sizeGiB, picked.SizeGiB)
+			} else if picked != nil && picked.SizeGib > 0 && sizeGiB <= picked.SizeGib {
+				return usageError("new size (%d GiB) must be larger than current volume size (%d GiB)", sizeGiB, picked.SizeGib)
 			}
 
-			vol, err := client.Volumes.Resize(ctx, volID, kibotos.ResizeVolumeParams{
-				SizeGiB: sizeGiB,
-			})
+			vol, err := client.Volumes.Resize(ctx, volID, sizeGiB)
 			if err != nil {
 				return err
 			}
@@ -499,11 +487,11 @@ func (a *App) newVolumeDeleteCmd() *cobra.Command {
 			}
 
 			targetLabel := volID
-			if picked != nil && picked.Name != "" {
-				targetLabel = fmt.Sprintf("%q (%s)", picked.Name, picked.ID)
+			if picked != nil && deref(picked.Name) != "" {
+				targetLabel = fmt.Sprintf("%q (%s)", *picked.Name, picked.ID)
 			}
-			if picked != nil && picked.SizeGiB > 0 {
-				targetLabel = fmt.Sprintf("%s, %d GiB", targetLabel, picked.SizeGiB)
+			if picked != nil && picked.SizeGib > 0 {
+				targetLabel = fmt.Sprintf("%s, %d GiB", targetLabel, picked.SizeGib)
 			}
 			ok, err := a.confirmDestructive(fmt.Sprintf("Delete volume %s?", targetLabel))
 			if err != nil {
@@ -546,7 +534,7 @@ func volumeDeletable(v kibotos.Volume) bool {
 }
 
 func volumeAttachedError(v kibotos.Volume) *CLIError {
-	label := "volume " + resourceLabel(v.ID, v.Name)
+	label := "volume " + resourceLabel(v.ID, deref(v.Name))
 	if v.WorkspaceID == nil || *v.WorkspaceID == "" {
 		return &CLIError{
 			ExitCode: ExitError,
@@ -611,7 +599,7 @@ func (a *App) newVolumeWaitCmd() *cobra.Command {
 func (a *App) renderVolume(vol *kibotos.Volume) error {
 	p := a.printer()
 	if p.IsJSON() {
-		return p.JSON(vol)
+		return p.JSON(viewVolume(*vol))
 	}
 	if p.IsQuiet() {
 		return p.ID(vol.ID)
@@ -622,9 +610,9 @@ func (a *App) renderVolume(vol *kibotos.Volume) error {
 	}
 	items := []output.KV{
 		{Key: "ID", Value: vol.ID},
-		{Key: "Name", Value: output.EmptyDash(vol.Name)},
+		{Key: "Name", Value: output.EmptyDash(deref(vol.Name))},
 		{Key: "Zone", Value: vol.Zone},
-		{Key: "Size", Value: fmt.Sprintf("%d GiB", vol.SizeGiB)},
+		{Key: "Size", Value: fmt.Sprintf("%d GiB", vol.SizeGib)},
 		{Key: "Status", Value: p.FormatStatus(string(vol.Status))},
 		{Key: "Workspace", Value: wsID},
 		{Key: "Labels", Value: output.FormatLabels(vol.Labels)},
@@ -669,36 +657,4 @@ func (a *App) waitVolumeDeleted(ctx context.Context, client *kibotos.Client, ini
 			return nil, a.pollTimeout(waitCtx, err, kibotos.ResourceKindVolume, initial.ID, "deleted", string(last.Status), timeout)
 		}
 	}
-}
-
-func collectAllVolumes(ctx context.Context, client *kibotos.Client, base *kibotos.VolumeListParams) (*kibotos.MultiZonePage[kibotos.Volume], error) {
-	var p kibotos.VolumeListParams
-	if base != nil {
-		p = *base
-	}
-	all := []kibotos.Volume{}
-	unavailSeen := make(map[string]struct{})
-	unavail := []string{}
-	for {
-		page, err := client.Volumes.List(ctx, &p)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, page.Data...)
-		for _, z := range page.UnavailableZones {
-			if _, ok := unavailSeen[z]; !ok {
-				unavailSeen[z] = struct{}{}
-				unavail = append(unavail, z)
-			}
-		}
-		next := page.Token()
-		if next == "" || next == p.PageToken {
-			break
-		}
-		p.PageToken = next
-	}
-	return &kibotos.MultiZonePage[kibotos.Volume]{
-		Data:             all,
-		UnavailableZones: unavail,
-	}, nil
 }

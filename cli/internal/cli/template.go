@@ -64,28 +64,18 @@ func (a *App) newTemplateListCmd() *cobra.Command {
 			ctx := cmd.Context()
 			p := a.printer()
 
-			params := &kibotos.TemplateListParams{
+			page, err := readPages(cmd, "templates", client.Templates.Pages(ctx, kibotos.ListTemplatesRequest{
 				Owner:     parsedOwner,
 				Zone:      strings.TrimSpace(zone),
 				Limit:     limit,
 				PageToken: pageToken,
-			}
-
-			var page *kibotos.MultiZonePage[kibotos.Template]
-			if cmd.Flags().Changed("limit") || cmd.Flags().Changed("page-token") {
-				page, err = client.Templates.List(ctx, params)
-				if err != nil {
-					return err
-				}
-			} else {
-				page, err = collectAllTemplates(ctx, client, params)
-				if err != nil {
-					return err
-				}
+			}))
+			if err != nil {
+				return err
 			}
 
 			if p.IsJSON() {
-				return p.JSON(page)
+				return p.JSON(viewPage(page, viewTemplate))
 			}
 			if len(page.UnavailableZones) > 0 {
 				p.Warnf("unavailable zones: %s", strings.Join(page.UnavailableZones, ", "))
@@ -107,7 +97,7 @@ func (a *App) newTemplateListCmd() *cobra.Command {
 					t.ID,
 					string(t.Owner),
 					output.EmptyDash(t.DisplayName),
-					output.EmptyDash(t.DefaultRevision),
+					output.EmptyDash(deref(t.DefaultRevision)),
 					output.EmptyDash(strings.Join(t.Zones, ",")), output.FormatLabels(t.Tags),
 				})
 			}
@@ -141,7 +131,7 @@ func (a *App) newTemplateGetCmd() *cobra.Command {
 			}
 			p := a.printer()
 			if p.IsJSON() {
-				return p.JSON(tpl)
+				return p.JSON(viewTemplate(*tpl))
 			}
 			if p.IsQuiet() {
 				return p.ID(tpl.ID)
@@ -154,8 +144,8 @@ func (a *App) newTemplateGetCmd() *cobra.Command {
 				{Key: "ID", Value: tpl.ID},
 				{Key: "Owner", Value: string(tpl.Owner)},
 				{Key: "Display Name", Value: output.EmptyDash(tpl.DisplayName)},
-				{Key: "Description", Value: output.EmptyDash(tpl.Description)},
-				{Key: "Default Revision", Value: output.EmptyDash(tpl.DefaultRevision)},
+				{Key: "Description", Value: output.EmptyDash(deref(tpl.Description))},
+				{Key: "Default Revision", Value: output.EmptyDash(deref(tpl.DefaultRevision))},
 				{Key: "Latest Revision", Value: latest},
 				{Key: "Zones", Value: output.EmptyDash(strings.Join(tpl.Zones, ", "))},
 				{Key: "Created At", Value: output.FormatTimePtr(tpl.CreatedAt)},
@@ -195,20 +185,15 @@ func (a *App) newTemplateRevisionListCmd() *cobra.Command {
 			ctx := cmd.Context()
 			p := a.printer()
 
-			var page *kibotos.Page[kibotos.TemplateRevision]
+			req := kibotos.ListTemplateRevisionsRequest{Limit: limit, PageToken: pageToken}
+			page := &kibotos.Page[kibotos.TemplateRevision]{}
 			if cmd.Flags().Changed("limit") || cmd.Flags().Changed("page-token") {
-				page, err = client.Templates.ListRevisions(ctx, tplID, &kibotos.TemplateRevisionListParams{
-					Limit:     limit,
-					PageToken: pageToken,
-				})
-				if err != nil {
-					return err
-				}
+				page, err = client.Templates.ListRevisions(ctx, tplID, req)
 			} else {
-				page, err = collectAllTemplateRevisions(ctx, client, tplID)
-				if err != nil {
-					return err
-				}
+				page.Data, err = collectItems(client.Templates.IterRevisions(ctx, tplID, req))
+			}
+			if err != nil {
+				return err
 			}
 
 			if p.IsJSON() {
@@ -228,15 +213,15 @@ func (a *App) newTemplateRevisionListCmd() *cobra.Command {
 			rows := make([][]string, 0, len(page.Data))
 			for _, rev := range page.Data {
 				sizeStr := "-"
-				if rev.SizeMiB != nil {
-					sizeStr = fmt.Sprintf("%d", *rev.SizeMiB)
+				if rev.SizeMib != nil {
+					sizeStr = fmt.Sprintf("%d", *rev.SizeMib)
 				}
 				rows = append(rows, []string{
 					rev.ID,
-					p.FormatStatus(rev.Status),
+					p.FormatStatus(string(rev.Status)),
 					sizeStr,
 					output.EmptyDash(strings.Join(rev.Zones, ",")),
-					output.FormatTimePtr(rev.ReadyAt), rev.SelectionState, optionalText(rev.SelectionReason), rev.DeliveryState, optionalText(rev.DeliveryReason),
+					output.FormatTimePtr(rev.ReadyAt), string(rev.SelectionState), optionalText(rev.SelectionReason), string(rev.DeliveryState), optionalText(rev.DeliveryReason),
 				})
 			}
 			return p.Table([]string{"REVISION", "STATUS", "SIZE (MiB)", "ZONES", "READY AT", "SELECTION STATE", "SELECTION REASON", "DELIVERY STATE", "DELIVERY REASON"}, rows)
@@ -271,18 +256,18 @@ func (a *App) newTemplateRevisionGetCmd() *cobra.Command {
 				return p.ID(rev.ID)
 			}
 			sizeStr := "-"
-			if rev.SizeMiB != nil {
-				sizeStr = fmt.Sprintf("%d MiB", *rev.SizeMiB)
+			if rev.SizeMib != nil {
+				sizeStr = fmt.Sprintf("%d MiB", *rev.SizeMib)
 			}
 			items := []output.KV{
 				{Key: "ID", Value: rev.ID},
 				{Key: "Template ID", Value: rev.TemplateID},
-				{Key: "Status", Value: p.FormatStatus(rev.Status)},
+				{Key: "Status", Value: p.FormatStatus(string(rev.Status))},
 				{Key: "Size", Value: sizeStr},
-				{Key: "Selection State", Value: rev.SelectionState}, {Key: "Selection Reason", Value: optionalText(rev.SelectionReason)},
-				{Key: "Delivery State", Value: rev.DeliveryState}, {Key: "Delivery Reason", Value: optionalText(rev.DeliveryReason)},
+				{Key: "Selection State", Value: string(rev.SelectionState)}, {Key: "Selection Reason", Value: optionalText(rev.SelectionReason)},
+				{Key: "Delivery State", Value: string(rev.DeliveryState)}, {Key: "Delivery Reason", Value: optionalText(rev.DeliveryReason)},
 				{Key: "Zones", Value: output.EmptyDash(strings.Join(rev.Zones, ", "))},
-				{Key: "Created At", Value: output.FormatTimePtr(rev.CreatedAt)},
+				{Key: "Created At", Value: output.FormatTime(rev.CreatedAt)},
 				{Key: "Ready At", Value: output.FormatTimePtr(rev.ReadyAt)},
 			}
 			if rev.Failure != nil {
@@ -296,61 +281,11 @@ func (a *App) newTemplateRevisionGetCmd() *cobra.Command {
 	}
 }
 
-func collectAllTemplates(ctx context.Context, client *kibotos.Client, base *kibotos.TemplateListParams) (*kibotos.MultiZonePage[kibotos.Template], error) {
-	var p kibotos.TemplateListParams
-	if base != nil {
-		p = *base
-	}
-	all := []kibotos.Template{}
-	unavailSeen := make(map[string]struct{})
-	unavail := []string{}
-	for {
-		page, err := client.Templates.List(ctx, &p)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, page.Data...)
-		for _, z := range page.UnavailableZones {
-			if _, ok := unavailSeen[z]; !ok {
-				unavailSeen[z] = struct{}{}
-				unavail = append(unavail, z)
-			}
-		}
-		next := page.Token()
-		if next == "" || next == p.PageToken {
-			break
-		}
-		p.PageToken = next
-	}
-	return &kibotos.MultiZonePage[kibotos.Template]{
-		Data:             all,
-		UnavailableZones: unavail,
-	}, nil
-}
-
-func collectAllTemplateRevisions(ctx context.Context, client *kibotos.Client, templateID string) (*kibotos.Page[kibotos.TemplateRevision], error) {
-	var p kibotos.TemplateRevisionListParams
-	all := []kibotos.TemplateRevision{}
-	for {
-		page, err := client.Templates.ListRevisions(ctx, templateID, &p)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, page.Data...)
-		next := page.Token()
-		if next == "" || next == p.PageToken {
-			break
-		}
-		p.PageToken = next
-	}
-	return &kibotos.Page[kibotos.TemplateRevision]{Data: all}, nil
-}
-
-func optionalText(value *string) string {
+func optionalText[T ~string](value *T) string {
 	if value == nil {
 		return "-"
 	}
-	return output.EmptyDash(*value)
+	return output.EmptyDash(string(*value))
 }
 
 func (a *App) templateReadTarget(cmd *cobra.Command, args []string) (*kibotos.Client, string, error) {
@@ -431,16 +366,16 @@ type revisionPickOpts struct {
 
 func (a *App) pickTemplateRevisionWith(ctx context.Context, client *kibotos.Client, tpl *kibotos.Template, eligible func(kibotos.TemplateRevision) bool, title string, o revisionPickOpts) (string, error) {
 	avoidDefault := o.avoidDefault
-	page, err := collectAllTemplateRevisions(ctx, client, tpl.ID)
+	all, err := collectItems(client.Templates.IterRevisions(ctx, tpl.ID, kibotos.ListTemplateRevisionsRequest{}))
 	if err != nil {
 		return "", err
 	}
-	revisions := page.Data
+	revisions := all
 	if eligible != nil {
 		revisions = slices.DeleteFunc(slices.Clone(revisions), func(r kibotos.TemplateRevision) bool { return !eligible(r) })
 	}
 	if len(revisions) == 0 {
-		if o.none != nil && len(page.Data) > 0 {
+		if o.none != nil && len(all) > 0 {
 			return "", o.none
 		}
 		msg := fmt.Sprintf("template %s has no revisions", tpl.ID)
@@ -454,10 +389,10 @@ func (a *App) pickTemplateRevisionWith(ctx context.Context, client *kibotos.Clie
 		tagsByRevision[revID] = append(tagsByRevision[revID], tag)
 	}
 	opts := make([]prompt.Option, 0, len(revisions))
-	def := 0
+	def, defaultRevision := 0, deref(tpl.DefaultRevision)
 	for i, r := range revisions {
-		parts := []string{r.Status, r.SelectionState}
-		if r.ID == tpl.DefaultRevision {
+		parts := []string{string(r.Status), string(r.SelectionState)}
+		if r.ID == defaultRevision {
 			parts = append(parts, "default")
 			if !avoidDefault {
 				def = i
@@ -470,7 +405,7 @@ func (a *App) pickTemplateRevisionWith(ctx context.Context, client *kibotos.Clie
 		opts = append(opts, prompt.Option{Value: r.ID, Label: r.ID, Description: strings.Join(parts, " · ")})
 	}
 	if avoidDefault {
-		def = slices.IndexFunc(revisions, func(r kibotos.TemplateRevision) bool { return r.ID != tpl.DefaultRevision })
+		def = slices.IndexFunc(revisions, func(r kibotos.TemplateRevision) bool { return r.ID != defaultRevision })
 		def = max(def, 0)
 	}
 	if o.preselect != "" {

@@ -152,7 +152,7 @@ func parseWireGuardConfig(r io.Reader) (kibotos.EgressWireGuardInput, []string, 
 			if value == "" {
 				return out, nil, fmt.Errorf("line %d: PresharedKey is empty", n)
 			}
-			out.PresharedKey = &value
+			out.PresharedKey = value
 		case ignoredWireGuardKeys[lower] != "":
 			if !seenIgnored[lower] {
 				seenIgnored[lower] = true
@@ -205,6 +205,7 @@ var errBadShadowsocksURI = errors.New("the Shadowsocks URI is not valid; expecte
 // the legacy whole-string base64 form. The second result is the #tag.
 func parseShadowsocksURI(raw string) (kibotos.EgressShadowsocksInput, string, error) {
 	var out kibotos.EgressShadowsocksInput
+	var method string
 	raw = strings.TrimSpace(raw)
 	if len(raw) < 5 || !strings.EqualFold(raw[:5], "ss://") {
 		return out, "", errors.New("the Shadowsocks URI must start with ss://")
@@ -238,7 +239,7 @@ func parseShadowsocksURI(raw string) (kibotos.EgressShadowsocksInput, string, er
 		if !found {
 			return out, "", errBadShadowsocksURI
 		}
-		out.Method, out.Password, found = strings.Cut(userinfo, ":")
+		method, out.Password, found = strings.Cut(userinfo, ":")
 		if !found {
 			return out, "", errBadShadowsocksURI
 		}
@@ -248,19 +249,19 @@ func parseShadowsocksURI(raw string) (kibotos.EgressShadowsocksInput, string, er
 			return out, "", errBadShadowsocksURI
 		}
 		if strings.Contains(plain, ":") {
-			out.Method, out.Password, _ = strings.Cut(plain, ":")
+			method, out.Password, _ = strings.Cut(plain, ":")
 		} else {
 			decoded, ok := decodeBase64(plain)
 			if !ok {
 				return out, "", errBadShadowsocksURI
 			}
-			out.Method, out.Password, found = strings.Cut(decoded, ":")
+			method, out.Password, found = strings.Cut(decoded, ":")
 			if !found {
 				return out, "", errBadShadowsocksURI
 			}
 		}
 	}
-	if !validShadowsocksMethod(out.Method) {
+	if !validShadowsocksMethod(method) {
 		return out, "", errors.New("the Shadowsocks method must be 2022-blake3-aes-128-gcm, 2022-blake3-aes-256-gcm, or 2022-blake3-chacha20-poly1305")
 	}
 	if out.Password == "" {
@@ -273,7 +274,7 @@ func parseShadowsocksURI(raw string) (kibotos.EgressShadowsocksInput, string, er
 	if validatePort(port) != nil {
 		return out, "", errors.New("the Shadowsocks URI port must be from 1 to 65535")
 	}
-	out.Address = net.JoinHostPort(host, port)
+	out.Method, out.Address = kibotos.ShadowsocksMethod(method), net.JoinHostPort(host, port)
 	return out, tag, nil
 }
 

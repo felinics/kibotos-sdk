@@ -110,30 +110,31 @@ func validateDurationInput(raw string) error {
 }
 
 // parseTimeoutFlags validates --timeout, --timeout-action and --no-timeout together.
-// It returns nil when no timeout is requested, including when disable is set.
-func parseTimeoutFlags(cmd *cobra.Command, raw, action string, disable bool) (*kibotos.TimeoutSpec, error) {
+// It returns the zero value when the flags do not mention a timeout, and
+// NoTimeout seconds when disable is set.
+func parseTimeoutFlags(cmd *cobra.Command, raw, action string, disable bool) (spec kibotos.Timeout, err error) {
 	timeoutSet, actionSet := cmd.Flags().Changed("timeout"), cmd.Flags().Changed("timeout-action")
 	if disable {
 		if timeoutSet || actionSet {
-			return nil, usageError("--no-timeout cannot be combined with a duration, --timeout, or --timeout-action")
+			return spec, usageError("--no-timeout cannot be combined with a duration, --timeout, or --timeout-action")
 		}
-		return nil, nil
+		return kibotos.Timeout{Seconds: kibotos.NoTimeout}, nil
 	}
 	if !timeoutSet {
 		if actionSet {
-			return nil, missingFlagError("--timeout", "Pass --timeout with --timeout-action, for example --timeout 1h.")
+			return spec, missingFlagError("--timeout", "Pass --timeout with --timeout-action, for example --timeout 1h.")
 		}
-		return nil, nil
+		return spec, nil
 	}
 	seconds, err := parseDurationSeconds(raw, "timeout")
 	if err != nil {
-		return nil, err
+		return spec, err
 	}
 	act, err := parseTimeoutAction(action)
 	if err != nil {
-		return nil, err
+		return spec, err
 	}
-	return &kibotos.TimeoutSpec{Seconds: seconds, Action: act}, nil
+	return kibotos.Timeout{Seconds: seconds, Action: act}, nil
 }
 
 // parseSizeMiB parses either a bare positive integer in MiB (e.g. "4096")
@@ -279,7 +280,12 @@ func validatePageLimit(cmd *cobra.Command, limit int) error {
 	return nil
 }
 
-func parseExposureTTLSeconds(raw string) (int, error) {
+// exposureTTL returns the lifetime --ttl asks for, or zero for the default of
+// the API.
+func exposureTTL(cmd *cobra.Command, raw string) (time.Duration, error) {
+	if !cmd.Flags().Changed("ttl") {
+		return 0, nil
+	}
 	sec, err := parseDurationSeconds(raw, "ttl")
 	if err != nil {
 		return 0, err
@@ -287,7 +293,7 @@ func parseExposureTTLSeconds(raw string) (int, error) {
 	if sec > maxExposureTTLSec {
 		return 0, usageError("--ttl must be at most 24h (%d seconds, got %d seconds)", maxExposureTTLSec, sec)
 	}
-	return sec, nil
+	return time.Duration(sec) * time.Second, nil
 }
 
 func validateWorkspaceStatus(raw string) (kibotos.WorkspaceStatus, error) {

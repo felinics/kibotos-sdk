@@ -60,8 +60,8 @@ func (a *App) defaultedInput(cmd *cobra.Command, flag, value, label, def string,
 // templateOptionDescription summarizes a template in pickers.
 func templateOptionDescription(t kibotos.Template) string {
 	var parts []string
-	if t.DefaultRevision != "" {
-		parts = append(parts, "default "+t.DefaultRevision)
+	if def := deref(t.DefaultRevision); def != "" {
+		parts = append(parts, "default "+def)
 	}
 	if len(t.Tags) > 0 {
 		tags := make([]string, 0, len(t.Tags))
@@ -129,7 +129,7 @@ func (a *App) templateWriteTargetWith(cmd *cobra.Command, args []string, o *temp
 		return nil, nil, err
 	}
 	if len(args) == 0 {
-		page, err := collectAllTemplates(cmd.Context(), client, &kibotos.TemplateListParams{Owner: kibotos.TemplateOwnerOrganization})
+		page, err := collectPages("templates", client.Templates.Pages(cmd.Context(), kibotos.ListTemplatesRequest{Owner: kibotos.CatalogOwnerOrganization}))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -284,18 +284,15 @@ func (a *App) newTemplateRegisterCmd(revision bool) *cobra.Command {
 			if err := a.promptImage(&body); err != nil {
 				return err
 			}
-			r := kibotos.CreateTemplateRevisionRequest{Repository: body.Repository, Digest: body.Digest, Tags: body.Tags, User: body.User, Shell: body.Shell}
-			if f.Changed("display-name") {
-				r.DisplayName = &body.DisplayName
-			}
-			if f.Changed("description") {
-				r.Description = &body.Description
+			r := kibotos.CreateTemplateRevisionRequest{
+				DisplayName: body.DisplayName, Description: body.Description,
+				Repository: body.Repository, Digest: body.Digest, Tags: body.Tags, User: body.User, Shell: body.Shell,
 			}
 			result, err := client.Templates.CreateRevision(cmd.Context(), targets[0], r, opts...)
 			if err != nil {
 				return err
 			}
-			return a.renderCatalogResource(result.ID, result, []output.KV{{Key: "Template", Value: targets[0]}, {Key: "Revision", Value: result.ID}, {Key: "Status", Value: result.Status}})
+			return a.renderCatalogResource(result.ID, result, []output.KV{{Key: "Template", Value: targets[0]}, {Key: "Revision", Value: result.ID}, {Key: "Status", Value: string(result.Status)}})
 		}
 		if a.isInteractive() {
 			if err := a.promptImage(&body); err != nil {
@@ -319,7 +316,7 @@ func (a *App) newTemplateRegisterCmd(revision bool) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return a.renderCatalogResource(result.ID, result, []output.KV{{Key: "Template", Value: result.ID}, {Key: "Revision", Value: result.Revision.ID}, {Key: "Tags", Value: output.FormatLabels(result.Tags)}})
+		return a.renderCatalogResource(result.ID, viewTemplateWithRevision(*result), []output.KV{{Key: "Template", Value: result.ID}, {Key: "Revision", Value: result.Revision.ID}, {Key: "Tags", Value: output.FormatLabels(result.Tags)}})
 	}
 	return cmd
 }
@@ -462,10 +459,7 @@ func (a *App) newTemplateTagSetCmd() *cobra.Command {
 					p.Statusf("Tag %s is new.", targets[1])
 				}
 			}
-			body := kibotos.SetTemplateTagRequest{Revision: targets[2], ExpectedRevision: expected}
-			if absent {
-				body.ExpectAbsent = &absent
-			}
+			body := kibotos.SetTemplateTagRequest{Revision: targets[2], ExpectedRevision: expected, ExpectAbsent: absent}
 			result, err := client.Templates.SetTag(cmd.Context(), targets[0], targets[1], body, templateWriteOptions(cmd)...)
 			if err != nil {
 				return err

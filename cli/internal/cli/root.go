@@ -554,19 +554,6 @@ func (a *App) loadAndResolve(consoleURLOverride string) (*config.Config, config.
 	return cfg, res, nil
 }
 
-type orgHeaderTransport struct {
-	base  http.RoundTripper
-	orgID string
-}
-
-func (t *orgHeaderTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	clone := req.Clone(req.Context())
-	if t.orgID != "" && clone.Header.Get("X-Kibotos-Organization") == "" {
-		clone.Header.Set("X-Kibotos-Organization", t.orgID)
-	}
-	return t.base.RoundTrip(clone)
-}
-
 func (a *App) newClientFromResolved(res config.Resolved) (*kibotos.Client, error) {
 	cred := res.Credential()
 	if cred == "" {
@@ -579,22 +566,11 @@ func (a *App) newClientFromResolved(res config.Resolved) (*kibotos.Client, error
 		kibotos.WithBaseURL(res.APIURL),
 		kibotos.WithUserAgent(a.userAgent()),
 	}
-	hc := a.httpClient
 	if res.AuthType == "user_session" && strings.TrimSpace(res.OrganizationID) != "" {
-		baseClient := hc
-		if baseClient == nil {
-			baseClient = &http.Client{}
-		}
-		baseRT := baseClient.Transport
-		if baseRT == nil {
-			baseRT = http.DefaultTransport
-		}
-		wrapped := *baseClient
-		wrapped.Transport = &orgHeaderTransport{base: baseRT, orgID: strings.TrimSpace(res.OrganizationID)}
-		hc = &wrapped
+		opts = append(opts, kibotos.WithOrganization(strings.TrimSpace(res.OrganizationID)))
 	}
-	if hc != nil {
-		opts = append(opts, kibotos.WithHTTPClient(hc))
+	if a.httpClient != nil {
+		opts = append(opts, kibotos.WithHTTPClient(a.httpClient))
 	}
 	client, err := kibotos.NewClient(cred, opts...)
 	if err != nil {
@@ -858,14 +834,14 @@ func parseNetworkMode(raw string) (kibotos.NetworkMode, error) {
 	}
 }
 
-func parseTemplateOwner(raw string) (kibotos.TemplateOwner, error) {
+func parseTemplateOwner(raw string) (kibotos.CatalogOwner, error) {
 	switch strings.TrimSpace(raw) {
 	case "":
 		return "", nil
-	case string(kibotos.TemplateOwnerPlatform):
-		return kibotos.TemplateOwnerPlatform, nil
-	case string(kibotos.TemplateOwnerOrganization):
-		return kibotos.TemplateOwnerOrganization, nil
+	case string(kibotos.CatalogOwnerPlatform):
+		return kibotos.CatalogOwnerPlatform, nil
+	case string(kibotos.CatalogOwnerOrganization):
+		return kibotos.CatalogOwnerOrganization, nil
 	default:
 		return "", usageError("invalid template owner %q: must be platform or organization", raw)
 	}

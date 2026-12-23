@@ -34,7 +34,7 @@ func workspaceDesktopPackID(ws *kibotos.Workspace) string {
 }
 
 func resolveDesktopPackID(ctx context.Context, client *kibotos.Client, zone string) (string, error) {
-	page, err := collectAllPacks(ctx, client, &kibotos.PackListParams{Zone: zone})
+	page, err := collectPages("packs", client.Packs.Pages(ctx, kibotos.ListPacksRequest{Zone: zone}))
 	if err != nil {
 		return "", err
 	}
@@ -150,7 +150,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 
 			packID := workspaceDesktopPackID(ws)
 			alreadyEnabled := packID != ""
-			var nextPacks []kibotos.WorkspacePackSelectorInput
+			var nextPacks []kibotos.PackRef
 			if !alreadyEnabled {
 				packID, err = resolveDesktopPackID(ctx, client, ws.Zone)
 				if err != nil {
@@ -161,13 +161,13 @@ func (a *App) newDesktopCmd() *cobra.Command {
 					if len(nextPacks) >= 4 {
 						return packLimitError()
 					}
-					nextPacks = append(nextPacks, kibotos.WorkspacePackSelectorInput{ID: packID})
+					nextPacks = append(nextPacks, kibotos.PackRef{ID: packID})
 				}
 			}
 
 			// Ask once, before changing Pack bindings, so cancelling leaves the
 			// workspace untouched. --yes never answers this question.
-			label := resourceLabel(wsID, ws.Name)
+			label := workspaceLabel(ws)
 			var start, restart bool
 			switch {
 			case ws.Status == kibotos.WorkspaceStatusStopped && startFlag:
@@ -191,8 +191,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 				restart = true
 			}
 			if !alreadyEnabled {
-				ws, err = client.Workspaces.SetPackSelectors(ctx, wsID, nextPacks)
-				if err != nil {
+				if err := ws.SetPacks(ctx, nextPacks); err != nil {
 					return err
 				}
 			}
@@ -256,6 +255,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 	f.BoolVar(&restartFlag, "restart", false, "Restart a running workspace if desktop was just enabled")
 	f.StringVar(&consoleURL, "console-url", "", "Override Kibotos console URL used for desktop links")
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the workspace reaches available")
+	a.addDesktopActions(cmd)
 	return cmd
 }
 

@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func (a *App) resolveCommandWorkspace(ctx context.Context, ref string, filter func(kibotos.Workspace) bool, emptyMessage, title string) (*kibotos.Client, string, *kibotos.Workspace, error) {
+func (a *App) resolveCommandWorkspace(ctx context.Context, ref string, filter func(*kibotos.Workspace) bool, emptyMessage, title string) (*kibotos.Client, string, *kibotos.Workspace, error) {
 	if strings.TrimSpace(ref) == "" && !a.isInteractive() {
 		return nil, "", nil, missingWorkspaceRef()
 	}
@@ -33,26 +33,23 @@ func (a *App) resolveAvailableWorkspace(ctx context.Context, ref string) (*kibot
 	return client, id, err
 }
 
-func isAvailableWorkspace(w kibotos.Workspace) bool {
+func isAvailableWorkspace(w *kibotos.Workspace) bool {
 	return w.Status == kibotos.WorkspaceStatusAvailable
 }
 
-func stoppedOrAvailableWorkspace(w kibotos.Workspace) bool {
+func stoppedOrAvailableWorkspace(w *kibotos.Workspace) bool {
 	return stoppedWorkspace(w) || isAvailableWorkspace(w)
 }
 
-func stoppedWorkspace(w kibotos.Workspace) bool {
+func stoppedWorkspace(w *kibotos.Workspace) bool {
 	return w.Status == kibotos.WorkspaceStatusStopped
 }
 
-func optionalIntFlag(cmd *cobra.Command, name string, value, low, high int) (*int, error) {
-	if !cmd.Flags().Changed(name) {
-		return nil, nil
+func checkIntFlag(cmd *cobra.Command, name string, value, low, high int) error {
+	if cmd.Flags().Changed(name) && (value < low || value > high) {
+		return usageError("--%s must be between %d and %d", name, low, high)
 	}
-	if value < low || value > high {
-		return nil, usageError("--%s must be between %d and %d", name, low, high)
-	}
-	return &value, nil
+	return nil
 }
 
 func workspaceVolumes(ws *kibotos.Workspace) []kibotos.WorkspaceVolume {
@@ -62,7 +59,7 @@ func workspaceVolumes(ws *kibotos.Workspace) []kibotos.WorkspaceVolume {
 	return ws.Volumes
 }
 
-func parseCreateVolumes(values []string) ([]kibotos.WorkspaceVolumeInput, string, error) {
+func parseCreateVolumes(values []string) ([]kibotos.VolumeMount, string, error) {
 	if len(values) == 1 && !strings.Contains(values[0], ":") {
 		volume := strings.TrimSpace(values[0])
 		if volume == "" {
@@ -74,8 +71,8 @@ func parseCreateVolumes(values []string) ([]kibotos.WorkspaceVolumeInput, string
 	return volumes, "", err
 }
 
-func parseVolumeBindings(values []string) ([]kibotos.WorkspaceVolumeInput, error) {
-	volumes := make([]kibotos.WorkspaceVolumeInput, 0, len(values))
+func parseVolumeBindings(values []string) ([]kibotos.VolumeMount, error) {
+	volumes := make([]kibotos.VolumeMount, 0, len(values))
 	ids, paths := map[string]bool{}, map[string]bool{}
 	for _, value := range values {
 		id, rawMount, ok := strings.Cut(value, ":")
@@ -91,7 +88,7 @@ func parseVolumeBindings(values []string) ([]kibotos.WorkspaceVolumeInput, error
 			return nil, usageError("duplicate volume ID or mount path in %q", value)
 		}
 		ids[id], paths[mount] = true, true
-		volumes = append(volumes, kibotos.WorkspaceVolumeInput{ID: id, MountPath: mount})
+		volumes = append(volumes, kibotos.VolumeMount{ID: id, MountPath: mount})
 	}
 	return volumes, nil
 }
@@ -120,21 +117,21 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 			if !hasResources && !a.isInteractive() {
 				return usageErrorWithHint("Pass at least one of --vcpus, --memory or --disk.", "no resources specified")
 			}
-			var resources kibotos.WorkspaceResourcesInput
+			var resources kibotos.Resources
 			var err error
 			if cmd.Flags().Changed("vcpus") {
 				if err := validateVCPUs(vcpus); err != nil {
 					return err
 				}
-				resources.VCPUs = vcpus
+				resources.Vcpus = vcpus
 			}
 			if cmd.Flags().Changed("memory") {
-				if resources.MemoryMiB, err = parseWorkspaceMemoryMiB(memoryRaw); err != nil {
+				if resources.MemoryMib, err = parseWorkspaceMemoryMiB(memoryRaw); err != nil {
 					return err
 				}
 			}
 			if cmd.Flags().Changed("disk") {
-				if resources.DiskMiB, err = parseWorkspaceDiskMiB(diskRaw); err != nil {
+				if resources.DiskMib, err = parseWorkspaceDiskMiB(diskRaw); err != nil {
 					return err
 				}
 			}
@@ -144,7 +141,7 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 			}
 			opts := transitionOptions{Restart: restart, Wait: shouldWait, Timeout: timeout}
 			ctx := cmd.Context()
-			client, id, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), func(w kibotos.Workspace) bool {
+			client, id, picked, err := a.resolveCommandWorkspace(ctx, firstArg(args), func(w *kibotos.Workspace) bool {
 				return stoppedOrAvailableWorkspace(w) || w.Status == kibotos.WorkspaceStatusFailed
 			}, "no available, stopped, or failed workspaces found to resize", "Select a workspace to resize:")
 			if err != nil {
@@ -166,12 +163,12 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if request == (kibotos.WorkspaceResourcesInput{}) {
-				_, _ = fmt.Fprintf(a.stderr, "No resource changes for %s; nothing to apply.\n", resourceLabel(picked.ID, picked.Name))
+			if request == (kibotos.Resources{}) {
+				_, _ = fmt.Fprintf(a.stderr, "No resource changes for %s; nothing to apply.\n", workspaceLabel(picked))
 				return a.renderWorkspace(picked)
 			}
-			ws, err := a.withStoppedWorkspace(ctx, client, picked, workspaceChange{Action: "resize"}, opts, func() (*kibotos.Workspace, error) {
-				return client.Workspaces.Update(ctx, id, kibotos.UpdateWorkspaceRequest{Resources: &request})
+			ws, err := a.withStoppedWorkspace(ctx, client, picked, workspaceChange{Action: "resize"}, opts, func(ws *kibotos.Workspace) error {
+				return ws.Update(ctx, kibotos.UpdateWorkspaceRequest{Resources: request})
 			})
 			if err != nil {
 				return err
@@ -189,18 +186,18 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 
 // resizeChanges drops the fields that already match the current configuration
 // and rejects a root disk smaller than the current one.
-func resizeChanges(current kibotos.WorkspaceResources, req kibotos.WorkspaceResourcesInput) (kibotos.WorkspaceResourcesInput, error) {
-	if req.DiskMiB != 0 && current.DiskMiB != 0 && req.DiskMiB < current.DiskMiB {
-		return req, usageErrorWithHint("The root disk can only grow.", "--disk must be at least the current root disk size (%s)", formatMiB(current.DiskMiB))
+func resizeChanges(current kibotos.WorkspaceResources, req kibotos.Resources) (kibotos.Resources, error) {
+	if req.DiskMib != 0 && current.DiskMib != 0 && req.DiskMib < current.DiskMib {
+		return req, usageErrorWithHint("The root disk can only grow.", "--disk must be at least the current root disk size (%s)", formatMiB(current.DiskMib))
 	}
-	if req.VCPUs == current.VCPUs {
-		req.VCPUs = 0
+	if req.Vcpus == current.Vcpus {
+		req.Vcpus = 0
 	}
-	if req.MemoryMiB == current.MemoryMiB {
-		req.MemoryMiB = 0
+	if req.MemoryMib == current.MemoryMib {
+		req.MemoryMib = 0
 	}
-	if req.DiskMiB == current.DiskMiB {
-		req.DiskMiB = 0
+	if req.DiskMib == current.DiskMib {
+		req.DiskMib = 0
 	}
 	return req, nil
 }
@@ -215,9 +212,9 @@ func formatMiB(mib int) string {
 
 // promptResize asks for the three resource values with the current ones as
 // defaults and returns the requested values; the caller drops unchanged fields.
-func (a *App) promptResize(current kibotos.WorkspaceResources) (kibotos.WorkspaceResourcesInput, error) {
-	var req kibotos.WorkspaceResourcesInput
-	input, err := a.prompter().Input("vCPUs", strconv.Itoa(current.VCPUs), func(raw string) error {
+func (a *App) promptResize(current kibotos.WorkspaceResources) (kibotos.Resources, error) {
+	var req kibotos.Resources
+	input, err := a.prompter().Input("vCPUs", strconv.Itoa(current.Vcpus), func(raw string) error {
 		value, err := strconv.Atoi(strings.TrimSpace(raw))
 		if err != nil || value < minVCPUs || value > maxVCPUs {
 			return fmt.Errorf("enter an integer between %d and %d", minVCPUs, maxVCPUs)
@@ -227,8 +224,8 @@ func (a *App) promptResize(current kibotos.WorkspaceResources) (kibotos.Workspac
 	if err != nil {
 		return req, err
 	}
-	req.VCPUs, _ = strconv.Atoi(strings.TrimSpace(input))
-	if req.MemoryMiB, err = a.promptSize("Memory", current.MemoryMiB, parseWorkspaceMemoryMiB); err != nil {
+	req.Vcpus, _ = strconv.Atoi(strings.TrimSpace(input))
+	if req.MemoryMib, err = a.promptSize("Memory", current.MemoryMib, parseWorkspaceMemoryMiB); err != nil {
 		return req, err
 	}
 	validateDisk := func(raw string) (int, error) {
@@ -236,12 +233,12 @@ func (a *App) promptResize(current kibotos.WorkspaceResources) (kibotos.Workspac
 		if err != nil {
 			return 0, err
 		}
-		if _, err := resizeChanges(current, kibotos.WorkspaceResourcesInput{DiskMiB: mib}); err != nil {
+		if _, err := resizeChanges(current, kibotos.Resources{DiskMib: mib}); err != nil {
 			return 0, err
 		}
 		return mib, nil
 	}
-	req.DiskMiB, err = a.promptSize("Root disk (grow only)", current.DiskMiB, validateDisk)
+	req.DiskMib, err = a.promptSize("Root disk (grow only)", current.DiskMib, validateDisk)
 	return req, err
 }
 
@@ -267,7 +264,7 @@ func (a *App) newWorkspaceMetricsCmd() *cobra.Command {
 		Short: "Read host and guest resource metrics",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var options kibotos.WorkspaceMetricsOptions
+			var options kibotos.MetricsRequest
 			var err error
 			if cmd.Flags().Changed("start") {
 				options.Start, err = time.Parse(time.RFC3339, start)
@@ -289,7 +286,7 @@ func (a *App) newWorkspaceMetricsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			metrics, err := client.Workspaces.GetMetrics(ctx, id, &options)
+			metrics, err := client.Workspaces.Ref(id).Metrics(ctx, options)
 			if err != nil {
 				return err
 			}
@@ -300,7 +297,7 @@ func (a *App) newWorkspaceMetricsCmd() *cobra.Command {
 			if p.IsQuiet() {
 				return p.ID(id)
 			}
-			if err := p.Details([]output.KV{{Key: "Step (seconds)", Value: fmt.Sprint(metrics.StepSeconds)}, {Key: "Earliest available", Value: optionalFileTime(metrics.EarliestTime)}}); err != nil {
+			if err := p.Details([]output.KV{{Key: "Step (seconds)", Value: fmt.Sprint(metrics.StepSeconds)}, {Key: "Earliest available", Value: output.FormatTimePtr(metrics.EarliestTime)}}); err != nil {
 				return err
 			}
 			rows := make([][]string, 0, len(metrics.Host)+len(metrics.Guest))
@@ -318,7 +315,7 @@ func (a *App) newWorkspaceMetricsCmd() *cobra.Command {
 	return cmd
 }
 
-func optionalMetric[T int64 | float64](value *T) string {
+func optionalMetric[T int | float64](value *T) string {
 	if value == nil {
 		return "-"
 	}
@@ -339,8 +336,8 @@ func sameNetworkPolicy(left, right kibotos.WorkspaceNetwork) bool {
 		})
 }
 
-func parseWorkspaceNetwork(allow, deny, egresses, resolvers []string) (kibotos.WorkspaceNetworkInput, error) {
-	params := kibotos.WorkspaceNetworkInput{Allow: allow, Deny: deny}
+func parseWorkspaceNetwork(allow, deny, egresses, resolvers []string) (kibotos.SetNetworkRequest, error) {
+	params := kibotos.SetNetworkRequest{Allow: allow, Deny: deny}
 	if err := validateNetworkAddresses(allow, "--allow"); err != nil {
 		return params, err
 	}
@@ -391,4 +388,14 @@ func validateNetworkAddresses(values []string, flag string) error {
 		}
 	}
 	return nil
+}
+
+// networkRevision returns the revision of the policy ws has, for a change that
+// must not overwrite somebody else's. It is zero, which means no check, when
+// the API does not tell.
+func networkRevision(ws *kibotos.Workspace) int {
+	if ws.Network.Revision == nil {
+		return 0
+	}
+	return *ws.Network.Revision
 }

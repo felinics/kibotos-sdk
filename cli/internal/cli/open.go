@@ -24,17 +24,13 @@ func (a *App) newOpenCmd() *cobra.Command {
 		Example: "  kibo open\n  kibo open wks_123 8080 --ttl 30m --no-input --json",
 		Args:    cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var params kibotos.CreateExposureParams
 			ref, port, err := parseWorkspacePortArgs(args)
 			if err != nil {
 				return err
 			}
-			params.Port = port
-			if cmd.Flags().Changed("ttl") {
-				params.TTLSeconds, err = parseExposureTTLSeconds(ttl)
-				if err != nil {
-					return err
-				}
+			lifetime, err := exposureTTL(cmd, ttl)
+			if err != nil {
+				return err
 			}
 			if err := a.requireWorkspaceAndPort("open", ref, port, true, missingPortError("kibo open wks_123 8080")); err != nil {
 				return err
@@ -59,22 +55,19 @@ func (a *App) newOpenCmd() *cobra.Command {
 				}
 			}
 			now := time.Now()
-			var items []kibotos.Exposure
-			for item, err := range client.Exposures.Iter(ctx, id, nil) {
-				if err != nil {
-					return err
-				}
-				items = append(items, item)
+			items, err := ws.Exposures(ctx)
+			if err != nil {
+				return err
 			}
 			var exposure *kibotos.Exposure
-			if params.Port == 0 {
-				params.Port, exposure, err = a.pickExposurePort(items, now)
+			if port == 0 {
+				port, exposure, err = a.pickExposurePort(items, now)
 				if err != nil {
 					return err
 				}
 			}
 			if exposure == nil {
-				exposure = findActiveExposure(items, params.Port, now)
+				exposure = findActiveExposure(items, port, now)
 			}
 			p := a.printer()
 			if exposure != nil {
@@ -83,7 +76,7 @@ func (a *App) newOpenCmd() *cobra.Command {
 						exposure.ID, exposure.Port, exposureExpiry(*exposure, now), id, exposure.Port, ttl)
 				}
 			} else {
-				exposure, err = client.Exposures.Create(ctx, id, params)
+				exposure, err = ws.Expose(ctx, port, lifetime)
 				if err != nil {
 					return err
 				}

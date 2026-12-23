@@ -11,6 +11,6 @@ import (
 
 const supportsPTY = false
 
-func (a *App) runPTY(context.Context, *kibotos.Client, string, kibotos.ExecRequest, *os.File) error {
+func (a *App) runPTY(context.Context, *kibotos.Command, *os.File) error {
 	return usageError("interactive exec requires a Unix terminal")
 }

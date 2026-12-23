@@ -91,7 +91,7 @@ func (a *App) newLoginCmd() *cobra.Command {
 					if err != nil {
 						return usageError("%v", err)
 					}
-					if _, err := client.Zones.List(ctx, &kibotos.ZoneListParams{Limit: 1}); err != nil {
+					if _, err := client.Zones.List(ctx, kibotos.ListZonesRequest{Limit: 1}); err != nil {
 						return err
 					}
 					verified = true
@@ -511,14 +511,9 @@ func (a *App) newWhoamiCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				var zones []kibotos.Zone
-				for z, err := range client.Zones.Iter(ctx, nil) {
-					if err != nil {
-						return err
-					}
-					zones = append(zones, z)
+				if result.Zones, err = collectItems(client.Zones.Iter(ctx, kibotos.ListZonesRequest{})); err != nil {
+					return err
 				}
-				result.Zones = zones
 			}
 
 			if p.IsJSON() {

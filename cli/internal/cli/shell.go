@@ -4,14 +4,12 @@ import (
 	"os"
 	"strings"
 
-	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
 func (a *App) newShellCmd() *cobra.Command {
-	var flags kibotos.ExecRequest
-	var env []string
+	var flags execFlags
 	var start bool
 	var waitTimeout string
 	cmd := &cobra.Command{
@@ -20,14 +18,7 @@ func (a *App) newShellCmd() *cobra.Command {
 		Example: "  kibo shell\n  kibo shell wks_123 --start --no-input",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req := flags
-			req.Argv = loginShellArgv()
-			var err error
-			req.Env, err = parseExecEnv(env)
-			if err != nil {
-				return err
-			}
-			if err := validateSessionFlags(cmd, req.WorkingDir, req.User); err != nil {
+			if err := flags.validate(cmd); err != nil {
 				return err
 			}
 			timeout, err := transitionTimeout(waitTimeout)
@@ -56,13 +47,11 @@ func (a *App) newShellCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return a.runPTY(cmd.Context(), client, id, req, terminal)
+			return a.runPTY(cmd.Context(), flags.command(client.Workspaces.Ref(id), loginShellArgv()), terminal)
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&flags.WorkingDir, "workdir", "", "Working directory inside the workspace")
-	f.StringVar(&flags.User, "user", "", "Run as this workspace user")
-	f.StringArrayVar(&env, "env", nil, "Environment variable (KEY=VALUE, repeatable)")
+	flags.register(cmd)
 	f.BoolVar(&start, "start", false, "Start the workspace if it is stopped")
 	addTransitionTimeout(cmd, &waitTimeout)
 	return cmd
