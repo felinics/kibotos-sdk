@@ -158,7 +158,10 @@ func (r *rpcStream) Receive(message any) error {
 		if path := unknownField(message.(proto.Message).ProtoReflect(), ""); path != "" {
 			err = fmt.Errorf("the request has a field the contract does not have, in %s", path)
 		}
-	} else if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) || errors.Is(err, control.ErrBroken) || connect.CodeOf(err) != connect.CodeInvalidArgument {
+	} else if errors.Is(err, control.ErrBroken) {
+		r.exchange.server.record.Fail(r.exchange.operation)
+		control.Drop()
+	} else if errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) || connect.CodeOf(err) != connect.CodeInvalidArgument {
 		return err
 	}
 	if err != nil {
@@ -172,7 +175,7 @@ func (r *rpcStream) Send(message any) error {
 	fault := r.exchange.fault
 	if fault != nil && fault.After { // the call had its effect, the client does not learn it
 		if fault.Disconnect {
-			panic(http.ErrAbortHandler)
+			control.Drop()
 		}
 		return injected(fault)
 	}

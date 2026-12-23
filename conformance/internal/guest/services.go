@@ -7,7 +7,14 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
+
+	"connectrpc.com/connect/v2"
+
+	ctrlv1 "github.com/felinics/kibotos-sdk/conformance/internal/gen/rpc/kibotos/ctrl/v1"
 )
+
+const stageConnect = ctrlv1.FailureStage_FAILURE_STAGE_CONNECTING_SERVICE
 
 // LargeSize is how much the large service sends.
 const LargeSize = 4 << 20
@@ -19,14 +26,13 @@ type Services struct {
 	listeners map[string]net.Listener // by service name
 }
 
-// targets are the services a guest offers, by TCP port and Unix socket.
-var targets = map[string]string{
-	"7": "echo", "/run/echo.sock": "echo",
-	"8080": "http", "/run/http.sock": "http",
-	"9000": "greeter", "/run/greeter.sock": "greeter",
-	"9001": "digest", "/run/digest.sock": "digest",
-	"9002": "large", "/run/large.sock": "large",
-}
+// ports are the services a guest offers, by TCP port. Each one also has a Unix
+// socket with its name.
+var ports = map[int]string{7: "echo", 8080: "http", 9000: "greeter", 9001: "digest", 9002: "large"}
+
+// socketDirectory is the only place where the platform connects to Unix
+// sockets. It and the sockets belong to root.
+const socketDirectory = "/run/kibotos/services"
 
 // Greeting is what the greeter sends before it ends its direction.
 const Greeting = "hello from the greeter\n"
@@ -121,20 +127,46 @@ func (s *Services) listen(name string) (net.Listener, error) {
 	return listener, err
 }
 
-// Dial connects to the service behind a target. It returns nil when nothing
-// listens there.
-func (s *Services) Dial(target Target) (*net.TCPConn, error) {
-	key := target.Path
-	if key == "" {
-		key = strconv.Itoa(target.Port)
+// Dial connects to the service behind a target of a guest with these files.
+func (s *Services) Dial(files *Files, target Target) (*net.TCPConn, error) {
+	name := ports[target.Port]
+	if target.Path != "" {
+		var err error
+		if name, err = files.listening(target.Path); err != nil {
+			return nil, err
+		}
 	}
-	listener := s.listeners[targets[key]]
+	listener := s.listeners[name]
 	if listener == nil {
-		return nil, nil
+		return nil, Fail(connect.CodeUnavailable, stageConnect, "connection to "+target.String()+" was refused")
 	}
 	connection, err := net.Dial("tcp", listener.Addr().String())
 	if err != nil {
-		return nil, err
+		return nil, Fail(connect.CodeUnavailable, stageConnect, err.Error())
 	}
 	return connection.(*net.TCPConn), nil
+}
+
+// listening returns the service that listens on a Unix socket.
+func (f *Files) listening(at string) (string, error) {
+	refused := func(message string) (string, error) {
+		return "", Fail(connect.CodePermissionDenied, stageConnect, message)
+	}
+	if !strings.HasPrefix(at, socketDirectory+"/") {
+		return refused("unix service path is outside the managed directory")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	where, err := f.find(at, account{}, stageConnect, false)
+	switch {
+	case err != nil:
+		return "", err
+	case where.path != at || where.node != nil && where.node.link != "":
+		return refused("unix service path has a symbolic link")
+	case where.node == nil:
+		return "", Fail(connect.CodeNotFound, stageConnect, "the socket "+at+" does not exist")
+	case where.node.service == "":
+		return refused("unix service target is not a socket")
+	}
+	return where.node.service, nil
 }

@@ -18,14 +18,10 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/coder/websocket"
 
-	ctrlv1 "github.com/felinics/kibotos-sdk/conformance/internal/gen/rpc/kibotos/ctrl/v1"
 	"github.com/felinics/kibotos-sdk/conformance/internal/guest"
 )
 
-const (
-	subprotocolPrefix = "kibotos-dp-credential."
-	connecting        = ctrlv1.FailureStage_FAILURE_STAGE_CONNECTING_SERVICE
-)
+const subprotocolPrefix = "kibotos-dp-credential."
 
 // offered returns the credential in Sec-WebSocket-Protocol and the
 // subprotocol that carried it. Both are empty unless exactly one is offered.
@@ -108,16 +104,8 @@ func (s *Server) handshake(e *exchange) (net *net.TCPConn, subprotocol string, e
 	if !slices.Contains(e.session.Targets, target) {
 		return nil, "", guest.Fail(connect.CodePermissionDenied, authorizing, "the session does not name the target "+target.String())
 	}
-	connection, err := s.services.Dial(target)
-	switch {
-	case err != nil:
-		return nil, "", guest.Fail(connect.CodeUnavailable, connecting, err.Error())
-	case connection == nil && target.Path != "":
-		return nil, "", guest.Fail(connect.CodeNotFound, connecting, "the socket "+target.Path+" does not exist")
-	case connection == nil:
-		return nil, "", guest.Fail(connect.CodeUnavailable, connecting, "connection to "+target.String()+" was refused")
-	}
-	return connection, subprotocol, nil
+	connection, err := s.services.Dial(e.session.Guest.Files, target)
+	return connection, subprotocol, err
 }
 
 // targetOf reads the target from the query of a handshake.

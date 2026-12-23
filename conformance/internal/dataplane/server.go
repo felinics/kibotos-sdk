@@ -192,7 +192,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if e.fault.Before() {
 		s.record.Fail(e.operation)
 		if e.fault.Disconnect {
-			control.Abort(w)
+			control.Drop()
 		}
 		if e.rawFault() {
 			return

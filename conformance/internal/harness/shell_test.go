@@ -238,6 +238,8 @@ func TestSymbolicLinks(t *testing.T) {
 	shell("ln -s a dir/file; ln -s dir folder; ln -s nowhere dangling; ln -s loop loop; ln -s /etc/hostname dir", "", "", 0)
 	shell("cat dir/file folder/file dir/hostname", "contentcontentconformance\n", "", 0)
 	shell("ln -s a dir/file", "", "sh: ln: dir/file: already_exists: file exists\n", 1)
+	shell("ln -s -- a; ln -x a b; ln a b", "", "sh: ln: only ln -s TARGET PATH with the options -f and -n is known\n"+
+		"sh: ln: only ln -s TARGET PATH with the options -f and -n is known\nsh: ln: only ln -s TARGET PATH with the options -f and -n is known\n", 1)
 	shell("ln -sf nowhere dir/hostname; cat dir/hostname", "", "cat: dir/hostname: No such file or directory\n", 1)
 
 	// Stat describes the link itself.
@@ -304,4 +306,54 @@ func TestSymbolicLinks(t *testing.T) {
 	if got := list("/workspace"); got != "dir dir/a dir/file dir/hostname@" {
 		t.Errorf("list at the end: %s", got)
 	}
+}
+
+// TestDirectoryLinkTwice makes the link of a directory again, as a client does
+// that uploads the same directory twice.
+func TestDirectoryLinkTwice(t *testing.T) {
+	c := start(t)
+	rpc := connectTo(c.session(c.workspace(object{}).ID))
+	link := func(code int32, arguments ...string) {
+		t.Helper()
+		request := pipe(false, append([]string{"ln"}, arguments...)...)
+		request.WorkingDirectory = "/workspace"
+		if got := run(t, rpc, request); got.exited.GetExitCode() != code {
+			t.Errorf("ln %v: %+v", arguments, got)
+		}
+	}
+	list := func(want string) {
+		t.Helper()
+		got, err := rpc.ListDir(context10(t), &ctrlv1.ListDirRequest{Path: "/workspace", Depth: 5})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var entries []string
+		for _, entry := range got.GetEntries() {
+			text := strings.TrimPrefix(entry.GetPath(), "/workspace/")
+			if entry.SymlinkTarget != nil {
+				text += "=" + entry.GetSymlinkTarget()
+			}
+			entries = append(entries, text)
+		}
+		if got := strings.Join(entries, " "); got != want {
+			t.Errorf("entries %q, want %q", got, want)
+		}
+	}
+	for _, name := range []string{"one", "two"} {
+		if _, err := rpc.MakeDir(context10(t), &ctrlv1.MakeDirRequest{Path: "/workspace/" + name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(0, "-sfn", "--", "one", "/workspace/current")
+	list("current=one one two")
+	link(0, "-sfn", "--", "one", "/workspace/current")
+	list("current=one one two")
+	link(0, "-s", "-f", "-n", "two", "current")
+	list("current=two one two")
+	link(1, "-sn", "one", "current") // without -f nothing is replaced
+	list("current=two one two")
+	link(0, "-sf", "../one", "current") // without -n the link is followed
+	list("current=two one two two/one=../one")
+	link(0, "-nfs", "../two", "one") // a real directory gets the link inside
+	list("current=two one one/two=../two two two/one=../one")
 }

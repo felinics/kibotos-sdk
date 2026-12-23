@@ -132,17 +132,32 @@ func command(sh *shell, args []string, files stdio) int {
 	return 0
 }
 
-// ln -s TARGET PATH makes a symbolic link, and -sf replaces what is there.
+// ln -s TARGET PATH makes a symbolic link, and a directory at PATH gets it
+// inside. -f replaces what is there. -n takes a link to a directory at PATH for
+// what it is and not for the directory.
 func ln(sh *shell, args []string, files stdio) int {
-	if len(args) != 3 || args[0] != "-s" && args[0] != "-sf" {
-		return sh.complain(files, 1, "ln: only ln -s TARGET PATH and ln -sf TARGET PATH are known")
+	given := ""
+	for len(args) > 0 && len(args[0]) > 1 && args[0][0] == '-' {
+		flags := args[0][1:]
+		if args = args[1:]; flags == "-" {
+			break
+		}
+		given += flags
+	}
+	if len(args) != 2 || strings.Trim(given, "sfn") != "" || !strings.Contains(given, "s") {
+		return sh.complain(files, 1, "ln: only ln -s TARGET PATH with the options -f and -n is known")
 	}
 	p := sh.process
-	target, name := args[1], args[2]
-	if p.files.isDirectory(path.Clean(sh.path(name)), p.as) {
+	target, name := args[0], args[1]
+	keep := false
+	if strings.Contains(given, "n") {
+		entry, err := p.files.Stat(sh.path(name), p.as.name)
+		keep = err == nil && entry.SymlinkTarget != nil
+	}
+	if !keep && p.files.isDirectory(path.Clean(sh.path(name)), p.as) {
 		name = path.Join(name, path.Base(target))
 	}
-	if err := p.files.Symlink(target, sh.path(name), p.as.name, args[0] == "-sf"); err != nil {
+	if err := p.files.Symlink(target, sh.path(name), p.as.name, strings.Contains(given, "f")); err != nil {
 		return sh.complain(files, 1, "ln: "+name+": "+err.Error())
 	}
 	return 0

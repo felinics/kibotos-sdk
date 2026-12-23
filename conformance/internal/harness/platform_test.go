@@ -65,8 +65,8 @@ func TestIdempotency(t *testing.T) {
 	}
 	// The client does not learn that the first call succeeded.
 	c.steer("POST", "/faults", object{"operation": "createVolume", "disconnect": true, "after": true})
-	if _, err := c.do("POST", c.APIURL+"/volumes", c.APIKey, http.Header{"Content-Type": {"application/json"}, "Idempotency-Key": {"k3"}}, strings.NewReader(`{"size_gib":3}`)); err == nil {
-		t.Fatal("the connection was not broken")
+	if got := c.raw("POST", c.APIURL+"/volumes", c.APIKey, `{"size_gib":3}`, "Content-Type: application/json", "Idempotency-Key: k3"); got != "" {
+		t.Fatalf("the connection was not broken: %q", got)
 	}
 	call[v1.Volume](c, http.StatusAccepted, "POST", "/volumes", object{"size_gib": 3}, "Idempotency-Key", "k3")
 	count, token := 0, ""
@@ -221,6 +221,73 @@ func TestFaults(t *testing.T) {
 	got := c.send(http.StatusBadRequest, "POST", c.ControlURL+"/faults", "", nil, strings.NewReader(`{"operation":"listZone","status":500}`))
 	if !strings.Contains(string(got.body), "listZone") {
 		t.Errorf("a fault for an unknown operation: %s", got.body)
+	}
+}
+
+// TestDisconnect checks that a dropped connection has no answer at all, as when
+// the network fails.
+func TestDisconnect(t *testing.T) {
+	c := start(t)
+	w := c.workspace(object{})
+	session := c.session(w.ID, object{"tcp_family": "ipv4", "tcp_port": 7})
+	c.send(http.StatusOK, "PUT", session.Endpoint+"/v1/files?path=a", session.Credential, nil, strings.NewReader("x"))
+	created := c.send(http.StatusCreated, "POST", session.Endpoint+"/v1/files?path=b", session.Credential, http.Header{"Upload-Draft-Interop-Version": {"11"}, "Upload-Complete": {"?0"}}, nil)
+	for _, test := range []struct {
+		operation, method, url, token, body string
+		headers                             []string
+		faults                              []object
+	}{
+		{"listZones", "GET", c.APIURL + "/zones", c.APIKey, "", nil, []object{{"disconnect": true}, {"disconnect": true, "after": true}}},
+		{"createVolume", "POST", c.APIURL + "/volumes", c.APIKey, `{"size_gib":1}`, []string{"Content-Type: application/json"}, []object{{"disconnect": true}, {"disconnect": true, "after": true}, {"break_request_after_bytes": 3}}},
+		{"readFile", "GET", session.Endpoint + "/v1/files?path=a", session.Credential, "", nil, []object{{"disconnect": true}, {"disconnect": true, "after": true}}},
+		{"writeFile", "PUT", session.Endpoint + "/v1/files?path=a", session.Credential, "content", nil, []object{{"disconnect": true}, {"disconnect": true, "after": true}, {"break_request_after_bytes": 3}}},
+		{"appendUpload", "PATCH", session.Endpoint + created.Header.Get("Location"), session.Credential, "content",
+			[]string{"Upload-Draft-Interop-Version: 11", "Upload-Offset: 0", "Upload-Complete: ?0", "Content-Type: application/partial-upload"}, []object{{"disconnect": true}, {"break_request_after_bytes": 3}}},
+		{"FilesystemService/Stat", "POST", session.Endpoint + "/kibotos.ctrl.v1.FilesystemService/Stat", session.Credential, `{"path":"/tmp"}`,
+			[]string{"Content-Type: application/json"}, []object{{"disconnect": true}, {"disconnect": true, "after": true}, {"break_request_after_bytes": 3}}},
+		{"service", "GET", session.Endpoint + "/v1/service?tcp_family=ipv4&tcp_port=7", session.Credential, "", nil, []object{{"disconnect": true}}},
+	} {
+		for _, fault := range test.faults {
+			fault["operation"] = test.operation
+			c.steer("POST", "/faults", fault)
+			if got := c.raw(test.method, test.url, test.token, test.body, test.headers...); got != "" {
+				t.Errorf("%v: %q", fault, got)
+			}
+		}
+	}
+	// A cut inside the answer still has its status line.
+	c.steer("POST", "/faults", object{"operation": "listZones", "break_after_bytes": 5})
+	if got := c.raw("GET", c.APIURL+"/zones", c.APIKey, ""); !strings.HasPrefix(got, "HTTP/1.1 200 OK\r\n") {
+		t.Errorf("break_after_bytes: %q", got)
+	}
+}
+
+func TestEgressAddresses(t *testing.T) {
+	c := start(t)
+	key := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	inputs := map[string]func(address string) object{
+		"socks5.address": func(address string) object { return object{"protocol": "socks5", "socks5": object{"address": address}} },
+		"shadowsocks.address": func(address string) object {
+			return object{"protocol": "shadowsocks", "shadowsocks": object{"address": address, "method": "2022-blake3-aes-256-gcm", "password": key}}
+		},
+		"wireguard.endpoint": func(address string) object {
+			return object{"protocol": "wireguard", "wireguard": object{"private_key": key, "peer_public_key": key, "endpoint": address, "addresses": []string{"10.0.0.2"}}}
+		},
+	}
+	for field, input := range inputs {
+		for _, address := range []string{"192.0.2.10:1080", "198.51.100.1:1080", "203.0.113.255:1080", "127.0.0.1:1080", "169.254.1.1:1080", "[::1]:1080", "[fe80::1]:1080", "[::ffff:127.0.0.1]:1080"} {
+			if problem := c.refused(http.StatusBadRequest, "invalid_request", "POST", "/egresses", input(address)); problem.Details["field"] != field {
+				t.Errorf("%s: %+v", address, problem)
+			}
+		}
+		for _, address := range []string{"proxy.example.com:1080", "9.9.9.9:1080", "[2620:fe::fe]:1080"} {
+			call[any](c, http.StatusCreated, "POST", "/egresses", input(address))
+		}
+	}
+	egress := call[v1.Egress](c, http.StatusCreated, "POST", "/egresses", inputs["socks5.address"]("proxy.example.com:1080"))
+	c.refused(http.StatusBadRequest, "invalid_request", "PUT", "/egresses/"+egress.ID, inputs["socks5.address"]("192.0.2.10:1080"))
+	if same := call[v1.Egress](c, http.StatusOK, "GET", "/egresses/"+egress.ID, nil); same.Revision != egress.Revision || same.Socks5.Address != "proxy.example.com:1080" {
+		t.Errorf("a refused address changed the egress: %+v", same)
 	}
 }
 
