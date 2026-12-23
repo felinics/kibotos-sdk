@@ -32,7 +32,8 @@ const packFormat = `The image holds only the files of the Pack, and labels that 
   LABEL app.kibotos.pack.schema=v1 app.kibotos.pack.mount=tools app.kibotos.pack.path=bin
 
 schema is always v1. mount is the name of the directory the Pack is mounted at, the same in every
-revision. path lists the directories of the image that are added to PATH, separated by commas.`
+revision. path is optional and lists the directories of the image that are added to PATH, separated
+by commas.`
 
 func (a *App) newBuildCmd(kind *catalogKind, revision bool) *cobra.Command {
 	var flags buildFlags

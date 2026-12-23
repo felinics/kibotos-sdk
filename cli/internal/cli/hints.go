@@ -181,7 +181,7 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 }
 
 // packLabels tells what makes an image a Pack.
-const packLabels = "labels app.kibotos.pack.schema=v1, app.kibotos.pack.mount=NAME and app.kibotos.pack.path=bin"
+const packLabels = "labels app.kibotos.pack.schema=v1 and app.kibotos.pack.mount=NAME"
 
 const retryableHint = "This error is retryable. Retry the command in a few seconds."
 

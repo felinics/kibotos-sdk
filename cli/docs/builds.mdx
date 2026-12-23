@@ -42,9 +42,9 @@ LABEL app.kibotos.pack.schema=v1 \
 | --- | --- |
 | `app.kibotos.pack.schema` | Always `v1` |
 | `app.kibotos.pack.mount` | Name of the directory the Pack is mounted at: lowercase letters, digits and hyphens. It has to be the same in every revision of the Pack |
-| `app.kibotos.pack.path` | Directories of the image that are added to `PATH`, separated by commas |
+| `app.kibotos.pack.path` | Optional. Directories of the image that are added to `PATH`, separated by commas |
 
-To compile the files first, do it in an earlier stage and copy the result with `COPY --from`. Build them for the system of your templates, because a Pack is added to the files of a template. An image without these labels fails with `image_invalid`.
+To compile the files first, do it in an earlier stage and copy the result with `COPY --from`. Build them for the system of your templates, because a Pack is added to the files of a template. An image without the first two labels fails with `image_invalid`.
 
 ## Convert an existing image
 
