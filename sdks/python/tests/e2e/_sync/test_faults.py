@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import pathlib
 from collections.abc import Iterator
 from typing import Any
 
@@ -166,7 +167,11 @@ def test_a_connection_that_is_closed_with_an_error(shared: Deployment) -> None:
                     pass
 
 
-def test_a_build_that_fails_on_the_side_of_the_platform(shared: Deployment) -> None:
+@pytest.mark.parametrize("source", ["image", "directory"])
+def test_a_build_that_fails_on_the_side_of_the_platform(
+    shared: Deployment, tmp_path: pathlib.Path, source: str
+) -> None:
+    (tmp_path / "Containerfile").write_text("FROM debian:13-slim\n")
     with new_client() as client:
 
         def end(build: Any) -> None:
@@ -178,7 +183,8 @@ def test_a_build_that_fails_on_the_side_of_the_platform(shared: Deployment) -> N
 
         with pytest.raises(UnexpectedStatusError, match="no luck"):
             client.templates.build(
-                image="debian:13-slim",
+                tmp_path if source == "directory" else None,
+                image="debian:13-slim" if source == "image" else None,
                 add_user=True,
                 display_name=f"{RUN}-unlucky",
                 description=DESCRIPTION,

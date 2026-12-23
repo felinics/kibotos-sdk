@@ -133,4 +133,4 @@ async def test_attach(shared: Deployment) -> None:
         with pytest.raises(ConflictError):
             await process.wait()
         with pytest.raises(NotFoundError):
-            await workspace.attach("00000000000000000000000000000000")
+            await workspace.attach("0" * 16)

@@ -250,7 +250,13 @@ class Builds:
                     if deadline.remaining <= 0:
                         break
             build = self.wait(build.id, _FINAL, timeout=max(1.0, deadline.remaining))
-        except BaseException:
+        except BaseException as error:
+            if isinstance(error, KibotosError):
+                # A step is refused when the build has ended. Why it did says more than that.
+                with contextlib.suppress(KibotosError):
+                    build = self.get(build.id)
+                if build.status in ("failed", "canceled"):
+                    raise ended_badly("build", build.to_dict()) from error
             # A build that nobody waits for would go on and publish something.
             with contextlib.suppress(KibotosError):
                 self.cancel(build.id)

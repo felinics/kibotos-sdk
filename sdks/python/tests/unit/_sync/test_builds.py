@@ -8,7 +8,14 @@ from typing import Any
 
 import pytest
 
-from kibotos import Build, KibotosError, UnexpectedStatusError, WaitTimeoutError
+from kibotos import (
+    Build,
+    ConflictError,
+    KibotosError,
+    PermissionDeniedError,
+    UnexpectedStatusError,
+    WaitTimeoutError,
+)
 
 from ..fake import Fake, Reply, Request, failure
 from .test_files import FILES, Uploads, written
@@ -170,6 +177,39 @@ def test_a_build_that_fails(fake: Fake) -> None:
     fake.on("GET", f"{ONE}/wait", Reply(200, build("failed", failure=why)))
     with pytest.raises(UnexpectedStatusError, match="RUN false failed"):
         client_for(fake).packs.build(image="x", display_name="n", description="d")
+
+
+@pytest.mark.parametrize("refused", ["upload", "start"])
+def test_a_build_that_fails_before_it_starts(
+    fake: Fake, tmp_path: pathlib.Path, refused: str
+) -> None:
+    (tmp_path / "Containerfile").write_text("FROM scratch\n")
+    why = {"code": "capacity_unavailable", "message": "The zone is full.", "retryable": True}
+    fake.on("POST", BUILDS, Reply(202, build()))
+    if refused == "start":
+        fake.on("POST", f"{ONE}/upload", upload(fake))
+        fake.on("PUT", FILES, lambda request: Reply(200, written(request.body)))
+    fake.on("POST", f"{ONE}/{refused}", Reply(409, failure("invalid_state")))
+    fake.on("GET", ONE, Reply(200, build("failed", failure=why)))
+    with pytest.raises(UnexpectedStatusError) as error:
+        client_for(fake).templates.build(tmp_path, display_name="n", description="d")
+    message = "The build bld_1 ended as failed: The zone is full (capacity_unavailable)"
+    assert error.value.message == message
+    assert isinstance(error.value.__cause__, ConflictError)
+    assert error.value.resource is not None
+    assert error.value.resource.failure is not None
+    assert not fake.received(f"{ONE}/cancel")
+
+
+@pytest.mark.parametrize("found", [Reply(200, build("building")), Reply(404, failure("not_found"))])
+def test_a_step_that_fails_cancels_the_build(fake: Fake, found: Reply) -> None:
+    fake.on("POST", BUILDS, Reply(202, build()))
+    fake.on("GET", f"{ONE}/wait", Reply(403, failure("permission_denied")))
+    fake.on("GET", ONE, found)
+    fake.on("POST", f"{ONE}/cancel", Reply(200, build("canceled")))
+    with pytest.raises(PermissionDeniedError):
+        client_for(fake).templates.build(image="x", display_name="n", description="d")
+    assert len(fake.received(f"{ONE}/cancel")) == 1
 
 
 def test_a_build_nobody_waits_for_is_canceled(fake: Fake) -> None:

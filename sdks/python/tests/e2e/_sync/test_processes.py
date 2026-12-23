@@ -134,4 +134,4 @@ def test_attach(shared: Deployment) -> None:
         with pytest.raises(ConflictError):
             process.wait()
         with pytest.raises(NotFoundError):
-            workspace.attach("00000000000000000000000000000000")
+            workspace.attach("0" * 16)
