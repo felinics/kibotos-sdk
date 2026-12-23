@@ -158,7 +158,7 @@ Show CLI version, Go SDK version, Go runtime, and platform. Root options `kibo -
   - `--display-name` and `--description` default to the name of the directory or image for a new template or Pack; a terminal asks for them. A tar file from stdin needs `--display-name`.
   - `-f|--file` names the Containerfile inside the directory. `--target` selects a stage. `--no-cache` runs every step again. `--build-arg KEY=VALUE` (or `KEY` from the environment) is visible in the image. `.dockerignore` is respected.
   - `--secret NAME`, `--secret id=NAME,env=VAR` or `--secret id=NAME,src=FILE` passes a secret for `RUN --mount=type=secret`. `--registry-login registry=HOST,username=NAME,env=VAR` (or `src=FILE`, `src=-`) signs in to a private registry. Neither takes the value itself.
-  - `--tag` is repeatable. `-z|--zone` selects the zone of a new template or Pack. `--add-user`, `--user` and `--shell` exist only for templates; an image that runs as root needs `--add-user`.
+  - `--tag` is repeatable. `-z|--zone` selects the zone of a new template or Pack. `--add-user`, `--user` and `--shell` exist only for templates; an image that runs as root needs `--add-user`, even with `--user`.
   - `--builder-vcpus`, `--builder-memory` and `--builder-disk` size the workspace the build runs in (2 vCPUs, 3Gi, 16Gi).
   - The log goes to stderr. JSON is the build, with `result.id` and `result.revision`. `-q` prints the template or Pack ID (the revision ID for `revision build`) and no log. `--no-wait` returns the started build; with `-q` it prints the build ID.
   - Ctrl-C leaves a started build running and exits `1` with a hint. If the files were still being sent, the build is cancelled.

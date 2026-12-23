@@ -51,7 +51,7 @@ func (f *buildFlags) register(cmd *cobra.Command, kind *catalogKind, revision bo
 	}
 	flags.StringArrayVar(&f.tags, "tag", nil, "Tag to move to the new revision (repeatable)")
 	if kind == templateKind {
-		flags.StringVar(&f.user, "user", "", "Account processes run as (default: the one the image names)")
+		flags.StringVar(&f.user, "user", "", "Account processes run as (default: the one the image names); an image that runs as root needs --add-user as well")
 		flags.BoolVar(&f.addUser, "add-user", false, "Add the account \"user\" to an image that would run as root, which a template cannot")
 		flags.StringVar(&f.shell, "shell", "", "Absolute path of the shell (default /bin/sh)")
 	}

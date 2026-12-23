@@ -24,7 +24,7 @@ Zone:      global-1
 Build:     bld_01j9...
 ```
 
-A template cannot run as root. If the image names no other account, add a `USER` instruction, or pass `--add-user` to add the account `user`.
+A template cannot run as root. If the image names no other account, add a `USER` instruction, or pass `--add-user` to add the account `user`. `--user` chooses among the accounts of the image and does not replace either of them.
 
 ## Write the Containerfile of a Pack
 
