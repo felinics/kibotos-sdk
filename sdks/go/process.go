@@ -178,10 +178,6 @@ type processInput struct {
 	offset *uint64
 }
 
-// resumeWindow is how long a broken connection to a process is given to come
-// back. A process can run for hours, so this is longer than for a request.
-var resumeWindow = 2 * time.Minute
-
 // inputChunk is the largest part of the input sent at once.
 const inputChunk = 256 << 10
 
@@ -497,7 +493,7 @@ func (p *Process) resume(broken *brokenConnection, err error) (processStream, er
 			// A workspace that does not run has no sessions.
 			err = fmt.Errorf("%w (%w)", ErrWorkspaceRestarted, err)
 		}
-		if !resumable(err) || p.ID == "" || c.maxRetries == 0 || time.Since(broken.since) > resumeWindow {
+		if !resumable(err) || p.ID == "" || c.maxRetries == 0 || time.Since(broken.since) > c.resumeWindow {
 			return processStream{}, err
 		}
 		if broken.attempts > 0 {

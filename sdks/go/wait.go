@@ -15,13 +15,6 @@ import (
 // volume when the context has no deadline.
 const DefaultWaitTimeout = 5 * time.Minute
 
-var (
-	// maxWaitChunk is how long the server holds a request open.
-	maxWaitChunk = 60 * time.Second
-	// waitGrace is how much later than the server the client gives up.
-	waitGrace = 15 * time.Second
-)
-
 // ResourceKind is the kind of resource an error is about.
 type ResourceKind string
 
@@ -179,7 +172,7 @@ func wait[T any, S ~string](ctx context.Context, c *Client, w waiter[S]) (*T, er
 		if err := ctx.Err(); err != nil && !errors.Is(err, context.DeadlineExceeded) {
 			return nil, err
 		}
-		chunk := maxWaitChunk
+		chunk := c.waitChunk
 		if limited {
 			remaining := time.Until(deadline)
 			if remaining <= 0 {
@@ -194,9 +187,9 @@ func wait[T any, S ~string](ctx context.Context, c *Client, w waiter[S]) (*T, er
 		}
 		out, err := func() (*T, error) {
 			// Retries of a server that hangs must not outlast the chunk.
-			attempt, cancel := context.WithTimeout(ctx, chunk+waitGrace)
+			attempt, cancel := context.WithTimeout(ctx, chunk+c.waitGrace)
 			defer cancel()
-			return do[T](attempt, c, requestOptions{attemptTimeout: chunk + waitGrace, waiting: true}, req)
+			return do[T](attempt, c, requestOptions{attemptTimeout: chunk + c.waitGrace, waiting: true}, req)
 		}()
 		if err == nil {
 			return out, nil

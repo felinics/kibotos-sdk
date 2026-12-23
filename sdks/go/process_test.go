@@ -375,9 +375,8 @@ func TestProcessEndsWithItsWorkspace(t *testing.T) {
 }
 
 func TestResumeGivesUp(t *testing.T) {
-	defer func(window time.Duration) { resumeWindow = window }(resumeWindow)
-	resumeWindow = 50 * time.Millisecond
 	f := newFake(t)
+	f.client.resumeWindow = 50 * time.Millisecond
 	p := newFakeProcess()
 	p.breakAfter = []int{1}
 	f.runs(p)

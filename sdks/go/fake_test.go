@@ -48,6 +48,7 @@ type fake struct {
 	valid      map[string]int // credential to generation
 	onSession  func()
 
+	files     *fakeFiles
 	processes map[string]*fakeProcess
 	onStart   func(*ctrlv1.StartRequest) (*fakeProcess, error)
 	onControl func(name string) error // before a control call takes effect
