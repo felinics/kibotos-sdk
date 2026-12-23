@@ -32,7 +32,8 @@ type APIError struct {
 	// Details holds what else the server said.
 	Details map[string]any `json:"details,omitempty"`
 
-	retryAfter time.Duration // -1 without
+	retryAfter  time.Duration // -1 without
+	sessionCall bool          // the workspace answered, not the API
 }
 
 // Error implements the error interface.
