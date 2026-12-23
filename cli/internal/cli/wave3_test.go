@@ -11,8 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -55,6 +57,22 @@ func sortQuery(uri string) string {
 	return path + "?" + strings.Join(parts, "&")
 }
 
+var waitSeconds = regexp.MustCompile(`/wait\?.*\btimeout=(\d+)`)
+
+// sameURI ignores the order of the query, and that the SDK asks to wait for
+// the full seconds that are left, one less than the limit.
+func sameURI(got, want string) bool {
+	got, want = sortQuery(got), sortQuery(want)
+	if g, w := waitSeconds.FindStringSubmatchIndex(got), waitSeconds.FindStringSubmatchIndex(want); g != nil && w != nil {
+		seconds, _ := strconv.Atoi(got[g[2]:g[3]])
+		limit, _ := strconv.Atoi(want[w[2]:w[3]])
+		if seconds == limit-1 {
+			got = got[:g[2]] + want[w[2]:w[3]] + got[g[3]:]
+		}
+	}
+	return got == want
+}
+
 func wave3Harness(t *testing.T, requests ...expectedRequest) *testHarness {
 	t.Helper()
 	var mu sync.Mutex
@@ -68,7 +86,7 @@ func wave3Harness(t *testing.T, requests ...expectedRequest) *testHarness {
 		}
 		want := requests[pos]
 		pos++
-		if method != want.method || sortQuery(uri) != sortQuery(want.uri) {
+		if method != want.method || !sameURI(uri, want.uri) {
 			t.Errorf("request = %s %s, want %s %s", method, uri, want.method, want.uri)
 			return expectedRequest{}, false
 		}

@@ -239,7 +239,7 @@ func (a *App) uploadTree(ctx context.Context, ws *kibotos.Workspace, user, local
 		mode fs.FileMode
 	}
 	var dirs, regular []entry
-	var links []string // target and name in turn
+	var links []link
 	filled := map[string]bool{}
 	source, err := os.OpenRoot(local)
 	if err != nil {
@@ -265,7 +265,7 @@ func (a *App) uploadTree(ctx context.Context, ws *kibotos.Workspace, user, local
 			if err != nil {
 				return err
 			}
-			links = append(links, filepath.ToSlash(target), path.Join(remote, name))
+			links = append(links, link{filepath.ToSlash(target), path.Join(remote, name)})
 		default:
 			a.printer().Warnf("skipped %s: not a regular file", name)
 		}
@@ -275,7 +275,7 @@ func (a *App) uploadTree(ctx context.Context, ws *kibotos.Workspace, user, local
 		return err
 	}
 	files := workspaceFiles(ws, user)
-	stop := a.printer().StartSpinner(fmt.Sprintf("Copying %d files to %s...", len(regular)+len(links)/2, remote))
+	stop := a.printer().StartSpinner(fmt.Sprintf("Copying %d files to %s...", len(regular)+len(links), remote))
 	defer stop("", true)
 	for _, dir := range dirs {
 		// Uploading a file creates missing directories, with mode 0755.
@@ -286,7 +286,7 @@ func (a *App) uploadTree(ctx context.Context, ws *kibotos.Workspace, user, local
 			return copyError(dir.name, err)
 		}
 	}
-	count := treeCount{files: len(links) / 2}
+	count := treeCount{files: len(links)}
 	err = inParallel(ctx, regular, func(ctx context.Context, item entry) error {
 		file, err := source.Open(filepath.FromSlash(item.name))
 		if err != nil {
@@ -313,25 +313,23 @@ func (a *App) uploadTree(ctx context.Context, ws *kibotos.Workspace, user, local
 	return a.renderTree(&count, remote, local, remote)
 }
 
+// link is a symbolic link to create in a workspace.
+type link struct{ target, name string }
+
 // createRemoteLinks creates symbolic links. The files API of a workspace
-// cannot, so this runs ln there. links holds target and name in turn.
-func createRemoteLinks(ctx context.Context, ws *kibotos.Workspace, user string, links []string) error {
-	const script = `while [ $# -gt 1 ]; do ln -sfn -- "$1" "$2" || exit; shift 2; done`
-	for len(links) > 0 {
-		n := min(len(links), 400)
-		command := ws.Command("sh", append([]string{"-c", script, "sh"}, links[:n]...)...)
+// cannot, so this runs ln there.
+func createRemoteLinks(ctx context.Context, ws *kibotos.Workspace, user string, links []link) error {
+	return inParallel(ctx, links, func(ctx context.Context, item link) error {
+		// -n replaces a link to a directory instead of following it.
+		command := ws.Command("ln", "-sfn", "--", item.target, item.name)
 		command.User = user
-		links = links[n:]
 		_, err := command.Output(ctx)
 		if exit := (*kibotos.ExitError)(nil); errors.As(err, &exit) {
 			return &CLIError{ExitCode: ExitError, Code: "copy_failed",
 				Message: "cannot create symbolic links in the workspace: " + strings.TrimSpace(string(exit.Stderr))}
 		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+		return err
+	})
 }
 
 // downloadTree copies what is in the remote directory into the local one,

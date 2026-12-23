@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -75,15 +76,20 @@ func deleteCatalogItem(kind, id string) error {
 	}
 	item := read(kind, "get", id)
 	tags, _ := item["tags"].(map[string]any)
+	var revisions []string
 	for tag, revision := range tags {
+		revisions = append(revisions, fmt.Sprint(revision))
 		errs = append(errs, remove(kind, "tag", "delete", id, tag, "--expected-revision", fmt.Sprint(revision)))
 	}
-	// Packs have no list of revisions, but the default one is always known.
-	for range 10 {
-		revision, _ := read(kind, "get", id)["default_revision"].(string)
-		if revision == "" {
-			break
+	if kind == "template" {
+		for _, revision := range read(kind, "revision", "list", id).list("data") {
+			revisions = append(revisions, fmt.Sprint(revision["id"]))
 		}
+	} else { // there is no list of the revisions of a Pack
+		revisions = append(revisions, "r1", "r2", "r3")
+	}
+	slices.Sort(revisions)
+	for _, revision := range slices.Compact(revisions) {
 		errs = append(errs, remove(kind, "revision", "delete", id, revision))
 	}
 	return errors.Join(append(errs, remove(kind, "delete", id))...)

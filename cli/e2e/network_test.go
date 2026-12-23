@@ -51,7 +51,9 @@ func TestEgressesAndResolvers(t *testing.T) {
 	check(t, got["id"] == egress && got["protocol"] == "socks5" && got.at("socks5", "address") == "192.0.2.1:1080", "got %v", got)
 	updated := asJSON(t, "egress", "update", egress, "--name", name+"-2")
 	check(t, updated["name"] == name+"-2", "updated %v", updated)
-	updated = asJSON(t, "egress", "update", egress, "--address", "192.0.2.2:1080")
+	fails(t, 2, "invalid_usage", "egress", "update", egress, "--address", "192.0.2.2:1080") // the platform never returns the password
+	updated = parse(t, nil, call{env: secret, args: []string{"egress", "update", egress, "--address", "192.0.2.2:1080", "--username", "user",
+		"--password-env", "E2E_PASSWORD", "--json"}}.ok(t))
 	check(t, updated.at("socks5", "address") == "192.0.2.2:1080", "updated %v", updated)
 
 	resolver := id(t, "resolver", "create", "--name", name, "--label", label, "--upstream", "192.0.2.53")
@@ -72,14 +74,14 @@ func TestEgressesAndResolvers(t *testing.T) {
 		}
 		return out
 	}
-	policy := network(ws, "--mode", "deny_all", "--allow", "203.0.113.0/24")
-	check(t, policy["mode"] == "deny_all" && fmt.Sprint(policy["allow"]) == "[203.0.113.0/24]", "policy %v", policy)
+	policy := network(ws, "--mode", "deny_all")
+	check(t, policy["mode"] == "deny_all", "policy %v", policy)
+	policy = network(ws, "--mode", "public_internet", "--allow", "203.0.113.0/24")
+	check(t, fmt.Sprint(policy["allow"]) == "[203.0.113.0/24]", "policy %v", policy)
 	policy = network("allow", ws, "198.51.100.7")
 	check(t, strings.Contains(fmt.Sprint(policy["allow"]), "198.51.100.7"), "policy %v", policy)
 	policy = network("allow", ws, "198.51.100.7", "203.0.113.0/24", "--remove")
 	check(t, fmt.Sprint(policy["allow"]) == "[]", "policy %v", policy)
-	policy = network(ws, "--mode", "public_internet")
-	check(t, policy["mode"] == "public_internet", "policy %v", policy)
 	policy = network("deny", ws, "198.51.100.0/24")
 	check(t, fmt.Sprint(policy["deny"]) == "[198.51.100.0/24]", "policy %v", policy)
 	policy = network("use-egress", ws, egress, "10.0.0.0/8")
@@ -91,7 +93,7 @@ func TestEgressesAndResolvers(t *testing.T) {
 	network("use-resolver", ws, "--clear")
 	policy = network("use-egress", ws, "--clear")
 	check(t, fmt.Sprint(policy["egresses"], policy["resolvers"]) == "[] []", "policy %v", policy)
-	check(t, strings.Contains(kibo(t, "workspace", "network", ws), "public_internet"), "the details do not show the mode")
+	check(t, strings.Contains(kibo(t, "workspace", "get", ws), "public_internet"), "the details do not show the mode")
 
 	kibo(t, "resolver", "delete", resolver, "--yes")
 	fails(t, 1, "resolver_not_found", "resolver", "get", resolver)

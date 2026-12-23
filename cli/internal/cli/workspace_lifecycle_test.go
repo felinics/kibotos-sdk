@@ -101,7 +101,7 @@ func TestWorkspaceWaitDefaults(t *testing.T) {
 		want string
 	}{
 		{[]string{"ws", "wait", "wks_test", "--no-input", "--json"}, "status=available&timeout=60"},
-		{[]string{"ws", "wait", "wks_test", "--no-input", "--json", "--wait-timeout", "4s"}, "status=available&timeout=4"},
+		{[]string{"ws", "wait", "wks_test", "--no-input", "--json", "--wait-timeout", "4s"}, "status=available&timeout=3"},
 		{[]string{"ws", "wait", "wks_test", "--no-input", "--json", "--status", "stopped"}, "status=stopped&timeout=60"},
 	}
 	for _, tc := range cases {

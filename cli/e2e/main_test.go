@@ -180,7 +180,8 @@ func commands() []string {
 	var out []string
 	var walk func(*cobra.Command)
 	walk = func(c *cobra.Command) {
-		if c.Runnable() && c.HasParent() {
+		// A group only prints its help, unless it has flags of its own.
+		if c.HasParent() && (!c.HasSubCommands() || c.LocalNonPersistentFlags().HasFlags()) {
 			out = append(out, c.CommandPath())
 		}
 		for _, sub := range c.Commands() {
@@ -335,6 +336,7 @@ func (c call) command() (*exec.Cmd, context.CancelFunc) {
 		"KIBO_E2E_BROWSER=" + filepath.Join(home, "browser"),
 		"KIBOTOS_API_URL=" + apiURL,
 		"KIBOTOS_API_KEY=" + apiKey,
+		"GORACE=atexit_sleep_ms=0", // for a kibo built with -race
 	}, c.env...)
 	for _, name := range []string{"SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "NO_PROXY"} {
 		if value := os.Getenv(name); value != "" {

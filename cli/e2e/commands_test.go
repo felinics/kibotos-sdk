@@ -72,22 +72,21 @@ func TestExecStream(t *testing.T) {
 func TestExecInterrupted(t *testing.T) {
 	t.Parallel()
 	ws := shared(t)
-	c := call{args: []string{"exec", ws, "--", "sh", "-c", "echo $$; sleep 300"}}
+	dir := directory(t, ws)
+	c := call{args: []string{"exec", ws, "--", "sh", "-c", "echo ready; sleep 4; echo late > " + dir + "/late"}}
 	cmd, cancel := c.command()
 	defer cancel()
 	stdout, err := cmd.StdoutPipe()
 	need(t, err)
 	need(t, cmd.Start())
 	line, err := bufio.NewReader(stdout).ReadString('\n')
-	pid := strings.TrimSpace(line)
-	check(t, pid != "" && err == nil, "%q, %v", line, err)
-	alive := func() bool { return call{args: []string{"exec", ws, "--", "kill", "-0", pid}}.try(t).code == 0 }
-	check(t, alive(), "process %s does not run", pid)
+	check(t, line == "ready\n" && err == nil, "%q, %v", line, err)
 	begin := time.Now()
 	need(t, cmd.Process.Signal(os.Interrupt))
 	_ = cmd.Wait()
 	check(t, cmd.ProcessState.ExitCode() == 1 && time.Since(begin) < 10*time.Second, "%v after %v", cmd.ProcessState, time.Since(begin))
-	eventually(t, "the end of the command", func() bool { return !alive() })
+	time.Sleep(6 * time.Second)
+	check(t, call{args: []string{"files", "stat", ws, dir + "/late"}}.try(t).code == 1, "the command went on")
 }
 
 func TestExecTerminal(t *testing.T) {
@@ -122,9 +121,6 @@ func TestExecTerminal(t *testing.T) {
 
 func TestShell(t *testing.T) {
 	t.Parallel()
-	if (call{args: []string{"exec", shared(t), "--", "sh", "-c", "if command -v sh; then exit 0; else exit 1; fi"}}).try(t).code != 0 {
-		skip(t, "the shell of the workspace has no if and no command -v", "shell")
-	}
 	term := onTerminal(t, "shell", shared(t), "--env", "GREETING=hello", "--workdir", "/tmp")
 	term.send("echo $GREETING-from; pwd\r")
 	term.expect("hello-from", "/tmp")
@@ -174,7 +170,7 @@ func TestFiles(t *testing.T) {
 	removed := asJSON(t, "files", "rm", ws, dir+"/deep", "--yes")
 	check(t, removed["deleted"] == true, "removed %v", removed)
 	failure := fails(t, 1, "not_found", "files", "get", ws, dir+"/deep/er/c.txt", local+"/c.txt")
-	check(t, strings.Contains(fmt.Sprint(failure["message"]), "c.txt"), "message %v", failure["message"])
+	check(t, strings.Contains(fmt.Sprint(failure["message"]), dir+"/deep"), "message %v", failure["message"])
 }
 
 func TestCopy(t *testing.T) {
@@ -210,11 +206,13 @@ func TestCopy(t *testing.T) {
 	kibo(t, "cp", local+"/src/one.txt", ws+":"+dir+"/")
 	check(t, kibo(t, "files", "get", ws, dir+"/one.txt") == "one", "a file copied to a directory is not in it")
 
-	if r := (call{args: []string{"exec", ws, "--workdir", dir, "--", "ln", "-s", "one.txt", "link"}}).try(t); r.code == 0 {
-		check(t, kibo(t, "cp", ws+":"+dir+"/link", "-") == "one", "the link does not lead to the file")
-	} else {
-		note(t, "symbolic links: the workspace has no ln")
-	}
+	// Symbolic links stay links in a directory, and lead to the file on their own.
+	need(t, os.Symlink("one.txt", local+"/src/link"))
+	kibo(t, "cp", local+"/src", ws+":"+dir+"/links")
+	check(t, kibo(t, "cp", ws+":"+dir+"/links/link", "-") == "one", "the link does not lead to the file")
+	kibo(t, "cp", ws+":"+dir+"/links", local+"/links")
+	target, err := os.Readlink(local + "/links/link")
+	check(t, err == nil && target == "one.txt", "the link leads to %q, %v", target, err)
 	fails(t, 2, "invalid_usage", "cp", local+"/src/one.txt", local+"/x")
 	fails(t, 1, "not_found", "cp", ws+":"+dir+"/missing", local+"/x")
 }
