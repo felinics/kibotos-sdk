@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Generate the internal code of one SDK from the files in contracts/.
+# Generate the internal code of one SDK, or of the conformance server, from
+# the files in contracts/.
 #
-#   codegen/generate.sh go|typescript|python
+#   codegen/generate.sh go|typescript|python|conformance
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -29,7 +30,7 @@ replace() {
 # The OpenAPI operations return the contract itself, which no SDK needs.
 script() { uv run --quiet --script "$@"; }
 
-case "${1:?usage: codegen/generate.sh go|typescript|python}" in
+case "${1:?usage: codegen/generate.sh go|typescript|python|conformance}" in
 go)
   replace sdks/go/internal/gen
   mkdir -p "$out"/{v1,files,rpc,service}
@@ -64,6 +65,15 @@ python)
   script codegen/rpc_python.py contracts/dataplane/descriptor.binpb "$out/rpc.py"
   script codegen/service.py contracts/dataplane/asyncapi.yaml --python "$out/service.py"
   printf '"""Generated from the files in contracts/. Import from kibotos instead."""\n' >"$out/__init__.py"
+  ;;
+conformance)
+  replace conformance/internal/gen
+  mkdir -p "$out"/{v1,rpc}
+  generator=github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
+  script codegen/spec.py contracts/v1.yaml "$work/v1.json" --skip-tag OpenAPI
+  go run "$generator" -config codegen/oapi-codegen-conformance.yaml "$work/v1.json"
+  buf generate contracts/dataplane/descriptor.binpb --template codegen/buf.gen.conformance.yaml --exclude-path google
+  gofmt -w "$out"
   ;;
 *)
   echo "unknown language: $1" >&2
