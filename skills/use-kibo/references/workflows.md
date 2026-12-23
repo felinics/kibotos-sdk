@@ -155,10 +155,10 @@ Use the `url` field when the workspace is available and `restart_required` is fa
 
 ## Workflow 9. Publish and promote an organization template
 
-Use a Kibotos key with `templates:write`. With shell tracing disabled, capture one credential in Bash and authenticate Docker. Use the returned repository prefix for the image path. This example assumes a local `tools:build` image and jq.
+Use a Kibotos key with `templates:write`. With shell tracing disabled, capture a credential for the `tools` repository in Bash and authenticate Docker. The credential pushes to that repository only. Put the returned repository prefix in front of it for the image path. This example assumes a local `tools:build` image and jq.
 
 ```bash
-credential=$(kibo registry credential --zone global-1 --lifetime 15m --no-input --json)
+credential=$(kibo registry credential tools --zone global-1 --lifetime 15m --no-input --json)
 registry=$(jq -er .registry <<<"$credential")
 prefix=$(jq -er .repository_prefix <<<"$credential")
 username=$(jq -er .username <<<"$credential")
@@ -202,7 +202,7 @@ kibo egress get "$WG_ID" --no-input --json | jq -r .wireguard.public_key
 kibo ws network use-egress "$WS_ID" "$WG_ID" 10.0.0.0/8 --no-input --json
 ```
 
-For a Shadowsocks upstream, choose its configured 2022 method and use the matching password environment variable. To rotate credentials, update the egress and provide the new secret again; secrets are never returned, so scripts pass `--password-env`, `--shadowsocks-uri-env` or `--private-key-env`, while a terminal prompts with hidden input. Other settings merge with the current configuration. WireGuard replacement accepts only omitted or zero drain.
+For a Shadowsocks upstream, choose its configured 2022 method and use the matching password environment variable. To rotate credentials, update the egress and provide the new secret again; secrets are never returned, so scripts pass `--password-env`, `--shadowsocks-uri-env` or `--private-key-env`, while a terminal prompts with hidden input. Other settings merge with the current configuration.
 
 ```bash
 SS_ID=$(kibo egress create --zone "$ZONE" --protocol shadowsocks --address ss.example.com:443 \
@@ -210,7 +210,7 @@ SS_ID=$(kibo egress create --zone "$ZONE" --protocol shadowsocks --address ss.ex
 kibo ws network use-egress "$WS_ID" "$SS_ID" 10.0.0.0/8 --no-input --json
 kibo egress update "$SS_ID" --protocol shadowsocks --address ss.example.com:443 \
   --method 2022-blake3-aes-256-gcm --password-env SS_NEW_PASSWORD --udp-enabled \
-  --drain-seconds 60 --no-input --json
+  --no-input --json
 ```
 
 ## Workflow 11. Inspect an unresponsive guest or a full filesystem

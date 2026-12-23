@@ -41,12 +41,14 @@ from ..models import (
     FileWriteResult,
     NetworkEgressRule,
     NetworkResolverRule,
+    ServiceTarget,
     Workspace,
     WorkspaceMetrics,
     WorkspaceNetworkInput,
     WorkspacePackSelectorInput,
     WorkspacePage,
     WorkspaceResources,
+    WorkspaceSession,
     WorkspaceTemplateRef,
     WorkspaceTimeoutSpec,
     WorkspaceVolume,
@@ -123,6 +125,7 @@ def _build_create_body(
     volume: _VolumeInput | None,
     volumes: Sequence[_VolumeInput] | None,
     packs: Sequence[_PackInput] | None,
+    directories: Sequence[str] | None,
     timeout: WorkspaceTimeoutSpec | Mapping[str, Any] | None,
     no_timeout: bool,
     labels: Mapping[str, str] | None,
@@ -145,6 +148,8 @@ def _build_create_body(
         body["volumes"] = [to_payload(attachment) for attachment in volumes]
     if packs is not None:
         body["packs"] = _pack_payload(packs)
+    if directories is not None:
+        body["directories"] = list(directories)
     if no_timeout:
         body["timeout"] = {"seconds": 0}
     elif timeout is not None:
@@ -224,6 +229,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         volume: _VolumeInput | None = None,
         volumes: Sequence[_VolumeInput] | None = None,
         packs: Sequence[_PackInput] | None = None,
+        directories: Sequence[str] | None = None,
         timeout: WorkspaceTimeoutSpec | Mapping[str, Any] | None = None,
         no_timeout: bool = False,
         labels: Mapping[str, str] | None = None,
@@ -239,6 +245,7 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
             volume=volume,
             volumes=volumes,
             packs=packs,
+            directories=directories,
             timeout=timeout,
             no_timeout=no_timeout,
             labels=labels,
@@ -426,7 +433,8 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
         """Replace a workspace's outbound network policy.
 
         ``expected_revision`` (an integer >= 1, from ``workspace.network.revision``): a mismatch
-        fails with 409 ``conflict`` and nothing changes.
+        fails with 409 ``conflict`` and nothing changes. ``drain_seconds`` is deprecated:
+        connections whose route changes are cut at once.
         """
         body = config_body(
             mode=mode,
@@ -457,6 +465,57 @@ class WorkspacesResource(_WorkspaceURLs[SyncTransport]):
             "PUT", f"{_workspace_path(workspace_id)}/packs", json_body={"packs": _pack_payload(packs)},
         )
         return Workspace.model_validate(data)
+
+    def set_directories(
+        self,
+        workspace_id: str,
+        *,
+        directories: Sequence[str],
+        expected_directories_revision: int,
+        idempotency_key: str | None = None,
+    ) -> Workspace:
+        """Replace the list of directories, effective on the next start.
+
+        A removed path keeps its contents. Pass ``workspace.directories_revision``: a mismatch
+        fails with 409 ``conflict`` and nothing changes.
+        """
+        body = {
+            "directories": list(directories),
+            "expected_directories_revision": expected_directories_revision,
+        }
+        data = self._transport.request(
+            "PUT", f"{_workspace_path(workspace_id)}/directories", json_body=body,
+            idempotency_key=idempotency_key, use_idempotency=True,
+        )
+        return Workspace.model_validate(data)
+
+    def create_session(
+        self,
+        workspace_id: str,
+        *,
+        expected_generation: int | None = None,
+        service_targets: Sequence[ServiceTarget | Mapping[str, Any]] | None = None,
+        idempotency_key: str | None = None,
+    ) -> WorkspaceSession:
+        """Issue a session for the files, processes, desktop and services of a running workspace.
+
+        A session cannot be extended: get another one before it expires, with the
+        ``generation`` of the previous one as ``expected_generation``. ``service_targets`` lists
+        up to 16 services the session may connect to and needs ``workspaces:write``.
+        """
+        body = config_body(
+            expected_generation=expected_generation,
+            service_targets=(
+                [to_payload(target) for target in service_targets]
+                if service_targets is not None
+                else None
+            ),
+        )
+        data = self._transport.request(
+            "POST", f"{_workspace_path(workspace_id)}/sessions", json_body=body,
+            idempotency_key=idempotency_key,
+        )
+        return WorkspaceSession.model_validate(data)
 
     def get_metrics(
         self,
@@ -676,6 +735,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         volume: _VolumeInput | None = None,
         volumes: Sequence[_VolumeInput] | None = None,
         packs: Sequence[_PackInput] | None = None,
+        directories: Sequence[str] | None = None,
         timeout: WorkspaceTimeoutSpec | Mapping[str, Any] | None = None,
         no_timeout: bool = False,
         labels: Mapping[str, str] | None = None,
@@ -691,6 +751,7 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
             volume=volume,
             volumes=volumes,
             packs=packs,
+            directories=directories,
             timeout=timeout,
             no_timeout=no_timeout,
             labels=labels,
@@ -879,7 +940,8 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
         """Replace a workspace's outbound network policy.
 
         ``expected_revision`` (an integer >= 1, from ``workspace.network.revision``): a mismatch
-        fails with 409 ``conflict`` and nothing changes.
+        fails with 409 ``conflict`` and nothing changes. ``drain_seconds`` is deprecated:
+        connections whose route changes are cut at once.
         """
         body = config_body(
             mode=mode,
@@ -910,6 +972,57 @@ class AsyncWorkspacesResource(_WorkspaceURLs[AsyncTransport]):
             "PUT", f"{_workspace_path(workspace_id)}/packs", json_body={"packs": _pack_payload(packs)},
         )
         return Workspace.model_validate(data)
+
+    async def set_directories(
+        self,
+        workspace_id: str,
+        *,
+        directories: Sequence[str],
+        expected_directories_revision: int,
+        idempotency_key: str | None = None,
+    ) -> Workspace:
+        """Replace the list of directories, effective on the next start.
+
+        A removed path keeps its contents. Pass ``workspace.directories_revision``: a mismatch
+        fails with 409 ``conflict`` and nothing changes.
+        """
+        body = {
+            "directories": list(directories),
+            "expected_directories_revision": expected_directories_revision,
+        }
+        data = await self._transport.request(
+            "PUT", f"{_workspace_path(workspace_id)}/directories", json_body=body,
+            idempotency_key=idempotency_key, use_idempotency=True,
+        )
+        return Workspace.model_validate(data)
+
+    async def create_session(
+        self,
+        workspace_id: str,
+        *,
+        expected_generation: int | None = None,
+        service_targets: Sequence[ServiceTarget | Mapping[str, Any]] | None = None,
+        idempotency_key: str | None = None,
+    ) -> WorkspaceSession:
+        """Issue a session for the files, processes, desktop and services of a running workspace.
+
+        A session cannot be extended: get another one before it expires, with the
+        ``generation`` of the previous one as ``expected_generation``. ``service_targets`` lists
+        up to 16 services the session may connect to and needs ``workspaces:write``.
+        """
+        body = config_body(
+            expected_generation=expected_generation,
+            service_targets=(
+                [to_payload(target) for target in service_targets]
+                if service_targets is not None
+                else None
+            ),
+        )
+        data = await self._transport.request(
+            "POST", f"{_workspace_path(workspace_id)}/sessions", json_body=body,
+            idempotency_key=idempotency_key,
+        )
+        return WorkspaceSession.model_validate(data)
 
     async def get_metrics(
         self,

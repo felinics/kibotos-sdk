@@ -60,18 +60,18 @@ asyncio.run(main())
 
 Workspace creation accepts `volumes`, Pack IDs in `packs`, and a `network` policy with `allow`, `deny`, `egresses`, and `resolvers`. Use `workspaces.update(workspace_id, resources={...})` to change CPU, memory, or grow the root disk of a stopped or failed workspace. Use `set_volumes` and `set_packs` to replace the complete lists. An empty list clears the corresponding bindings. A workspace binds up to four Packs, and Pack changes take effect on the next start. The legacy `volume` field and single-volume methods remain available. `attach_volume` leaves only the given volume attached and `detach_volume` removes every attachment, so use `set_volumes` on multi-volume workspaces.
 
-`set_network` replaces the whole policy and also accepts `drain_seconds`. The response's `network.applied` is `None` while the workspace is not running. `get_metrics(workspace_id, start=..., end=...)` accepts RFC 3339 strings or timezone-aware datetimes and returns host and guest time series.
+`set_network` replaces the whole policy and cuts connections whose path changes. The response's `network.applied` is `None` while the workspace is not running. `get_metrics(workspace_id, start=..., end=...)` accepts RFC 3339 strings or timezone-aware datetimes and returns host and guest time series.
 
 | Namespace | Methods |
 | --- | --- |
 | `client.zones` | `list`, `iterate` |
 | `client.registry` | `create_credential` |
 | `client.templates` | `list`, `iterate`, `get`, `list_revisions`, `get_revision`, `create`, `delete`, `create_revision`, `delete_revision`, `set_tag`, `delete_tag` |
-| `client.workspaces` | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `set_timeout`, `set_network`, `set_volumes`, `set_packs`, `get_metrics`, `attach_volume`, `detach_volume`, `wait` |
+| `client.workspaces` | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `set_timeout`, `set_network`, `set_volumes`, `set_packs`, `set_directories`, `create_session`, `get_metrics`, `attach_volume`, `detach_volume`, `wait` |
 | `client.workspaces` (data plane) | `exec`, `exec_stream`, `list_files`, `stat_file`, `read_file`, `write_file`, `make_dir`, `move_file`, `delete_file`, `ws_url`, `tunnel_ws_url`, `desktop_vnc_url`, `ws_headers` |
 | `client.volumes` | `create`, `list`, `iterate`, `get`, `update`, `resize`, `delete`, `wait` |
 | `client.exposures` | `create`, `list`, `iterate`, `get`, `revoke` |
-| `client.packs` | `list`, `get`, `get_revision` |
+| `client.packs` | `list`, `get`, `get_revision`, `create`, `delete`, `create_revision`, `delete_revision`, `set_tag`, `delete_tag` |
 | `client.egresses`, `client.resolvers` | `create`, `list`, `get`, `replace` (configuration), `update` (name and labels), `delete` |
 
 Packs, egresses, and resolvers have no `iterate` helper. Pass the response's `next_page_token` as `page_token` to fetch another page.

@@ -74,16 +74,16 @@ In edge runtimes without `process.env` (such as Cloudflare Workers), pass `apiKe
 | `client.zones` | `list`, `iterate` |
 | `client.registry` | `createCredential` |
 | `client.templates` | `list`, `iterate`, `get`, `listRevisions`, `getRevision`, `create`, `delete`, `createRevision`, `deleteRevision`, `setTag`, `deleteTag` |
-| `client.workspaces` | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `setTimeout`, `setNetwork`, `setVolumes`, `setPacks`, `getMetrics`, `attachVolume`, `detachVolume`, `wait` |
+| `client.workspaces` | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `setTimeout`, `setNetwork`, `setVolumes`, `setPacks`, `setDirectories`, `createSession`, `getMetrics`, `attachVolume`, `detachVolume`, `wait` |
 | `client.workspaces` (data plane) | `exec`, `execStream`, `listFiles`, `statFile`, `readFile`, `writeFile`, `makeDir`, `moveFile`, `deleteFile`, `connectWS`, `connectTunnel`, `connectDesktop`, `wsUrl`, `tunnelWSUrl`, `desktopVNCUrl`, `wsHeaders` |
 | `client.volumes` | `create`, `list`, `iterate`, `get`, `update`, `resize`, `delete`, `wait` |
 | `client.exposures` | `create`, `list`, `iterate`, `get`, `revoke` |
-| `client.packs` | `list`, `get`, `getRevision` |
+| `client.packs` | `list`, `get`, `getRevision`, `create`, `delete`, `createRevision`, `deleteRevision`, `setTag`, `deleteTag` |
 | `client.egresses`, `client.resolvers` | `create`, `list`, `get`, `replace` (configuration), `update` (name and labels), `delete` |
 
 Workspace creation accepts `volumes`, Pack IDs in `packs`, and a `network` policy with `allow`, `deny`, `egresses`, and `resolvers`. Use `update(id, { resources: { vcpus, memory_mib, disk_mib } })` to resize a stopped or failed workspace. The root disk can only grow. `setVolumes` and `setPacks` take the complete list, and an empty list clears it. A workspace binds up to four Packs, and Pack changes take effect on the next start. The legacy `volume` field and single-volume methods remain available. `attachVolume` leaves only the given volume attached and `detachVolume` removes every attachment, so use `setVolumes` on multi-volume workspaces.
 
-`setNetwork` replaces the whole policy and also accepts `drain_seconds`. The response's `network.applied` is `null` while the workspace is not running. `getMetrics(id, { start, end })` accepts RFC 3339 strings or `Date` values and returns host and guest time series.
+`setNetwork` replaces the whole policy and cuts connections whose path changes. The response's `network.applied` is `null` while the workspace is not running. `getMetrics(id, { start, end })` accepts RFC 3339 strings or `Date` values and returns host and guest time series.
 
 ## Commands and Files
 

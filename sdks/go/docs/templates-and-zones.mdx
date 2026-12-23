@@ -99,7 +99,7 @@ if rev.Failure != nil {
 
 ## Managed OCI registry and organization templates
 
-Call `client.Registry.CreateCredential(ctx, kibotos.CreateRegistryCredentialRequest{Zone: "global-1", LifetimeSeconds: 600})` with a key that has `templates:write`. Both arguments in the request body are optional. The credential lasts 60–3600 seconds and defaults to 3600. Use its `registry`, `username`, and one-time `password` to push an OCI image under `repository_prefix` before `expires_at`.
+Call `client.Registry.CreateCredential(ctx, kibotos.CreateRegistryCredentialRequest{Repository: "images/runner", Zone: "global-1", LifetimeSeconds: 600})` with a key that has `templates:write`. `Repository` is required: the one repository the credential can push to, below the repository prefix of the organization and without a tag or digest. The other arguments are optional. The credential lasts 60–3600 seconds and defaults to 3600. Use its `registry`, `username`, and one-time `password` to push an OCI image to `repository` under `repository_prefix` before `expires_at`. Each repository needs its own credential.
 
 Register the pushed image by repository and immutable digest (`sha256:` followed by 64 lowercase hex digits). The Go request structs use exported field names such as `DisplayName`, `ExpectedRevision`, and `ExpectAbsent`. All template writes accept an explicit idempotency key through `kibotos.WithIdempotencyKey(key)`.
 

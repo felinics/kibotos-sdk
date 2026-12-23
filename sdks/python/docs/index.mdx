@@ -135,11 +135,11 @@ Request arguments that take a model (`resources`, `network`, `volumes`, `timeout
 
 | Namespace | Guide | Methods |
 | --- | --- | --- |
-| `client.workspaces` | [Workspaces](./workspaces) | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `set_timeout`, `set_network`, `set_volumes`, `set_packs`, `attach_volume`, `detach_volume`, `wait` |
+| `client.workspaces` | [Workspaces](./workspaces) | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `set_timeout`, `set_network`, `set_volumes`, `set_packs`, `set_directories`, `create_session`, `attach_volume`, `detach_volume`, `wait` |
 | `client.workspaces` | [Exec, Files & Tunnels](./exec-files-and-tunnels) | `exec`, `exec_stream`, `list_files`, `stat_file`, `read_file`, `write_file`, `make_dir`, `move_file`, `delete_file`, `get_metrics`, `ws_url`, `tunnel_ws_url`, `desktop_vnc_url`, `ws_headers` |
 | `client.volumes` | [Volumes](./volumes) | `create`, `list`, `iterate`, `get`, `update`, `resize`, `delete`, `wait` |
 | `client.exposures` | [Exposures](./exposures) | `create`, `list`, `iterate`, `get`, `revoke` |
-| `client.packs` | [Packs & Networking](./packs-and-networking) | `list`, `get`, `get_revision` |
+| `client.packs` | [Packs & Networking](./packs-and-networking) | `list`, `get`, `get_revision`, `create`, `delete`, `create_revision`, `delete_revision`, `set_tag`, `delete_tag` |
 | `client.egresses` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
 | `client.resolvers` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
 | `client.registry` | [Templates & Zones](./templates-and-zones) | `create_credential` |

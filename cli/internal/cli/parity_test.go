@@ -14,29 +14,32 @@ const (
 	manifestDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	templateJSON   = `{"id":"base","owner":"organization","display_name":"Base","zone":"z1","tags":{"stable":"r1","beta":"r2"}}`
 	revisionJSON   = `{"id":"r2","template_id":"base","selection_state":"selectable","selection_reason":"selected","delivery_state":"pending","delivery_reason":"replicating"}`
-	registryJSON   = `{"zone":"z1","registry":"oci.example","repository_prefix":"org/","username":"writer","password":"temporary","expires_at":"2026-01-01T12:00:00Z"}`
+	registryJSON   = `{"zone":"z1","registry":"oci.example","repository":"tools","repository_prefix":"org/","username":"writer","password":"temporary","expires_at":"2026-01-01T12:00:00Z"}`
 	wgPublicJSON   = `{"id":"egr_wg","protocol":"wireguard","icmp_enabled":true,"udp_enabled":true,"wireguard":{"public_key":"derived","peer_public_key":"peer","endpoint":"wg.example:51820","addresses":["10.0.0.2","fd00::2"],"mtu":1400,"private_key":"secret-fixture","preshared_key":"secret-fixture"}}`
 	ssPublicJSON   = `{"id":"egr_ss","protocol":"shadowsocks","udp_enabled":true,"shadowsocks":{"address":"ss.example:443","method":"2022-blake3-aes-128-gcm","password":"secret-fixture"}}`
 )
 
 func TestRegistryCredentialOutputs(t *testing.T) {
 	const uri = "/v1/registry/credentials"
-	h := wave3Harness(t, expectedRequest{"POST", uri, `{"zone":"z1","lifetime_seconds":60}`, registryJSON},
-		expectedRequest{"POST", uri, `{"lifetime_seconds":3600}`, registryJSON}, expectedRequest{"POST", uri, `{}`, registryJSON})
-	stdout, stderr := guidedResult(t, h, "", ExitOK, "registry", "credential", "-z", "z1", "--lifetime", "1m", "--json", "--no-input")
+	h := wave3Harness(t, expectedRequest{"POST", uri, `{"repository":"tools","zone":"z1","lifetime_seconds":60}`, registryJSON},
+		expectedRequest{"POST", uri, `{"repository":"tools","lifetime_seconds":3600}`, registryJSON}, expectedRequest{"POST", uri, `{"repository":"tools"}`, registryJSON},
+		expectedRequest{"POST", uri, `{"repository":"tools"}`, registryJSON})
+	stdout, stderr := guidedResult(t, h, "", ExitOK, "registry", "credential", "tools", "-z", "z1", "--lifetime", "1m", "--json", "--no-input")
 	var fields map[string]string
-	if err := json.Unmarshal([]byte(stdout), &fields); err != nil || len(fields) != 6 || fields["password"] != "temporary" || stderr != "" {
+	if err := json.Unmarshal([]byte(stdout), &fields); err != nil || len(fields) != 7 || fields["repository"] != "tools" || fields["password"] != "temporary" || stderr != "" {
 		t.Fatalf("stdout=%q stderr=%q", stdout, stderr)
 	}
-	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "credentials", "--lifetime", "1h", "-q")
+	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "credentials", "tools", "--lifetime", "1h", "-q")
 	if stdout != "temporary\n" || stderr != "" {
 		t.Fatalf("quiet stdout=%q stderr=%q", stdout, stderr)
 	}
-	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "cred")
-	requireText(t, stdout, "Zone:", "Registry:", "Repository Prefix:", "Username:", "Password:", "Expires At:", "temporary")
+	stdout, stderr = guidedResult(t, h, "", ExitOK, "registry", "cred", "tools")
+	requireText(t, stdout, "Zone:", "Registry:", "Repository Prefix:", "Repository:", "Username:", "Password:", "Expires At:", "temporary")
 	requireText(t, stderr, "docker login oci.example", "--password-stdin")
-	requireText(t, stderr, "Push to oci.example/org/<name>, then run `kibo template register --image org/<name>@sha256:…`.")
+	requireText(t, stderr, "Push to oci.example/org/tools, then run `kibo template register --image org/tools@sha256:…`.")
 	rejectText(t, stderr, "temporary")
+	_, stderr = guidedResult(t, h, "tools\n", ExitOK, "registry", "credential")
+	requireText(t, stderr, "Repository (for example images/runner)")
 }
 
 func TestTemplateWritesAndRevisionReadRouting(t *testing.T) {
@@ -390,7 +393,7 @@ func TestWireGuardMTU(t *testing.T) {
 
 func TestParityUsageBeforeAuth(t *testing.T) {
 	for _, command := range []string{
-		"registry credential --zone=", "registry credential --lifetime 0", "registry credential --lifetime 59s", "registry credential --lifetime 61m", "registry credential --lifetime=", "registry credential --lifetime soon",
+		"registry credential", "registry credential tools:v1", "registry credential tools@sha256:abc", "registry credential tools --zone=", "registry credential tools --lifetime 0", "registry credential tools --lifetime 59s", "registry credential tools --lifetime 61m", "registry credential tools --lifetime=", "registry credential tools --lifetime soon",
 		"template register --image org/base", "template register --image org/base@sha256:no", "template register --image " + testImage + " --repository org/base", "template register --image " + testImage + " --digest " + manifestDigest, "template revision register base --image " + testImage + " --repository org/base", "template revision register base --image host.example/@sha256:abc",
 		"template get", "template revision list", "template revision get", "template revision get base", "pack revision get", "pack revision get tools", "template register", "template register --display-name Base", "template register --display-name Base --description Test",
 		"template register --display-name Base --description Test --repository org/base", "template register --display-name Base --description Test --repository org/base --digest sha256:no",

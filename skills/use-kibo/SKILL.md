@@ -68,13 +68,13 @@ kibo zone list --json
 kibo template list --json
 kibo template get python-3.12 --json
 kibo template revision list python-3.12 --json
-credential=$(kibo registry credential --zone global-1 --lifetime 10m --no-input --json)
+credential=$(kibo registry credential tools --zone global-1 --lifetime 10m --no-input --json)
 TEMPLATE_ID=$(kibo template register --display-name Tools --description 'Build environment' \
   --zone global-1 --image "$REPOSITORY@$DIGEST" --tag stable --no-input -q)
 kibo template revision register "$TEMPLATE_ID" --image "$REPOSITORY@$NEXT_DIGEST" --no-input --json
 ```
 
-Keep the registry response out of transcripts and logs. Use the username and password from the same response for the OCI push. Registration takes the pushed image as `--image repository@sha256:digest` (or `--repository` plus `--digest`). Promote an existing template tag with `kibo template tag set` and `--expected-revision`, or create a tag with `--expect-absent`. Inspect selection and delivery states before using the revision. [OCI workflow](references/workflows.md#workflow-9-publish-and-promote-an-organization-template)
+Keep the registry response out of transcripts and logs. The credential pushes only to the named repository, here `tools` below the returned `repository_prefix`. Use the username and password from the same response for the OCI push. Registration takes the pushed image as `--image repository@sha256:digest` (or `--repository` plus `--digest`). Promote an existing template tag with `kibo template tag set` and `--expected-revision`, or create a tag with `--expect-absent`. Inspect selection and delivery states before using the revision. [OCI workflow](references/workflows.md#workflow-9-publish-and-promote-an-organization-template)
 
 ### Spin Up a Kibotos Workspace (Waits Until Available by Default)
 

@@ -4,6 +4,7 @@ import { parseExecEvents } from '../sse';
 import type {
   AttachVolumeRequest,
   CreateWorkspaceRequest,
+  CreateWorkspaceSessionRequest,
   ExecEvent,
   ExecRequest,
   ExecResponse,
@@ -19,6 +20,7 @@ import type {
   MultiZonePage,
   ReadFileOptions,
   RequestOptions,
+  SetWorkspaceDirectoriesRequest,
   SetWorkspaceNetworkRequest,
   SetWorkspacePacksRequest,
   SetWorkspaceTimeoutRequest,
@@ -30,6 +32,7 @@ import type {
   Workspace,
   WorkspaceMetrics,
   WorkspaceMetricsParams,
+  WorkspaceSession,
   WorkspaceStatus,
   WriteFileOptions,
 } from '../types';
@@ -221,6 +224,23 @@ export class WorkspacesResource {
 
   setPacks(id: string, body: SetWorkspacePacksRequest, opts?: RequestOptions): Promise<Workspace> {
     return this.http.request({ method: 'PUT', path: `${workspacePath(id)}/packs`, body, opts });
+  }
+
+  /**
+   * Replaces the list of directories. It takes effect on the next start, and a removed path keeps its contents.
+   * `PUT /v1/workspaces/{id}/directories`
+   */
+  setDirectories(id: string, body: SetWorkspaceDirectoriesRequest, opts?: RequestOptions): Promise<Workspace> {
+    return this.http.request({ method: 'PUT', generateIdempotencyKey: true, path: `${workspacePath(id)}/directories`, body, opts });
+  }
+
+  /**
+   * Issues a session for the files, processes, desktop and services of a running workspace. A session cannot be
+   * extended: get another one before it expires, with the `generation` of the previous one.
+   * `POST /v1/workspaces/{id}/sessions`
+   */
+  createSession(id: string, body: CreateWorkspaceSessionRequest = {}, opts?: RequestOptions): Promise<WorkspaceSession> {
+    return this.http.request({ method: 'POST', path: `${workspacePath(id)}/sessions`, body, opts });
   }
 
   getMetrics(id: string, params?: WorkspaceMetricsParams, opts?: RequestOptions): Promise<WorkspaceMetrics> {

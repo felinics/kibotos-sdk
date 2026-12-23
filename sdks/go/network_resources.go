@@ -103,7 +103,8 @@ type ReplaceEgressRequest struct {
 	Socks5      EgressSocks5Input       `json:"socks5,omitzero"`
 	// UDPEnabled forwards UDP to policy destinations. SOCKS5 uses an unencrypted UDP relay.
 	UDPEnabled bool `json:"udp_enabled"`
-	// DrainSeconds defaults to 600 for SOCKS5 and Shadowsocks. Omit or use zero for WireGuard.
+	// Deprecated: Existing connections are cut when the new settings take effect.
+	// WireGuard accepts only zero or nil.
 	DrainSeconds *int `json:"drain_seconds,omitempty"`
 }
 

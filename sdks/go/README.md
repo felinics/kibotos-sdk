@@ -111,15 +111,15 @@ for ws, err := range client.Workspaces.Iter(ctx, &kibotos.WorkspaceListParams{
 - `client.Zones`: `List`, `Iter`
 - `client.Registry`: `CreateCredential`
 - `client.Templates`: `List`, `Iter`, `Get`, `ListRevisions`, `GetRevision`, `Create`, `Delete`, `CreateRevision`, `DeleteRevision`, `SetTag`, `DeleteTag`
-- `client.Workspaces`: `Create`, `List`, `Iter`, `Get`, `Update`, `Delete`, `Start`, `Stop`, `SetTimeout`, `SetNetwork`, `AttachVolume`, `DetachVolume`, `SetVolumes`, `SetPacks`, `SetPackSelectors`, `GetMetrics`, `Wait`, `Exec`, `ExecStream`, `ListFiles`, `StatFile`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, `DeleteFile`, `DialWS`, `DialTunnel`, `DialDesktopVNC`
+- `client.Workspaces`: `Create`, `List`, `Iter`, `Get`, `Update`, `Delete`, `Start`, `Stop`, `SetTimeout`, `SetNetwork`, `AttachVolume`, `DetachVolume`, `SetVolumes`, `SetPacks`, `SetDirectories`, `CreateSession`, `SetPackSelectors`, `GetMetrics`, `Wait`, `Exec`, `ExecStream`, `ListFiles`, `StatFile`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, `DeleteFile`, `DialWS`, `DialTunnel`, `DialDesktopVNC`
 - `client.Volumes`: `Create`, `List`, `Iter`, `Get`, `Update`, `Resize`, `Delete`, `Wait`
 - `client.Exposures`: `Create`, `List`, `Iter`, `Get`, `Revoke`
-- `client.Packs` provides `List`, `Get`, and `GetRevision`.
+- `client.Packs` provides `List`, `Get`, `GetRevision`, `Create`, `Delete`, `CreateRevision`, `DeleteRevision`, `SetTag`, and `DeleteTag`.
 - `client.Egresses` and `client.Resolvers` each provide `Create`, `List`, `Get`, `Replace`, `Update`, and `Delete`. `Replace` sends the complete protocol configuration. `Update` changes display names and labels.
 
 ## Workspace configuration
 
-Create workspaces with `CreateWorkspaceRequest.Volumes` and `Packs`. The legacy `Volume` field remains available for single-volume callers. `AttachVolume` leaves only the given volume attached and `DetachVolume` removes every attachment, so use `SetVolumes` on multi-volume workspaces. Resize stopped or failed workspaces with `UpdateWorkspaceRequest.Resources`. `SetVolumes` and `SetPacks` accept empty slices to clear the corresponding bindings. A workspace binds up to four Packs, and Pack changes apply on the next start. `SetNetwork` takes the complete `WorkspaceNetworkInput`, including `Allow`, `Deny`, `Egresses`, and `Resolvers`. `DrainSeconds: kibotos.Ptr(0)` requests zero drain time. The response field `Network.Applied` is a `*bool` and is nil while the workspace is not running.
+Create workspaces with `CreateWorkspaceRequest.Volumes` and `Packs`. The legacy `Volume` field remains available for single-volume callers. `AttachVolume` leaves only the given volume attached and `DetachVolume` removes every attachment, so use `SetVolumes` on multi-volume workspaces. Resize stopped or failed workspaces with `UpdateWorkspaceRequest.Resources`. `SetVolumes` and `SetPacks` accept empty slices to clear the corresponding bindings. A workspace binds up to four Packs, and Pack changes apply on the next start. `SetNetwork` takes the complete `WorkspaceNetworkInput`, including `Allow`, `Deny`, `Egresses`, and `Resolvers`. Connections whose path changes are cut at once. The response field `Network.Applied` is a `*bool` and is nil while the workspace is not running.
 
 ## Workspace data plane
 

@@ -47,6 +47,7 @@ console.log(created.id, created.status); // e.g. wks_... creating
 | `volumes` | `WorkspaceVolumeAttachmentInput[]` (`{ id: string; mount_path?: string; delete_with_workspace?: boolean }`) | No | Volumes to attach at creation. Each must be in the workspace's zone. |
 | `volume` | `WorkspaceVolumeAttachmentInput` | No | Legacy single-volume form of `volumes`. |
 | `packs` | `Array<string \| WorkspacePackSelectorInput>` | No | Up to four unique Pack selections. |
+| `directories` | `string[]` | No | Up to 16 absolute paths to add to the writable layer. See [Directories](#directories). |
 | `timeout` | `WorkspaceTimeoutInput` (`{ seconds: number; action?: 'stop' \| 'delete' }`) | No | Auto-timeout policy. |
 | `labels` | `Record<string, string>` | No | Key-value metadata labels. |
 
@@ -211,7 +212,7 @@ const isolated = await client.workspaces.setNetwork(ws.id, { mode: 'deny_all' })
 console.log(isolated.network.mode, isolated.network.applied);
 ```
 
-Allow and deny lists, egresses, resolvers, and `drain_seconds` are covered in [Packs & Networking](./packs-and-networking#outbound-network-policy).
+Allow and deny lists, egresses, and resolvers are covered in [Packs & Networking](./packs-and-networking#outbound-network-policy).
 
 ## Attach and Detach Volumes
 
@@ -265,3 +266,33 @@ await client.workspaces.setPacks(workspaceId, {
 The response includes the resolved revision and a nullable tag for each Pack. A template or Pack selector can specify one of tag and revision.
 
 Browse available Packs with `client.packs`. See [Packs & Networking](./packs-and-networking#packs).
+
+## Directories
+
+`directories` adds up to 16 absolute paths to the writable layer of the workspace, none inside another. Set it at creation, or replace the whole list later with `setDirectories`. A new list takes effect on the next start, an empty array clears it, and a removed path keeps its contents.
+
+```ts
+const current = await client.workspaces.get('wks_01j9...');
+const updated = await client.workspaces.setDirectories(current.id, {
+  directories: ['/var/lib/data'],
+  expected_directories_revision: current.directories_revision,
+});
+```
+
+Every update changes `directories_revision`. If the list has changed since you read it, the update fails with 409 `conflict`. `directory_observations` shows the mounts at the last start, including the directories that the image declares.
+
+## Sessions
+
+A session gives access to the files, processes, desktop and services of one running workspace, at an address of its own. It lasts five minutes. What it allows follows from the scopes of your key: `workspaces:read` gives read access to files, and `workspaces:write` adds writing files, running processes and the desktop.
+
+```ts
+const session = await client.workspaces.createSession(ws.id);
+console.log(session.endpoint, session.scopes, session.expires_at);
+
+// Before it expires, get another one for the same run of the workspace
+const renewed = await client.workspaces.createSession(ws.id, {
+  expected_generation: session.generation,
+});
+```
+
+Send `credential` as a bearer token, only to `endpoint`, and do not follow redirects. Renewing fails if the workspace has started again in the meantime. To connect to a service inside the workspace, name its TCP port or Unix socket in `service_targets`, up to 16 in one session.

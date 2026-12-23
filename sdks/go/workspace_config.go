@@ -50,6 +50,21 @@ func (s *WorkspacesService) SetPackSelectors(ctx context.Context, workspaceID st
 	return s.replaceWorkspaceConfig(ctx, workspaceID, "/packs", body, opts)
 }
 
+// SetDirectories replaces the list of directories. The list takes effect on the
+// next start, and a removed path keeps its contents. Pass the DirectoriesRevision
+// of the workspace as expectedRevision: a mismatch changes nothing and fails with
+// 409 conflict. An empty or nil slice clears the list.
+func (s *WorkspacesService) SetDirectories(ctx context.Context, workspaceID string, directories []string, expectedRevision int64, opts ...RequestOption) (*Workspace, error) {
+	if directories == nil {
+		directories = []string{}
+	}
+	body := struct {
+		Directories                 []string `json:"directories"`
+		ExpectedDirectoriesRevision int64    `json:"expected_directories_revision"`
+	}{directories, expectedRevision}
+	return s.replaceWorkspaceConfig(ctx, workspaceID, "/directories", body, withGeneratedKey(opts))
+}
+
 func (s *WorkspacesService) replaceWorkspaceConfig(ctx context.Context, id, suffix string, body any, opts []RequestOption) (*Workspace, error) {
 	path, err := workspaceEndpoint(id, suffix)
 	if err != nil {

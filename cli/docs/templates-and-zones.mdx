@@ -17,12 +17,12 @@ In a terminal, `kibo template get` and `kibo template revision list` offer a tem
 
 ## Push an OCI image
 
-Use a key with `templates:write`. Run `kibo registry credential` to see the registry, repository prefix, username, password and expiry. The aliases are `credentials` and `cred`. Pass `-z` or `--zone` to select the registry zone and `--lifetime` (for example `15m`) for a lifetime of 1 minute to 1 hour. The server default is 1 hour. In a terminal, a hint on stderr shows where to push and the matching `kibo template register --image` command.
+Use a key with `templates:write`. Run `kibo registry credential <repository>` with the one repository to push to, such as `tools` or `images/runner`. Name it below the repository prefix of the organization and without a tag or digest. The command shows the registry, repository prefix, repository, username, password and expiry. Each repository needs its own credential. In a terminal, the command asks for a repository you leave out. The aliases are `credentials` and `cred`. Pass `-z` or `--zone` to select the registry zone and `--lifetime` (for example `15m`) for a lifetime of 1 minute to 1 hour. The server default is 1 hour. In a terminal, a hint on stderr shows where to push and the matching `kibo template register --image` command.
 
 In automation, capture one JSON response and use its matching username and password. Quiet mode prints just the password. Both forms contain a secret. This example uses Bash, Docker, and jq, and assumes the local image is named `tools:build`.
 
 ```bash
-credential=$(kibo registry credential -z global-1 --lifetime 15m --no-input --json)
+credential=$(kibo registry credential tools -z global-1 --lifetime 15m --no-input --json)
 registry=$(jq -r .registry <<<"$credential")
 prefix=$(jq -r .repository_prefix <<<"$credential")
 username=$(jq -r .username <<<"$credential")

@@ -147,12 +147,19 @@ export interface RegistryCredential {
   expires_at: string;
   password: string;
   registry: string;
+  /** The granted repository, relative to `repository_prefix`. */
+  repository: string;
   repository_prefix: string;
   username: string;
   zone: string;
 }
 
 export interface CreateRegistryCredentialRequest {
+  /**
+   * The one repository the credential can push to, below the repository prefix of the organization and without a
+   * tag or digest, such as `images/runner`.
+   */
+  repository: string;
   /** Valid for 60–3600 seconds, default 3600. */
   lifetime_seconds?: number;
   zone?: string;
@@ -177,7 +184,15 @@ export interface Template {
   updated_at: string | null;
 }
 
+/** The directories an image declares for one architecture. */
+export interface PlatformDirectories {
+  architecture: string;
+  directories: string[];
+}
+
 export interface TemplateRevision {
+  /** The `VOLUME` paths of the image, by architecture. */
+  platform_directories: PlatformDirectories[];
   id: string;
   template_id: string;
   status: 'building' | 'deleting' | 'disabled' | 'failed' | 'pending' | 'publishing' | 'ready';
@@ -401,7 +416,22 @@ export interface WorkspaceStop {
   message: string | null;
 }
 
+/** A directory on the writable layer as the last start left it. */
+export interface WorkspaceDirectory {
+  path: string;
+  mounted: boolean;
+  retains_data: boolean;
+  /** Absent while the directory is mounted. */
+  unmounted_reason?: 'removed' | 'covered' | 'not_a_directory' | 'storage_full' | 'unknown';
+}
+
 export interface Workspace {
+  /** The configured directories for the next start, without those the image declares. */
+  directories: string[];
+  /** Changes with every update of `directories`. Pass it to `setDirectories`. */
+  directories_revision: number;
+  /** The actual mounts at the last start, with those the image declares and removed ones that still hold data. */
+  directory_observations: WorkspaceDirectory[];
   guest_observation: GuestObservation | null;
   storage_observations: StorageObservation[];
   last_stop: WorkspaceStop | null;
@@ -431,6 +461,8 @@ export interface CreateWorkspaceRequest {
   volume?: WorkspaceVolumeAttachmentInput;
   volumes?: WorkspaceVolumeAttachmentInput[];
   packs?: Array<string | WorkspacePackSelectorInput>;
+  /** Up to 16 absolute paths to add to the writable layer, none inside another. */
+  directories?: string[];
   timeout?: WorkspaceTimeoutInput;
   /** Disable automatic expiration (serializes as `timeout: { seconds: 0 }`). Cannot be combined with `timeout`. */
   noTimeout?: boolean;
@@ -468,6 +500,7 @@ export interface SetWorkspaceTimeoutRequest {
 }
 
 export interface SetWorkspaceNetworkRequest extends WorkspaceNetworkInput {
+  /** @deprecated Connections whose route changes are cut at once. */
   drain_seconds?: number;
   /** Integer >= 1. A mismatch fails with 409 `conflict` and nothing changes. */
   expected_revision?: number;
@@ -479,6 +512,50 @@ export interface SetWorkspaceVolumesRequest {
 
 export interface SetWorkspacePacksRequest {
   packs: Array<string | WorkspacePackSelectorInput>;
+}
+
+export interface SetWorkspaceDirectoriesRequest {
+  /** The complete list. An empty one clears it. */
+  directories: string[];
+  /** The `directories_revision` of the workspace. A mismatch fails with 409 `conflict` and nothing changes. */
+  expected_directories_revision: number;
+}
+
+export type WorkspaceSessionScope =
+  | 'files:read'
+  | 'files:write'
+  | 'processes:execute'
+  | 'desktop:control'
+  | 'services:connect';
+
+/** A service inside a workspace: a loopback TCP port, or a Unix socket. */
+export type ServiceTarget = { tcp_family: 'ipv4' | 'ipv6'; tcp_port: number } | { unix_path: string };
+
+export interface CreateWorkspaceSessionRequest {
+  /**
+   * The `generation` of the session being renewed. The request fails if the workspace has started again since.
+   */
+  expected_generation?: number;
+  /** Up to 16 services the session may connect to. Needs `workspaces:write`. */
+  service_targets?: ServiceTarget[];
+}
+
+/**
+ * Gives access to the inside of one running workspace, at an address of its own. Send `credential` as a bearer
+ * token, only to `endpoint`, and do not follow redirects.
+ */
+export interface WorkspaceSession {
+  id: string;
+  workspace_id: string;
+  endpoint: string;
+  credential: string;
+  /** Which run of the workspace the session belongs to. */
+  generation: number;
+  /** What the session allows. It follows from the scopes of the caller. */
+  scopes: WorkspaceSessionScope[];
+  expires_at: string;
+  /** The largest request body `endpoint` accepts. Zero means no limit. */
+  max_request_body_bytes: number;
 }
 
 export interface WorkspaceMetricsParams {
@@ -643,7 +720,10 @@ interface PackRelease {
   zones: string[];
 }
 
+export type PackOwner = 'platform' | 'organization';
+
 export interface Pack extends PackRelease {
+  owner: PackOwner;
   tags: Record<string, string>;
   default_revision: string;
   description: string;
@@ -656,6 +736,36 @@ export interface PackRevision extends PackRelease {
   delivery_state: string;
   delivery_reason: string | null;
   pack_id: string;
+}
+
+/** Publishes an image of the managed registry as an organization Pack. */
+export interface CreatePackRequest {
+  description: string;
+  digest: string;
+  display_name: string;
+  repository: string;
+  tags?: string[];
+  zone?: string;
+}
+
+export interface CreatePackRevisionRequest {
+  description?: string;
+  digest: string;
+  display_name?: string;
+  repository: string;
+  tags?: string[];
+}
+
+/** Pass `expected_revision` to move a tag, or `expect_absent` for a new one. */
+export interface SetPackTagRequest {
+  expect_absent?: boolean;
+  expected_revision?: string;
+  revision: string;
+}
+
+export interface PackTag {
+  revision: string;
+  tag: string;
 }
 
 export interface ListPacksParams extends PaginationParams {
@@ -746,7 +856,7 @@ type EgressInput = EgressConfig<EgressSocks5Input, EgressWireGuardInput, EgressS
 export type CreateEgressRequest = CreateNetworkResourceRequest & EgressInput;
 
 export type ReplaceEgressRequest = EgressInput & {
-  /** Defaults to 600 for SOCKS5 and Shadowsocks. Omit or use zero for WireGuard. */
+  /** @deprecated Existing connections are cut when the new settings take effect. WireGuard accepts only zero. */
   drain_seconds?: number;
 };
 

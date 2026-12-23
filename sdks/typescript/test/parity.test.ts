@@ -61,7 +61,7 @@ it.each([undefined, 'caller-key'])('reuses the SetTag key across retries (suppli
 it('issues credentials and manages template revisions and tag preconditions', async () => {
   const revision = { ...sampleTemplateRevision, status: 'disabled', selection_state: 'not_selectable' };
   const credential = {
-    registry: 'registry.example', repository_prefix: 'org/', zone: 'z',
+    registry: 'registry.example', repository: 'demo', repository_prefix: 'org/', zone: 'z',
     username: 'writer', password: 'example', expires_at: '2026-01-01T00:00:00Z',
   };
   const create = {
@@ -81,7 +81,7 @@ it('issues credentials and manages template revisions and tag preconditions', as
   });
   const client = new Kibotos({ apiKey: 'test', fetch });
   const key = () => ({ idempotencyKey: 'key-' + requests.length });
-  const params = { zone: 'z', lifetime_seconds: 60 };
+  const params = { repository: 'demo', zone: 'z', lifetime_seconds: 60 };
   expect(await client.registry.createCredential(params, key())).toEqual(credential);
   expect((await client.templates.create(create, key())).revision.status).toBe('disabled');
   expect((await client.templates.createRevision('demo', next, key())).source).toBeNull();

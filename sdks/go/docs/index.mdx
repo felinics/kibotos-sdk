@@ -140,14 +140,14 @@ When using `NewClientFromEnv(opts...)`, explicit options passed to `opts` take p
 
 | Service | Guide | Methods |
 | --- | --- | --- |
-| `client.Workspaces` | [Workspaces](./workspaces) | `Create`, `List`, `Iter`, `Get`, `Update`, `Delete`, `Start`, `Stop`, `SetTimeout`, `SetNetwork`, `SetVolumes`, `SetPacks`, `AttachVolume`, `DetachVolume`, `Wait` |
+| `client.Workspaces` | [Workspaces](./workspaces) | `Create`, `List`, `Iter`, `Get`, `Update`, `Delete`, `Start`, `Stop`, `SetTimeout`, `SetNetwork`, `SetVolumes`, `SetPacks`, `SetDirectories`, `CreateSession`, `AttachVolume`, `DetachVolume`, `Wait` |
 | `client.Workspaces` | [Exec, Files & Tunnels](./exec-files-and-tunnels) | `Exec`, `ExecStream`, `ListFiles`, `StatFile`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, `DeleteFile`, `GetMetrics`, `DialWS`, `DialTunnel`, `DialDesktopVNC` |
 | `client.Volumes` | [Volumes](./volumes) | `Create`, `List`, `Iter`, `Get`, `Update`, `Resize`, `Delete`, `Wait` |
 | `client.Exposures` | [Exposures](./exposures) | `Create`, `List`, `Iter`, `Get`, `Revoke` |
 | `client.Registry` | [Templates & Zones](./templates-and-zones) | `CreateCredential` |
 | `client.Templates` | [Templates & Zones](./templates-and-zones) | `List`, `Iter`, `Get`, `ListRevisions`, `GetRevision`, `Create`, `Delete`, `CreateRevision`, `DeleteRevision`, `SetTag`, `DeleteTag` |
 | `client.Zones` | [Templates & Zones](./templates-and-zones) | `List`, `Iter` |
-| `client.Packs` | [Packs & Networking](./packs-and-networking) | `List`, `Get`, `GetRevision` |
+| `client.Packs` | [Packs & Networking](./packs-and-networking) | `List`, `Get`, `GetRevision`, `Create`, `Delete`, `CreateRevision`, `DeleteRevision`, `SetTag`, `DeleteTag` |
 | `client.Egresses` | [Packs & Networking](./packs-and-networking) | `Create`, `List`, `Get`, `Replace`, `Update`, `Delete` |
 | `client.Resolvers` | [Packs & Networking](./packs-and-networking) | `Create`, `List`, `Get`, `Replace`, `Update`, `Delete` |
 
@@ -162,7 +162,7 @@ Every service method accepts variadic `opts ...kibotos.RequestOption`:
 
 ## Helpers
 
-- `kibotos.Ptr(v)` returns a pointer to `v`, for optional fields such as `DrainSeconds`, `Username`, or label values.
+- `kibotos.Ptr(v)` returns a pointer to `v`, for optional fields such as `Username`, or label values.
 - `kibotos.Some(v)` and `kibotos.Null[T]()` build `Nullable[T]` values for PATCH fields. The zero value omits the field.
 - `page.HasMore()` and `page.Token()` on `Page[T]` and `MultiZonePage[T]` report and return the next page token.
 

@@ -119,7 +119,7 @@ func TestCustomTemplateLifecycle(t *testing.T) {
 		status             int
 		response           string
 	}{
-		{"POST", "/v1/registry/credentials", `{"zone":"z","lifetime_seconds":60}`, 201, `{"zone":"z","registry":"oci.example","repository_prefix":"org/","username":"writer","password":"example","expires_at":"2026-01-01T01:00:00Z"}`},
+		{"POST", "/v1/registry/credentials", `{"repository":"demo","zone":"z","lifetime_seconds":60}`, 201, `{"zone":"z","registry":"oci.example","repository":"demo","repository_prefix":"org/","username":"writer","password":"example","expires_at":"2026-01-01T01:00:00Z"}`},
 		{"POST", "/v1/templates", `{"display_name":"Demo","description":"Test image","repository":"org/demo","digest":"` + digest + `","tags":["stable"]}`, 201, `{"id":"custom","zone":"z","tags":{"stable":"r2"},"revision":` + revision + `}`},
 		{"POST", root + "/revisions", `{"repository":"org/demo","digest":"` + nextDigest + `","user":"runner"}`, 201, revision},
 		{"PUT", tagPath, `{"revision":"r1","expect_absent":true}`, 200, `{"tag":"canary/test","revision":"r1"}`},
@@ -148,8 +148,8 @@ func TestCustomTemplateLifecycle(t *testing.T) {
 	})
 	ctx := context.Background()
 	key := func() kibotos.RequestOption { return kibotos.WithIdempotencyKey(fmt.Sprint(index + 1)) }
-	cred, err := c.Registry.CreateCredential(ctx, kibotos.CreateRegistryCredentialRequest{Zone: "z", LifetimeSeconds: 60}, key())
-	if err != nil || cred.Password != "example" || cred.RepositoryPrefix != "org/" || cred.ExpiresAt.IsZero() {
+	cred, err := c.Registry.CreateCredential(ctx, kibotos.CreateRegistryCredentialRequest{Repository: "demo", Zone: "z", LifetimeSeconds: 60}, key())
+	if err != nil || cred.Password != "example" || cred.RepositoryPrefix != "org/" || cred.Repository != "demo" || cred.ExpiresAt.IsZero() {
 		t.Fatalf("credential response error: %v", err)
 	}
 	tpl, err := c.Templates.Create(ctx, kibotos.CreateTemplateRequest{Description: "Test image", DisplayName: "Demo", Repository: "org/demo", Digest: digest, Tags: []string{"stable"}}, key())

@@ -49,23 +49,31 @@ const (
 	TemplateRevisionStatusReady      = "ready"
 )
 
+// PlatformDirectories lists the directories an image declares for one architecture.
+type PlatformDirectories struct {
+	Architecture string   `json:"architecture"`
+	Directories  []string `json:"directories"`
+}
+
 // TemplateRevision represents a specific immutable revision of a template.
 type TemplateRevision struct {
-	SelectionState  string         `json:"selection_state"`
-	SelectionReason *string        `json:"selection_reason"`
-	DeliveryState   string         `json:"delivery_state"`
-	DeliveryReason  *string        `json:"delivery_reason"`
-	PublishedAt     *time.Time     `json:"published_at"`
-	ID              string         `json:"id"`
-	TemplateID      string         `json:"template_id"`
-	Status          string         `json:"status"`
-	Failure         *FailureInfo   `json:"failure"`
-	Source          map[string]any `json:"source"`
-	Process         map[string]any `json:"process"`
-	SizeMiB         *int64         `json:"size_mib"`
-	Zones           []string       `json:"zones"`
-	CreatedAt       *time.Time     `json:"created_at"`
-	ReadyAt         *time.Time     `json:"ready_at"`
+	// PlatformDirectories are the VOLUME paths of the image, by architecture.
+	PlatformDirectories []PlatformDirectories `json:"platform_directories"`
+	SelectionState      string                `json:"selection_state"`
+	SelectionReason     *string               `json:"selection_reason"`
+	DeliveryState       string                `json:"delivery_state"`
+	DeliveryReason      *string               `json:"delivery_reason"`
+	PublishedAt         *time.Time            `json:"published_at"`
+	ID                  string                `json:"id"`
+	TemplateID          string                `json:"template_id"`
+	Status              string                `json:"status"`
+	Failure             *FailureInfo          `json:"failure"`
+	Source              map[string]any        `json:"source"`
+	Process             map[string]any        `json:"process"`
+	SizeMiB             *int64                `json:"size_mib"`
+	Zones               []string              `json:"zones"`
+	CreatedAt           *time.Time            `json:"created_at"`
+	ReadyAt             *time.Time            `json:"ready_at"`
 }
 
 type CreateTemplateRequest struct {

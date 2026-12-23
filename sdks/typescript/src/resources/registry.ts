@@ -4,7 +4,8 @@ import type { CreateRegistryCredentialRequest, RegistryCredential, RequestOption
 export class RegistryResource {
   constructor(private readonly http: HttpClient) {}
 
-  createCredential(body: CreateRegistryCredentialRequest = {}, opts?: RequestOptions): Promise<RegistryCredential> {
+  /** Issues a credential that pushes to a single repository. */
+  createCredential(body: CreateRegistryCredentialRequest, opts?: RequestOptions): Promise<RegistryCredential> {
     return this.http.request({ method: 'POST', path: '/registry/credentials', body, opts });
   }
 }

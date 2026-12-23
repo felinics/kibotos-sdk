@@ -7,7 +7,7 @@ Covers the Pack catalog (`client.Packs`), workspace Pack and volume bindings, th
 
 ## Packs
 
-A Pack adds a capability, such as a language runtime or the remote desktop, to a workspace. `client.Packs` (`*kibotos.PacksService`) reads the platform catalog.
+A Pack adds a capability, such as a language runtime or the remote desktop, to a workspace. `client.Packs` (`*kibotos.PacksService`) lists the Packs of Kibotos and of the organization, and publishes new ones.
 
 ```go
 // List Packs, optionally filtered by zone
@@ -36,8 +36,14 @@ fmt.Println(revision.PackID, revision.ID, revision.Architecture)
 | `List(ctx, *PackListParams, opts...)` | `*MultiZonePage[Pack]`. `PackListParams` has `Zone`, `Limit`, `PageToken`. |
 | `Get(ctx, id, opts...)` | `*Pack` |
 | `GetRevision(ctx, packID, revisionID, opts...)` | `*PackRevision` |
+| `Create(ctx, CreatePackRequest, opts...)` | `*PackRevision`, the first revision. `Tags` and `Zone` are optional. |
+| `CreateRevision(ctx, id, CreatePackRevisionRequest, opts...)` | `*PackRevision` |
+| `SetTag(ctx, id, tag, SetPackTagRequest, opts...)` | `*PackTag`. Set `ExpectedRevision` to move a tag, or `ExpectAbsent` for a new one. |
+| `DeleteTag(ctx, id, tag, expectedRevision, opts...)` | `error` |
+| `DeleteRevision(ctx, id, revisionID, opts...)` | `error` |
+| `Delete(ctx, id, opts...)` | `error` |
 
-The Pack catalog includes the default revision, named tag bindings, the primary architecture, and all supported architectures. A Pack revision reports selection and delivery states with nullable reasons.
+The Pack catalog includes the owner, the default revision, named tag bindings, the primary architecture, and all supported architectures. A Pack revision reports selection and delivery states with nullable reasons.
 
 There is no `Iter` method. Page with `Token()`:
 
@@ -57,6 +63,31 @@ for {
 	params.PageToken = page.Token()
 }
 ```
+
+### Publish an organization Pack
+
+Push the image to the [managed registry](./templates-and-zones#managed-oci-registry-and-organization-templates), then publish it by repository and digest with a key that has `packs:write`. Packs that Kibotos provides have the owner `platform` and cannot be changed.
+
+```go
+digest := "sha256:" + strings.Repeat("0", 64) // the digest that the push printed
+published, err := client.Packs.Create(ctx, kibotos.CreatePackRequest{
+	DisplayName: "Build tools",
+	Description: "Compilers and linters",
+	Repository:  "org_123/packs/tools",
+	Digest:      digest,
+})
+if err != nil {
+	log.Fatal(err)
+}
+
+// Give the first revision a new tag
+_, err = client.Packs.SetTag(ctx, published.PackID, "stable", kibotos.SetPackTagRequest{
+	Revision:     published.ID,
+	ExpectAbsent: kibotos.Ptr(true),
+})
+```
+
+A revision can be deleted once no tag and no workspace refers to it, and a Pack once it has no revisions. Moving or deleting a tag takes the revision it points to now, and fails with HTTP `409` if the tag has moved since.
 
 ### Bind Packs to a Workspace
 
@@ -118,21 +149,21 @@ ws, err = client.Workspaces.SetVolumes(ctx, ws.ID, []kibotos.WorkspaceVolumeInpu
 | `Deny` | `[]string` | IP addresses or CIDRs refused for outbound traffic. |
 | `Egresses` | `[]NetworkEgressRule` | At most one rule sending `Destinations` through an egress. |
 | `Resolvers` | `[]NetworkResolverRule` | At most one rule replacing the default DNS upstream. |
-| `DrainSeconds` | `*int` | `SetNetwork` only. Seconds (`0`–`3600`, default `600`) that connections moved by the change keep their old path. `kibotos.Ptr(0)` requests zero drain time. |
 | `ExpectedRevision` | `*int64` | `SetNetwork` only; the API rejects it on `Create` with 400. When the API reports a policy revision (`Network.Revision`), set this to update only if the current revision equals it; a mismatch fails with 409 `conflict` and changes nothing. Nil (omitted) replaces unconditionally. |
 
 ```go
 ws, err := client.Workspaces.SetNetwork(ctx, "wks_01j9...", kibotos.WorkspaceNetworkInput{
-	Mode:         kibotos.NetworkModePublicInternet,
-	Deny:         []string{"10.0.0.0/8", "192.168.0.0/16"},
-	Allow:        []string{"10.1.2.3"},
-	DrainSeconds: kibotos.Ptr(60),
+	Mode:  kibotos.NetworkModePublicInternet,
+	Deny:  []string{"10.0.0.0/8", "192.168.0.0/16"},
+	Allow: []string{"10.1.2.3"},
 })
 if err != nil {
 	log.Fatal(err)
 }
 fmt.Println(ws.Network.Mode, ws.Network.Deny)
 ```
+
+When a change moves a connection to another path, the connection is cut at once.
 
 `SetNetwork` replaces the whole policy. To change one list, read the current policy and send the merged result:
 
@@ -208,8 +239,7 @@ _, err = client.Egresses.Replace(ctx, egress.ID, kibotos.ReplaceEgressRequest{
 		Username: kibotos.Ptr("app"),
 		Password: kibotos.Ptr(os.Getenv("PROXY_PASSWORD")),
 	},
-	UDPEnabled:   true,
-	DrainSeconds: kibotos.Ptr(60),
+	UDPEnabled: true,
 })
 
 // Delete
@@ -229,7 +259,7 @@ err = client.Egresses.Delete(ctx, egress.ID)
 - `Socks5.Password` is write-only. It is never returned, so send it again on every `Replace`.
 - A non-nil `Socks5.TLS` connects to the endpoint over TLS. `ServerName` overrides the SNI and verified name (defaults to the endpoint host), and `CACert` supplies PEM trust roots that replace the system roots.
 - `UDPEnabled` forwards UDP to policy destinations, including resolver queries. SOCKS5 uses an unencrypted UDP relay even when TLS is enabled. It is always sent, so set it on every `Create` and `Replace`.
-- `DrainSeconds` on `Replace` keeps established connections on the previous configuration (default `600`).
+- `Replace` cuts existing connections when the new settings take effect.
 - `UpdateEgressRequest` and `UpdateResolverRequest` are aliases of `NetworkResourceUpdate`. `EgressListParams` and `ResolverListParams` are aliases of `NetworkResourceListParams`.
 
 ### WireGuard and Shadowsocks 2022
@@ -241,7 +271,7 @@ Use `EgressProtocolWireGuard` with `WireGuard: &kibotos.EgressWireGuardInput{...
 | WireGuard | `endpoint`, `peer_public_key`, `private_key`, and `addresses` (one client IP per address family). Optional `preshared_key` and `mtu` (1280–1420, default 1420). | `endpoint`, `peer_public_key`, derived `public_key`, `addresses`, and effective `mtu`. |
 | Shadowsocks | `address`, `method`, and write-only `password`. Supported methods are `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm`, and `2022-blake3-chacha20-poly1305`. | `address` and `method`. |
 
-Enable `icmp_enabled` for ICMP and ICMPv6 echo over WireGuard. When replacing a WireGuard egress, omit `drain_seconds` or set it to zero. For SOCKS5 and Shadowsocks the default drain is 600 seconds. Supply the protocol's write-only credentials again on replacement.
+Enable `icmp_enabled` for ICMP and ICMPv6 echo over WireGuard. Supply the protocol's write-only credentials again on replacement.
 
 ## DNS Resolvers
 

@@ -129,10 +129,10 @@ kibo desktop wks_123 --no-input -q
 
 ## Registry and organization templates
 
-Run `kibo registry credential` to issue a short-lived push credential. Its JSON contains the registry, repository prefix, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image as `repository@sha256:digest` (`--image`). [Registry login and template lifecycle](docs/templates-and-zones.mdx)
+Run `kibo registry credential <repository>` to issue a short-lived credential that pushes to one repository, named below the repository prefix of the organization. Its JSON contains the registry, repository prefix, repository, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image as `repository@sha256:digest` (`--image`). [Registry login and template lifecycle](docs/templates-and-zones.mdx)
 
 ```bash
-credential=$(kibo registry credential --zone global-1 --lifetime 10m --no-input --json)
+credential=$(kibo registry credential tools --zone global-1 --lifetime 10m --no-input --json)
 TEMPLATE_ID=$(kibo template register --zone global-1 \
   --image "$REPOSITORY@$DIGEST" --tag stable --no-input -q)
 REVISION=$(kibo template revision register "$TEMPLATE_ID" --image "$REPOSITORY@$NEXT_DIGEST" --no-input -q)

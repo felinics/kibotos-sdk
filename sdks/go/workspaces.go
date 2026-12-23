@@ -157,24 +157,42 @@ type WorkspaceStop struct {
 
 // Workspace represents a Kibotos workspace resource.
 type Workspace struct {
-	LastStop            *WorkspaceStop       `json:"last_stop"`
-	GuestObservation    *GuestObservation    `json:"guest_observation"`
-	StorageObservations []StorageObservation `json:"storage_observations"`
-	ID                  string               `json:"id"`
-	Name                string               `json:"name"`
-	Zone                string               `json:"zone"`
-	Template            WorkspaceTemplate    `json:"template"`
-	Status              WorkspaceStatus      `json:"status"`
-	Failure             *FailureInfo         `json:"failure"`
-	Resources           WorkspaceResources   `json:"resources"`
-	Network             WorkspaceNetwork     `json:"network"`
-	Volume              *WorkspaceVolume     `json:"volume"`
-	Volumes             []WorkspaceVolume    `json:"volumes"`
-	Packs               []WorkspacePack      `json:"packs"`
-	Timeout             *WorkspaceTimeout    `json:"timeout"`
-	Labels              map[string]string    `json:"labels"`
-	CreatedAt           time.Time            `json:"created_at"`
-	UpdatedAt           time.Time            `json:"updated_at"`
+	// Directories are the configured directories for the next start, without
+	// those the image declares.
+	Directories []string `json:"directories"`
+	// DirectoriesRevision changes with every update of Directories. Pass it to SetDirectories.
+	DirectoriesRevision int64 `json:"directories_revision"`
+	// DirectoryObservations are the actual mounts at the last start, with those
+	// the image declares and removed ones that still hold data.
+	DirectoryObservations []WorkspaceDirectory `json:"directory_observations"`
+	LastStop              *WorkspaceStop       `json:"last_stop"`
+	GuestObservation      *GuestObservation    `json:"guest_observation"`
+	StorageObservations   []StorageObservation `json:"storage_observations"`
+	ID                    string               `json:"id"`
+	Name                  string               `json:"name"`
+	Zone                  string               `json:"zone"`
+	Template              WorkspaceTemplate    `json:"template"`
+	Status                WorkspaceStatus      `json:"status"`
+	Failure               *FailureInfo         `json:"failure"`
+	Resources             WorkspaceResources   `json:"resources"`
+	Network               WorkspaceNetwork     `json:"network"`
+	Volume                *WorkspaceVolume     `json:"volume"`
+	Volumes               []WorkspaceVolume    `json:"volumes"`
+	Packs                 []WorkspacePack      `json:"packs"`
+	Timeout               *WorkspaceTimeout    `json:"timeout"`
+	Labels                map[string]string    `json:"labels"`
+	CreatedAt             time.Time            `json:"created_at"`
+	UpdatedAt             time.Time            `json:"updated_at"`
+}
+
+// WorkspaceDirectory is a directory on the writable layer as the last start left it.
+type WorkspaceDirectory struct {
+	Path        string `json:"path"`
+	Mounted     bool   `json:"mounted"`
+	RetainsData bool   `json:"retains_data"`
+	// UnmountedReason is removed, covered, not_a_directory, storage_full or
+	// unknown, and nil while the directory is mounted.
+	UnmountedReason *string `json:"unmounted_reason"`
 }
 
 // WorkspacePack is a Pack and its resolved revision on a workspace.
@@ -203,14 +221,16 @@ type WorkspaceResourcesInput struct {
 
 type WorkspaceResourcesSpec = WorkspaceResourcesInput
 
-// WorkspaceNetworkInput replaces the policy. DrainSeconds and ExpectedRevision are only valid on SetNetwork.
+// WorkspaceNetworkInput replaces the policy. ExpectedRevision is only valid on SetNetwork.
 type WorkspaceNetworkInput struct {
-	Mode         NetworkMode           `json:"mode"`
-	Allow        []string              `json:"allow,omitempty"`
-	Deny         []string              `json:"deny,omitempty"`
-	Egresses     []NetworkEgressRule   `json:"egresses,omitempty"`
-	Resolvers    []NetworkResolverRule `json:"resolvers,omitempty"`
-	DrainSeconds *int                  `json:"drain_seconds,omitempty"`
+	Mode      NetworkMode           `json:"mode"`
+	Allow     []string              `json:"allow,omitempty"`
+	Deny      []string              `json:"deny,omitempty"`
+	Egresses  []NetworkEgressRule   `json:"egresses,omitempty"`
+	Resolvers []NetworkResolverRule `json:"resolvers,omitempty"`
+	// Deprecated: Connections whose route changes are cut at once. The API
+	// rejects it on workspace create.
+	DrainSeconds *int `json:"drain_seconds,omitempty"`
 	// ExpectedRevision updates the policy only if the current revision equals
 	// this value; a mismatch fails with 409 conflict and changes nothing.
 	// Nil replaces the policy unconditionally. Only valid on SetNetwork: the API
@@ -249,7 +269,10 @@ type CreateWorkspaceParams struct {
 	// PackSelectors accepts ordered shorthand IDs and tagged or pinned selections. Use either Packs or PackSelectors.
 	PackSelectors []WorkspacePackSelectorInput `json:"-"`
 	Packs         []string                     `json:"packs,omitempty"`
-	Timeout       *TimeoutSpec                 `json:"timeout,omitempty"`
+	// Directories adds up to 16 absolute paths, none inside another, to the
+	// writable layer.
+	Directories []string     `json:"directories,omitempty"`
+	Timeout     *TimeoutSpec `json:"timeout,omitempty"`
 	// NoTimeout disables automatic workspace expiration (sends timeout.seconds=0).
 	// Cannot be combined with Timeout.
 	NoTimeout bool              `json:"-"`

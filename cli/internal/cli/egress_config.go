@@ -58,7 +58,7 @@ func (f *egressFlags) add(cmd *cobra.Command, create bool) {
 	flags.StringVar(&f.caPath, "ca-cert", "", "Path to a PEM file with TLS trust roots")
 	flags.BoolVar(&f.udp, "udp-enabled", false, "Forward UDP to policy destinations")
 	if !create {
-		flags.IntVar(&f.drain, "drain-seconds", 0, "Seconds to drain established connections (0–3600)")
+		flags.IntVar(&f.drain, "drain-seconds", 0, "Deprecated: connections are cut at once (0–3600)")
 	}
 }
 

@@ -85,6 +85,7 @@ class RegistryCredential(KibotosModel):
     expires_at: datetime
     password: str = Field(repr=False)
     registry: str
+    repository: str
     repository_prefix: str
     username: str
     zone: str
@@ -121,6 +122,13 @@ class TemplatePage(KibotosModel):
     next_page_token: str | None = None
 
 
+class PlatformDirectories(KibotosModel):
+    """Directories an image declares for one architecture."""
+
+    architecture: str
+    directories: list[str]
+
+
 class TemplateRevision(KibotosModel):
     """A concrete build revision of a template."""
 
@@ -132,6 +140,7 @@ class TemplateRevision(KibotosModel):
     delivery_state: Literal["ready", "not_ready", "unknown"] | None = None
     delivery_reason: str | None = None
     published_at: datetime | None = None
+    platform_directories: list[PlatformDirectories] = Field(default_factory=list)
     failure: ResourceFailure | None = None
     source: dict[str, Any] | None = None
     process: dict[str, Any] | None = None
@@ -304,6 +313,43 @@ class WorkspaceStop(KibotosModel):
     message: str | None = None
 
 
+class WorkspaceDirectory(KibotosModel):
+    """A directory on the writable layer as the last start left it."""
+
+    path: str
+    mounted: bool
+    retains_data: bool
+    unmounted_reason: (
+        Literal["removed", "covered", "not_a_directory", "storage_full", "unknown"] | str | None
+    ) = None
+
+
+class ServiceTarget(KibotosModel):
+    """A service inside a workspace: a loopback TCP port, or a Unix socket."""
+
+    tcp_family: Literal["ipv4", "ipv6"] | None = None
+    tcp_port: int | None = None
+    unix_path: str | None = None
+
+
+class WorkspaceSession(KibotosModel):
+    """Access to the inside of one running workspace, at an address of its own.
+
+    Send ``credential`` as a bearer token, only to ``endpoint``, and do not follow redirects.
+    ``max_request_body_bytes`` is the largest request body ``endpoint`` accepts; zero means no
+    limit.
+    """
+
+    id: str
+    workspace_id: str
+    endpoint: str
+    credential: str = Field(repr=False)
+    generation: int
+    scopes: list[str]
+    expires_at: datetime
+    max_request_body_bytes: int
+
+
 class Workspace(KibotosModel):
     """A Kibotos microVM workspace."""
 
@@ -321,6 +367,9 @@ class Workspace(KibotosModel):
     volume: WorkspaceVolume | None = None
     volumes: list[WorkspaceVolume] = Field(default_factory=list)
     packs: list[WorkspacePack] = Field(default_factory=list)
+    directories: list[str] = Field(default_factory=list)
+    directories_revision: int | None = None
+    directory_observations: list[WorkspaceDirectory] = Field(default_factory=list)
     timeout: WorkspaceTimeout | None = None
     labels: dict[str, str] = Field(default_factory=dict)
     created_at: datetime
@@ -425,6 +474,7 @@ class _PackRelease(KibotosModel):
 
 
 class Pack(_PackRelease):
+    owner: Literal["platform", "organization"] | str | None = None
     tags: dict[str, str] = Field(default_factory=dict)
     default_revision: str
     description: str
@@ -437,6 +487,11 @@ class PackRevision(_PackRelease):
     delivery_state: str | None = None
     delivery_reason: str | None = None
     pack_id: str
+
+
+class PackTag(KibotosModel):
+    revision: str
+    tag: str
 
 
 class PackPage(KibotosModel):
@@ -518,7 +573,11 @@ class CreateEgressRequest(_EgressConfig, total=False):
 
 
 class ReplaceEgressRequest(_EgressConfig, total=False):
-    """Keyword arguments for egress replacement. WireGuard accepts zero or omitted drain_seconds."""
+    """Keyword arguments for egress replacement.
+
+    ``drain_seconds`` is deprecated: existing connections are cut when the new settings take
+    effect. WireGuard accepts only zero.
+    """
 
     drain_seconds: int
 

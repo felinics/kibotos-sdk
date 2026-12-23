@@ -78,7 +78,7 @@ def tag_retry(test, key):
         test.assertEqual(keys[0], key)
 
 
-ISSUE = {"zone": "z", "lifetime_seconds": 60}
+ISSUE = {"repository": "demo", "zone": "z", "lifetime_seconds": 60}
 CREATE = {
     "display_name": "Demo",
     "description": "Demo image",
@@ -113,6 +113,7 @@ def template_exchanges():
     )
     credential = {
         "registry": "registry.example",
+        "repository": "demo",
         "repository_prefix": "org/",
         "zone": "z",
         "username": "writer",

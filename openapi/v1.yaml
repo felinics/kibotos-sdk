@@ -1,5 +1,163 @@
 components:
   schemas:
+    CreatePackRequest:
+      properties:
+        description:
+          maxLength: 1024
+          minLength: 1
+          type: string
+        digest:
+          pattern: ^sha256:[0-9a-f]{64}$
+          type: string
+        display_name:
+          maxLength: 63
+          minLength: 1
+          type: string
+        repository:
+          minLength: 1
+          type: string
+        tags:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        zone:
+          type: string
+      required:
+        - description
+        - digest
+        - display_name
+        - repository
+      type: object
+    CreatePackRevisionRequest:
+      properties:
+        description:
+          maxLength: 1024
+          type: string
+        digest:
+          pattern: ^sha256:[0-9a-f]{64}$
+          type: string
+        display_name:
+          maxLength: 63
+          type: string
+        repository:
+          minLength: 1
+          type: string
+        tags:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - digest
+        - repository
+      type: object
+    CreateWorkspaceSessionRequest:
+      additionalProperties: false
+      description: Send {} for a session on the current execution.
+      properties:
+        expected_generation:
+          description: ExpectedGeneration is the generation of the session being renewed. The request fails if the workspace has started a new execution since.
+          example: 12
+          minimum: 1
+          type: integer
+        service_targets:
+          description: ServiceTargets lists the services inside the workspace the session may connect to.
+          items:
+            $ref: '#/components/schemas/ServiceTarget'
+          type: array
+          uniqueItems: false
+      type: object
+    PackTag:
+      properties:
+        revision:
+          type: string
+        tag:
+          type: string
+      required:
+        - revision
+        - tag
+      type: object
+    PlatformDirectories:
+      properties:
+        architecture:
+          type: string
+        directories:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - architecture
+        - directories
+      type: object
+    ServiceTarget:
+      additionalProperties: false
+      description: Set tcp_family and tcp_port for a loopback TCP port, or unix_path for a Unix socket.
+      properties:
+        tcp_family:
+          enum:
+            - ipv4
+            - ipv6
+          example: ipv4
+          type: string
+        tcp_port:
+          example: 5432
+          maximum: 65535
+          minimum: 1
+          type: integer
+        unix_path:
+          type: string
+      type: object
+    SetPackTagRequest:
+      properties:
+        expect_absent:
+          type: boolean
+        expected_revision:
+          minLength: 1
+          type: string
+        revision:
+          minLength: 1
+          type: string
+      required:
+        - revision
+      type: object
+    SetWorkspaceDirectoriesRequest:
+      properties:
+        directories:
+          items:
+            type: string
+          maxItems: 16
+          type: array
+          uniqueItems: false
+        expected_directories_revision:
+          minimum: 1
+          type: integer
+      required:
+        - directories
+        - expected_directories_revision
+      type: object
+    WorkspaceDirectory:
+      properties:
+        mounted:
+          type: boolean
+        path:
+          type: string
+        retains_data:
+          type: boolean
+        unmounted_reason:
+          enum:
+            - removed
+            - covered
+            - not_a_directory
+            - storage_full
+            - unknown
+          type: string
+      required:
+        - mounted
+        - path
+        - retains_data
+      type: object
     WorkspacePackSelectorInput:
       oneOf:
         - minLength: 1
@@ -23,6 +181,53 @@ components:
           required:
             - id
           type: object
+    WorkspaceSession:
+      description: Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow redirects.
+      properties:
+        credential:
+          format: password
+          type: string
+        endpoint:
+          format: uri
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+        generation:
+          minimum: 1
+          type: integer
+        id:
+          type: string
+        max_request_body_bytes:
+          description: MaxRequestBodyBytes is the limit at the public entry point. Zero means no limit there.
+          minimum: 0
+          type: integer
+        scopes:
+          description: Scopes lists what the credential allows, which may be less than the caller holds. Requests do not accept it.
+          items:
+            enum:
+              - files:read
+              - files:write
+              - processes:execute
+              - desktop:control
+              - services:connect
+            type: string
+          minItems: 1
+          readOnly: true
+          type: array
+          uniqueItems: false
+        workspace_id:
+          type: string
+      required:
+        - credential
+        - endpoint
+        - expires_at
+        - generation
+        - id
+        - max_request_body_bytes
+        - scopes
+        - workspace_id
+      type: object
     openapi.APIError:
       properties:
         code:
@@ -93,8 +298,16 @@ components:
           maximum: 3600
           minimum: 60
           type: integer
+        repository:
+          description: Repository is a single OCI repository relative to the tenant prefix, without a tag or digest.
+          example: images/runner
+          maxLength: 255
+          minLength: 1
+          type: string
         zone:
           type: string
+      required:
+        - repository
       type: object
     openapi.CreateResolverRequest:
       properties:
@@ -258,6 +471,13 @@ components:
       type: object
     openapi.CreateWorkspaceRequest:
       properties:
+        directories:
+          description: Directories adds up to 16 distinct, non-nested absolute paths on the writable layer.
+          items:
+            type: string
+          maxItems: 16
+          type: array
+          uniqueItems: false
         labels:
           additionalProperties:
             type: string
@@ -782,6 +1002,11 @@ components:
           uniqueItems: false
         id:
           type: string
+        owner:
+          enum:
+            - platform
+            - organization
+          type: string
         provided_capabilities:
           items:
             type: string
@@ -808,6 +1033,7 @@ components:
         - display_name
         - guest_requirements
         - id
+        - owner
         - provided_capabilities
         - published_at
         - tags
@@ -904,6 +1130,10 @@ components:
           type: string
         registry:
           type: string
+        repository:
+          description: Repository is the granted name relative to repository_prefix.
+          minLength: 1
+          type: string
         repository_prefix:
           type: string
         username:
@@ -914,6 +1144,7 @@ components:
         - expires_at
         - password
         - registry
+        - repository
         - repository_prefix
         - username
         - zone
@@ -921,7 +1152,8 @@ components:
     openapi.ReplaceEgressRequest:
       properties:
         drain_seconds:
-          description: DrainSeconds Seconds established connections can use the previous configuration. Defaults to 600 for SOCKS5 and Shadowsocks. Omit or pass zero for WireGuard.
+          deprecated: true
+          description: DrainSeconds Deprecated. Existing connections are cut when the new settings take effect. WireGuard accepts only zero or omission.
           example: 60
           maximum: 3600
           minimum: 0
@@ -1214,6 +1446,12 @@ components:
         id:
           example: r42
           type: string
+        platform_directories:
+          description: PlatformDirectories lists image-declared VOLUME paths by architecture.
+          items:
+            $ref: '#/components/schemas/PlatformDirectories'
+          type: array
+          uniqueItems: false
         process:
           anyOf:
             - $ref: '#/components/schemas/openapi.TemplateProcess'
@@ -1267,6 +1505,7 @@ components:
       required:
         - delivery_reason
         - delivery_state
+        - platform_directories
         - published_at
         - selection_reason
         - selection_state
@@ -1417,6 +1656,21 @@ components:
       properties:
         created_at:
           type: string
+        directories:
+          description: Directories is the configured list for the next start, excluding directories added by the image.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        directories_revision:
+          minimum: 1
+          type: integer
+        directory_observations:
+          description: DirectoryObservations describes actual mounts at the last start, including image declarations and retained data.
+          items:
+            $ref: '#/components/schemas/WorkspaceDirectory'
+          type: array
+          uniqueItems: false
         failure:
           anyOf:
             - $ref: '#/components/schemas/openapi.Failure'
@@ -1488,6 +1742,9 @@ components:
           example: global-1
           type: string
       required:
+        - directories
+        - directories_revision
+        - directory_observations
         - guest_observation
         - last_stop
         - storage_observations
@@ -1643,7 +1900,8 @@ components:
           type: array
           uniqueItems: false
         drain_seconds:
-          description: DrainSeconds Seconds connections moved by this change keep their old path (default 600). Only accepted by PUT /v1/workspaces/{id}/network.
+          deprecated: true
+          description: DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing route are cut immediately. Omit on create.
           example: 60
           maximum: 3600
           minimum: 0
@@ -1686,7 +1944,8 @@ components:
           type: array
           uniqueItems: false
         drain_seconds:
-          description: DrainSeconds Seconds connections moved by this change keep their old path (default 600). Only accepted by PUT /v1/workspaces/{id}/network.
+          deprecated: true
+          description: DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing route are cut immediately. Omit on create.
           example: 60
           maximum: 3600
           minimum: 0
@@ -2378,7 +2637,7 @@ paths:
         - OpenAPI
   /v1/packs:
     get:
-      description: List platform Packs across permitted zones. No additional scope is required.
+      description: List platform Packs across permitted zones. With packs:read, include organization Packs.
       operationId: listPacks
       parameters:
         - description: Availability zone
@@ -2438,9 +2697,150 @@ paths:
       summary: List Packs
       tags:
         - Packs
+    post:
+      description: Register a managed OCI image and return its first revision with a zone-qualified pack_id. Requires packs:write.
+      operationId: createPack
+      parameters:
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePackRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.PackRevision'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Register an organization Pack
+      tags:
+        - Packs
   /v1/packs/{id}:
+    delete:
+      description: All revisions must have been removed first. Requires packs:write.
+      operationId: deletePack
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Delete an organization Pack
+      tags:
+        - Packs
     get:
-      description: Retrieve a platform Pack across permitted zones. No additional scope is required.
+      description: Retrieve a Pack across permitted zones. Organization Packs require packs:read.
       operationId: getPack
       parameters:
         - description: Pack ID
@@ -2485,9 +2885,163 @@ paths:
       summary: Get Pack
       tags:
         - Packs
+  /v1/packs/{id}/revisions:
+    post:
+      description: Publish another image of an organization Pack in the same zone. Requires packs:write.
+      operationId: createPackRevision
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePackRevisionRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.PackRevision'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Register a Pack revision
+      tags:
+        - Packs
   /v1/packs/{id}/revisions/{revision_id}:
+    delete:
+      description: Remove all tags and workspace bindings to this revision first. Requires packs:write.
+      operationId: deletePackRevision
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Revision ID
+          in: path
+          name: revision_id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Delete a Pack revision
+      tags:
+        - Packs
     get:
-      description: Retrieve an exact platform Pack revision. No additional scope is required.
+      description: Retrieve an exact revision. Organization Packs require packs:read.
       operationId: getPackRevision
       parameters:
         - description: Pack ID
@@ -2538,9 +3092,175 @@ paths:
       summary: Get Pack revision
       tags:
         - Packs
+  /v1/packs/{id}/tags/{tag}:
+    delete:
+      description: Delete only when the tag still points to expected_revision. Requires packs:write.
+      operationId: deletePackTag
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Tag
+          in: path
+          name: tag
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+        - description: Current tag revision
+          in: query
+          name: expected_revision
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Delete a Pack tag
+      tags:
+        - Packs
+    put:
+      description: Pass expected_revision or expect_absent=true. A concurrent change returns 409. Requires packs:write.
+      operationId: setPackTag
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Tag
+          in: path
+          name: tag
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetPackTagRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackTag'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Set a Pack tag
+      tags:
+        - Packs
   /v1/registry/credentials:
     post:
-      description: The credential permits pushes under the tenant repository prefix until expiry. The password is returned once. Requires templates:write.
+      description: The credential permits pushes only to the named repository under the tenant prefix, not its descendants. The password is returned once. Requires templates:write.
       operationId: createRegistryCredential
       requestBody:
         content:
@@ -2550,6 +3270,7 @@ paths:
               description: Request payload
               summary: body
         description: Request payload
+        required: true
       responses:
         "201":
           content:
@@ -4671,6 +5392,87 @@ paths:
       summary: Update workspace
       tags:
         - Workspaces
+  /v1/workspaces/{id}/directories:
+    put:
+      description: Requires workspaces:write. Supply the observed directories_revision and the complete list, including [] to clear it. The new set takes effect on next start. Removing a path does not erase its stored contents.
+      operationId: setWorkspaceDirectories
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetWorkspaceDirectoriesRequest'
+              description: Complete directory set
+              summary: body
+        description: Complete directory set
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.Workspace'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Replace writable-layer directories
+      tags:
+        - Workspaces
   /v1/workspaces/{id}/exposures:
     get:
       description: List active (and optionally revoked) port exposures for a workspace.
@@ -5138,6 +5940,96 @@ paths:
       security:
         - BearerAuth: []
       summary: Set workspace Packs
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/sessions:
+    post:
+      description: 'Requires workspaces:read. The session carries what the caller may do to the workspace: with workspaces:read it reads and watches files; with workspaces:write it also writes files, runs processes and controls the desktop. A suspended organization gets read access only. service_targets requires workspaces:write. File access covers the whole workspace, including files owned by root. To renew, send expected_generation with a new idempotency key. Send the credential only to the returned HTTPS origin and do not follow redirects.'
+      operationId: createWorkspaceSession
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Reuse only to retry this issuance.
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkspaceSessionRequest'
+              description: Session request
+              summary: body
+        description: Session request
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceSession'
+          description: Created
+          headers:
+            Cache-Control:
+              description: no-store
+              schema:
+                type: string
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/openapi.ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Issue a workspace session
       tags:
         - Workspaces
   /v1/workspaces/{id}/start:

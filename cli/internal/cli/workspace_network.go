@@ -201,7 +201,7 @@ func (a *App) newWorkspaceNetworkCmd() *cobra.Command {
 	f.StringArrayVar(&deny, "deny", nil, "Denied outbound IP or CIDR (repeatable)")
 	f.StringArrayVar(&egresses, "egress", nil, "Egress rule as egress_id=IP_OR_CIDR[,IP_OR_CIDR...]")
 	f.StringArrayVar(&resolvers, "resolver", nil, "Resolver as resolver_id (direct) or resolver_id=egress_id")
-	f.IntVar(&drain, "drain-seconds", 0, "Seconds to drain connections on the previous egress path (0–3600)")
+	f.IntVar(&drain, "drain-seconds", 0, "Deprecated: connections that change path are cut at once (0–3600)")
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the network policy is applied")
 	for _, child := range []*cobra.Command{
 		a.newWorkspaceNetworkAddressesCmd(true), a.newWorkspaceNetworkAddressesCmd(false),

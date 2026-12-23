@@ -56,6 +56,7 @@ ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceParams{
 | `Volumes` | `[]WorkspaceVolumeInput` | Volumes to attach at creation. Each must be in the workspace's zone. |
 | `Volume` | `*WorkspaceVolumeSpec` | Legacy single-volume form of `Volumes`. |
 | `Packs` | `[]string` | Up to four unique Pack IDs. |
+| `Directories` | `[]string` | Up to 16 absolute paths to add to the writable layer. See [Directories](#directories). |
 | `PackSelectors` | `[]WorkspacePackSelectorInput` | Ordered Pack IDs, named tags, or revision pins. |
 | `Timeout` | `*TimeoutSpec` | Auto-timeout: `Seconds` and optional `Action`. |
 | `NoTimeout` | `bool` | Disable automatic expiration (sends `timeout.seconds = 0`). Cannot be combined with `Timeout`. |
@@ -246,9 +247,9 @@ if ws.Network.Applied != nil {
 }
 ```
 
-When the API reports a policy revision, `ws.Network.Revision` (`*int64`) holds it and changes on every policy update. Set `ExpectedRevision` (`*int64`) on `WorkspaceNetworkInput` to update only if the current revision equals that value; a mismatch fails with 409 `conflict` and changes nothing. Leave it nil to replace the policy unconditionally. Like `DrainSeconds`, it is only valid on `SetNetwork`.
+When the API reports a policy revision, `ws.Network.Revision` (`*int64`) holds it and changes on every policy update. Set `ExpectedRevision` (`*int64`) on `WorkspaceNetworkInput` to update only if the current revision equals that value; a mismatch fails with 409 `conflict` and changes nothing. Leave it nil to replace the policy unconditionally. It is only valid on `SetNetwork`.
 
-Allow and deny lists, egresses, resolvers, and `DrainSeconds` are covered in [Packs & Networking](./packs-and-networking#outbound-network-policy).
+Allow and deny lists, egresses, and resolvers are covered in [Packs & Networking](./packs-and-networking#outbound-network-policy).
 
 ## Attach and Detach Volumes
 
@@ -296,3 +297,36 @@ ws, err := client.Workspaces.SetPackSelectors(ctx, workspaceID, selectors)
 The response includes the resolved revision and a nullable tag for each Pack. A template or Pack selector can specify one of tag and revision.
 
 Browse available Packs with `client.Packs`. See [Packs & Networking](./packs-and-networking#packs).
+
+## Directories
+
+`Directories` adds up to 16 absolute paths to the writable layer of the workspace, none inside another. Set it at creation, or replace the whole list later with `SetDirectories`. A new list takes effect on the next start, an empty or nil slice clears it, and a removed path keeps its contents.
+
+```go
+ws, err := client.Workspaces.Get(ctx, "wks_01j9...")
+if err != nil {
+	log.Fatal(err)
+}
+ws, err = client.Workspaces.SetDirectories(ctx, ws.ID, []string{"/var/lib/data"}, ws.DirectoriesRevision)
+```
+
+Every update changes `DirectoriesRevision`. If the list has changed since you read it, the update fails with 409 `conflict`. `DirectoryObservations` shows the mounts at the last start, including the directories that the image declares.
+
+## Sessions
+
+A session gives access to the files, processes, desktop and services of one running workspace, at an address of its own. It lasts five minutes. What it allows follows from the scopes of your key: `workspaces:read` gives read access to files, and `workspaces:write` adds writing files, running processes and the desktop.
+
+```go
+session, err := client.Workspaces.CreateSession(ctx, ws.ID, nil)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(session.Endpoint, session.Scopes, session.ExpiresAt)
+
+// Before it expires, get another one for the same run of the workspace
+session, err = client.Workspaces.CreateSession(ctx, ws.ID, &kibotos.CreateWorkspaceSessionParams{
+	ExpectedGeneration: session.Generation,
+})
+```
+
+Send `Credential` as a bearer token, only to `Endpoint`, and do not follow redirects. Renewing fails if the workspace has started again in the meantime. To connect to a service inside the workspace, name its TCP port or Unix socket in `ServiceTargets`, up to 16 in one session.

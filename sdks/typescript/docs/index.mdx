@@ -112,11 +112,11 @@ The read-only `client.baseUrl` getter returns the normalized base URL (always en
 
 | Namespace | Guide | Methods |
 | --- | --- | --- |
-| `client.workspaces` | [Workspaces](./workspaces) | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `setTimeout`, `setNetwork`, `setVolumes`, `setPacks`, `attachVolume`, `detachVolume`, `wait` |
+| `client.workspaces` | [Workspaces](./workspaces) | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `setTimeout`, `setNetwork`, `setVolumes`, `setPacks`, `setDirectories`, `createSession`, `attachVolume`, `detachVolume`, `wait` |
 | `client.workspaces` | [Exec, Files & Tunnels](./exec-files-and-tunnels) | `exec`, `execStream`, `listFiles`, `statFile`, `readFile`, `writeFile`, `makeDir`, `moveFile`, `deleteFile`, `getMetrics`, `connectWS`, `connectTunnel`, `connectDesktop`, `wsUrl`, `tunnelWSUrl`, `desktopVNCUrl`, `wsHeaders` |
 | `client.volumes` | [Volumes](./volumes) | `create`, `list`, `iterate`, `get`, `update`, `resize`, `delete`, `wait` |
 | `client.exposures` | [Exposures](./exposures) | `create`, `list`, `iterate`, `get`, `revoke` |
-| `client.packs` | [Packs & Networking](./packs-and-networking) | `list`, `get`, `getRevision` |
+| `client.packs` | [Packs & Networking](./packs-and-networking) | `list`, `get`, `getRevision`, `create`, `delete`, `createRevision`, `deleteRevision`, `setTag`, `deleteTag` |
 | `client.egresses` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
 | `client.resolvers` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
 | `client.registry` | [Templates & Zones](./templates-and-zones) | `createCredential` |

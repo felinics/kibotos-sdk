@@ -7,7 +7,7 @@ Covers the Pack catalog (`client.packs`), workspace Pack and volume bindings, th
 
 ## Packs
 
-A Pack adds a capability, such as a language runtime or the remote desktop, to a workspace. `client.packs` (`PacksResource`) reads the platform catalog.
+A Pack adds a capability, such as a language runtime or the remote desktop, to a workspace. `client.packs` (`PacksResource`) lists the Packs of Kibotos and of the organization, and publishes new ones.
 
 ```ts
 import { Kibotos } from '@kibotos/sdk';
@@ -31,10 +31,37 @@ console.log(revision.pack_id, revision.id, revision.architecture);
 | `list(params?: ListPacksParams, opts?)` | `Promise<MultiZonePage<Pack>>`. `params` accepts `zone`, `limit`, `page_token`. |
 | `get(id, opts?)` | `Promise<Pack>` |
 | `getRevision(id, revisionId, opts?)` | `Promise<PackRevision>` |
+| `create(body: CreatePackRequest, opts?)` | `Promise<PackRevision>`, the first revision. `tags` and `zone` are optional. |
+| `createRevision(id, body: CreatePackRevisionRequest, opts?)` | `Promise<PackRevision>` |
+| `setTag(id, tag, body: SetPackTagRequest, opts?)` | `Promise<PackTag>`. Pass `expected_revision` to move a tag, or `expect_absent` for a new one. |
+| `deleteTag(id, tag, expectedRevision, opts?)` | `Promise<void>` |
+| `deleteRevision(id, revisionId, opts?)` | `Promise<void>` |
+| `delete(id, opts?)` | `Promise<void>` |
 
-The Pack catalog includes the default revision, named tag bindings, the primary architecture, and all supported architectures. A Pack revision reports selection and delivery states with nullable reasons.
+The Pack catalog includes the owner, the default revision, named tag bindings, the primary architecture, and all supported architectures. A Pack revision reports selection and delivery states with nullable reasons.
 
 There is no `iterate` helper. Pass `page.next_page_token` as `page_token` to fetch the next page.
+
+### Publish an organization Pack
+
+Push the image to the [managed registry](./templates-and-zones#managed-oci-registry-and-organization-templates), then publish it by repository and digest with a key that has `packs:write`. Packs that Kibotos provides have the owner `platform` and cannot be changed.
+
+```ts
+const published = await client.packs.create({
+  display_name: 'Build tools',
+  description: 'Compilers and linters',
+  repository: 'org_123/packs/tools',
+  digest: 'sha256:' + '0'.repeat(64), // the digest that the push printed
+});
+
+// Give the first revision a new tag
+await client.packs.setTag(published.pack_id, 'stable', {
+  revision: published.id,
+  expect_absent: true,
+});
+```
+
+A revision can be deleted once no tag and no workspace refers to it, and a Pack once it has no revisions. Moving or deleting a tag takes the revision it points to now, and fails with HTTP `409` if the tag has moved since.
 
 ### Bind Packs to a Workspace
 
@@ -89,17 +116,17 @@ await client.workspaces.setVolumes(ws.id, {
 | `deny` | `string[]` | IP addresses or CIDRs refused for outbound traffic. |
 | `egresses` | `NetworkEgressRule[]` | At most one rule sending `destinations` through an egress: `{ egress_id, destinations }`. |
 | `resolvers` | `NetworkResolverRule[]` | At most one rule replacing the default DNS upstream: `{ resolver_id, path }`. |
-| `drain_seconds` | `number` | `setNetwork` only. Seconds (`0`–`3600`, default `600`) that connections moved by the change keep their old path. |
 
 ```ts
 const ws = await client.workspaces.setNetwork('wks_01j9...', {
   mode: 'public_internet',
   deny: ['10.0.0.0/8', '192.168.0.0/16'],
   allow: ['10.1.2.3'],
-  drain_seconds: 60,
 });
 console.log(ws.network.mode, ws.network.deny, ws.network.applied);
 ```
+
+When a change moves a connection to another path, the connection is cut at once.
 
 `setNetwork` replaces the whole policy. To change one list, read the current policy, drop the read-only `applied` and `revision` fields, and send the merged result:
 
@@ -154,7 +181,6 @@ await client.egresses.replace(egress.id, {
     password: process.env.PROXY_PASSWORD,
   },
   udp_enabled: true,
-  drain_seconds: 60,
 });
 
 // Delete
@@ -174,7 +200,7 @@ await client.egresses.delete(egress.id);
 - `socks5.password` is write-only. It is never returned, so send it again on every `replace`.
 - Setting `socks5.tls` connects to the endpoint over TLS. `server_name` overrides the SNI and verified name (defaults to the endpoint host), and `ca_cert` supplies PEM trust roots that replace the system roots.
 - `udp_enabled` forwards UDP to policy destinations, including resolver queries. SOCKS5 uses an unencrypted UDP relay even when TLS is enabled.
-- `drain_seconds` on `replace` keeps established connections on the previous configuration (default `600`).
+- `replace` cuts existing connections when the new settings take effect.
 
 ### WireGuard and Shadowsocks 2022
 
@@ -185,7 +211,7 @@ Set `protocol: 'wireguard'` with a `wireguard` configuration or `protocol: 'shad
 | WireGuard | `endpoint`, `peer_public_key`, `private_key`, and `addresses` (one client IP per address family). Optional `preshared_key` and `mtu` (1280–1420, default 1420). | `endpoint`, `peer_public_key`, derived `public_key`, `addresses`, and effective `mtu`. |
 | Shadowsocks | `address`, `method`, and write-only `password`. Supported methods are `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm`, and `2022-blake3-chacha20-poly1305`. | `address` and `method`. |
 
-Enable `icmp_enabled` for ICMP and ICMPv6 echo over WireGuard. When replacing a WireGuard egress, omit `drain_seconds` or set it to zero. For SOCKS5 and Shadowsocks the default drain is 600 seconds. Supply the protocol's write-only credentials again on replacement.
+Enable `icmp_enabled` for ICMP and ICMPv6 echo over WireGuard. Supply the protocol's write-only credentials again on replacement.
 
 ## DNS Resolvers
 

@@ -47,6 +47,7 @@ with Kibotos() as client:
 | `volumes` | `Sequence[WorkspaceVolumeInput \| Mapping] \| None` | Volumes to attach at creation. Each must be in the workspace's zone. |
 | `volume` | `WorkspaceVolumeInput \| Mapping \| None` | Legacy single-volume form of `volumes`. |
 | `packs` | `Sequence[str \| WorkspacePackSelectorInput \| Mapping] \| None` | Up to four unique Pack selections. |
+| `directories` | `Sequence[str] \| None` | Up to 16 absolute paths to add to the writable layer. See [Directories](#directories). |
 | `timeout` | `WorkspaceTimeoutSpec \| Mapping \| None` | Auto-timeout: `seconds` and optional `action` (`"stop"` or `"delete"`). |
 | `no_timeout` | `bool` | Disable automatic expiration (sends `timeout: {"seconds": 0}`). Cannot be combined with `timeout`. |
 | `labels` | `Mapping[str, str] \| None` | Key-value metadata labels. |
@@ -199,7 +200,7 @@ You can also pass `no_timeout=True` to `client.workspaces.create(...)` or `clien
 
 ## Configure Outbound Network
 
-`client.workspaces.set_network(workspace_id, *, mode, allow=None, deny=None, egresses=None, resolvers=None, drain_seconds=None) -> Workspace`
+`client.workspaces.set_network(workspace_id, *, mode, allow=None, deny=None, egresses=None, resolvers=None, expected_revision=None) -> Workspace`
 
 Replaces the whole outbound policy (`PUT /v1/workspaces/{id}/network`). `network.applied` is `None` while the workspace is not running and becomes `True` once a running workspace has confirmed the policy.
 
@@ -208,7 +209,7 @@ ws = client.workspaces.set_network(ws.id, mode="deny_all")
 print(ws.network.mode, ws.network.applied)
 ```
 
-Allow and deny lists, egresses, resolvers, and `drain_seconds` are covered in [Packs & Networking](./packs-and-networking#outbound-network-policy).
+Allow and deny lists, egresses, and resolvers are covered in [Packs & Networking](./packs-and-networking#outbound-network-policy).
 
 ## Attach and Detach Volumes
 
@@ -264,3 +265,32 @@ client.workspaces.set_packs(
 The response includes the resolved revision and a nullable tag for each Pack. A template or Pack selector can specify one of tag and revision.
 
 Browse available Packs with `client.packs`. See [Packs & Networking](./packs-and-networking#packs).
+
+## Directories
+
+`directories` adds up to 16 absolute paths to the writable layer of the workspace, none inside another. Set it at creation, or replace the whole list later with `set_directories`. A new list takes effect on the next start, an empty list clears it, and a removed path keeps its contents.
+
+```python
+ws = client.workspaces.get("wks_01j9...")
+ws = client.workspaces.set_directories(
+    ws.id,
+    directories=["/var/lib/data"],
+    expected_directories_revision=ws.directories_revision,
+)
+```
+
+Every update changes `directories_revision`. If the list has changed since you read it, the update fails with 409 `conflict`. `directory_observations` shows the mounts at the last start, including the directories that the image declares.
+
+## Sessions
+
+A session gives access to the files, processes, desktop and services of one running workspace, at an address of its own. It lasts five minutes. What it allows follows from the scopes of your key: `workspaces:read` gives read access to files, and `workspaces:write` adds writing files, running processes and the desktop.
+
+```python
+session = client.workspaces.create_session(ws.id)
+print(session.endpoint, session.scopes, session.expires_at)
+
+# Before it expires, get another one for the same run of the workspace
+session = client.workspaces.create_session(ws.id, expected_generation=session.generation)
+```
+
+Send `credential` as a bearer token, only to `endpoint`, and do not follow redirects. Renewing fails if the workspace has started again in the meantime. To connect to a service inside the workspace, name its TCP port or Unix socket in `service_targets`, up to 16 in one session.

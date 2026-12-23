@@ -122,6 +122,7 @@ export const sampleTemplate: Template = {
 };
 
 export const sampleTemplateRevision: TemplateRevision = {
+  platform_directories: [],
   selection_state: 'selectable',
   selection_reason: null,
   delivery_state: 'ready',
@@ -140,6 +141,9 @@ export const sampleTemplateRevision: TemplateRevision = {
 };
 
 export const sampleWorkspace: Workspace = {
+  directories: [],
+  directories_revision: 1,
+  directory_observations: [],
   last_stop: null,
   guest_observation: null,
   storage_observations: [],

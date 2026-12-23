@@ -16,11 +16,11 @@ import (
 func (a *App) newPackCmd() *cobra.Command {
 	root := &cobra.Command{Use: "pack", Aliases: []string{"packs"}, Short: "Browse available workspace Packs"}
 	root.AddCommand(
-		newCatalogListCmd(a, "Packs", false, []string{"ID", "NAME", "VERSION", "ARCHITECTURE", "ZONES", "ARCHITECTURES", "TAGS"},
+		newCatalogListCmd(a, "Packs", false, []string{"ID", "OWNER", "NAME", "VERSION", "ARCHITECTURE", "ZONES", "ARCHITECTURES", "TAGS"},
 			func(ctx context.Context, c *kibotos.Client, options kibotos.NetworkResourceListParams) (*kibotos.MultiZonePage[kibotos.Pack], error) {
 				return c.Packs.List(ctx, &kibotos.PackListParams{Zone: options.Zone, Limit: options.Limit, PageToken: options.PageToken})
 			}, func(p kibotos.Pack) []string {
-				return []string{p.ID, p.DisplayName, p.Version, p.Architecture, strings.Join(p.Zones, ", "), strings.Join(p.Architectures, ", "), output.FormatLabels(p.Tags)}
+				return []string{p.ID, string(p.Owner), p.DisplayName, p.Version, p.Architecture, strings.Join(p.Zones, ", "), strings.Join(p.Architectures, ", "), output.FormatLabels(p.Tags)}
 			}),
 	)
 	get := &cobra.Command{
@@ -46,7 +46,7 @@ func (a *App) newPackCmd() *cobra.Command {
 				return err
 			}
 			return a.renderCatalogResource(p.ID, p, []output.KV{
-				{Key: "ID", Value: p.ID}, {Key: "Name", Value: p.DisplayName}, {Key: "Description", Value: p.Description},
+				{Key: "ID", Value: p.ID}, {Key: "Owner", Value: string(p.Owner)}, {Key: "Name", Value: p.DisplayName}, {Key: "Description", Value: p.Description},
 				{Key: "Default Revision", Value: p.DefaultRevision}, {Key: "Version", Value: p.Version},
 				{Key: "Tags", Value: output.FormatLabels(p.Tags)}, {Key: "Architectures", Value: strings.Join(p.Architectures, ", ")}, {Key: "Architecture", Value: p.Architecture}, {Key: "Capabilities", Value: strings.Join(p.ProvidedCapabilities, ", ")},
 				{Key: "Requirements", Value: strings.Join(p.GuestRequirements, ", ")},
