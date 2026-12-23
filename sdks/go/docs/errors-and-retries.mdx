@@ -76,7 +76,7 @@ A `*kibotos.WaitTimeoutError` also matches `context.DeadlineExceeded`.
 
 A request is repeated up to three times when the connection breaks, when the API says that trying again makes sense, and after the statuses 429, 500, 502, 503 and 504. The pauses grow, and the client follows `Retry-After`. `WithMaxRetries` and `WithRetryBackoff` change this.
 
-Repeating is safe, because requests that change something carry an `Idempotency-Key`. To make a call safe to repeat after your program was restarted, choose the key yourself:
+Repeating is safe, because requests that change something carry an `Idempotency-Key`. Only a repeated request for registry credentials can create a second set, which expires by itself. To make a call safe to repeat after your program was restarted, choose the key yourself:
 
 ```go
 ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
@@ -86,7 +86,7 @@ ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
 
 Inside a workspace:
 
-- The output and the input of a process continue after a broken connection, without gaps and repetitions.
+- The output and the input of a process continue after a broken connection, and nothing is repeated. Output is lost only if the process writes more than 1 MiB to a stream while the connection is broken.
 - Downloads and uploads continue where they stopped.
 - What could happen twice is not repeated. `Rename` and `Remove` return a `*kibotos.ConnectionError` when the answer is missing, and you decide.
 - Input to the desktop is never repeated after a failure, because some of it may have been typed or clicked.
