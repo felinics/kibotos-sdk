@@ -19,9 +19,10 @@ import (
 	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
 )
 
-// Files works with the files of a workspace. A path is absolute or relative
-// to the home directory of the account. Errors match [fs.ErrNotExist],
-// [fs.ErrExist] and [fs.ErrPermission].
+// Files works with the files of a workspace. A path is absolute, or relative to
+// the home directory of the account: the one of the template, or the one given
+// to [Files.As]. Errors match [fs.ErrNotExist], [fs.ErrExist] and
+// [fs.ErrPermission].
 type Files struct {
 	ws   *Workspace
 	user string
@@ -126,25 +127,33 @@ func (f *Files) Open(ctx context.Context, path string) (*File, error) {
 }
 
 // OpenRange opens length bytes of a file from offset on. A negative length
-// reads to the end. It fails if the file is not longer than offset.
+// reads to the end. It fails if offset is behind the end of the file or, unless
+// it is 0, at the end.
 func (f *Files) OpenRange(ctx context.Context, path string, offset, length int64) (*File, error) {
-	switch {
-	case offset < 0:
+	if offset < 0 {
 		return nil, errors.New("kibotos: the offset is negative")
-	case length == 0:
-		return &File{body: http.NoBody, cancel: func() {}}, nil
 	}
 	file := &File{files: f, ctx: ctx, path: path, position: offset}
 	response, err := file.request(length)
 	if err != nil {
 		return nil, err
 	}
-	file.etag, file.Size = response.Header.Get("ETag"), response.ContentLength
-	file.end = offset + file.Size
-	if file.Size < 0 || (offset > 0 || length > 0) && response.StatusCode != http.StatusPartialContent {
+	file.ETag, file.Size, file.TotalSize = response.Header.Get("ETag"), response.ContentLength, response.ContentLength
+	if offset > 0 || length > 0 {
+		var first, last int64
+		_, err = fmt.Sscanf(response.Header.Get("Content-Range"), "bytes %d-%d/%d", &first, &last, &file.TotalSize)
+		if response.StatusCode != http.StatusPartialContent || first != offset {
+			err = errors.New("another part")
+		}
+	}
+	if err != nil || file.Size < 0 {
 		file.Close()
 		return nil, errors.New("kibotos: the workspace did not send the part of the file that was requested")
 	}
+	if length == 0 {
+		file.Size = 0 // only the properties of the file were wanted
+	}
+	file.end = offset + file.Size
 	return file, nil
 }
 
@@ -152,11 +161,15 @@ func (f *Files) OpenRange(ctx context.Context, path string, offset, length int64
 type File struct {
 	// Size is the length of the content that Read returns.
 	Size int64
+	// TotalSize is the length of the whole file, also when only a part of it
+	// was opened.
+	TotalSize int64
+	// ETag identifies the content of the file. It changes with the content.
+	ETag string
 
 	files    *Files
 	ctx      context.Context
 	path     string
-	etag     string
 	position int64 // of the next byte in the file
 	end      int64
 	body     io.ReadCloser
@@ -175,7 +188,7 @@ func (f *File) request(length int64) (*http.Response, error) {
 	case f.position > 0:
 		params.Range = Ptr(fmt.Sprintf("bytes=%d-", f.position))
 	}
-	params.IfRange = optional(f.etag)
+	params.IfRange = optional(f.ETag)
 	var response *http.Response
 	err := w.client.retry(f.ctx, func() error {
 		return w.withSession(f.ctx, v1.ServiceTarget{}, func(s *session) error {
@@ -243,7 +256,7 @@ func (f *File) resume(cause error) error {
 	if f.ctx.Err() != nil {
 		return f.ctx.Err()
 	}
-	if f.etag == "" || f.failures >= client.maxRetries {
+	if f.ETag == "" || f.failures >= client.maxRetries {
 		return cause
 	}
 	if err := client.pause(f.ctx, f.failures, cause); err != nil {

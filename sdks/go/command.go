@@ -19,7 +19,8 @@ type Command struct {
 	// Args holds the program and its arguments. No shell is involved: use
 	// Command("sh", "-c", script) for one.
 	Args []string
-	// Dir is the working directory. The default is the home directory.
+	// Dir is the working directory: an absolute path, or one relative to the
+	// home directory of the account, which is the default.
 	Dir string
 	// Env adds variables to the environment.
 	Env map[string]string

@@ -60,10 +60,15 @@ func TestOpenRange(t *testing.T) {
 	f := newFake(t)
 	s := newFakeFiles(f)
 	s.files["/f"] = []byte("0123456789")
+	s.files["/empty"] = nil
+	if file, err := f.ws.Files.OpenRange(t.Context(), "/empty", 0, 0); err != nil || file.TotalSize != 0 || file.ETag == "" {
+		t.Errorf("OpenRange of an empty file = %+v, %v", file, err)
+	}
+	etag := ""
 	for _, tt := range []struct {
 		offset, length int64
 		want           string
-	}{{0, -1, "0123456789"}, {3, -1, "3456789"}, {3, 4, "3456"}, {8, 100, "89"}, {0, 1, "0"}, {5, 0, ""}} {
+	}{{0, -1, "0123456789"}, {3, -1, "3456789"}, {3, 4, "3456"}, {8, 100, "89"}, {0, 1, "0"}, {0, 0, ""}, {5, 0, ""}} {
 		file, err := f.ws.Files.OpenRange(t.Context(), "/f", tt.offset, tt.length)
 		if err != nil {
 			t.Fatal(err)
@@ -71,10 +76,40 @@ func TestOpenRange(t *testing.T) {
 		if err := iotest.TestReader(file, []byte(tt.want)); err != nil || file.Size != int64(len(tt.want)) {
 			t.Errorf("OpenRange(%d, %d): size %d, %v", tt.offset, tt.length, file.Size, err)
 		}
+		if etag == "" {
+			etag = file.ETag
+		}
+		if file.TotalSize != 10 || file.ETag != etag || etag == "" {
+			t.Errorf("OpenRange(%d, %d): total size %d, ETag %q", tt.offset, tt.length, file.TotalSize, file.ETag)
+		}
 		file.Close()
 	}
 	if _, err := f.ws.Files.OpenRange(t.Context(), "/f", 10, -1); err == nil {
 		t.Error("a range behind the end was opened")
+	}
+}
+
+func TestRelativePathsStayAsTheyAre(t *testing.T) {
+	f := newFake(t)
+	s := newFakeFiles(f)
+	if err := f.ws.Files.WriteFile(t.Context(), "notes/../a.txt", []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.files["notes/../a.txt"]; !ok {
+		t.Errorf("files: %v", s.files)
+	}
+	if data, err := f.ws.Files.ReadFile(t.Context(), "notes/../a.txt"); err != nil || string(data) != "x" {
+		t.Errorf("ReadFile = %q, %v", data, err)
+	}
+	var dir string
+	f.onStart = func(req *ctrlv1.StartRequest) (*fakeProcess, error) {
+		dir = req.WorkingDirectory
+		return newFakeProcess().exit(0), nil
+	}
+	cmd := f.ws.Command("true")
+	cmd.Dir = "project"
+	if err := cmd.Run(t.Context()); err != nil || dir != "project" {
+		t.Errorf("Run = %v in %q", err, dir)
 	}
 }
 

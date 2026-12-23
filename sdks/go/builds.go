@@ -37,8 +37,8 @@ type BuildLogsRequest struct {
 // BuildRequest describes what [TemplatesService.Build] and
 // [PacksService.Build] do. Set exactly one of Dir, FS, Archive and Image.
 type BuildRequest struct {
-	// Dir is a local directory with a Containerfile or Dockerfile. What its
-	// .dockerignore names is not sent.
+	// Dir is a local directory with a Containerfile or Dockerfile. It is sent
+	// as [ArchiveDir] writes it.
 	Dir string
 	// FS is like Dir for any file system.
 	FS fs.FS
@@ -85,6 +85,9 @@ type BuildRequest struct {
 
 	// Log receives the log of the build while it runs.
 	Log io.Writer
+	// OnCreate is called once with the build that was created, before anything
+	// is uploaded. Its ID is what follows or cancels the build from elsewhere.
+	OnCreate func(*Build)
 }
 
 // BuildError is a build that failed or was canceled.
