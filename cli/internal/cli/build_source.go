@@ -274,7 +274,7 @@ func (f *buildFlags) buildSecrets(a *App, stdin *stdinUse) (map[string]string, e
 		fields := map[string]string{"id": spec}
 		if strings.ContainsAny(spec, "=,") {
 			if !strings.Contains(","+spec, ",id=") {
-				return nil, usageErrorWithHint(hint, "--secret needs the name of the secret")
+				return nil, usageErrorWithHint(hint, "--secret does not take the value itself")
 			}
 			var err error
 			if fields, err = parseSourceSpec("secret", spec, "id", "env", "src"); err != nil {

@@ -34,15 +34,18 @@ func usesWorkspaceData(cmd *cobra.Command) bool {
 	return usesFiles(cmd) || strings.Contains(cmd.CommandPath(), " desktop ")
 }
 
-// commandResourceKind guesses whether the failing command targets a volume.
+// commandResourceKind guesses what the failing command targets.
 func commandResourceKind(cmd *cobra.Command, res *kibotos.ResourceSnapshot) string {
 	if res != nil && res.Kind != "" {
 		return string(res.Kind)
 	}
 	if cmd != nil {
 		for _, w := range strings.Fields(cmd.CommandPath()) {
-			if w == "volume" || w == "vol" {
+			switch w {
+			case "volume", "vol":
 				return "volume"
+			case "build", "template", "pack":
+				return w
 			}
 		}
 	}
@@ -115,6 +118,15 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 			return "The workspace is stopped. Start it with `kibo ws start <workspace>`, then try again."
 		}
 		kind := commandResourceKind(hc.Cmd, res)
+		if kind == "template" || kind == "pack" {
+			if hc.Cmd.Name() == "delete" {
+				return fmt.Sprintf("Delete its other tags and revisions first, with `kibo %s tag delete` and `kibo %s revision delete`.", kind, kind)
+			}
+			return ""
+		}
+		if kind == "build" {
+			return fmt.Sprintf("The build is %s and cannot be changed any more. See `kibo build get <id>`.", status)
+		}
 		if status == "" {
 			status = "not in a state that allows this operation"
 		}

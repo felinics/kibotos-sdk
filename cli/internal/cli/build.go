@@ -15,8 +15,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const kindBuild = kibotos.ResourceKind("build")
-
 // buildEnds are the statuses a build does not leave.
 var buildEnds = []kibotos.BuildStatus{kibotos.BuildStatusSucceeded, kibotos.BuildStatusFailed, kibotos.BuildStatusCanceled}
 
@@ -208,7 +206,7 @@ func buildSnapshot(build *kibotos.Build) *kibotos.ResourceSnapshot {
 	if build == nil {
 		return nil
 	}
-	resource := &kibotos.ResourceSnapshot{Kind: kindBuild, ID: build.ID, Status: string(build.Status), Zone: build.Zone}
+	resource := &kibotos.ResourceSnapshot{Kind: kibotos.ResourceKindBuild, ID: build.ID, Status: string(build.Status), Zone: build.Zone}
 	if f := build.Failure; f != nil {
 		resource.Failure = &kibotos.Failure{Code: string(f.Code), Message: f.Message, Retryable: f.Retryable}
 	}
