@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -175,6 +176,51 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		got, _ := c.do("GET", c.APIURL+"/workspaces/"+short.ID, c.APIKey, nil, nil)
 		return got.StatusCode == http.StatusNotFound
 	})
+}
+
+// TestSingleVolume uses the operations for one volume in a workspace that has
+// several: the one replaces them all, the other detaches them all.
+func TestSingleVolume(t *testing.T) {
+	c := start(t)
+	var ids []string
+	for range 3 {
+		volume := call[v1.Volume](c, http.StatusAccepted, "POST", "/volumes", object{"size_gib": 1})
+		call[v1.Volume](c, http.StatusOK, "GET", "/volumes/"+volume.ID+"/wait?status=available", nil)
+		ids = append(ids, volume.ID)
+	}
+	w := c.workspace(object{})
+	path := "/workspaces/" + w.ID
+	c.refused(http.StatusConflict, "invalid_state", "PUT", path+"/volume", object{"id": ids[0]}) // it runs
+	call[any](c, http.StatusAccepted, "POST", path+"/stop", nil)
+	call[any](c, http.StatusOK, "GET", path+"/wait?status=stopped", nil)
+	// bound checks which of the volumes belong to the workspace.
+	bound := func(got v1.Workspace, want ...string) {
+		t.Helper()
+		var volumes []string
+		for _, volume := range got.Volumes {
+			volumes = append(volumes, volume.ID)
+		}
+		if !slices.Equal(volumes, want) || (got.Volume != nil) != (len(want) == 1) {
+			t.Errorf("volumes %v and volume %+v, want %v", volumes, got.Volume, want)
+		}
+		for _, id := range ids {
+			volume := call[v1.Volume](c, http.StatusOK, "GET", "/volumes/"+id, nil)
+			if (volume.WorkspaceID != nil) != slices.Contains(want, id) {
+				t.Errorf("volume %s is bound to %v, want %v", id, volume.WorkspaceID, want)
+			}
+		}
+	}
+	two := object{"volumes": []object{{"id": ids[0], "mount_path": "/a"}, {"id": ids[1], "mount_path": "/b"}}}
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volumes", two), ids[0], ids[1])
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volume", object{"id": ids[2]}), ids[2])
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volume", object{"id": ids[0]}), ids[0])
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volumes", two), ids[0], ids[1])
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volume", object{"id": ids[1]}), ids[1]) // one of the two
+	c.refused(http.StatusNotFound, "volume_not_found", "PUT", path+"/volume", object{"id": "vol_missing"})
+	bound(call[v1.Workspace](c, http.StatusOK, "GET", path, nil), ids[1]) // a refusal changes nothing
+	bound(call[v1.Workspace](c, http.StatusOK, "PUT", path+"/volumes", two), ids[0], ids[1])
+	bound(call[v1.Workspace](c, http.StatusOK, "DELETE", path+"/volume", nil))
+	bound(call[v1.Workspace](c, http.StatusOK, "DELETE", path+"/volume", nil)) // there is none left
 }
 
 func TestTagsAreCompareAndSet(t *testing.T) {
