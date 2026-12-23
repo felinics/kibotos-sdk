@@ -9,7 +9,17 @@ import pytest
 
 from kibotos import Build, KibotosError, NotFoundError, UnexpectedStatusError
 
-from ..deployment import DESCRIPTION, PACK_SOURCE, RUN, Deployment, skip
+from ..deployment import (
+    CONTROL_URL,
+    DESCRIPTION,
+    LABELS,
+    PACK_SOURCE,
+    RUN,
+    TEMPLATE,
+    Deployment,
+    log,
+    skip,
+)
 from .tools import new_client
 
 ALL = ["build", "create", "get", "list", "iterate", "upload", "start", "cancel", "wait", "logs"]
@@ -66,7 +76,7 @@ def test_a_pack_from_a_directory(shared: Deployment, tmp_path: pathlib.Path) -> 
     ready(shared)
     (tmp_path / "Containerfile").write_text(
         "FROM scratch\nCOPY bin/ /bin/\n"
-        "LABEL app.kibotos.pack.schema=v1\nLABEL app.kibotos.pack.mount=sdk-e2e\n"
+        "LABEL app.kibotos.pack.schema=v1\nLABEL app.kibotos.pack.mount=my-tools\n"
     )
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin/hello").write_text("#!/bin/sh\necho hello\n")
@@ -76,6 +86,16 @@ def test_a_pack_from_a_directory(shared: Deployment, tmp_path: pathlib.Path) -> 
             tmp_path, display_name=f"{RUN}-built", description=DESCRIPTION
         )
         assert (client.packs.get(revision.pack_id)).display_name == f"{RUN}-built"
+        workspace = client.workspaces.create(
+            TEMPLATE, name=RUN, labels=LABELS, packs=[revision.pack_id]
+        )
+        assert [pack.id for pack in workspace.packs] == [revision.pack_id]
+        if CONTROL_URL:
+            log("NOT CHECKED: the conformance server cannot run the program of a Pack")
+        else:
+            result = workspace.exec(["/opt/kibotos/packs/my-tools/bin/hello"], check=True)
+            assert result.stdout == "hello\n"
+        workspace.delete()
 
 
 def test_a_pack_from_an_image(shared: Deployment) -> None:

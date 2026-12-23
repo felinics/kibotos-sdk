@@ -93,9 +93,11 @@ LABEL app.kibotos.pack.mount=my-tools
 ```python
 revision = client.packs.build("./pack", display_name="My tools", description="Our tools")
 workspace = client.workspaces.create("python-3.12", packs=[revision.pack_id])
+result = workspace.exec(["/opt/kibotos/packs/my-tools/bin/hello"])
+print(result.stdout)
 ```
 
-The label `mount` names the directory the Pack gets in a workspace. An image with these labels cannot be a template.
+A workspace has the content of the image, read-only, in `/opt/kibotos/packs/NAME`, where `NAME` is the value of the label `app.kibotos.pack.mount`. Here `hello` is a program in the directory `bin` next to the `Containerfile`. An image with these labels cannot be a template.
 
 ### Step by step
 
