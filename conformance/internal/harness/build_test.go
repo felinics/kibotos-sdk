@@ -167,6 +167,46 @@ func TestBuildFailures(t *testing.T) {
 	c.refused(http.StatusConflict, "invalid_state", "POST", "/builds/"+b.ID+"/upload", nil)
 }
 
+// TestBuildFailsWhilePreparing makes builds fail before they take an archive.
+func TestBuildFailsWhilePreparing(t *testing.T) {
+	c := start(t)
+	request := object{"kind": "pack", "display_name": "A", "description": "A", "source": object{"type": "archive"}}
+	c.steer("POST", "/builds/fail", nil)
+	c.steer("POST", "/builds/fail", object{"code": "quota_exceeded", "message": "Too many workspaces.", "retryable": false})
+	for _, want := range []v1.BuildFailure{
+		{Code: "capacity_unavailable", Message: "The zone has no capacity for the build.", Retryable: true},
+		{Code: "quota_exceeded", Message: "Too many workspaces."},
+	} {
+		b := call[v1.Build](c, http.StatusAccepted, "POST", "/builds", request)
+		path := "/builds/" + b.ID
+		if b.Status != "preparing" {
+			t.Errorf("a new build is %s", b.Status)
+		}
+		// The upload waits for the end of preparing, as after a create.
+		problem := c.refused(http.StatusConflict, "invalid_state", "POST", path+"/upload", nil)
+		if problem.Message != "The build no longer takes an archive." || problem.Details["current_status"] != "failed" {
+			t.Errorf("upload: %+v", problem)
+		}
+		b = call[v1.Build](c, http.StatusOK, "GET", path, nil)
+		if b.Status != "failed" || b.Failure == nil || *b.Failure != want || b.EndedAt == nil || b.StartedAt != nil || b.WorkspaceID != nil {
+			t.Errorf("build %+v, failure %+v", b, b.Failure)
+		}
+		c.refused(http.StatusConflict, "invalid_state", "POST", path+"/start", nil)
+		c.refused(http.StatusConflict, "unexpected_status", "GET", path+"/wait?status=succeeded", nil)
+		if log := c.follow(b.ID); !strings.Contains(log, want.Message) {
+			t.Errorf("log %q", log)
+		}
+	}
+	if b := c.build(object{"kind": "pack", "display_name": "A", "description": "A"}, "FROM debian\n"); b.Status != "succeeded" {
+		t.Errorf("the build after them: %s", b.Status)
+	}
+	c.steer("POST", "/builds/fail", nil)
+	c.steer("POST", "/reset", nil)
+	if b := c.build(object{"kind": "pack", "display_name": "A", "description": "A"}, "FROM debian\n"); b.Status != "succeeded" {
+		t.Errorf("a build after a reset: %s", b.Status)
+	}
+}
+
 func TestBuildFromImage(t *testing.T) {
 	c := start(t)
 	request := object{"kind": "pack", "display_name": "Tools", "description": "Some tools", "source": object{"type": "image", "image": "ghcr.io/acme/tools:1"},

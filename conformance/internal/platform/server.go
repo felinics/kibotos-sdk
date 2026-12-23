@@ -19,6 +19,7 @@ import (
 	"github.com/felinics/kibotos-sdk/conformance/internal/contract"
 	"github.com/felinics/kibotos-sdk/conformance/internal/control"
 	"github.com/felinics/kibotos-sdk/conformance/internal/dataplane"
+	v1 "github.com/felinics/kibotos-sdk/conformance/internal/gen/v1"
 	"github.com/felinics/kibotos-sdk/conformance/internal/record"
 )
 
@@ -49,6 +50,7 @@ type state struct {
 	resolvers   []*resolver
 	exposures   []*exposure
 	builds      []*build
+	failures    []v1.BuildFailure // of the next builds
 	idempotency map[string]*replay
 }
 

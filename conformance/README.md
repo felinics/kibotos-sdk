@@ -45,7 +45,8 @@ All bodies are JSON. Errors answer 400 with `{"error": "..."}`.
 | `POST /workspaces/{id}/restart` | Starts a new execution, as after a crash: new generation, old sessions revoked |
 | `POST /workspaces/{id}/fail` | Status `failed` with an optional `{"code", "message"}` |
 | `GET /workspaces/{id}/desktop/actions` | The desktop actions that were performed |
-| `POST /builds/{id}/fail` | Ends a build with an optional `{"code", "message", "retryable"}` |
+| `POST /builds/fail` | The next build that is created fails in the status `preparing`, before it takes an archive. Optional `{"code", "message", "retryable"}`; the default is a retryable `capacity_unavailable`. Call it several times for several builds |
+| `POST /builds/{id}/fail` | Ends a build that exists, in any status, with an optional `{"code", "message", "retryable"}` |
 | `GET /builds/{id}/content` | The entries of the archive a build was started with |
 
 ### Settings
