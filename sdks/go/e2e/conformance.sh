@@ -19,7 +19,7 @@ export KIBOTOS_API_URL KIBOTOS_API_KEY KIBOTOS_CONTROL_URL
 cd "$root/sdks/go"
 go test -race -tags e2e -count=1 -timeout 5m -coverpkg=. -coverprofile="$work/cover.out" "$@" ./e2e
 failed=0
-"$work/conformance" report --url "$KIBOTOS_CONTROL_URL" --require-all --allow getOpenAPIJSON,getOpenAPIYAML || failed=1
+"$work/conformance" report --url "$KIBOTOS_CONTROL_URL" --require-all --allow getOpenAPIJSON,getOpenAPIYAML,attachWorkspaceVolume,detachWorkspaceVolume || failed=1
 
 # Public functions and methods that no test called.
 missed=$(go tool cover -func="$work/cover.out" | awk '$2 ~ /^[A-Z]/ && $NF == "0.0%"')

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	v1 "github.com/felinics/kibotos-sdk/conformance/internal/gen/v1"
 )
@@ -297,11 +298,21 @@ func TestCancelBuild(t *testing.T) {
 
 func TestBuildDeadline(t *testing.T) {
 	c := start(t)
-	c.steer("PATCH", "/settings", object{"build_start_seconds": 1})
+	// Preparing takes longer than the deadline, which does not count it.
+	c.steer("PATCH", "/settings", object{"build_start_seconds": 1, "transition_ms": 800})
 	b := call[v1.Build](c, http.StatusAccepted, "POST", "/builds", object{"kind": "pack", "display_name": "A", "description": "A", "source": object{"type": "archive"}})
+	time.Sleep(1200 * time.Millisecond) // the workspace is there, but not ready
+	preparing := call[v1.Build](c, http.StatusOK, "GET", "/builds/"+b.ID, nil)
+	if preparing.Status != "preparing" || preparing.WorkspaceID != nil || preparing.StartDeadlineAt == nil {
+		t.Errorf("a build that is preparing: %+v", preparing)
+	}
+	waiting := call[v1.Build](c, http.StatusOK, "GET", "/builds/"+b.ID+"/wait?status=awaiting_source", nil)
+	if waiting.WorkspaceID == nil || waiting.StartDeadlineAt == nil || !waiting.StartDeadlineAt.After(*b.StartDeadlineAt) {
+		t.Errorf("a build that waits for its archive: %+v", waiting)
+	}
 	ended := call[v1.Build](c, http.StatusOK, "GET", "/builds/"+b.ID+"/wait?status=failed&status=canceled", nil)
-	if ended.StartDeadlineAt == nil || ended.StartedAt != nil {
-		t.Errorf("a build nobody started: %+v", ended)
+	if ended.Failure == nil || ended.Failure.Code != "source_timeout" || ended.StartedAt != nil {
+		t.Errorf("a build nobody started: %+v, failure %+v", ended, ended.Failure)
 	}
 }
 

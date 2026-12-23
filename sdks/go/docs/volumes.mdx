@@ -61,7 +61,16 @@ err = ws.SetVolumes(ctx, []kibotos.VolumeMount{{ID: "vol_data", MountPath: "/dat
 | `MountPath` | Absolute path, by default `/data`. The paths of one workspace must not be nested. |
 | `DeleteWithWorkspace` | Delete the volume and its data together with the workspace. |
 
-For a workspace with a single volume there are also `ws.AttachVolume(ctx, mount)` and `ws.DetachVolume(ctx)`.
+To change one volume and keep the others:
+
+```go
+if err := ws.AttachVolume(ctx, kibotos.VolumeMount{ID: "vol_cache", MountPath: "/cache"}); err != nil {
+	return err
+}
+err := ws.DetachVolume(ctx, "vol_data")
+```
+
+`AttachVolume` changes the mount path and the options if the volume is attached already. `DetachVolume` returns an error if it is not attached. Both load the volumes and then replace the list, so a change made at the same time can be lost.
 
 ## Find volumes
 

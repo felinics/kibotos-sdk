@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1"
+	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
 )
 
 // What a workspace accepts in one request.
@@ -17,17 +19,20 @@ const (
 	maxActions   = 64
 	maxKeys      = 8
 	maxText      = 1024 // bytes of one action
-	maxTexts     = 4096 // bytes of all actions
 	maxClipboard = 64 << 10
 	maxClicks    = 3
 	maxScroll    = 16
 	maxPause     = 2 * time.Second
 	maxPauses    = 10 * time.Second
+	maxTime      = 20 * time.Second // of typing and pauses; it gives up after 30
 )
 
 // typingPerCharacter is how long typing one character may take. A workspace
 // types them one after the other.
 const typingPerCharacter = 30 * time.Millisecond
+
+// maxCharacters is the longest text of one request.
+const maxCharacters = int(maxTime / typingPerCharacter)
 
 // Desktop controls the graphical desktop of a workspace. It needs a Pack that
 // provides one. Positions are pixels from the upper left corner.
@@ -215,8 +220,9 @@ func (a TypeText) steps() ([]*ctrlv1.DesktopAction, error) {
 		return nil, errors.New("there is no text to type")
 	case !utf8.ValidString(a.Text):
 		return nil, errors.New("the text is not valid UTF-8")
-	case len(a.Text) > maxTexts:
-		return nil, fmt.Errorf("a text of %d bytes is too long for one request, the limit is %d", len(a.Text), maxTexts)
+	}
+	if n := utf8.RuneCountInString(a.Text); n > maxCharacters {
+		return nil, fmt.Errorf("typing %d characters takes too long for one request, the limit is %d; Desktop.Type sends several", n, maxCharacters)
 	}
 	var out []*ctrlv1.DesktopAction
 	for rest := a.Text; rest != ""; {
@@ -314,12 +320,15 @@ func (d *Desktop) Screenshot(ctx context.Context) (*Screenshot, error) {
 // that fails ends it; the steps before it have been carried out. Buttons and
 // keys do not stay pressed after it.
 //
-// One request takes up to 64 actions, 4096 bytes of text to type and pauses of
-// 10 seconds in total. Scrolling counts as one action for every 16 steps, a
-// text for every 1024 bytes, and a pause for every 2 seconds.
+// One request takes up to 64 actions, pauses of 10 seconds, and 20 seconds for
+// typing and pauses together. A character counts as 30 milliseconds, so that a
+// request types up to 666; [Desktop.Type] sends longer texts in several
+// requests. Scrolling counts as one action for every 16 steps, a text for every
+// 1024 bytes, and a pause for every 2 seconds.
 //
-// Texts and pauses take time, and the time limit of the request grows with
-// them. If ctx has a deadline, that counts instead.
+// A request that fails is not repeated, because some of it may have been
+// carried out. The time that typing and pauses take is added to the timeout of
+// the client. If ctx has a deadline, only that limits such a request.
 func (d *Desktop) Perform(ctx context.Context, actions ...DesktopAction) (Point, error) {
 	request := &ctrlv1.PerformActionsRequest{}
 	for i, action := range actions {
@@ -332,10 +341,8 @@ func (d *Desktop) Perform(ctx context.Context, actions ...DesktopAction) (Point,
 		}
 		request.Actions = append(request.Actions, steps...)
 	}
-	var texts int
 	var typing, pauses time.Duration
 	for _, step := range request.Actions {
-		texts += len(step.GetTypeText().GetText())
 		typing += time.Duration(utf8.RuneCountInString(step.GetTypeText().GetText())) * typingPerCharacter
 		pauses += time.Duration(step.GetWait().GetDurationMs()) * time.Millisecond
 	}
@@ -344,20 +351,44 @@ func (d *Desktop) Perform(ctx context.Context, actions ...DesktopAction) (Point,
 		return Point{}, errors.New("kibotos: there is no action to perform")
 	case n > maxActions:
 		return Point{}, fmt.Errorf("kibotos: %d actions are too many for one request, the limit is %d", n, maxActions)
-	case texts > maxTexts:
-		return Point{}, fmt.Errorf("kibotos: typing %d bytes is too much for one request, the limit is %d", texts, maxTexts)
 	case pauses > maxPauses:
 		return Point{}, fmt.Errorf("kibotos: pauses of %v are too long for one request, the limit is %v", pauses, maxPauses)
+	case typing+pauses > maxTime:
+		return Point{}, fmt.Errorf("kibotos: typing and pauses of about %v are too long for one request, the limit is %v", typing+pauses, maxTime)
 	}
-	var response *ctrlv1.PerformActionsResponse
-	err := d.ws.callFor(ctx, typing+pauses, false, func(ctx context.Context, s *session) (err error) {
-		response, err = s.desktop.PerformActions(ctx, request)
-		return err
-	})
-	if err != nil {
-		return Point{}, err
+	return d.send(ctx, typing+pauses, request)
+}
+
+// send sends input once: nothing may be typed or clicked twice. The exception
+// is a session that has expired, because the workspace refuses it before it
+// carries out anything. A revoked session is none, as it also ends requests
+// that have begun.
+func (d *Desktop) send(ctx context.Context, takes time.Duration, request *ctrlv1.PerformActionsRequest) (Point, error) {
+	target := v1.ServiceTarget{}
+	for first := true; ; first = false {
+		s, err := d.ws.session(ctx, target)
+		if err != nil {
+			return Point{}, err
+		}
+		attempt, cancel := ctx, context.CancelFunc(func() {})
+		// How long it takes is an estimate, so a later deadline of the caller
+		// is better than that.
+		if _, limited := ctx.Deadline(); d.ws.client.timeout > 0 && (takes == 0 || !limited) {
+			attempt, cancel = context.WithTimeout(ctx, d.ws.client.timeout+takes)
+		}
+		response, err := s.desktop.PerformActions(attempt, request)
+		cancel()
+		if err == nil {
+			return Point{X: int(response.GetPointer().GetX()), Y: int(response.GetPointer().GetY())}, nil
+		}
+		err = rpcError(ctx, err)
+		if sessionRejected(err) {
+			d.ws.sessions.drop(target, s)
+		}
+		if !first || !matches(err, func(e *APIError) bool { return e.sessionCall && e.Status == http.StatusUnauthorized }) {
+			return Point{}, err
+		}
 	}
-	return Point{X: int(response.GetPointer().GetX()), Y: int(response.GetPointer().GetY())}, nil
 }
 
 func (d *Desktop) perform(ctx context.Context, actions ...DesktopAction) error {
@@ -406,23 +437,27 @@ func (d *Desktop) Scroll(ctx context.Context, x, y int, direction ScrollDirectio
 }
 
 // Type types a text, one character after the other. A long text takes time:
-// about a minute for 4096 characters, and more if the keyboard layout of the
-// desktop lacks some of them. Pasting it with [WriteClipboard] and a [KeyPress]
-// is faster.
+// about a minute for 4096 characters. Pasting it with [WriteClipboard] and a
+// [KeyPress] is faster.
 //
-// A text of more than 4096 bytes is sent in several requests; when one of them
-// fails, the beginning has been typed. The time limit of a request grows with
-// the text. If ctx has a deadline, that counts instead.
+// A text of more than 666 characters is sent in several requests. When one of
+// them fails, the beginning has been typed, and Type does not go on.
 func (d *Desktop) Type(ctx context.Context, text string) error {
 	if !utf8.ValidString(text) {
 		return errors.New("kibotos: the text is not valid UTF-8")
 	}
 	for text != "" {
-		var part string
-		part, text = cutText(text, maxTexts)
-		if err := d.perform(ctx, TypeText{part}); err != nil {
+		end, characters := len(text), 0
+		for i := range text {
+			if characters++; characters > maxCharacters {
+				end = i
+				break
+			}
+		}
+		if err := d.perform(ctx, TypeText{text[:end]}); err != nil {
 			return err
 		}
+		text = text[end:]
 	}
 	return nil
 }

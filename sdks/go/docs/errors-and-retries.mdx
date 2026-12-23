@@ -88,7 +88,8 @@ Inside a workspace:
 
 - The output and the input of a process continue after a broken connection, without gaps and repetitions.
 - Downloads and uploads continue where they stopped.
-- What could happen twice is not repeated. Steps on the desktop, `Rename` and `Remove` return a `*kibotos.ConnectionError` when the answer is missing, and you decide.
+- What could happen twice is not repeated. `Rename` and `Remove` return a `*kibotos.ConnectionError` when the answer is missing, and you decide.
+- Input to the desktop is never repeated after a failure, because some of it may have been typed or clicked.
 
 ## Timeouts
 
@@ -100,5 +101,5 @@ Every call ends with its context. Beyond that:
 | `Workspaces.Create`, `Start`, `Stop` | They wait at most five minutes for the workspace. `WithWaitTimeout` changes it. |
 | `Wait` of workspaces and volumes | The deadline of the context, or five minutes without one. |
 | `Builds.Wait`, `Build` | The context only. |
-| `Desktop.Type`, `Desktop.Perform` | 30 seconds, and more the longer the text and the pauses are. If the context has a deadline, only that counts. |
+| `Desktop.Type`, `Desktop.Perform` | 30 seconds for each request, and more the longer the text and the pauses are. If the context has a deadline, only that counts. `Type` splits a long text; one `Perform` takes at most 20 seconds of typing and pauses. |
 | Commands, files, connections | The context only. `Command.Timeout` limits a command inside the workspace. |

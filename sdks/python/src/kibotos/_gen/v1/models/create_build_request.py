@@ -46,8 +46,8 @@ class CreateBuildRequest:
             Example: /bin/bash.
         tags (list[str] | Unset): Up to 16 tags that move to the new revision once it is registered. The first revision
             of a template or Pack always gets the tag `latest`. Example: ['latest'].
-        user (str | Unset): Account processes run as in the template. Defaults to the account the image names. Only for
-            a template. Example: user.
+        user (str | Unset): Account processes run as in the template. Defaults to the account the image names. An image
+            that would run as root needs `add_user` even if you set this. Only for a template. Example: user.
         zone (str | Unset): Zone where the template or Pack is created. Defaults to the default zone of the
             organization, or to the zone of `revision_of`. Example: global-1.
     """

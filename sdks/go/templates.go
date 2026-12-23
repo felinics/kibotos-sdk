@@ -137,6 +137,9 @@ func (s *TemplatesService) DeleteTag(ctx context.Context, id, tag, expectedRevis
 // it and returns its ID and revision. It returns a [*BuildError] when the
 // build fails. When ctx ends before the build does, the build is canceled. The
 // options are for the request that creates it.
+//
+// The API key needs the scope templates:read besides templates:write, because
+// Build follows the log and waits for the end.
 func (s *TemplatesService) Build(ctx context.Context, req BuildRequest, opts ...RequestOption) (*BuildResult, error) {
 	return s.client.Builds.run(ctx, BuildKindTemplate, req, opts)
 }

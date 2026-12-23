@@ -125,7 +125,7 @@ func (s *Server) deletePack(c *call) (reply, error) {
 }
 
 // packState refuses to delete a Pack that has revisions, or a revision a tag or
-// a workspace refers to.
+// a workspace refers to. For a revision of a template the code is another one.
 func packState() *problem {
 	return fail(http.StatusConflict, "invalid_state", "The Pack or revision cannot be changed in its current state.")
 }

@@ -86,15 +86,7 @@ func (s *Server) createBuild(c *call) (reply, error) {
 	}}
 	b.ctx, b.stop = context.WithCancel(context.Background())
 	if source.Type == "archive" {
-		patience := time.Duration(s.control.Settings().BuildStartSeconds * float64(time.Second))
-		b.StartDeadlineAt = pointer(now.Add(patience))
-		time.AfterFunc(patience, func() {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			if b.StartedAt == nil {
-				s.failBuild(b, "source_timeout", "The build was not started in time.", false)
-			}
-		})
+		b.StartDeadlineAt = pointer(now.Add(s.startPatience()))
 	}
 	if len(s.failures) > 0 {
 		b.doomed, s.failures = &s.failures[0], s.failures[1:]
@@ -373,21 +365,41 @@ func (s *Server) prepare(b *build) {
 			s.failBuild(b, "quota_exceeded", err.Error(), false)
 			return
 		}
-		b.workspace, b.WorkspaceID = w, &w.ID
+		b.workspace = w
 		s.setStatus(w, "creating")
 		s.later(w, func() {
 			s.boot(w)
 			if b.EndedAt != nil {
 				return
 			}
+			b.WorkspaceID = &w.ID
 			if b.Source.Type == "archive" {
-				s.setBuild(b, "awaiting_source")
+				s.awaitSource(b)
 				return
 			}
 			s.begun(b)
 			go s.work(b)
 		})
 		s.notify()
+	})
+}
+
+func (s *Server) startPatience() time.Duration {
+	return time.Duration(s.control.Settings().BuildStartSeconds * float64(time.Second))
+}
+
+// awaitSource lets the build take its archive. The deadline to start it counts
+// from here, however long it was preparing.
+func (s *Server) awaitSource(b *build) {
+	patience := s.startPatience()
+	b.StartDeadlineAt = pointer(time.Now().UTC().Add(patience))
+	s.setBuild(b, "awaiting_source")
+	time.AfterFunc(patience, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if b.StartedAt == nil {
+			s.failBuild(b, "source_timeout", "The build was not started in time.", false)
+		}
 	})
 }
 
