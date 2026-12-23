@@ -88,7 +88,7 @@ func TestLoginDeviceFlowAndWhoami(t *testing.T) {
 	apiSrv = testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/zones":
-			if got := r.Header.Get("Authorization"); got != "Bearer kb_device_secret_1234567890abcd" {
+			if got := r.Header.Get("Authorization"); got != "Bearer kbs_device_secret_1234567890abcd" {
 				writeAPIError(w, http.StatusUnauthorized, "unauthenticated", "bad token", false)
 				return
 			}
@@ -127,8 +127,9 @@ func TestLoginDeviceFlowAndWhoami(t *testing.T) {
 			}
 			writeJSON(w, http.StatusOK, auth.DeviceTokenResponse{
 				Status:           "approved",
-				APIKey:           "kb_device_secret_1234567890abcd",
-				KeyID:            "key_dev_1",
+				TokenType:        "user_session",
+				AccessToken:      "kbs_device_secret_1234567890abcd",
+				SessionID:        "ses_dev_1",
 				OrganizationID:   "org_acme",
 				OrganizationName: "Acme Corp",
 				UserEmail:        "dev@acme.com",
@@ -157,11 +158,11 @@ func TestLoginDeviceFlowAndWhoami(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &loginOut); err != nil {
 		t.Fatalf("stdout must be valid JSON: %v\nstdout=%s", err, stdout)
 	}
-	if loginOut.OrganizationName != "Acme Corp" || loginOut.APIKeyMasked != "kb_...abcd" {
+	if loginOut.OrganizationName != "Acme Corp" || loginOut.SessionID != "ses_dev_1" || loginOut.TokenMasked != "kbs_...abcd" || loginOut.APIKeyMasked != loginOut.TokenMasked {
 		t.Fatalf("unexpected login result: %+v", loginOut)
 	}
-	if strings.Contains(stdout, "kb_device_secret_1234567890abcd") {
-		t.Fatalf("full API key must never be printed to stdout")
+	if strings.Contains(stdout+stderr, "kbs_device_secret_1234567890abcd") {
+		t.Fatalf("the full token must never be printed")
 	}
 
 	// Verify live whoami works with saved profile.

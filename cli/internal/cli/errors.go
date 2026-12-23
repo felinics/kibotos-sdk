@@ -318,10 +318,11 @@ func classifyErrorInner(err error, hc hintContext) (int, jsonErrorDetail) {
 			code = "device_auth_error"
 		}
 		d := jsonErrorDetail{
-			Code:     code,
-			Message:  devErr.Error(),
-			ExitCode: ExitError,
-			Status:   devErr.Status,
+			Code:      code,
+			Message:   devErr.Error(),
+			ExitCode:  ExitError,
+			Status:    devErr.Status,
+			RequestID: devErr.RequestID,
 		}
 		d.Hint = hintFor(code, d, nil, hc)
 		return ExitError, d
