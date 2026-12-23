@@ -54,9 +54,9 @@ try {
   const result = await ws.exec(['python3', '--version']);
   console.log(result.exitCode, result.stdout);
 
-  // Move files.
-  await ws.files.write('/app/config.json', '{"debug": true}');
-  console.log(await ws.files.readText('/app/config.json'));
+  // Move files. Paths start at the home directory.
+  await ws.files.write('project/config.json', '{"debug": true}');
+  console.log(await ws.files.readText('project/config.json'));
 
   // Follow a process while it runs.
   const server = await ws.spawn(['python3', '-m', 'http.server', '8080']);

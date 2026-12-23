@@ -13,7 +13,7 @@ Runs a command and returns its output when it has ended.
 
 ```ts
 const result = await ws.exec(['python3', 'main.py'], {
-  cwd: '/app',
+  cwd: 'project',
   env: { MODE: 'test' },
   timeoutMs: 60_000,
 });
@@ -62,7 +62,7 @@ try {
 Starts a process and returns while it runs. `cwd`, `env`, `user` and `timeoutMs` are the same as for `exec`.
 
 ```ts
-const proc = await ws.spawn(['python3', '-u', 'train.py'], { cwd: '/app' });
+const proc = await ws.spawn(['python3', '-u', 'train.py'], { cwd: 'project' });
 for await (const chunk of proc.output) {
   process[chunk.stream].write(chunk.data);
 }
@@ -133,9 +133,9 @@ If the connection breaks, the SDK tries for 30 seconds to connect again. The out
 `ws.files` reads and writes the files of the workspace. A path without a `/` in front starts at the home directory of the user.
 
 ```ts
-await ws.files.write('/app/config.json', '{"debug": true}');
-const text = await ws.files.readText('/app/config.json');
-const bytes = await ws.files.read('/app/logo.png');
+await ws.files.write('project/config.json', '{"debug": true}');
+const text = await ws.files.readText('project/config.json');
+const bytes = await ws.files.read('project/logo.png');
 ```
 
 | Method | Returns | Description |
@@ -161,7 +161,7 @@ const bytes = await ws.files.read('/app/logo.png');
 - `WrittenFile` has `path`, `size` and `sha256`.
 
 ```ts
-for (const file of await ws.files.list('/app', { depth: 2 })) {
+for (const file of await ws.files.list('project', { depth: 2 })) {
   console.log(file.type, file.path, file.size, file.modifiedAt);
 }
 ```
@@ -173,12 +173,12 @@ for (const file of await ws.files.list('/app', { depth: 2 })) {
 Files of any size can be moved. They are not held in memory, and a broken connection does not start a large upload over.
 
 ```ts
-const { sha256 } = await ws.files.upload('./model.bin', '/app/model.bin');
-await ws.files.download('/app/result.csv', './result.csv');
+const { sha256 } = await ws.files.upload('./model.bin', 'project/model.bin');
+await ws.files.download('project/result.csv', './result.csv');
 
 // From a stream:
 const response = await fetch('https://example.com/data.csv');
-if (response.body) await ws.files.upload(response.body, '/app/data.csv');
+if (response.body) await ws.files.upload(response.body, 'project/data.csv');
 ```
 
 A local path needs Node.js, Bun or Deno.
@@ -188,7 +188,7 @@ A local path needs Node.js, Bun or Deno.
 `stream` starts reading and returns the content together with what is known about the file:
 
 ```ts
-const { body, length, size, etag } = await ws.files.stream('/var/log/app.log', { offset: 1_000_000 });
+const { body, length, size, etag } = await ws.files.stream('project/app.log', { offset: 1_000_000 });
 console.log(`${length} of ${size} bytes`, etag);
 for await (const chunk of body) process.stdout.write(chunk);
 ```
@@ -198,7 +198,7 @@ for await (const chunk of body) process.stdout.write(chunk);
 ### Watch a Directory
 
 ```ts
-const watcher = ws.files.watch('/app');
+const watcher = ws.files.watch('project');
 await watcher.ready; // From here on nothing is missed.
 for await (const event of watcher) {
   console.log(event.type, event.path, event.entry?.size);
@@ -232,17 +232,19 @@ The service has to listen on `127.0.0.1` or on all addresses. `localPort` picks 
 
 ### Connect Directly
 
-`ws.connect(port)` and `ws.connectSocket(path)` open one connection, without a local port. The path of a Unix socket has to be absolute.
+`ws.connect(port)` opens one connection to a TCP port, without a local port.
 
 ```ts
-const connection = await ws.connectSocket('/var/run/app.sock');
+const connection = await ws.connect(9000);
 const writer = connection.writable.getWriter();
 await writer.write(new TextEncoder().encode('status\n'));
 await writer.close(); // Nothing more comes. The service can still answer.
 console.log(await new Response(connection.readable).text());
 ```
 
-`connect` takes `family: 'ipv6'` for a service that only listens on `::1`. `close()` ends both directions at once.
+`family: 'ipv6'` is for a service that only listens on `::1`. `close()` ends both directions at once.
+
+`ws.connectSocket(path)` does the same with a Unix socket, for system services of the workspace. Only sockets below `/run/kibotos/services` that belong to `root:root` and have the mode `0600` can be reached. For any other it throws a `PermissionDeniedError`. Let your own programs listen on a TCP port instead.
 
 ## Desktop
 

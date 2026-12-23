@@ -8,10 +8,12 @@ import {
   CommandError,
   ConflictError,
   NotFoundError,
+  PermissionDeniedError,
   UnexpectedStatusError,
   Workspace,
   isNotFound,
   type Build,
+  type Connection,
   type OutputChunk,
   type Process,
 } from '@kibotos/sdk';
@@ -262,17 +264,30 @@ describe.concurrent('services', () => {
   const needServices = (context: TestContext, methods: string[]): Services =>
     services ?? skip(context, 'nothing listens in the workspace, and it has no python3 to start something', methods);
 
-  it('connect reaches a port and a socket', async (context) => {
-    const { echo, echoSocket } = needServices(context, ['Workspace.connect', 'Workspace.connectSocket']);
-    for (const connection of [await ws.connect(echo), await ws.connectSocket(echoSocket)]) {
-      const data = randomBytes(2 * MiB);
-      const received = new Response(connection.readable).arrayBuffer();
-      const writer = connection.writable.getWriter();
-      await writer.write(data);
-      await writer.close();
-      expect(sha256(new Uint8Array(await received))).toBe(sha256(data));
-    }
+  /** Sends something to an echo service and expects it back. */
+  const expectEcho = async (connection: Connection): Promise<void> => {
+    const data = randomBytes(2 * MiB);
+    const received = new Response(connection.readable).arrayBuffer();
+    const writer = connection.writable.getWriter();
+    await writer.write(data);
+    await writer.close();
+    expect(sha256(new Uint8Array(await received))).toBe(sha256(data));
+  };
+
+  it('connect reaches a port', async (context) => {
+    const { echo } = needServices(context, ['Workspace.connect']);
+    await expectEcho(await ws.connect(echo));
     await expect(ws.connect(64999)).rejects.toThrow();
+  });
+
+  it('connectSocket reaches a socket of the system', async (context) => {
+    const { socket } = needServices(context, []);
+    if ('problem' in socket) skip(context, socket.problem);
+    else await expectEcho(await ws.connectSocket(socket.path));
+  });
+
+  it('connectSocket reaches no other socket', async () => {
+    await expect(ws.connectSocket('/tmp/other.sock')).rejects.toBeInstanceOf(PermissionDeniedError);
   });
 
   it('forwardPort makes a port a local one', async (context) => {
@@ -430,7 +445,9 @@ describe.concurrent('workspaces', () => {
       .create({ name: `${run}-broken`, labels, template: 'broken' })
       .catch((error: unknown) => error);
     expect(error).toBeInstanceOf(UnexpectedStatusError);
-    expect((error as UnexpectedStatusError).resource?.workspace).toMatchObject({ status: 'failed' });
+    const { message, resource } = error as UnexpectedStatusError;
+    expect(resource).toMatchObject({ kind: 'workspace', status: 'failed' });
+    expect(message).toBe(`Workspace ${resource!.id} failed (${resource!.failure!.code}): ${resource!.failure!.message}`);
   });
 
   it('take volumes', async () => {

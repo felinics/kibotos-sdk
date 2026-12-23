@@ -21,6 +21,9 @@ A new SDK for the same platform. Commands, files, ports and the desktop are now 
 
 - Node.js 22 is the oldest version.
 - `exec` has no time limit unless you set `timeoutMs`. In 0.2 a command ended after 30 seconds.
+- `wait` waits for five minutes by default, as `create`, `start` and `stop` do. In 0.2 it was 30 seconds.
+- An `UnexpectedStatusError` says in its message what failed and why.
+- `drain_seconds` has no effect any more: connections whose route changes are cut at once.
 - `delete` of a workspace returns nothing.
 - `iterate` returns a `PageIterator`, which names zones that did not answer in `unavailableZones`.
 - A failure inside a workspace throws the same classes as one of the API, with a `reason`.

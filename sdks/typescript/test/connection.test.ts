@@ -186,10 +186,10 @@ describe('a connection', () => {
   it('names a socket and the other address family', async () => {
     const { workspace: ws } = workspace;
     (await ws.connect(80, { family: 'ipv6' })).close();
-    (await ws.connectSocket('/run/app.sock')).close();
+    (await ws.connectSocket('/run/kibotos/services/app.sock')).close();
     expect(peers.map(({ query }) => Object.fromEntries(query))).toEqual([
       { tcp_family: 'ipv6', tcp_port: '80' },
-      { unix_path: '/run/app.sock' },
+      { unix_path: '/run/kibotos/services/app.sock' },
     ]);
   });
 
