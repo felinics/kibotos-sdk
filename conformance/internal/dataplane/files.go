@@ -75,7 +75,10 @@ func (s *Server) serveFile(e *exchange, operation *contract.Operation) {
 	inner.w = answer
 	err := s.runFile(&inner, operation)
 	switch {
-	case errors.Is(err, control.ErrBroken), errors.Is(err, errInterrupted), inner.aborted:
+	case errors.Is(err, control.ErrBroken), errors.Is(err, errInterrupted):
+		s.record.Fail(e.operation)
+		control.Drop()
+	case inner.aborted:
 		s.record.Fail(e.operation)
 		control.Abort(e.w)
 	case errors.Is(err, errTooLarge):
@@ -102,7 +105,7 @@ func (s *Server) serveFile(e *exchange, operation *contract.Operation) {
 	}
 	if e.fault.Fails() || e.fault != nil && e.fault.Disconnect { // the fault comes after the effect
 		if e.fault.Disconnect {
-			control.Abort(e.w)
+			control.Drop()
 		}
 		if !e.rawFault() {
 			e.failInjected()

@@ -78,7 +78,7 @@ A fault applies to the next calls of one operation:
 | `delay_ms` | Wait before serving |
 | `status`, `code`, `reason`, `message`, `retryable`, `retry_after`, `details` | Answer with an error. Any status works, also one the contract does not list. `code` is a v1 or Connect code, `reason` a `FailureReason` |
 | `raw_body` | Replaces the error body, as a proxy would |
-| `disconnect` | Close the connection without an answer |
+| `disconnect` | Close the connection without an answer, not even a status line. Some HTTP clients then send the request again by themselves; use `times: -1` to see the failure |
 | `after` | With an error or `disconnect`: the call takes effect first |
 | `break_after_bytes`, `break_after_messages`, `break_request_after_bytes` | Cut the answer, the stream or the request at that point |
 | `close_code`, `close_reason` | End a service connection with this close frame |
@@ -102,11 +102,16 @@ The platform enforces limits that the contracts do not mention. The server enfor
 
 A key is a single character or one of `shift`, `ctrl`, `alt`, `super`, `enter`, `tab`, `escape`, `backspace`, `delete`, `insert`, `space`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right` and `f1` to `f12`, in upper or lower case. Another name fails with `invalid_argument` but is not a violation.
 
+Two more rules refuse a request without a violation:
+
+- **Unix sockets.** The platform connects only to sockets below `/run/kibotos/services`. Any other path answers the handshake with 403, `permission_denied` and `unix service path is outside the managed directory`. The directory and the socket belong to `root:root`, the socket has mode `0600`, and no part of the path may be a symbolic link. Creating the session does not check this.
+- **Addresses of an egress.** An IP address in `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, or a loopback or link-local address, answers 400 `invalid_request`. Host names such as `proxy.example.com:1080` are accepted.
+
 ## What a workspace has
 
 - Accounts `user` (home `/home/user`) and `root`. Zones `global-1` (default), `global-2` and `global-3`, which is draining. Workspaces of the template `broken` fail to start. An image digest of zeros does not exist in the registry.
-- Commands: `echo`, `printf`, `cat`, `head -c`, `wc -c`, `wc -l`, `seq`, `true`, `false`, `exit`, `sleep`, `env`, `export`, `pwd`, `cd`, `id`, `whoami`, `tty`, `stty size`, `stty watch`, `trap '' TERM`, `kill`, `command -v`, `ln -s`, `ln -sf`, `sh` and `bash`. `lines COUNT SECONDS` writes to stdout and stderr with pauses. The shell knows `;`, `&&`, `||`, `|`, `if`, `exec`, quotes, variables and redirections. On a terminal `sh` and `bash` show the prompt `$ ` and run one line at a time, so an `if` has to fit on one line.
-- Services: echo on TCP 7, HTTP on 8080 (`/`, `/echo`, `/bytes/{count}`), 9000 greets first and then half-closes, 9001 answers size and SHA-256 after the client half-closes, 9002 sends 4 MiB. They also listen on `/run/{echo,http,greeter,digest,large}.sock`.
+- Commands: `echo`, `printf`, `cat`, `head -c`, `wc -c`, `wc -l`, `seq`, `true`, `false`, `exit`, `sleep`, `env`, `export`, `pwd`, `cd`, `id`, `whoami`, `tty`, `stty size`, `stty watch`, `trap '' TERM`, `kill`, `command -v`, `ln -s` with `-f` and `-n`, `sh` and `bash`. `lines COUNT SECONDS` writes to stdout and stderr with pauses. The shell knows `;`, `&&`, `||`, `|`, `if`, `exec`, quotes, variables and redirections. On a terminal `sh` and `bash` show the prompt `$ ` and run one line at a time, so an `if` has to fit on one line.
+- Services: echo on TCP 7, HTTP on 8080 (`/`, `/echo`, `/bytes/{count}`), 9000 greets first and then half-closes, 9001 answers size and SHA-256 after the client half-closes, 9002 sends 4 MiB. They also listen on `/run/kibotos/services/{echo,http,greeter,digest,large}.sock`.
 - Builds read tar archives, plain or with gzip, and run `RUN` lines in the fake shell. A command it does not know succeeds; `RUN false` fails the build. Instructions other than `FROM`, `ARG`, `USER` and `RUN` are accepted and do nothing: `COPY` copies no files and `WORKDIR` makes no directory, so a `RUN` line cannot use them. An image that runs as root is refused for a template unless `add_user` is set. Archives with xz or zstd are accepted unread.
 
 ## Add an operation

@@ -51,6 +51,7 @@ type node struct {
 	content  []byte
 	version  int64
 	link     string
+	service  string // what listens on a Unix socket
 	children map[string]*node
 }
 
@@ -65,6 +66,9 @@ func newFiles(settings func() control.Settings) *Files {
 	f.plant("/workspace", directory(1000, 0o755))
 	f.plant("/etc/hostname", &node{kind: ctrlv1.EntryType_ENTRY_TYPE_FILE, mode: 0o644, modified: time.Now(), content: []byte("conformance\n")})
 	f.plant("/dev/null", &node{kind: ctrlv1.EntryType_ENTRY_TYPE_OTHER, mode: 0o666, modified: time.Now()})
+	for _, name := range ports {
+		f.plant(socketDirectory+"/"+name+".sock", &node{kind: ctrlv1.EntryType_ENTRY_TYPE_OTHER, mode: 0o600, modified: time.Now(), service: name})
+	}
 	return f
 }
 

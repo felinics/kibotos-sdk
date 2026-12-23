@@ -4,8 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -209,4 +214,29 @@ func encode(body any) io.Reader {
 	}
 	data, _ := json.Marshal(body)
 	return bytes.NewReader(data)
+}
+
+// raw sends a request over a connection of its own and returns everything that
+// comes back.
+func (c *client) raw(method, address, token, body string, headers ...string) string {
+	c.t.Helper()
+	target, err := url.Parse(address)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	connection, err := net.Dial("tcp", target.Host)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer func() { _ = connection.Close() }()
+	_ = connection.SetDeadline(time.Now().Add(10 * time.Second))
+	headers = append([]string{method + " " + target.RequestURI() + " HTTP/1.1", "Host: " + target.Host, "Authorization: Bearer " + token, "Content-Length: " + strconv.Itoa(len(body))}, headers...)
+	if _, err := io.WriteString(connection, strings.Join(headers, "\r\n")+"\r\n\r\n"+body); err != nil {
+		c.t.Fatal(err)
+	}
+	received, err := io.ReadAll(connection)
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		c.t.Fatal("the connection stays open")
+	}
+	return string(received)
 }

@@ -155,7 +155,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, operation *contra
 	body, err := io.ReadAll(http.MaxBytesReader(w, c.Request.Body, maxBody))
 	if errors.Is(err, control.ErrBroken) {
 		s.finish(entry, operation.ID, 0)
-		control.Abort(w)
+		control.Drop()
 	}
 	c.body = body
 	status, header, answer := 0, http.Header{}, []byte(nil)
@@ -169,7 +169,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, operation *contra
 	if fault.Fails() || fault != nil && fault.Disconnect {
 		s.finish(entry, operation.ID, fault.Status)
 		if fault.Disconnect {
-			control.Abort(w)
+			control.Drop()
 		}
 		s.injected(w, c, fault)
 		return
