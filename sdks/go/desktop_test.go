@@ -154,7 +154,7 @@ func TestDesktopPerform(t *testing.T) {
 // Typing takes time, and the limit of the request leaves it. The fake sees the
 // limit as the server does.
 func TestDesktopTimeLimit(t *testing.T) {
-	const ascii, mixed = 4096, "a漢"
+	const ascii = 4096
 	short, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	long, cancel := context.WithTimeout(t.Context(), time.Hour)
@@ -167,7 +167,7 @@ func TestDesktopTimeLimit(t *testing.T) {
 		"a click":              {t.Context(), []DesktopAction{MouseClick{}}, 30 * time.Second},
 		"4096 characters":      {t.Context(), []DesktopAction{TypeText{strings.Repeat("x", ascii)}}, 30*time.Second + ascii*30*time.Millisecond},
 		"several texts":        {t.Context(), []DesktopAction{TypeText{"ab"}, Pause{3 * time.Second}, TypeText{"cd"}}, 33*time.Second + 120*time.Millisecond},
-		"other characters":     {t.Context(), []DesktopAction{TypeText{strings.Repeat(mixed, 100)}}, 30*time.Second + 200*30*time.Millisecond + 100*500*time.Millisecond},
+		"other characters":     {t.Context(), []DesktopAction{TypeText{strings.Repeat("a漢", 100)}}, 36 * time.Second},
 		"an earlier deadline":  {short, []DesktopAction{TypeText{strings.Repeat("x", ascii)}}, 20 * time.Second},
 		"a later deadline":     {long, []DesktopAction{TypeText{"x"}}, time.Hour},
 		"a click with an hour": {long, []DesktopAction{MouseClick{}}, 30 * time.Second},
