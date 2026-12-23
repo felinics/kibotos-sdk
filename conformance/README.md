@@ -1,0 +1,96 @@
+# Conformance server
+
+A fake Kibotos deployment that every SDK in this repository is tested against. It implements all of `contracts/`: the v1 API, the file API, the Connect services and the service WebSocket. Everything lives in memory on loopback, and no command runs on your machine.
+
+Each request and each answer is checked against the contracts. A request with an unknown field, a missing required field, a wrong enum value or an unknown query parameter gets a 400 and is recorded as a violation.
+
+## Start
+
+```sh
+mise run conformance -- --ready-file /abs/ready.json --exit-on-stdin-close
+```
+
+Without mise, run `go -C conformance run . --ready-file /abs/ready.json` from the root of the repository. The module is separate, so `go run ./conformance` does not work. Use absolute paths: both commands change into `conformance/`.
+
+When the server is ready it prints one line of JSON and writes it to the file:
+
+```json
+{"api_url": "http://127.0.0.1:50001/v1", "api_key": "kb_...", "control_url": "http://127.0.0.1:50003"}
+```
+
+- Ports and the API key are new on each start. Wait until the file exists; it appears complete.
+- The server ends on SIGINT and SIGTERM. Use `--exit-on-stdin-close` in test suites: `go run` does not pass signals on, and this way the server also ends when the test process dies.
+- Start one server for each test process, or do not use `reset` and server-wide settings while tests run in parallel. Faults, `expire` and `revoke` can be limited to one workspace.
+
+## Coverage
+
+```sh
+go -C conformance run . report --url "$CONTROL_URL" --require-all --allow getOpenAPIJSON,getOpenAPIYAML
+```
+
+The command fails when an operation was never answered with success, or when there is a violation (`--ignore-violations` turns that off). Operations are named by operationId (`createWorkspace`, `readFile`), RPC (`ProcessService/Start`), and for the WebSocket `service`, `receiveData`, `receiveHalfClose`, `sendData` and `sendEof`.
+
+## Control API
+
+All bodies are JSON. Errors answer 400 with `{"error": "..."}`.
+
+| Request | Effect |
+| --- | --- |
+| `GET /report` | Coverage of each operation, `uncovered` and `violations` |
+| `GET /requests` | Each request with its headers, status and kind of credential |
+| `POST /reset` | Removes all resources, settings, faults and requests. The report stays unless `?report=true` |
+| `GET`, `PATCH /settings` | See below |
+| `GET`, `POST`, `DELETE /faults` | See below |
+| `POST /sessions/expire`, `POST /sessions/revoke` | For all sessions, or `{"workspace_id": "..."}` |
+| `POST /workspaces/{id}/restart` | Starts a new execution, as after a crash: new generation, old sessions revoked |
+| `POST /workspaces/{id}/fail` | Status `failed` with an optional `{"code", "message"}` |
+| `GET /workspaces/{id}/desktop/actions` | The desktop actions that were performed |
+| `POST /builds/{id}/fail` | Ends a build with an optional `{"code", "message", "retryable"}` |
+| `GET /builds/{id}/content` | The entries of the archive a build was started with |
+
+### Settings
+
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `page_size` | 2 | Most items on a page, whatever `limit` asks for |
+| `transition_ms` | 30 | Time in a status such as `creating` or `building` |
+| `session_ttl_seconds` | 600 | Lifetime of new sessions |
+| `max_request_body_bytes` | 1 MiB | Reported by new sessions. A larger body gets an HTML 413, as from a proxy, and is a violation |
+| `heartbeat_ms`, `ping_ms` | 1000, 30000 | Idle time before a stream heartbeat or a WebSocket ping |
+| `replay_bytes` | 1 MiB | Output kept for a resumed `Attach`, per channel |
+| `disk_bytes` | 256 MiB | File content a workspace holds before writes fail with `STORAGE_FULL` |
+| `build_start_seconds`, `build_log_bytes` | 3600, 8 MiB | Deadline to start a build, and how much of its log is kept |
+| `unavailable_zones` | `[]` | Lists skip these zones and name them; their resources answer 503 |
+| `future` | `false` | Answers contain what the contracts do not have: unknown fields and stream events, unknown enum values, empty strings in some enums and Packs without a default revision. This is not a violation |
+
+### Faults
+
+A fault applies to the next calls of one operation:
+
+```json
+{"operation": "createWorkspace", "times": 2, "status": 503, "retry_after": "1"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `operation` | Name from the report; required |
+| `workspace_id`, `times`, `skip` | Limit to a workspace; number of calls (default 1, `-1` for all); calls to let through first |
+| `delay_ms` | Wait before serving |
+| `status`, `code`, `reason`, `message`, `retryable`, `retry_after`, `details` | Answer with an error. Any status works, also one the contract does not list. `code` is a v1 or Connect code, `reason` a `FailureReason` |
+| `raw_body` | Replaces the error body, as a proxy would |
+| `disconnect` | Close the connection without an answer |
+| `after` | With an error or `disconnect`: the call takes effect first |
+| `break_after_bytes`, `break_after_messages`, `break_request_after_bytes` | Cut the answer, the stream or the request at that point |
+| `close_code`, `close_reason` | End a service connection with this close frame |
+| `merge` | JSON merge patch for a successful v1 answer |
+
+## What a workspace has
+
+- Accounts `user` (home `/home/user`) and `root`. Zones `global-1` (default), `global-2` and `global-3`, which is draining. Workspaces of the template `broken` fail to start. An image digest of zeros does not exist in the registry.
+- Commands: `echo`, `printf`, `cat`, `head -c`, `wc -c`, `wc -l`, `seq`, `true`, `false`, `exit`, `sleep`, `env`, `export`, `pwd`, `cd`, `id`, `whoami`, `tty`, `stty size`, `stty watch`, `trap '' TERM`, `kill`, `sh` and `bash`. `lines COUNT SECONDS` writes to stdout and stderr with pauses. The shell knows `;`, `&&`, `||`, `|`, quotes, variables and redirections. `sh` on a terminal shows a prompt.
+- Services: echo on TCP 7, HTTP on 8080 (`/`, `/echo`, `/bytes/{count}`), 9000 greets first and then half-closes, 9001 answers size and SHA-256 after the client half-closes, 9002 sends 4 MiB. They also listen on `/run/{echo,http,greeter,digest,large}.sock`.
+- Builds read tar archives, plain or with gzip, and run `RUN` lines in the fake shell. A command it does not know succeeds; `RUN false` fails the build. An image that runs as root is refused for a template unless `add_user` is set. Archives with xz or zstd are accepted unread.
+
+## Add an operation
+
+The server refuses to start when `contracts/` has an operation it does not implement, and names it. After a contract change run `mise run generate:conformance`, then add the operation to the file of its resource in `internal/platform` or `internal/dataplane`.
