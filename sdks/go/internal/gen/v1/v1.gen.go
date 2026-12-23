@@ -717,7 +717,7 @@ type Build struct {
 	// Source Where the content comes from.
 	Source BuildSource `json:"source"`
 
-	// StartDeadlineAt When the build fails with `source_timeout` unless it has been started. Null for a build from an image.
+	// StartDeadlineAt When the build fails with `source_timeout` unless it has been started. It is set again once the build reaches `awaiting_source`, so that `preparing` takes none of the time. Null for a build from an image.
 	StartDeadlineAt *time.Time `json:"start_deadline_at"`
 
 	// StartedAt When the build was started. Null until then.
@@ -733,7 +733,7 @@ type Build struct {
 	// Example: ["latest"]
 	Tags []string `json:"tags"`
 
-	// WorkspaceID Workspace the build runs in. It is deleted when the build ends. Null until it has been created.
+	// WorkspaceID Workspace the build runs in. It is deleted when the build ends. Null while the build is `preparing`.
 	//
 	// Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
 	WorkspaceID *string `json:"workspace_id"`
@@ -773,10 +773,10 @@ type BuildFailure struct {
 	Retryable bool `json:"retryable"`
 }
 
-// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `source_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone has no room for that workspace at the moment. `platform_error`: Kibotos failed.
+// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `source_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed; its log has all output until then. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone had no room for that workspace for 5 minutes. `platform_error`: Kibotos failed.
 type BuildFailureCode string
 
-// BuildKind What a build produces: a `template` or a `pack`.
+// BuildKind What a build produces: a `template` or a `pack`. The image of a `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`, which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
 type BuildKind string
 
 // BuildLogs A part of the log of a build.
@@ -904,7 +904,7 @@ type BuildSourceInput struct {
 // BuildSourceType Where the content of a build comes from. `archive`: a tar archive you upload. `image`: an existing image in a registry.
 type BuildSourceType string
 
-// BuildStatus Status of a build. `preparing`: its workspace is starting. `awaiting_source`: it waits for the archive and for the request to start. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
+// BuildStatus Status of a build. `preparing`: its workspace is starting, or the zone has no room for it yet. `awaiting_source`: it waits for the archive and for the request to start. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
 type BuildStatus string
 
 // BuildUpload Where to upload the archive of a build. Send it as the body of a PUT request to `url`, with the header `Authorization: Bearer <credential>`. Any HTTP client can do that, for example `curl -T`.
@@ -972,7 +972,7 @@ type CreateBuildRequest struct {
 	// Example: ["latest"]
 	Tags *[]string `json:"tags,omitempty"`
 
-	// User Account processes run as in the template. Defaults to the account the image names. Only for a template.
+	// User Account processes run as in the template. Defaults to the account the image names. An image that would run as root needs `add_user` even if you set this. Only for a template.
 	//
 	// Example: user
 	User *string `json:"user,omitempty"`
@@ -1326,7 +1326,7 @@ type EgressShadowsocks struct {
 
 // EgressShadowsocksInput The Shadowsocks 2022 (SIP022) server to use.
 type EgressShadowsocksInput struct {
-	// Address Address of the server as `host:port`.
+	// Address Address of the server as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
 	Address string `json:"address"`
 
 	// Method Encryption method. It must match the server.
@@ -1354,7 +1354,7 @@ type EgressSocks5 struct {
 
 // EgressSocks5Input The SOCKS5 server to use.
 type EgressSocks5Input struct {
-	// Address Address of the server as `host:port`.
+	// Address Address of the server as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
 	//
 	// Example: proxy.example.com:1080
 	Address string `json:"address"`
@@ -1416,7 +1416,7 @@ type EgressWireGuardInput struct {
 	// Addresses Addresses of the client inside the tunnel: one IPv4 address, one IPv6 address or both, without a prefix length.
 	Addresses []string `json:"addresses"`
 
-	// Endpoint Address of the peer as `host:port`.
+	// Endpoint Address of the peer as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
 	Endpoint string `json:"endpoint"`
 
 	// Mtu MTU of the tunnel in bytes, from 1280 to 1420. 0 or omission selects 1420.
@@ -1963,7 +1963,7 @@ type ServiceTarget struct {
 	// Example: 5432
 	TCPPort *int `json:"tcp_port,omitempty"`
 
-	// UnixPath Absolute path of the Unix socket the service listens on, at most 107 bytes. It cannot be combined with the TCP fields.
+	// UnixPath Absolute path of the Unix socket the service listens on, at most 107 bytes. The socket must be below `/run/kibotos/services`, belong to `root:root` and have mode `0600`; the connection is refused otherwise. It cannot be combined with the TCP fields.
 	UnixPath *string `json:"unix_path,omitempty"`
 }
 
@@ -2337,7 +2337,7 @@ type VolumePage struct {
 	UnavailableZones []string `json:"unavailable_zones"`
 }
 
-// VolumeStatus Status of a volume. `creating`, `resizing`, `deleting`: the operation is in progress. `available`: it is ready and no running workspace uses it, though one may be bound to it. `attached`: a running workspace uses it. `failed`: creating it failed. `lost`: its data cannot be recovered; it can only be read and deleted. `unknown`: its status cannot be determined at the moment. Treat a value you do not know as not ready.
+// VolumeStatus Status of a volume. `creating`, `resizing`, `deleting`: the operation is in progress. `available`: it is ready. A volume that a running workspace uses can also be reported as `available`, so check `workspace_id` to see whether it is bound to one. `attached`: a running workspace uses it. Do not wait for this status. `failed`: creating it failed. `lost`: its data cannot be recovered; it can only be read and deleted. `unknown`: its status cannot be determined at the moment. Treat a value you do not know as not ready.
 type VolumeStatus string
 
 // Workspace An isolated Linux machine that runs from a template.
@@ -3481,7 +3481,7 @@ type ClientInterface interface {
 
 	// CreateBuildWithBody Create a build
 	//
-	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3490,7 +3490,7 @@ type ClientInterface interface {
 
 	// CreateBuild Create a build
 	//
-	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -4298,7 +4298,7 @@ func (c *Client) ListBuilds(ctx context.Context, params *ListBuildsParams, reqEd
 
 // CreateBuildWithBody Create a build
 //
-// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes any type of body and a specified content type.
 //
@@ -4317,7 +4317,7 @@ func (c *Client) CreateBuildWithBody(ctx context.Context, params *CreateBuildPar
 
 // CreateBuild Create a build
 //
-// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -10050,7 +10050,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateBuildWithBodyWithResponse Create a build
 	//
-	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10059,7 +10059,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateBuildWithResponse Create a build
 	//
-	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -16909,7 +16909,7 @@ func (c *ClientWithResponses) ListBuildsWithResponse(ctx context.Context, params
 
 // CreateBuildWithBodyWithResponse Create a build
 //
-// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -16924,7 +16924,7 @@ func (c *ClientWithResponses) CreateBuildWithBodyWithResponse(ctx context.Contex
 
 // CreateBuildWithResponse Create a build
 //
-// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
+// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

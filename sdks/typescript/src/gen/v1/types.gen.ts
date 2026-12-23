@@ -77,7 +77,7 @@ export type Build = {
      */
     source: BuildSource;
     /**
-     * When the build fails with `source_timeout` unless it has been started. Null for a build from an image.
+     * When the build fails with `source_timeout` unless it has been started. It is set again once the build reaches `awaiting_source`, so that `preparing` takes none of the time. Null for a build from an image.
      */
     start_deadline_at: string | null;
     /**
@@ -93,7 +93,7 @@ export type Build = {
      */
     tags: Array<string>;
     /**
-     * Workspace the build runs in. It is deleted when the build ends. Null until it has been created.
+     * Workspace the build runs in. It is deleted when the build ends. Null while the build is `preparing`.
      */
     workspace_id: string | null;
     /**
@@ -135,12 +135,12 @@ export type BuildFailure = {
 };
 
 /**
- * Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `source_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone has no room for that workspace at the moment. `platform_error`: Kibotos failed.
+ * Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `source_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed; its log has all output until then. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone had no room for that workspace for 5 minutes. `platform_error`: Kibotos failed.
  */
 export type BuildFailureCode = 'source_invalid' | 'source_timeout' | 'build_failed' | 'build_timeout' | 'image_invalid' | 'registration_rejected' | 'quota_exceeded' | 'capacity_unavailable' | 'platform_error';
 
 /**
- * What a build produces: a `template` or a `pack`.
+ * What a build produces: a `template` or a `pack`. The image of a `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`, which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
  */
 export type BuildKind = 'template' | 'pack';
 
@@ -286,7 +286,7 @@ export type BuildSourceInput = {
 export type BuildSourceType = 'archive' | 'image';
 
 /**
- * Status of a build. `preparing`: its workspace is starting. `awaiting_source`: it waits for the archive and for the request to start. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
+ * Status of a build. `preparing`: its workspace is starting, or the zone has no room for it yet. `awaiting_source`: it waits for the archive and for the request to start. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
  */
 export type BuildStatus = 'preparing' | 'awaiting_source' | 'building' | 'publishing' | 'registering' | 'succeeded' | 'failed' | 'canceled';
 
@@ -368,7 +368,7 @@ export type CreateBuildRequest = {
      */
     tags?: Array<string>;
     /**
-     * Account processes run as in the template. Defaults to the account the image names. Only for a template.
+     * Account processes run as in the template. Defaults to the account the image names. An image that would run as root needs `add_user` even if you set this. Only for a template.
      */
     user?: string;
     /**
@@ -818,7 +818,7 @@ export type EgressShadowsocks = {
  */
 export type EgressShadowsocksInput = {
     /**
-     * Address of the server as `host:port`.
+     * Address of the server as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
      */
     address: string;
     /**
@@ -850,7 +850,7 @@ export type EgressSocks5 = {
  */
 export type EgressSocks5Input = {
     /**
-     * Address of the server as `host:port`.
+     * Address of the server as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
      */
     address: string;
     /**
@@ -926,7 +926,7 @@ export type EgressWireGuardInput = {
      */
     addresses: Array<string>;
     /**
-     * Address of the peer as `host:port`.
+     * Address of the peer as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
      */
     endpoint: string;
     /**
@@ -1652,7 +1652,7 @@ export type ServiceTarget = {
      */
     tcp_port?: number;
     /**
-     * Absolute path of the Unix socket the service listens on, at most 107 bytes. It cannot be combined with the TCP fields.
+     * Absolute path of the Unix socket the service listens on, at most 107 bytes. The socket must be below `/run/kibotos/services`, belong to `root:root` and have mode `0600`; the connection is refused otherwise. It cannot be combined with the TCP fields.
      */
     unix_path?: string;
 };
@@ -2170,7 +2170,7 @@ export type VolumePage = {
 };
 
 /**
- * Status of a volume. `creating`, `resizing`, `deleting`: the operation is in progress. `available`: it is ready and no running workspace uses it, though one may be bound to it. `attached`: a running workspace uses it. `failed`: creating it failed. `lost`: its data cannot be recovered; it can only be read and deleted. `unknown`: its status cannot be determined at the moment. Treat a value you do not know as not ready.
+ * Status of a volume. `creating`, `resizing`, `deleting`: the operation is in progress. `available`: it is ready. A volume that a running workspace uses can also be reported as `available`, so check `workspace_id` to see whether it is bound to one. `attached`: a running workspace uses it. Do not wait for this status. `failed`: creating it failed. `lost`: its data cannot be recovered; it can only be read and deleted. `unknown`: its status cannot be determined at the moment. Treat a value you do not know as not ready.
  */
 export type VolumeStatus = 'creating' | 'available' | 'attached' | 'resizing' | 'deleting' | 'failed' | 'lost' | 'unknown';
 
@@ -2880,7 +2880,7 @@ export type CreateEgressRequestWritable = {
  */
 export type EgressShadowsocksInputWritable = {
     /**
-     * Address of the server as `host:port`.
+     * Address of the server as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
      */
     address: string;
     /**
@@ -2898,7 +2898,7 @@ export type EgressShadowsocksInputWritable = {
  */
 export type EgressSocks5InputWritable = {
     /**
-     * Address of the server as `host:port`.
+     * Address of the server as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
      */
     address: string;
     /**
@@ -2924,7 +2924,7 @@ export type EgressWireGuardInputWritable = {
      */
     addresses: Array<string>;
     /**
-     * Address of the peer as `host:port`.
+     * Address of the peer as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
      */
     endpoint: string;
     /**
