@@ -1,6 +1,6 @@
 import { sleep } from '../abort';
 import { archiveDirectory } from '../build-context';
-import { unexpectedStatusError, WaitTimeoutError } from '../errors';
+import { KibotosError, WaitTimeoutError, unexpectedStatusError, type UnexpectedStatusError } from '../errors';
 import { toPartReader, type UploadSource } from '../files';
 import {
   cancelBuild,
@@ -87,6 +87,10 @@ const FOLLOW_SECONDS = 30;
 /** The API ends every build in the end, so this only has to be longer. */
 const BUILD_SECONDS = 24 * 60 * 60;
 const ENDED: BuildStatus[] = ['succeeded', 'failed', 'canceled'];
+
+function endedBadly(build: Build, cause?: unknown): UnexpectedStatusError {
+  return unexpectedStatusError({ build }, { retryable: build.failure?.retryable ?? false, cause });
+}
 
 /**
  * Builds templates and Packs from a Containerfile or an image. `templates.build()` and
@@ -195,12 +199,17 @@ export class BuildsResource {
       if (onLog) for await (const text of this.followLogs(id, {}, { signal })) onLog(text);
       build = await this.wait(id, { status: ENDED, timeoutSeconds: BUILD_SECONDS }, { signal });
     } catch (error) {
+      // A build that has failed takes no archive any more, for example. Why it failed is what matters then.
+      if (error instanceof KibotosError && !signal?.aborted) {
+        const current = await this.get(id, { signal: AbortSignal.timeout(5_000) }).catch(() => undefined);
+        if (current?.status === 'failed' || current?.status === 'canceled') throw endedBadly(current, error);
+      }
       // Nobody waits for it any more. If it has ended meanwhile, this does nothing.
       await this.cancel(id, { timeoutMs: 5_000 }).catch(() => {});
       throw error;
     }
     if (build.status === 'succeeded' && build.result) return build;
-    throw unexpectedStatusError({ build }, { retryable: build.failure?.retryable ?? false });
+    throw endedBadly(build);
   }
 
   async #send(id: string, reader: PartReader, opts: { signal?: AbortSignal; timeoutMs?: number }): Promise<void> {

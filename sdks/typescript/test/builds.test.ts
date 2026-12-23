@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { archiveDirectory, isIgnored, parseIgnoreFile } from '../src/build-context';
-import { Kibotos, UnexpectedStatusError, type Build } from '../src/index';
+import { Kibotos, UnexpectedStatusError, type Build, type BuildOptions } from '../src/index';
 import { tarHeader } from '../src/tar';
 import { createMockFetch, errorResponse, jsonResponse } from './helpers';
 
@@ -114,10 +114,12 @@ describe('builds', () => {
   interface Script {
     ended?: Response;
     uploads?: Response[];
+    /** What the API says about the build when it is read. */
+    current?: Response;
   }
 
   /** The API and the storage for one build. */
-  function fake({ ended, uploads = [] }: Script = {}) {
+  function fake({ ended, uploads = [], current }: Script = {}) {
     const archive: Uint8Array[] = [];
     let started = false;
     const mock = createMockFetch(async ({ method, parsedUrl, init, headers }) => {
@@ -129,6 +131,7 @@ describe('builds', () => {
       }
       expect(headers.get('Authorization')).toBe('Bearer kb_test');
       if (path === '/v1/builds' && method === 'POST') return build('pending');
+      if (path === '/v1/builds/bld_1' && method === 'GET') return current?.clone() ?? build('preparing');
       if (path.endsWith('/upload')) {
         return (
           uploads.shift() ??
@@ -226,6 +229,57 @@ describe('builds', () => {
     expect(error).toBeInstanceOf(UnexpectedStatusError);
     expect((error as UnexpectedStatusError).message).toBe('Build bld_1 failed (build_failed): RUN make exited with 2');
     expect((error as UnexpectedStatusError).resource).toMatchObject({ kind: 'build', build: { id: 'bld_1', status: 'failed' } });
+  });
+
+  describe('that end before they have the archive', () => {
+    const refused = () => errorResponse(409, 'invalid_state', 'The build no longer takes an archive.');
+    const start = (current: Response | undefined, options?: BuildOptions) => {
+      const server = fake({ uploads: [refused()], current });
+      const building = server.kibotos.templates.build({ archive: new Blob(['x']) } as never, options);
+      return { ...server, error: building.then(() => undefined, (e: unknown) => e as Error) };
+    };
+
+    it('say why they failed', async () => {
+      const failure = { code: 'capacity_unavailable', message: 'The zone has no capacity', retryable: true };
+      const { calls, error } = start(build('failed', { failure } as Partial<Build>));
+      expect(await error).toBeInstanceOf(UnexpectedStatusError);
+      expect(await error).toMatchObject({
+        message: 'Build bld_1 failed (capacity_unavailable): The zone has no capacity',
+        retryable: true,
+        resource: { kind: 'build', failure },
+        cause: { code: 'invalid_state' },
+      });
+      expect(calls()).toEqual(['POST /v1/builds', 'POST /v1/builds/bld_1/upload', 'GET /v1/builds/bld_1']);
+    });
+
+    it('say that they were canceled', async () => {
+      expect(await start(build('canceled')).error).toMatchObject({ message: 'Build bld_1 is canceled' });
+    });
+
+    it.each([
+      ['go on', () => build('preparing')],
+      ['cannot be read', () => errorResponse(403, 'permission_denied', 'No')],
+    ])('are canceled if they %s', async (_, current) => {
+      const { calls, error } = start(current());
+      expect(await error).toMatchObject({ code: 'invalid_state' });
+      expect(calls().slice(-2)).toEqual(['GET /v1/builds/bld_1', 'POST /v1/builds/bld_1/cancel']);
+    });
+
+    it('do not hide an abort or an error of the caller', async () => {
+      const controller = new AbortController();
+      const aborted = start(build('failed'), {
+        signal: controller.signal,
+        onBuild: () => controller.abort(new Error('enough')),
+      });
+      expect(await aborted.error).toMatchObject({ message: 'enough' });
+      const thrown = start(build('failed'), {
+        onBuild: () => {
+          throw new Error('a mistake in the callback');
+        },
+      });
+      expect(await thrown.error).toMatchObject({ message: 'a mistake in the callback' });
+      for (const { calls } of [aborted, thrown]) expect(calls()).toEqual(['POST /v1/builds', 'POST /v1/builds/bld_1/cancel']);
+    });
   });
 
   it('are canceled when the caller aborts or the upload fails', async () => {
