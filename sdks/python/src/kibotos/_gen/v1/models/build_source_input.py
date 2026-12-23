@@ -9,7 +9,7 @@ from attrs import field as _attrs_field
 from ..models.build_source_type import BuildSourceType, check_build_source_type
 
 if TYPE_CHECKING:
-    from ..models.build_source_input_build_args_type_0 import BuildSourceInputBuildArgsType0
+    from ..models.build_source_build_args_input import BuildSourceBuildArgsInput
 
 
 T = TypeVar("T", bound="BuildSourceInput")
@@ -21,8 +21,8 @@ class BuildSourceInput:
     start the build. With `image`, an existing image is converted and the build starts by itself.
 
         Attributes:
-            build_args (BuildSourceInputBuildArgsType0 | None): Values of `ARG` instructions. They stay visible in the
-                image, so pass secret values in `secrets` instead. Only for an archive.
+            build_args (BuildSourceBuildArgsInput | None): Values of `ARG` instructions. They stay visible in the image, so
+                pass secret values in `secrets` instead. Only for an archive.
             containerfile (None | str): Path of the Containerfile in the archive. Defaults to `Containerfile` or
                 `Dockerfile` at its root. Only for an archive. Example: deploy/Containerfile.
             image (None | str): Reference of the image to convert. Required for an image. Example:
@@ -34,7 +34,7 @@ class BuildSourceInput:
     """
 
     type_: BuildSourceType | str
-    build_args: BuildSourceInputBuildArgsType0 | None = None
+    build_args: BuildSourceBuildArgsInput | None = None
     containerfile: None | str = None
     image: None | str = None
     no_cache: bool | None = None
@@ -42,12 +42,12 @@ class BuildSourceInput:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        from ..models.build_source_input_build_args_type_0 import (
-            BuildSourceInputBuildArgsType0,  # noqa: PLC0415
+        from ..models.build_source_build_args_input import (
+            BuildSourceBuildArgsInput,  # noqa: PLC0415
         )
 
         build_args: dict[str, Any] | None
-        if isinstance(self.build_args, BuildSourceInputBuildArgsType0):
+        if isinstance(self.build_args, BuildSourceBuildArgsInput):
             build_args = self.build_args.to_dict()
         else:
             build_args = self.build_args
@@ -92,24 +92,24 @@ class BuildSourceInput:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.build_source_input_build_args_type_0 import (
-            BuildSourceInputBuildArgsType0,  # noqa: PLC0415
+        from ..models.build_source_build_args_input import (
+            BuildSourceBuildArgsInput,  # noqa: PLC0415
         )
 
         d = dict(src_dict)
 
-        def _parse_build_args(data: object) -> BuildSourceInputBuildArgsType0 | None:
+        def _parse_build_args(data: object) -> BuildSourceBuildArgsInput | None:
             if data is None:
                 return data
             try:
                 if not isinstance(data, dict):
                     raise TypeError()
-                build_args_type_0 = BuildSourceInputBuildArgsType0.from_dict(data)
+                build_args_type_0 = BuildSourceBuildArgsInput.from_dict(data)
 
                 return build_args_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
-            return cast(BuildSourceInputBuildArgsType0 | None, data)
+            return cast(BuildSourceBuildArgsInput | None, data)
 
         build_args = _parse_build_args(d.pop("build_args", None))
 

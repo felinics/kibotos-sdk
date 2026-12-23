@@ -7,7 +7,9 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 if TYPE_CHECKING:
-    from ..models.create_workspace_request_labels_type_0 import CreateWorkspaceRequestLabelsType0
+    from ..models.create_workspace_request_labels_type_0 import (
+        CreateWorkspaceRequestLabelsType0,
+    )
     from ..models.workspace_network_create_input import WorkspaceNetworkCreateInput
     from ..models.workspace_pack_selector_input import WorkspacePackSelectorInput
     from ..models.workspace_resources_input import WorkspaceResourcesInput
@@ -68,9 +70,15 @@ class CreateWorkspaceRequest:
         from ..models.workspace_pack_selector_input import (
             WorkspacePackSelectorInput,  # noqa: PLC0415
         )
-        from ..models.workspace_resources_input import WorkspaceResourcesInput  # noqa: PLC0415
-        from ..models.workspace_timeout_input import WorkspaceTimeoutInput  # noqa: PLC0415
-        from ..models.workspace_volume_input import WorkspaceVolumeInput  # noqa: PLC0415
+        from ..models.workspace_resources_input import (
+            WorkspaceResourcesInput,  # noqa: PLC0415
+        )
+        from ..models.workspace_timeout_input import (
+            WorkspaceTimeoutInput,  # noqa: PLC0415
+        )
+        from ..models.workspace_volume_input import (
+            WorkspaceVolumeInput,  # noqa: PLC0415
+        )
 
         directories: list[str] | None
         if isinstance(self.directories, list):
@@ -182,10 +190,18 @@ class CreateWorkspaceRequest:
         from ..models.workspace_pack_selector_input import (
             WorkspacePackSelectorInput,  # noqa: PLC0415
         )
-        from ..models.workspace_resources_input import WorkspaceResourcesInput  # noqa: PLC0415
-        from ..models.workspace_template_input import WorkspaceTemplateInput  # noqa: PLC0415
-        from ..models.workspace_timeout_input import WorkspaceTimeoutInput  # noqa: PLC0415
-        from ..models.workspace_volume_input import WorkspaceVolumeInput  # noqa: PLC0415
+        from ..models.workspace_resources_input import (
+            WorkspaceResourcesInput,  # noqa: PLC0415
+        )
+        from ..models.workspace_template_input import (
+            WorkspaceTemplateInput,  # noqa: PLC0415
+        )
+        from ..models.workspace_timeout_input import (
+            WorkspaceTimeoutInput,  # noqa: PLC0415
+        )
+        from ..models.workspace_volume_input import (
+            WorkspaceVolumeInput,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
 
@@ -251,7 +267,9 @@ class CreateWorkspaceRequest:
                 _packs_type_0 = data
                 for packs_type_0_item_data in _packs_type_0:
 
-                    def _parse_packs_type_0_item(data: object) -> str | WorkspacePackSelectorInput:
+                    def _parse_packs_type_0_item(
+                        data: object,
+                    ) -> str | WorkspacePackSelectorInput:
                         try:
                             if not isinstance(data, dict):
                                 raise TypeError()
@@ -259,7 +277,9 @@ class CreateWorkspaceRequest:
                                 WorkspacePackSelectorInput.from_dict(data)
                             )
 
-                            return componentsschemas_workspace_pack_selector_input_type_1
+                            return (
+                                componentsschemas_workspace_pack_selector_input_type_1
+                            )
                         except (TypeError, ValueError, AttributeError, KeyError):
                             pass
                         return cast(str | WorkspacePackSelectorInput, data)
@@ -331,7 +351,9 @@ class CreateWorkspaceRequest:
                 volumes_type_0 = []
                 _volumes_type_0 = data
                 for volumes_type_0_item_data in _volumes_type_0:
-                    volumes_type_0_item = WorkspaceVolumeInput.from_dict(volumes_type_0_item_data)
+                    volumes_type_0_item = WorkspaceVolumeInput.from_dict(
+                        volumes_type_0_item_data
+                    )
 
                     volumes_type_0.append(volumes_type_0_item)
 

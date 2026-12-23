@@ -9,7 +9,9 @@ from attrs import field as _attrs_field
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
-    from ..models.update_resolver_request_labels_type_0 import UpdateResolverRequestLabelsType0
+    from ..models.update_resolver_request_labels_type_0 import (
+        UpdateResolverRequestLabelsType0,
+    )
 
 
 T = TypeVar("T", bound="UpdateResolverRequest")

@@ -159,7 +159,9 @@ class WorkspaceNetworkCreateInput:
                 egresses_type_0 = []
                 _egresses_type_0 = data
                 for egresses_type_0_item_data in _egresses_type_0:
-                    egresses_type_0_item = NetworkEgressRule.from_dict(egresses_type_0_item_data)
+                    egresses_type_0_item = NetworkEgressRule.from_dict(
+                        egresses_type_0_item_data
+                    )
 
                     egresses_type_0.append(egresses_type_0_item)
 

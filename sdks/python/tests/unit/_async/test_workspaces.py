@@ -118,7 +118,7 @@ async def test_data(fake: Fake) -> None:
     assert found.status == "hibernating"
     assert found.labels == {"team": "a"}
     assert found.resources.vcpus == 2
-    assert found.created_at == datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+    assert found.created_at == datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
     assert found.to_dict()["new_field"] == {"a": 1}
     assert repr(found) == f"<{AsyncWorkspace.__name__} id='wks_1' status='hibernating'>"
     for field in attrs.fields(WorkspaceData):
@@ -161,6 +161,22 @@ async def test_lists(fake: Fake) -> None:
         {"zone": ["z"], "limit": ["1"]},
         {"zone": ["z"], "limit": ["1"], "page_token": ["t2"]},
     ]
+
+
+async def test_a_list_does_not_go_round_in_circles(fake: Fake) -> None:
+    following = {"": "a", "a": "b", "b": "a"}
+
+    def page(request: Request) -> Reply:
+        token = request.query.get("page_token", [""])[0]
+        return Reply(
+            200, {"data": [], "next_page_token": following[token], "unavailable_zones": []}
+        )
+
+    fake.always("GET", WORKSPACES, page)
+    with pytest.raises(KibotosError, match="a page token came a second time"):
+        async for _ in client_for(fake).workspaces.iterate():
+            pass
+    assert len(fake.requests) == 3
 
 
 async def test_start_and_stop(fake: Fake) -> None:

@@ -80,9 +80,8 @@ class AsyncFiles:
 
         A download that breaks off goes on where it stopped.
         """
-        request = read_file._get_kwargs(
-            path=remote_path(path), user=cast(str, user)
-        )  # None is left out
+        # The generated function leaves out a user that is None.
+        request = read_file._get_kwargs(path=remote_path(path), user=cast(str, user))
         reader = AsyncFileReader(self._plane, request["params"], Reading(offset, length))
         return Opening(reader._open())
 
@@ -171,7 +170,12 @@ class AsyncFiles:
     async def list(
         self, path: str, *, depth: int = 1, user: str | None = None
     ) -> builtins.list[FileEntry]:
-        """Lists a directory, sorted by path. ``depth`` 2 includes what its directories contain."""
+        """Lists a directory, sorted by path. ``depth`` 2 includes what its directories contain.
+
+        The largest ``depth`` is 64.
+        """
+        if not 1 <= depth <= 64:
+            raise ValueError(f"depth must be from 1 to 64, got {depth}")
         request: rpc.ListDirRequest = {
             "path": remote_path(path),
             "depth": depth,
@@ -236,8 +240,13 @@ class AsyncFileReader:
 
     @property
     def size(self) -> int | None:
-        """The size of the whole file."""
+        """The size of the whole file, also when only a part of it is read."""
         return self._reading.size
+
+    @property
+    def etag(self) -> str | None:
+        """Identifies the content. Another value means that the file was changed."""
+        return self._reading.etag
 
     async def _open(self) -> Self:
         await self._plane.attempt(self._request, repeat=True)
@@ -257,7 +266,7 @@ class AsyncFileReader:
         if response.status_code not in (200, 206):
             body = await http.read(response, limit)
             if response.status_code == 416:
-                self._reading.past_the_end()
+                self._reading.past_the_end(response.headers)
                 return
             raise file_error(response.status_code, response.headers, body)
         try:

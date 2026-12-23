@@ -53,7 +53,7 @@ packages = ["src/kibotos"]
 testpaths = ["tests/unit"]
 addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
-  "fault_injection: needs KIBOTOS_CONFORMANCE_CONTROL_URL, which only the conformance server has",
+  "fault_injection: needs KIBOTOS_CONTROL_URL, which only the conformance server has",
 ]
 
 [tool.ruff]
@@ -69,7 +69,9 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"src/kibotos/_sync/*" = ["UP028"] # it follows the asynchronous code
+# They follow the asynchronous code.
+"src/kibotos/_sync/*" = ["UP028"]
+"tests/*/_sync/*" = ["SIM117"]
 
 [tool.mypy]
 python_version = "3.11"

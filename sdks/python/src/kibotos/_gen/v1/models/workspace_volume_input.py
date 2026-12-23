@@ -59,7 +59,9 @@ class WorkspaceVolumeInput:
                 return data
             return cast(bool | None, data)
 
-        delete_with_workspace = _parse_delete_with_workspace(d.pop("delete_with_workspace", None))
+        delete_with_workspace = _parse_delete_with_workspace(
+            d.pop("delete_with_workspace", None)
+        )
 
         id = d.pop("id")
 

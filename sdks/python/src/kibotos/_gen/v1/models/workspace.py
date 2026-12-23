@@ -322,7 +322,9 @@ class Workspace:
         storage_observations = []
         _storage_observations = d.pop("storage_observations")
         for storage_observations_item_data in _storage_observations:
-            storage_observations_item = StorageObservation.from_dict(storage_observations_item_data)
+            storage_observations_item = StorageObservation.from_dict(
+                storage_observations_item_data
+            )
 
             storage_observations.append(storage_observations_item)
 

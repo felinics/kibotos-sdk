@@ -23,8 +23,8 @@ from ..._gen.v1.models.build_kind import BuildKind
 from ..._gen.v1.models.build_logs import BuildLogs
 from ..._gen.v1.models.build_registry_login_input import BuildRegistryLoginInput
 from ..._gen.v1.models.build_result import BuildResult
+from ..._gen.v1.models.build_source_build_args_input import BuildSourceBuildArgsInput
 from ..._gen.v1.models.build_source_input import BuildSourceInput
-from ..._gen.v1.models.build_source_input_build_args_type_0 import BuildSourceInputBuildArgsType0
 from ..._gen.v1.models.build_status import BuildStatus
 from ..._gen.v1.models.create_build_request import CreateBuildRequest
 from ..._gen.v1.models.create_build_request_secrets_type_0 import CreateBuildRequestSecretsType0
@@ -216,6 +216,7 @@ class AsyncBuilds:
         target: str | None,
         build_args: Mapping[str, str] | None,
         no_cache: bool | None,
+        on_build: Callable[[Build], object] | None,
         on_log: Callable[[str], object] | None,
         timeout: float,
         **settings: Any,
@@ -233,12 +234,14 @@ class AsyncBuilds:
                 image=image,
                 containerfile=containerfile,
                 target=target,
-                build_args=optional(BuildSourceInputBuildArgsType0, build_args),
+                build_args=optional(BuildSourceBuildArgsInput, build_args),
                 no_cache=no_cache,
             ),
             **settings,
         )
         try:
+            if on_build is not None:
+                on_build(build)
             if archive is not None:
                 await self.upload(build.id, archive, timeout=max(1.0, deadline.remaining))
                 await self.start(build.id)

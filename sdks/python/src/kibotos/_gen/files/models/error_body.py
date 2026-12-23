@@ -6,7 +6,10 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..models.error_body_code_type_0 import ErrorBodyCodeType0, check_error_body_code_type_0
+from ..models.error_body_code_type_0 import (
+    ErrorBodyCodeType0,
+    check_error_body_code_type_0,
+)
 
 if TYPE_CHECKING:
     from ..models.error_detail import ErrorDetail

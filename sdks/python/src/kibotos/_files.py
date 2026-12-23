@@ -163,7 +163,7 @@ class Reading:
             raise ValueError("length must be at least 1")
         self.position = offset
         self._end = offset + length if length is not None else None
-        self._etag: str | None = None
+        self.etag: str | None = None
         self.size: int | None = None
         """The size of the whole file."""
         self.finished = False
@@ -173,8 +173,8 @@ class Reading:
             return {}
         last = self._end - 1 if self._end is not None else ""
         headers = {"Range": f"bytes={self.position}-{last}"}
-        if self._etag is not None:
-            headers["If-Range"] = self._etag
+        if self.etag is not None:
+            headers["If-Range"] = self.etag
         return headers
 
     def opened(self, status: int, headers: Mapping[str, str]) -> None:
@@ -186,15 +186,19 @@ class Reading:
             if match is None:
                 raise protocol_error("a part of a file without its position")
             start, size = int(match[1]), int(match[3])
-        if start != self.position or (self._etag is not None and etag != self._etag):
+        if start != self.position or (self.etag is not None and etag != self.etag):
             raise ConflictError(
                 "The file was changed while it was read", status=409, code="file_changed"
             )
-        self._etag = etag
+        self.etag = etag
         self.size = size
         self._end = min(self._end, size) if self._end is not None else size
 
-    def past_the_end(self) -> None:
+    def past_the_end(self, headers: Mapping[str, str]) -> None:
+        """Takes in the head of a response that says there is nothing at this position."""
+        if match := re.fullmatch(r"bytes \*/(\d+)", headers.get("content-range", "")):
+            self.size = int(match[1])
+        self.etag = headers.get("etag", self.etag)
         self.finished = True
 
     def received(self, count: int) -> None:

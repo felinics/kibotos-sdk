@@ -56,14 +56,14 @@ def test_exec_returns_the_output(fake: Fake) -> None:
         ),
     )
     result = workspace_for(fake).exec(
-        ["sh", "-c", "x"], cwd="/app", env={"A": "1"}, user="root", timeout=1.5
+        ["sh", "-c", "x"], cwd="app", env={"A": "1"}, user="root", timeout=1.5
     )
     assert (result.exit_code, result.stdout, result.stderr) == (3, "hello", "oh")
     assert (result.signal, result.termination_reason, result.truncated) == (None, "exited", False)
     assert result.stdout_bytes == b"hello"
     assert fake.received(START)[0].message == {
         "argv": ["sh", "-c", "x"],
-        "workingDirectory": "/app",
+        "workingDirectory": "app",
         "environment": {"A": "1"},
         "user": "root",
         "timeoutMillis": "1500",
@@ -293,6 +293,16 @@ def test_input_is_sent_again_with_the_same_position(fake: Fake) -> None:
     assert broken == again
     assert (first["writer"]["offset"], again["writer"]["offset"]) == ("0", "2")
     assert first["writer"]["id"] == again["writer"]["id"]
+
+
+def test_much_input_is_sent_in_parts(fake: Fake) -> None:
+    process = spawned(fake)
+    fake.rpc(INPUT, *[Reply(200, {})] * 4)
+    process.write(b"x" * 150_000)
+    process.write("y")
+    sent = [request.json for request in fake.received(INPUT)]
+    assert [len(base64.b64decode(part["data"])) for part in sent] == [65536, 65536, 18928, 1]
+    assert [part["writer"]["offset"] for part in sent] == ["0", "65536", "131072", "150000"]
 
 
 def test_input_after_a_failure_does_not_rely_on_what_was_written(fake: Fake) -> None:

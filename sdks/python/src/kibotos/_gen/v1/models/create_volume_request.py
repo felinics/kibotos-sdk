@@ -7,7 +7,9 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 if TYPE_CHECKING:
-    from ..models.create_volume_request_labels_type_0 import CreateVolumeRequestLabelsType0
+    from ..models.create_volume_request_labels_type_0 import (
+        CreateVolumeRequestLabelsType0,
+    )
 
 
 T = TypeVar("T", bound="CreateVolumeRequest")

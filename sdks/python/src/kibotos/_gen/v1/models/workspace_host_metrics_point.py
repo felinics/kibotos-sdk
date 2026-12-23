@@ -124,17 +124,29 @@ class WorkspaceHostMetricsPoint:
         if memory_pressure_some_ratio is not None:
             field_dict["memory_pressure_some_ratio"] = memory_pressure_some_ratio
         if network_receive_bytes_per_second is not None:
-            field_dict["network_receive_bytes_per_second"] = network_receive_bytes_per_second
+            field_dict["network_receive_bytes_per_second"] = (
+                network_receive_bytes_per_second
+            )
         if network_receive_dropped_per_second is not None:
-            field_dict["network_receive_dropped_per_second"] = network_receive_dropped_per_second
+            field_dict["network_receive_dropped_per_second"] = (
+                network_receive_dropped_per_second
+            )
         if network_receive_packets_per_second is not None:
-            field_dict["network_receive_packets_per_second"] = network_receive_packets_per_second
+            field_dict["network_receive_packets_per_second"] = (
+                network_receive_packets_per_second
+            )
         if network_transmit_bytes_per_second is not None:
-            field_dict["network_transmit_bytes_per_second"] = network_transmit_bytes_per_second
+            field_dict["network_transmit_bytes_per_second"] = (
+                network_transmit_bytes_per_second
+            )
         if network_transmit_dropped_per_second is not None:
-            field_dict["network_transmit_dropped_per_second"] = network_transmit_dropped_per_second
+            field_dict["network_transmit_dropped_per_second"] = (
+                network_transmit_dropped_per_second
+            )
         if network_transmit_packets_per_second is not None:
-            field_dict["network_transmit_packets_per_second"] = network_transmit_packets_per_second
+            field_dict["network_transmit_packets_per_second"] = (
+                network_transmit_packets_per_second
+            )
 
         return field_dict
 
@@ -242,8 +254,10 @@ class WorkspaceHostMetricsPoint:
                 return data
             return cast(float | None, data)
 
-        network_transmit_dropped_per_second = _parse_network_transmit_dropped_per_second(
-            d.pop("network_transmit_dropped_per_second", None)
+        network_transmit_dropped_per_second = (
+            _parse_network_transmit_dropped_per_second(
+                d.pop("network_transmit_dropped_per_second", None)
+            )
         )
 
         def _parse_network_transmit_packets_per_second(data: object) -> float | None:
@@ -251,8 +265,10 @@ class WorkspaceHostMetricsPoint:
                 return data
             return cast(float | None, data)
 
-        network_transmit_packets_per_second = _parse_network_transmit_packets_per_second(
-            d.pop("network_transmit_packets_per_second", None)
+        network_transmit_packets_per_second = (
+            _parse_network_transmit_packets_per_second(
+                d.pop("network_transmit_packets_per_second", None)
+            )
         )
 
         time = datetime.datetime.fromisoformat(d.pop("time"))

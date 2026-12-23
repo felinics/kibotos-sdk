@@ -58,7 +58,9 @@ class TemplateWithRevision:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        from ..models.latest_template_revision import LatestTemplateRevision  # noqa: PLC0415
+        from ..models.latest_template_revision import (
+            LatestTemplateRevision,  # noqa: PLC0415
+        )
 
         created_at: None | str
         if isinstance(self.created_at, datetime.datetime):
@@ -132,9 +134,13 @@ class TemplateWithRevision:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.latest_template_revision import LatestTemplateRevision  # noqa: PLC0415
+        from ..models.latest_template_revision import (
+            LatestTemplateRevision,  # noqa: PLC0415
+        )
         from ..models.template_revision import TemplateRevision  # noqa: PLC0415
-        from ..models.template_with_revision_tags import TemplateWithRevisionTags  # noqa: PLC0415
+        from ..models.template_with_revision_tags import (
+            TemplateWithRevisionTags,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
 

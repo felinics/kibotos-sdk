@@ -16,7 +16,7 @@ EXPIRED = Reply(401, rpc_failure("unauthenticated", "session_expired"))
 
 
 def expiry(seconds: float) -> str:
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     return (now + datetime.timedelta(seconds=seconds)).isoformat()
 
 

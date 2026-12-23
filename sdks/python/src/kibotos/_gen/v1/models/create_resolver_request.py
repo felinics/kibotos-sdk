@@ -9,7 +9,9 @@ from attrs import field as _attrs_field
 from ..models.resolver_protocol import ResolverProtocol, check_resolver_protocol
 
 if TYPE_CHECKING:
-    from ..models.create_resolver_request_labels_type_0 import CreateResolverRequestLabelsType0
+    from ..models.create_resolver_request_labels_type_0 import (
+        CreateResolverRequestLabelsType0,
+    )
     from ..models.resolver_address import ResolverAddress
     from ..models.resolver_https import ResolverHTTPS
 

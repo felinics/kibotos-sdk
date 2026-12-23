@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Generic, TypeVar
 
+from .._failures import invalid_response
 from .._pages import Page
 
 T = TypeVar("T")
@@ -20,6 +21,7 @@ class AsyncItems(Generic[T]):
 
     async def __aiter__(self) -> AsyncIterator[T]:
         token: str | None = None
+        used: set[str] = set()
         while True:
             page = await self._fetch(token)
             for zone in page.unavailable_zones:
@@ -30,3 +32,6 @@ class AsyncItems(Generic[T]):
             token = page.next_page_token
             if not token:
                 return
+            if token in used:
+                raise invalid_response(200, {}, "a page token came a second time")
+            used.add(token)

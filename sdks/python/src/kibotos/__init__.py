@@ -24,6 +24,7 @@ from ._convert import OMIT
 from ._desktop import (
     ClickAction,
     DesktopAction,
+    KeyName,
     MouseButton,
     MouseButtonAction,
     MoveAction,
@@ -45,6 +46,7 @@ from ._gen.v1.models.build_registry_login_input import BuildRegistryLoginInput
 from ._gen.v1.models.build_result import BuildResult
 from ._gen.v1.models.build_source import BuildSource
 from ._gen.v1.models.build_source_build_args import BuildSourceBuildArgs
+from ._gen.v1.models.build_source_build_args_input import BuildSourceBuildArgsInput
 from ._gen.v1.models.build_source_input import BuildSourceInput
 from ._gen.v1.models.build_source_type import BuildSourceType
 from ._gen.v1.models.build_status import BuildStatus
@@ -248,6 +250,7 @@ __all__ = [
     # Desktop
     "ClickAction",
     "DesktopAction",
+    "KeyName",
     "MouseButton",
     "MouseButtonAction",
     "MoveAction",
@@ -380,6 +383,7 @@ __all__ = [
     "BuildResult",
     "BuildSource",
     "BuildSourceBuildArgs",
+    "BuildSourceBuildArgsInput",
     "BuildSourceInput",
     "BuildSourceType",
     "BuildStatus",

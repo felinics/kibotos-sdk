@@ -28,3 +28,8 @@ def workspace_for(fake: Fake, **options: Any) -> AsyncWorkspace:
 async def together(*calls: Callable[[], Awaitable[Any]]) -> list[Any]:
     """Runs functions at the same time."""
     return await asyncio.gather(*(call() for call in calls))
+
+
+async def elsewhere(function: Callable[..., Any], *arguments: Any) -> Any:
+    """Runs a blocking function without holding up the event loop."""
+    return await asyncio.to_thread(function, *arguments)

@@ -76,10 +76,8 @@ def retry_after(headers: Mapping[str, str]) -> float | None:
     raw = headers.get("retry-after", "").strip()
     if not raw:
         return None
-    try:
-        return max(0.0, float(raw))
-    except ValueError:
-        pass
+    if re.fullmatch(r"\d+(\.\d+)?", raw):
+        return float(raw)
     try:
         return max(0.0, email.utils.parsedate_to_datetime(raw).timestamp() - time.time())
     except ValueError:
@@ -213,7 +211,7 @@ def file_error(status: int, headers: Mapping[str, str], body: bytes) -> APIError
     code = _text(raw.get("code")) or _STATUS_CONNECT.get(status, "unknown")
     error = workspace_error(
         code,
-        _text(raw.get("message")) or ("" if raw else f"HTTP {status} {_phrase(status)}"),
+        _text(raw.get("message")) or f"HTTP {status} {_phrase(status)}",
         detail if isinstance(detail, Mapping) else None,
         request_id=headers.get("request-id"),
         retry_after=retry_after(headers),

@@ -29,3 +29,7 @@ def together(*calls: Callable[[], Any]) -> list[Any]:
     """Runs functions at the same time."""
     with ThreadPoolExecutor(len(calls)) as pool:
         return [future.result() for future in [pool.submit(call) for call in calls]]
+
+
+def elsewhere(function: Callable[..., Any], *arguments: Any) -> Any:
+    return function(*arguments)

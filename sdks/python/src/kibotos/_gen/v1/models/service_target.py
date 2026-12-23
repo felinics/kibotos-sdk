@@ -5,7 +5,10 @@ from typing import Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
-from ..models.loopback_address_family import LoopbackAddressFamily, check_loopback_address_family
+from ..models.loopback_address_family import (
+    LoopbackAddressFamily,
+    check_loopback_address_family,
+)
 
 T = TypeVar("T", bound="ServiceTarget")
 

@@ -17,6 +17,7 @@ from ..._gen.v1.api.packs import (
     list_packs,
     set_pack_tag,
 )
+from ..._gen.v1.models.build import Build
 from ..._gen.v1.models.build_registry_login_input import BuildRegistryLoginInput
 from ..._gen.v1.models.create_pack_request import CreatePackRequest
 from ..._gen.v1.models.create_pack_revision_request import CreatePackRevisionRequest
@@ -56,18 +57,22 @@ class AsyncPacks:
         registry_logins: Sequence[BuildRegistryLoginInput | Mapping[str, Any]] | None = None,
         no_cache: bool | None = None,
         builder_resources: WorkspaceResourcesInput | Mapping[str, Any] | None = None,
+        on_build: Callable[[Build], object] | None = None,
         on_log: Callable[[str], object] | None = None,
         timeout: float = DEFAULT_BUILD_WAIT,
-    ) -> Pack:
+    ) -> PackRevision:
         """Builds a Pack from a directory with a Containerfile, or from an existing image.
 
         Pass one of ``directory``, ``image`` (its reference) and ``archive`` (a tar file as a path
         or stream). Files that ``.dockerignore`` names are not sent. ``display_name`` and
         ``description`` are needed for a new Pack; with ``revision_of`` the build adds a
-        revision to an existing one. ``on_log`` is called with the text of the log as it is
-        written.
+        revision to an existing one.
 
-        A build that fails raises ``UnexpectedStatusError``. ``client.builds`` has the single steps.
+        ``on_build`` is called with the build when it was created: with its ``id`` you can follow or
+        cancel it elsewhere. ``on_log`` is called with the text of the log as it is written.
+
+        Returns the revision the build made; its ``pack_id`` is the Pack. A build that fails raises
+        ``UnexpectedStatusError``. ``client.builds`` has the single steps.
         """
         result = await self._builds._run(
             "pack",
@@ -78,6 +83,7 @@ class AsyncPacks:
             target=target,
             build_args=build_args,
             no_cache=no_cache,
+            on_build=on_build,
             on_log=on_log,
             timeout=timeout,
             display_name=display_name,
@@ -89,7 +95,7 @@ class AsyncPacks:
             registry_logins=registry_logins,
             builder_resources=builder_resources,
         )
-        return await self.get(result.id)
+        return await self.get_revision(result.id, result.revision)
 
     async def create(
         self,

@@ -108,6 +108,33 @@ def test_read_a_part(fake: Fake) -> None:
     assert ranges == ["bytes=2-4", "bytes=10-"]
 
 
+def test_what_is_known_of_an_open_file(fake: Fake) -> None:
+    fake.on(
+        "GET",
+        FILES,
+        Reply(200, b"0123456789", {"etag": '"1"'}),
+        Reply(206, b"234", {"etag": '"1"', "content-range": "bytes 2-4/10"}),
+        Reply(416, b"", {"etag": '"1"', "content-range": "bytes */10"}),
+    )
+    files = workspace_for(fake).files
+    for part in ({}, {"offset": 2, "length": 3}, {"offset": 10}):
+        with files.open("/a", **part) as file:
+            assert (file.size, file.etag) == (10, '"1"')
+
+
+def test_relative_paths_stay_as_they_are(fake: Fake) -> None:
+    fake.on("PUT", FILES, Reply(200, written(b"x")))
+    fake.on("GET", FILES, Reply(200, b"x"))
+    fake.rpc(f"{FILESYSTEM}/ListDir", Reply(200, {}))
+    files = workspace_for(fake).files
+    files.write("notes/../a", b"x")
+    files.read("notes/../a")
+    files.list(".")
+    assert fake.received(FILES, "PUT")[0].query["path"] == ["notes/../a"]
+    assert fake.received(FILES, "GET")[0].query["path"] == ["notes/../a"]
+    assert fake.received(f"{FILESYSTEM}/ListDir")[0].json["path"] == "."
+
+
 def test_a_download_that_breaks_off_goes_on(fake: Fake) -> None:
     fake.on(
         "GET",
@@ -372,6 +399,12 @@ def test_watch(fake: Fake) -> None:
             seen.append((event.type, event.path, event.entry and event.entry.type))
     assert seen == [("create", "/d/a", "file"), ("remove", "/d/a", None)]
     assert fake.received(f"{FILESYSTEM}/WatchDir")[0].message["includeEntry"] is True
+
+
+@pytest.mark.parametrize("depth", [0, 65])
+def test_wrong_depths(fake: Fake, depth: int) -> None:
+    with pytest.raises(ValueError, match="depth must be from 1 to 64"):
+        workspace_for(fake).files.list("/", depth=depth)
 
 
 @pytest.mark.parametrize("mode", ["8", "0o999", "", 0o77777, "rwx"])

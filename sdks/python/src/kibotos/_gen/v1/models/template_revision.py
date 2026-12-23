@@ -7,9 +7,18 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..models.revision_delivery_state import RevisionDeliveryState, check_revision_delivery_state
-from ..models.revision_selection_state import RevisionSelectionState, check_revision_selection_state
-from ..models.template_revision_status import TemplateRevisionStatus, check_template_revision_status
+from ..models.revision_delivery_state import (
+    RevisionDeliveryState,
+    check_revision_delivery_state,
+)
+from ..models.revision_selection_state import (
+    RevisionSelectionState,
+    check_revision_selection_state,
+)
+from ..models.template_revision_status import (
+    TemplateRevisionStatus,
+    check_template_revision_status,
+)
 
 if TYPE_CHECKING:
     from ..models.failure import Failure
@@ -69,7 +78,9 @@ class TemplateRevision:
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.failure import Failure  # noqa: PLC0415
-        from ..models.template_revision_source import TemplateRevisionSource  # noqa: PLC0415
+        from ..models.template_revision_source import (
+            TemplateRevisionSource,  # noqa: PLC0415
+        )
 
         created_at = self.created_at.isoformat()
 
@@ -174,7 +185,9 @@ class TemplateRevision:
         from ..models.failure import Failure  # noqa: PLC0415
         from ..models.platform_directories import PlatformDirectories  # noqa: PLC0415
         from ..models.template_process import TemplateProcess  # noqa: PLC0415
-        from ..models.template_revision_source import TemplateRevisionSource  # noqa: PLC0415
+        from ..models.template_revision_source import (
+            TemplateRevisionSource,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
         created_at = datetime.datetime.fromisoformat(d.pop("created_at"))

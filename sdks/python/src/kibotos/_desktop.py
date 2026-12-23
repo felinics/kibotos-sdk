@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal, Required, TypeAlias, TypedDict
 
@@ -12,6 +12,24 @@ from ._gen import rpc
 
 MouseButton: TypeAlias = Literal["left", "middle", "right"]
 ScrollDirection: TypeAlias = Literal["up", "down", "left", "right"]
+KeyName: TypeAlias = Literal[
+    "shift", "ctrl", "alt", "super",
+    "enter", "tab", "escape", "backspace", "delete", "insert", "space",
+    "home", "end", "pageup", "pagedown", "up", "down", "left", "right",
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+]  # fmt: skip
+"""The names of keys. A key that writes a character is named by that character."""
+
+# What the desktop accepts in one request.
+MAX_ACTIONS: Final = 64
+MAX_KEYS: Final = 8
+MAX_TEXT_BYTES: Final = 1024
+MAX_ALL_TEXT_BYTES: Final = 4096
+MAX_CLIPBOARD_BYTES: Final = 65536
+MAX_CLICKS: Final = 3
+MAX_SCROLL: Final = 16
+MAX_WAIT_MS: Final = 2000
+MAX_ALL_WAITS_MS: Final = 10_000
 
 
 @dataclass(frozen=True)
@@ -65,7 +83,7 @@ class PressAction(TypedDict):
     """Presses keys together, such as ``["ctrl", "c"]``."""
 
     type: Literal["press"]
-    keys: list[str]
+    keys: list[KeyName | str]
 
 
 class TextAction(TypedDict):
@@ -105,6 +123,12 @@ _NAMES: Final = {
 }
 
 
+def _within(value: int, limit: int, what: str, *, least: int = 1) -> int:
+    if not least <= value <= limit:
+        raise ValueError(f"{what} must be from {least} to {limit}, got {value}")
+    return value
+
+
 def encode_action(action: Mapping[str, Any]) -> Any:
     fields = dict(action)
     kind = fields.pop("type", None)
@@ -119,25 +143,90 @@ def encode_action(action: Mapping[str, Any]) -> Any:
     if kind in ("click", "mouse_down", "mouse_up"):
         message["button"] = f"POINTER_BUTTON_{fields.pop('button', 'left').upper()}"
     if kind == "click":
-        message["count"] = fields.pop("count", 1)
+        message["count"] = _within(fields.pop("count", 1), MAX_CLICKS, "the count of a click")
     elif kind == "scroll":
         message["direction"] = f"SCROLL_DIRECTION_{fields.pop('direction').upper()}"
-        message["amount"] = fields.pop("amount", 3)
+        message["amount"] = _within(fields.pop("amount", 3), MAX_SCROLL, "the amount of a scroll")
     elif kind == "press":
-        message["keys"] = (
-            [fields.pop("keys")] if isinstance(fields["keys"], str) else list(fields.pop("keys"))
-        )
-    elif kind in ("type", "write_clipboard"):
+        keys = fields.pop("keys")
+        message["keys"] = [keys] if isinstance(keys, str) else list(keys)
+        _within(len(message["keys"]), MAX_KEYS, "the number of keys pressed together")
+    elif kind == "type":
         message["text"] = fields.pop("text")
+        _within(len(message["text"].encode()), MAX_TEXT_BYTES, "the bytes of a typed text")
+    elif kind == "write_clipboard":
+        message["text"] = fields.pop("text")
+        size = len(message["text"].encode())
+        _within(size, MAX_CLIPBOARD_BYTES, "the bytes of the clipboard", least=0)
     elif kind == "wait":
-        message["durationMs"] = round(fields.pop("seconds") * 1000)
+        milliseconds = round(fields.pop("seconds") * 1000)
+        message["durationMs"] = _within(milliseconds, MAX_WAIT_MS, "the milliseconds of a wait")
     if fields:
         raise ValueError(f"the action {kind!r} does not have {', '.join(map(repr, fields))}")
     return {_NAMES[kind]: message}
 
 
 def actions_request(actions: Iterable[Mapping[str, Any]]) -> rpc.PerformActionsRequest:
-    return {"actions": [encode_action(action) for action in actions]}
+    encoded = [encode_action(action) for action in actions]
+    _within(len(encoded), MAX_ACTIONS, "the number of actions in one request")
+    text = sum(
+        len(action["typeText"]["text"].encode()) for action in encoded if "typeText" in action
+    )
+    if text > MAX_ALL_TEXT_BYTES:
+        raise ValueError(
+            f"one request can type at most {MAX_ALL_TEXT_BYTES} bytes of text, got {text}"
+        )
+    waits = sum(action["wait"]["durationMs"] for action in encoded if "wait" in action)
+    if waits > MAX_ALL_WAITS_MS:
+        raise ValueError(
+            f"one request can wait at most {MAX_ALL_WAITS_MS} milliseconds, got {waits}"
+        )
+    return {"actions": encoded}
+
+
+# What does not fit into one action becomes several, and several requests if need be.
+
+
+def text_requests(text: str) -> Iterator[list[Mapping[str, Any]]]:
+    parts: list[str] = []
+    start = size = 0
+    for position, character in enumerate(text):
+        width = len(character.encode())
+        if size + width > MAX_TEXT_BYTES:
+            parts.append(text[start:position])
+            start, size = position, 0
+        size += width
+    if size:
+        parts.append(text[start:])
+    return _requests(
+        [{"type": "type", "text": part} for part in parts], MAX_ALL_TEXT_BYTES // MAX_TEXT_BYTES
+    )
+
+
+def scroll_requests(action: Mapping[str, Any], amount: int) -> Iterator[list[Mapping[str, Any]]]:
+    if amount < 1:
+        raise ValueError(f"the amount of a scroll must be at least 1, got {amount}")
+    amounts = _parts(amount, MAX_SCROLL)
+    return _requests([{**action, "amount": part} for part in amounts], MAX_ACTIONS)
+
+
+def wait_requests(seconds: float) -> Iterator[list[Mapping[str, Any]]]:
+    if seconds < 0:
+        raise ValueError(f"the seconds of a wait must not be negative, got {seconds}")
+    parts = _parts(round(seconds * 1000), MAX_WAIT_MS)
+    return _requests(
+        [{"type": "wait", "seconds": part / 1000} for part in parts],
+        MAX_ALL_WAITS_MS // MAX_WAIT_MS,
+    )
+
+
+def _parts(total: int, limit: int) -> list[int]:
+    return [min(limit, total - start) for start in range(0, total, limit)]
+
+
+def _requests(actions: list[Mapping[str, Any]], together: int) -> Iterator[list[Mapping[str, Any]]]:
+    for start in range(0, len(actions), together):
+        yield actions[start : start + together]
 
 
 def at(x: int | None, y: int | None) -> dict[str, int]:

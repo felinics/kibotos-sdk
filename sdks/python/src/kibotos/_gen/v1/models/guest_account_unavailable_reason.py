@@ -1,6 +1,8 @@
 from typing import Literal
 
-GuestAccountUnavailableReason = Literal["lookup_failed", "no_home", "not_found", "privileged"]
+GuestAccountUnavailableReason = Literal[
+    "lookup_failed", "no_home", "not_found", "privileged"
+]
 
 GUEST_ACCOUNT_UNAVAILABLE_REASON_VALUES: set[GuestAccountUnavailableReason] = {
     "lookup_failed",

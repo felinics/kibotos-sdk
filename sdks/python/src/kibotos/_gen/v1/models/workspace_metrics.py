@@ -74,7 +74,9 @@ class WorkspaceMetrics:
         from ..models.workspace_guest_metrics_point import (
             WorkspaceGuestMetricsPoint,  # noqa: PLC0415
         )
-        from ..models.workspace_host_metrics_point import WorkspaceHostMetricsPoint  # noqa: PLC0415
+        from ..models.workspace_host_metrics_point import (
+            WorkspaceHostMetricsPoint,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
 

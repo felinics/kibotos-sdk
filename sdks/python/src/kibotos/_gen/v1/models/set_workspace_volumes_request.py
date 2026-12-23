@@ -43,7 +43,9 @@ class SetWorkspaceVolumesRequest:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.workspace_volume_input import WorkspaceVolumeInput  # noqa: PLC0415
+        from ..models.workspace_volume_input import (
+            WorkspaceVolumeInput,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
         volumes = []

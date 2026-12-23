@@ -8,7 +8,10 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.guest_condition import GuestCondition, check_guest_condition
-from ..models.guest_memory_condition import GuestMemoryCondition, check_guest_memory_condition
+from ..models.guest_memory_condition import (
+    GuestMemoryCondition,
+    check_guest_memory_condition,
+)
 
 if TYPE_CHECKING:
     from ..models.guest_default_account import GuestDefaultAccount
@@ -199,7 +202,9 @@ class GuestObservation:
                 pass
             return cast(GuestMemoryKill | None, data)
 
-        latest_memory_kill = _parse_latest_memory_kill(d.pop("latest_memory_kill", None))
+        latest_memory_kill = _parse_latest_memory_kill(
+            d.pop("latest_memory_kill", None)
+        )
 
         def _parse_memory_condition(data: object) -> GuestMemoryCondition | None | str:
             if data is None:
@@ -272,7 +277,9 @@ class GuestObservation:
                 pass
             return cast(datetime.datetime | None, data)
 
-        unresponsive_since = _parse_unresponsive_since(d.pop("unresponsive_since", None))
+        unresponsive_since = _parse_unresponsive_since(
+            d.pop("unresponsive_since", None)
+        )
 
         guest_observation = cls(
             condition=condition,

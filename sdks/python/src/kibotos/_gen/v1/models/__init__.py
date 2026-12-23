@@ -13,8 +13,8 @@ from .build_registry_login_input import BuildRegistryLoginInput
 from .build_result import BuildResult
 from .build_source import BuildSource
 from .build_source_build_args import BuildSourceBuildArgs
+from .build_source_build_args_input import BuildSourceBuildArgsInput
 from .build_source_input import BuildSourceInput
-from .build_source_input_build_args_type_0 import BuildSourceInputBuildArgsType0
 from .build_source_type import BuildSourceType
 from .build_status import BuildStatus
 from .build_upload import BuildUpload
@@ -167,8 +167,8 @@ __all__ = (
     "BuildResult",
     "BuildSource",
     "BuildSourceBuildArgs",
+    "BuildSourceBuildArgsInput",
     "BuildSourceInput",
-    "BuildSourceInputBuildArgsType0",
     "BuildSourceType",
     "BuildStatus",
     "BuildUpload",

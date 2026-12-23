@@ -9,7 +9,9 @@ from attrs import field as _attrs_field
 from ..models.egress_protocol import EgressProtocol, check_egress_protocol
 
 if TYPE_CHECKING:
-    from ..models.create_egress_request_labels_type_0 import CreateEgressRequestLabelsType0
+    from ..models.create_egress_request_labels_type_0 import (
+        CreateEgressRequestLabelsType0,
+    )
     from ..models.egress_shadowsocks_input import EgressShadowsocksInput
     from ..models.egress_socks_5_input import EgressSocks5Input
     from ..models.egress_wire_guard_input import EgressWireGuardInput
@@ -56,9 +58,13 @@ class CreateEgressRequest:
         from ..models.create_egress_request_labels_type_0 import (
             CreateEgressRequestLabelsType0,  # noqa: PLC0415
         )
-        from ..models.egress_shadowsocks_input import EgressShadowsocksInput  # noqa: PLC0415
+        from ..models.egress_shadowsocks_input import (
+            EgressShadowsocksInput,  # noqa: PLC0415
+        )
         from ..models.egress_socks_5_input import EgressSocks5Input  # noqa: PLC0415
-        from ..models.egress_wire_guard_input import EgressWireGuardInput  # noqa: PLC0415
+        from ..models.egress_wire_guard_input import (
+            EgressWireGuardInput,  # noqa: PLC0415
+        )
 
         icmp_enabled: bool | None
         icmp_enabled = self.icmp_enabled
@@ -133,9 +139,13 @@ class CreateEgressRequest:
         from ..models.create_egress_request_labels_type_0 import (
             CreateEgressRequestLabelsType0,  # noqa: PLC0415
         )
-        from ..models.egress_shadowsocks_input import EgressShadowsocksInput  # noqa: PLC0415
+        from ..models.egress_shadowsocks_input import (
+            EgressShadowsocksInput,  # noqa: PLC0415
+        )
         from ..models.egress_socks_5_input import EgressSocks5Input  # noqa: PLC0415
-        from ..models.egress_wire_guard_input import EgressWireGuardInput  # noqa: PLC0415
+        from ..models.egress_wire_guard_input import (
+            EgressWireGuardInput,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
 

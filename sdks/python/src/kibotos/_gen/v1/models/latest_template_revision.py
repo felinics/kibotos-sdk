@@ -6,7 +6,10 @@ from typing import Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..models.template_revision_status import TemplateRevisionStatus, check_template_revision_status
+from ..models.template_revision_status import (
+    TemplateRevisionStatus,
+    check_template_revision_status,
+)
 
 T = TypeVar("T", bound="LatestTemplateRevision")
 

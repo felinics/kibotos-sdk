@@ -11,4 +11,6 @@ EXPOSURE_STATUS_VALUES: set[ExposureStatus] = {
 def check_exposure_status(value: str) -> ExposureStatus:
     if value in EXPOSURE_STATUS_VALUES:
         return value
-    raise TypeError(f"Unexpected value {value!r}. Expected one of {EXPOSURE_STATUS_VALUES!r}")
+    raise TypeError(
+        f"Unexpected value {value!r}. Expected one of {EXPOSURE_STATUS_VALUES!r}"
+    )

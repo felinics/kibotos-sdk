@@ -60,7 +60,9 @@ class CreateWorkspaceSessionRequest:
                 return data
             return cast(int | None, data)
 
-        expected_generation = _parse_expected_generation(d.pop("expected_generation", None))
+        expected_generation = _parse_expected_generation(
+            d.pop("expected_generation", None)
+        )
 
         def _parse_service_targets(data: object) -> list[ServiceTarget] | None:
             if data is None:

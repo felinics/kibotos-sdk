@@ -6,6 +6,7 @@ Connections are real, so that they can break in the middle of an answer.
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import struct
 import threading
@@ -86,10 +87,8 @@ class Fake:
                     self.close_connection = True
 
             def handle(self) -> None:
-                try:
+                with contextlib.suppress(ConnectionError):
                     super().handle()
-                except ConnectionError:
-                    pass
 
             def log_message(self, *_: object) -> None:
                 pass
@@ -107,6 +106,7 @@ class Fake:
 
         self._server = Server(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self._server.server_address[1]}"
+        self.endpoint = self.url
         self.generation = 1
         self.max_request_body_bytes = 0
         self.expires_at = "2099-01-01T00:00:00Z"
@@ -145,7 +145,7 @@ class Fake:
             201,
             {
                 "credential": f"secret-{self.sessions}",
-                "endpoint": self.url,
+                "endpoint": self.endpoint,
                 "expires_at": self.expires_at,
                 "generation": self.generation,
                 "id": f"ses_{self.sessions}",

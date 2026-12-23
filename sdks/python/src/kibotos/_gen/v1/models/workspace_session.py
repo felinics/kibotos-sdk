@@ -7,7 +7,10 @@ from typing import Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..models.workspace_session_scope import WorkspaceSessionScope, check_workspace_session_scope
+from ..models.workspace_session_scope import (
+    WorkspaceSessionScope,
+    check_workspace_session_scope,
+)
 
 T = TypeVar("T", bound="WorkspaceSession")
 

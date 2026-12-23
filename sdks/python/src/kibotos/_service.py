@@ -8,7 +8,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
+import socket
 import ssl
+import struct
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from typing import Any, Final, Self, TypeVar
@@ -66,7 +69,7 @@ async def open_connection(session: Session, target: Target) -> AsyncConnection:
     url = f"ws{session.origin.removeprefix('http')}{service.PATH}?{urlencode(target.query())}"
     options: dict[str, Any] = {"ssl": _tls()} if secure else {}
     try:
-        socket = await _Connect(
+        websocket = await _Connect(
             url,
             additional_headers={"Authorization": f"Bearer {session.credential}"},
             user_agent_header=USER_AGENT,
@@ -88,14 +91,14 @@ async def open_connection(session: Session, target: Target) -> AsyncConnection:
         ) from error
     except (OSError, InvalidHandshake, InvalidURI, ConnectionClosed, EOFError) as error:
         raise APIConnectionError(f"Connecting to the workspace failed: {error}") from error
-    return AsyncConnection(socket)
+    return AsyncConnection(websocket)
 
 
 class AsyncConnection:
     """A stream of bytes to a port or socket in a workspace. Iterate over it to receive."""
 
-    def __init__(self, socket: ClientConnection) -> None:
-        self._socket = socket
+    def __init__(self, websocket: ClientConnection) -> None:
+        self._socket = websocket
         self._ended = False
         self._write_closed = False
 
@@ -128,7 +131,11 @@ class AsyncConnection:
         """Tells the other side that nothing more follows. Receiving goes on."""
         if not self._write_closed:
             self._write_closed = True
-            await self._send(bytes([service.OPCODE_HALF_CLOSE]))
+            try:
+                await self._socket.send(bytes([service.OPCODE_HALF_CLOSE]))
+            except ConnectionClosed as error:
+                # When the other side has ended normally there is nobody to tell.
+                self._closed(error)
 
     async def close(self) -> None:
         """Ends the connection in both directions."""
@@ -188,8 +195,7 @@ class AsyncTunnel:
                 await _relay(connection, reader, writer)
         except (KibotosError, OSError) as error:
             logger.warning("A connection to local port %d ended: %s", self.local_port, error)
-            # The local program sees a broken connection instead of a normal end.
-            writer.transport.abort()
+            _reset(writer)
         finally:
             writer.close()
 
@@ -207,6 +213,15 @@ class AsyncTunnel:
 
     async def __aexit__(self, *_: object) -> None:
         await self.close()
+
+
+def _reset(writer: asyncio.StreamWriter) -> None:
+    """Lets the local program see a broken connection instead of a normal end."""
+    local = writer.get_extra_info("socket")
+    if local is not None and local.fileno() >= 0:
+        linger = struct.pack("hh" if os.name == "nt" else "ii", 1, 0)
+        local.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+    writer.transport.abort()
 
 
 async def _relay(

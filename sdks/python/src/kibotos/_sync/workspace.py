@@ -353,7 +353,7 @@ class Workspace(WorkspaceFields):
 
         ``argv`` is a list and not run by a shell; use ``["sh", "-c", "..."]`` for shell syntax. An
         exit code other than 0 is not an error, except with ``check=True``, which raises
-        ``CommandError``. A command that runs for more than ``timeout`` seconds is ended, and the
+        ``CommandError``. ``cwd`` may be relative to the home directory of the user. A command that runs for more than ``timeout`` seconds is ended, and the
         result says ``timed_out``. Output beyond ``max_output`` bytes is dropped.
         """
         request = start_request(
@@ -427,5 +427,5 @@ class Workspace(WorkspaceFields):
         return connect(self._plane, port_target(port, family))
 
     def connect_socket(self, path: str) -> Connection:
-        """Opens a connection to a Unix socket of the workspace."""
+        """Opens a connection to a Unix socket of the workspace. The path is absolute."""
         return connect(self._plane, socket_target(path))

@@ -7,8 +7,14 @@ from typing import Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..models.revision_delivery_state import RevisionDeliveryState, check_revision_delivery_state
-from ..models.revision_selection_state import RevisionSelectionState, check_revision_selection_state
+from ..models.revision_delivery_state import (
+    RevisionDeliveryState,
+    check_revision_delivery_state,
+)
+from ..models.revision_selection_state import (
+    RevisionSelectionState,
+    check_revision_selection_state,
+)
 
 T = TypeVar("T", bound="PackRevision")
 

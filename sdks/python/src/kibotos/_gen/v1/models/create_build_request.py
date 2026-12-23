@@ -11,7 +11,9 @@ from ..models.build_kind import BuildKind, check_build_kind
 if TYPE_CHECKING:
     from ..models.build_registry_login_input import BuildRegistryLoginInput
     from ..models.build_source_input import BuildSourceInput
-    from ..models.create_build_request_secrets_type_0 import CreateBuildRequestSecretsType0
+    from ..models.create_build_request_secrets_type_0 import (
+        CreateBuildRequestSecretsType0,
+    )
     from ..models.workspace_resources_input import WorkspaceResourcesInput
 
 
@@ -71,7 +73,9 @@ class CreateBuildRequest:
         from ..models.create_build_request_secrets_type_0 import (
             CreateBuildRequestSecretsType0,  # noqa: PLC0415
         )
-        from ..models.workspace_resources_input import WorkspaceResourcesInput  # noqa: PLC0415
+        from ..models.workspace_resources_input import (
+            WorkspaceResourcesInput,  # noqa: PLC0415
+        )
 
         add_user: bool | None
         add_user = self.add_user
@@ -166,12 +170,16 @@ class CreateBuildRequest:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.build_registry_login_input import BuildRegistryLoginInput  # noqa: PLC0415
+        from ..models.build_registry_login_input import (
+            BuildRegistryLoginInput,  # noqa: PLC0415
+        )
         from ..models.build_source_input import BuildSourceInput  # noqa: PLC0415
         from ..models.create_build_request_secrets_type_0 import (
             CreateBuildRequestSecretsType0,  # noqa: PLC0415
         )
-        from ..models.workspace_resources_input import WorkspaceResourcesInput  # noqa: PLC0415
+        from ..models.workspace_resources_input import (
+            WorkspaceResourcesInput,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
 
@@ -224,7 +232,9 @@ class CreateBuildRequest:
 
         kind = _parse_kind(d.pop("kind"))
 
-        def _parse_registry_logins(data: object) -> list[BuildRegistryLoginInput] | None:
+        def _parse_registry_logins(
+            data: object,
+        ) -> list[BuildRegistryLoginInput] | None:
             if data is None:
                 return data
             try:

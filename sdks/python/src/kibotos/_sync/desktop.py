@@ -8,12 +8,16 @@ from typing import Any
 
 from .._desktop import (
     DesktopAction,
+    KeyName,
     MouseButton,
     Screenshot,
     ScrollDirection,
     actions_request,
     at,
     parse_screenshot,
+    scroll_requests,
+    text_requests,
+    wait_requests,
 )
 from .._gen import rpc
 from .session import RPC, DataPlane
@@ -73,32 +77,45 @@ class Desktop:
         y: int | None = None,
     ) -> None:
         """Turns the mouse wheel by a number of notches."""
-        self._perform({"type": "scroll", "direction": direction, "amount": amount, **at(x, y)})
+        action = {"type": "scroll", "direction": direction, **at(x, y)}
+        for actions in scroll_requests(action, amount):
+            self._perform(*actions)
 
     def type(self, text: str) -> None:
-        """Types text. For long text use ``write_clipboard`` and paste it."""
-        self._perform({"type": "type", "text": text})
+        """Types text of any length.
 
-    def press(self, *keys: str) -> None:
-        """Presses a key, or several together: ``press("ctrl", "c")``.
+        More than 4096 bytes take several requests. Pasting is faster: ``write_clipboard`` and then
+        ``press("ctrl", "v")``.
+        """
+        for actions in text_requests(text):
+            self._perform(*actions)
 
-        A key is a character, or a name such as ``enter``, ``tab``, ``escape``, ``backspace``,
-        ``delete``, ``up``, ``pagedown``, ``f1``, ``ctrl``, ``alt``, ``shift`` or ``super``.
+    def press(self, *keys: KeyName | str) -> None:
+        """Presses a key, or up to 8 together: ``press("ctrl", "c")``.
+
+        A key is a character or one of these names, in which case does not matter: ``shift``,
+        ``ctrl``, ``alt``, ``super``, ``enter``, ``tab``, ``escape``, ``backspace``, ``delete``,
+        ``insert``, ``space``, ``home``, ``end``, ``pageup``, ``pagedown``, ``up``, ``down``,
+        ``left``, ``right`` and ``f1`` to ``f12``.
         """
         self._perform({"type": "press", "keys": list(keys)})
 
     def write_clipboard(self, text: str) -> None:
-        """Puts text on the clipboard."""
+        """Puts text on the clipboard, at most 65536 bytes in UTF-8."""
         self._perform({"type": "write_clipboard", "text": text})
 
     def wait(self, seconds: float) -> None:
         """Waits in the workspace. It is of use between other actions in ``perform``."""
-        self._perform({"type": "wait", "seconds": seconds})
+        for actions in wait_requests(seconds):
+            self._perform(*actions)
 
     def perform(self, actions: Iterable[DesktopAction | Mapping[str, Any]]) -> None:
         """Carries out several actions in one request, in order.
 
-        Keys and buttons that are still held at the end are released.
+        Keys and buttons that are still held at the end are released. One request has at most 64
+        actions. They type at most 4096 bytes together and 1024 each, and wait at most 10 seconds
+        together and 2 each. Other limits per action are 3 clicks, 16 notches and 8 keys. Beyond
+        that this raises ``ValueError`` and does nothing.
         """
         self._perform(*actions)
 

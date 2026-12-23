@@ -1,7 +1,11 @@
 from typing import Literal
 
 WorkspaceSessionScope = Literal[
-    "desktop:control", "files:read", "files:write", "processes:execute", "services:connect"
+    "desktop:control",
+    "files:read",
+    "files:write",
+    "processes:execute",
+    "services:connect",
 ]
 
 WORKSPACE_SESSION_SCOPE_VALUES: set[WorkspaceSessionScope] = {

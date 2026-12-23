@@ -68,7 +68,9 @@ class WorkspaceDirectory:
 
         retains_data = d.pop("retains_data")
 
-        def _parse_unmounted_reason(data: object) -> DirectoryUnmountedReason | None | str:
+        def _parse_unmounted_reason(
+            data: object,
+        ) -> DirectoryUnmountedReason | None | str:
             if data is None:
                 return data
             try:

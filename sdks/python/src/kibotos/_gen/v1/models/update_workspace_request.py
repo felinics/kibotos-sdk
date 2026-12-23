@@ -9,7 +9,9 @@ from attrs import field as _attrs_field
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
-    from ..models.update_workspace_request_labels_type_0 import UpdateWorkspaceRequestLabelsType0
+    from ..models.update_workspace_request_labels_type_0 import (
+        UpdateWorkspaceRequestLabelsType0,
+    )
     from ..models.workspace_resources_input import WorkspaceResourcesInput
 
 
@@ -37,7 +39,9 @@ class UpdateWorkspaceRequest:
         from ..models.update_workspace_request_labels_type_0 import (
             UpdateWorkspaceRequestLabelsType0,  # noqa: PLC0415
         )
-        from ..models.workspace_resources_input import WorkspaceResourcesInput  # noqa: PLC0415
+        from ..models.workspace_resources_input import (
+            WorkspaceResourcesInput,  # noqa: PLC0415
+        )
 
         labels: dict[str, Any] | None
         if isinstance(self.labels, UpdateWorkspaceRequestLabelsType0):
@@ -74,7 +78,9 @@ class UpdateWorkspaceRequest:
         from ..models.update_workspace_request_labels_type_0 import (
             UpdateWorkspaceRequestLabelsType0,  # noqa: PLC0415
         )
-        from ..models.workspace_resources_input import WorkspaceResourcesInput  # noqa: PLC0415
+        from ..models.workspace_resources_input import (
+            WorkspaceResourcesInput,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
 

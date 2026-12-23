@@ -18,6 +18,7 @@ from ..._gen.v1.api.templates import (
     list_templates,
     set_template_tag,
 )
+from ..._gen.v1.models.build import Build
 from ..._gen.v1.models.build_registry_login_input import BuildRegistryLoginInput
 from ..._gen.v1.models.catalog_owner import CatalogOwner
 from ..._gen.v1.models.create_template_request import CreateTemplateRequest
@@ -62,18 +63,22 @@ class AsyncTemplates:
         registry_logins: Sequence[BuildRegistryLoginInput | Mapping[str, Any]] | None = None,
         no_cache: bool | None = None,
         builder_resources: WorkspaceResourcesInput | Mapping[str, Any] | None = None,
+        on_build: Callable[[Build], object] | None = None,
         on_log: Callable[[str], object] | None = None,
         timeout: float = DEFAULT_BUILD_WAIT,
-    ) -> Template:
+    ) -> TemplateWithRevision:
         """Builds a template from a directory with a Containerfile, or from an existing image.
 
         Pass one of ``directory``, ``image`` (its reference) and ``archive`` (a tar file as a path
         or stream). Files that ``.dockerignore`` names are not sent. ``display_name`` and
         ``description`` are needed for a new template; with ``revision_of`` the build adds a
-        revision to an existing one. ``on_log`` is called with the text of the log as it is
-        written.
+        revision to an existing one.
 
-        A build that fails raises ``UnexpectedStatusError``. ``client.builds`` has the single steps.
+        ``on_build`` is called with the build when it was created: with its ``id`` you can follow or
+        cancel it elsewhere. ``on_log`` is called with the text of the log as it is written.
+
+        Returns the template with the revision the build made. A build that fails raises
+        ``UnexpectedStatusError``. ``client.builds`` has the single steps.
         """
         result = await self._builds._run(
             "template",
@@ -84,6 +89,7 @@ class AsyncTemplates:
             target=target,
             build_args=build_args,
             no_cache=no_cache,
+            on_build=on_build,
             on_log=on_log,
             timeout=timeout,
             display_name=display_name,
@@ -98,7 +104,11 @@ class AsyncTemplates:
             registry_logins=registry_logins,
             builder_resources=builder_resources,
         )
-        return await self.get(result.id)
+        template = await self.get(result.id)
+        revision = await self.get_revision(result.id, result.revision)
+        return TemplateWithRevision.from_dict(
+            {**template.to_dict(), "revision": revision.to_dict()}
+        )
 
     async def create(
         self,

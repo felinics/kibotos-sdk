@@ -62,20 +62,26 @@ class GuestDefaultAccount:
 
         name = d.pop("name")
 
-        def _parse_unavailable_reason(data: object) -> GuestAccountUnavailableReason | None | str:
+        def _parse_unavailable_reason(
+            data: object,
+        ) -> GuestAccountUnavailableReason | None | str:
             if data is None:
                 return data
             try:
                 if not isinstance(data, str):
                     raise TypeError()
-                unavailable_reason_type_0_type_0 = check_guest_account_unavailable_reason(data)
+                unavailable_reason_type_0_type_0 = (
+                    check_guest_account_unavailable_reason(data)
+                )
 
                 return unavailable_reason_type_0_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
             return cast(GuestAccountUnavailableReason | None | str, data)
 
-        unavailable_reason = _parse_unavailable_reason(d.pop("unavailable_reason", None))
+        unavailable_reason = _parse_unavailable_reason(
+            d.pop("unavailable_reason", None)
+        )
 
         guest_default_account = cls(
             available=available,
