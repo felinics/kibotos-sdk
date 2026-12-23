@@ -1,9 +1,13 @@
 package harness
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,5 +151,27 @@ func TestHandshake(t *testing.T) {
 	defer func() { _ = socket.CloseNow() }()
 	if socket.Subprotocol() != offered {
 		t.Errorf("subprotocol %q", socket.Subprotocol())
+	}
+}
+
+func TestHTTPServiceEchoesLargeBodies(t *testing.T) {
+	c := start(t)
+	socket := c.dial(c.session(c.workspace(object{}).ID, object{"tcp_family": "ipv4", "tcp_port": 8080}), "tcp_family=ipv4&tcp_port=8080")
+	want := strings.Repeat("0123456789", 10_000)
+	request := fmt.Sprintf("POST /echo HTTP/1.1\r\nHost: workspace\r\nContent-Length: %d\r\n\r\n%s", len(want), want)
+	for part := range slices.Chunk([]byte(request), 32768) {
+		if err := socket.Write(context10(t), websocket.MessageBinary, append([]byte{0}, part...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = socket.Write(context10(t), websocket.MessageBinary, []byte{1})
+	data, _, _ := drain(t, socket)
+	response, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(data)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if got, err := io.ReadAll(response.Body); err != nil || string(got) != want {
+		t.Errorf("got %d of %d bytes back, %v", len(got), len(want), err)
 	}
 }

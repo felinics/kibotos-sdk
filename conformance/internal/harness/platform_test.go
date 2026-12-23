@@ -1,6 +1,8 @@
 package harness
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -282,4 +284,23 @@ func TestAbsentFields(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A client with a deadline of its own hangs up during a wait. That is no fault
+// of anybody, so the report stays clean, which the cleanup of start checks.
+func TestClientHangsUp(t *testing.T) {
+	c := start(t)
+	path := "/workspaces/" + c.workspace(object{}).ID
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, "GET", c.APIURL+path+"/wait?status=stopped&timeout=30", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+c.APIKey)
+	if response, err := http.DefaultClient.Do(request); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v, %v", response, err)
+	}
+	time.Sleep(200 * time.Millisecond) // until the server has noticed
+	call[v1.Workspace](c, http.StatusOK, "GET", path, nil)
 }
