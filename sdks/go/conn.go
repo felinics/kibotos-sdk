@@ -36,8 +36,13 @@ const (
 //
 // The network is "tcp", "tcp4", "tcp6" or "unix". A TCP service is reached on
 // the loopback addresses 127.0.0.1 and [::1]; the host names "localhost" and
-// "workspace" mean 127.0.0.1, or [::1] with "tcp6". For "unix" the address is
-// an absolute path.
+// "workspace" mean 127.0.0.1, or [::1] with "tcp6".
+//
+// For "unix" the address is an absolute path. Only sockets of the platform can
+// be reached: those below /run/kibotos/services that belong to root:root and
+// have the mode 0600, such as the one of the desktop. For any other path the
+// error matches [IsPermissionDenied]. Let your own programs listen on a TCP
+// port.
 //
 // The connection has a CloseWrite method like [net.TCPConn]. ctx limits only
 // the connecting.

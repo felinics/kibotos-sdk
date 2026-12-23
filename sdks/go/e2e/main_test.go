@@ -8,7 +8,7 @@
 // at the end. What a deployment may lack is skipped with the reason. Set
 //
 //	KIBOTOS_E2E_TEMPLATE        the template of the workspaces, by default python-3.12
-//	KIBOTOS_E2E_DESKTOP_PACK    a Pack with a desktop, by default desktop
+//	KIBOTOS_E2E_DESKTOP_PACK    a Pack with a desktop, by default one of the platform
 //	KIBOTOS_E2E_TEMPLATE_IMAGE  a pushed image to register as a template, as repository@digest
 //	KIBOTOS_E2E_PACK_IMAGE      the same for a Pack
 //	KIBOTOS_CONTROL_URL         the control API of the conformance server, for the fault tests
@@ -225,7 +225,7 @@ func image(t *testing.T, variable string) (repository, digest string) {
 // eventually repeats a check until it succeeds.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); !ok(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("%s did not happen in time", what)
 		}

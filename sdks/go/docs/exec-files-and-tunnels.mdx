@@ -5,7 +5,7 @@ description: Run commands and interactive shells, read and write files, connect 
 
 Everything on this page needs a running workspace. The SDK connects to it directly and renews the credential for that by itself.
 
-Commands and files use the account of the template unless you choose `root`. A relative path starts at the home directory of that account.
+Commands and files use the account of the template unless you choose `root`. A relative path starts at the home directory of that account, where it may create files. Most other directories belong to `root`.
 
 ## Commands
 
@@ -18,8 +18,11 @@ if err != nil {
 }
 fmt.Printf("%s", out)
 
-cmd := ws.Command("python3", "-u", "train.py")
-cmd.Dir = "/app"
+if err := ws.Files.MkdirAll(ctx, "project", 0o755); err != nil {
+	return err
+}
+cmd := ws.Command("python3", "-c", "import os; print(os.getcwd(), os.environ['MODE'])")
+cmd.Dir = "project" // has to exist
 cmd.Env = map[string]string{"MODE": "test"}
 cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 err = cmd.Run(ctx)
@@ -33,7 +36,7 @@ out, err := ws.Command("sh", "-c", "ls /etc | wc -l").CombinedOutput(ctx)
 
 | Field | Meaning |
 | --- | --- |
-| `Dir` | Working directory. The default is the home directory. |
+| `Dir` | Working directory, which has to exist. The default is the home directory. |
 | `Env` | Additional variables. |
 | `User` | `"root"`, or the account of the template, which is the default. |
 | `Timeout` | Kills the command after this time, even if your program is gone by then. |
@@ -153,10 +156,10 @@ In a terminal everything arrives on `Stdout`. Keys such as Ctrl+C travel as inpu
 `ws.Files` works like package `os`:
 
 ```go
-if err := ws.Files.WriteFile(ctx, "/app/config.json", data, 0o644); err != nil {
+if err := ws.Files.WriteFile(ctx, "project/config.json", data, 0o644); err != nil {
 	return err
 }
-data, err := ws.Files.ReadFile(ctx, "/app/config.json")
+data, err := ws.Files.ReadFile(ctx, "project/config.json")
 if errors.Is(err, fs.ErrNotExist) {
 	fmt.Println("no such file")
 }
@@ -189,11 +192,11 @@ if err != nil {
 	return err
 }
 defer local.Close()
-if err := ws.Files.Upload(ctx, "/app/model.bin", local, kibotos.WithMode(0o600)); err != nil {
+if err := ws.Files.Upload(ctx, "project/model.bin", local, kibotos.WithMode(0o600)); err != nil {
 	return err
 }
 
-remote, err := ws.Files.Open(ctx, "/app/result.bin")
+remote, err := ws.Files.Open(ctx, "project/result.bin")
 if err != nil {
 	return err
 }
@@ -214,7 +217,7 @@ err := root.WriteFile(ctx, "/etc/motd", []byte("Welcome\n"), 0o644)
 ### Watch a directory
 
 ```go
-for event, err := range ws.Files.Watch(ctx, "/app") {
+for event, err := range ws.Files.Watch(ctx, "project") {
 	if err != nil {
 		return err
 	}
@@ -246,12 +249,11 @@ if err != nil {
 	return err
 }
 defer database.Close()
-
-// A Unix socket
-docker, err := ws.DialContext(ctx, "unix", "/var/run/docker.sock")
 ```
 
 TCP services are reached on the loopback addresses `127.0.0.1` and `[::1]`. The host names `localhost` and `workspace` work as well. This is not a way to other machines behind the workspace.
+
+Let your own programs listen on a TCP port. With the network `"unix"` you reach only sockets of the platform: those below `/run/kibotos/services` that belong to `root:root` and have the mode `0600`, such as the one of the [desktop](#desktop). For any other path the error matches `kibotos.IsPermissionDenied`.
 
 ### Forward a port
 

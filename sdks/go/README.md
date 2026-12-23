@@ -45,15 +45,15 @@ func main() {
 It looks like the standard library where it can:
 
 ```go
+// Files, like os. A relative path starts at the home directory.
+err := ws.Files.WriteFile(ctx, "project/train.py", data, 0o644)
+data, err = ws.Files.ReadFile(ctx, "project/train.py")
+
 // Commands, like os/exec
 cmd := ws.Command("python3", "-u", "train.py")
-cmd.Dir = "/app"
+cmd.Dir = "project"
 cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-err := cmd.Run(ctx)
-
-// Files, like os
-err = ws.Files.WriteFile(ctx, "/app/config.json", data, 0o644)
-data, err = ws.Files.ReadFile(ctx, "/app/config.json")
+err = cmd.Run(ctx)
 
 // Connections, as a net.Conn
 conn, err := ws.DialContext(ctx, "tcp", "127.0.0.1:5432")

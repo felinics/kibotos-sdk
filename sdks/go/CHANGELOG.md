@@ -48,12 +48,13 @@ A workspace is now a handle with methods. `client.Workspaces.Get(ctx, id)` retur
 
 - Commands like `os/exec`, processes that survive the program that started them, and a terminal of any size.
 - Files of any size, which continue after a broken connection, and `Files.Watch`.
-- `ws.DialContext`, a `net.Conn` to TCP and Unix socket services, and `ws.ForwardPort`.
+- `ws.DialContext`, a `net.Conn` to TCP services and to the Unix sockets of the platform, and `ws.ForwardPort`.
 - `ws.Desktop`: screenshots, mouse, keyboard and clipboard.
 - `Templates.Build`, `Packs.Build` and `client.Builds`: build a Containerfile or convert an image on Kibotos.
 - All operations for Packs of your organization.
 - `WithOrganization` and `WithDefaultHeader`.
 - `Iter` for all lists, and `Pages` to see which zones did not answer.
+- The error of a workspace, volume or build that failed while you waited includes the reason.
 - `ConnectionError`, and more helpers such as `IsConflict` and `IsPermissionDenied`.
 
 ### Changed

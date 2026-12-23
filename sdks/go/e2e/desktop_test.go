@@ -4,9 +4,9 @@ package e2e
 
 import (
 	"bytes"
-	"cmp"
 	"image/png"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,13 +14,36 @@ import (
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 )
 
+// desktopPack returns the Pack that was asked for, or one of the platform that
+// looks like it has a desktop.
+func desktopPack(t *testing.T) string {
+	t.Helper()
+	if pack := os.Getenv("KIBOTOS_E2E_DESKTOP_PACK"); pack != "" {
+		return pack
+	}
+	named := ""
+	for pack, err := range client.Packs.Iter(t.Context(), kibotos.ListPacksRequest{}) {
+		need(t, err)
+		has := func(text string) bool { return strings.Contains(strings.ToLower(text), "desktop") }
+		switch {
+		case pack.Owner != kibotos.CatalogOwnerPlatform:
+		case slices.ContainsFunc(pack.ProvidedCapabilities, has):
+			return pack.ID
+		case named == "" && (has(pack.ID) || has(pack.DisplayName)):
+			named = pack.ID
+		}
+	}
+	if named == "" {
+		t.Skip("SKIP: no Pack of the platform has a desktop, set KIBOTOS_E2E_DESKTOP_PACK")
+	}
+	return named
+}
+
 func TestDesktop(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	pack := cmp.Or(os.Getenv("KIBOTOS_E2E_DESKTOP_PACK"), "desktop")
-	if _, err := client.Packs.Get(ctx, pack); kibotos.IsNotFound(err) {
-		t.Skipf("SKIP: the deployment has no Pack %q, set KIBOTOS_E2E_DESKTOP_PACK", pack)
-	}
+	pack := desktopPack(t)
+	t.Log("the desktop comes from the Pack", pack)
 	ws := newWorkspace(t, func(req *kibotos.CreateWorkspaceRequest) {
 		req.Packs, req.Resources = []kibotos.PackRef{{ID: pack}}, kibotos.Resources{Vcpus: 2, MemoryMib: 4096}
 	})

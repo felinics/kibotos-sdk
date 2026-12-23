@@ -145,6 +145,38 @@ type waiter[S ~string] struct {
 	limit time.Duration
 	// request asks the server to wait up to the given number of seconds.
 	request func(statuses []S, seconds *int) (*http.Request, error)
+	// load asks for the resource.
+	load func() (*http.Request, error)
+}
+
+// explain adds to an error of the server why the resource cannot reach the
+// status any more. The server says only that it cannot.
+func (w waiter[S]) explain(ctx context.Context, c *Client, e *APIError) {
+	last, ok := snapshot(e.Details)
+	if !ok || last.Failure == nil && last.Status == "failed" {
+		ctx, cancel := context.WithTimeout(ctx, c.waitGrace)
+		defer cancel()
+		req, err := w.load()
+		if err != nil {
+			return
+		}
+		raw, err := do[map[string]any](ctx, c, requestOptions{}, req)
+		if err != nil {
+			return // what the server said is still true
+		}
+		loaded, found := snapshot(map[string]any{string(w.kind): *raw})
+		if !found || ok && loaded.Failure == nil {
+			return
+		}
+		if e.Details == nil {
+			e.Details = map[string]any{}
+		}
+		e.Details[string(w.kind)], last = *raw, loaded
+	}
+	e.Message = fmt.Sprintf("%s: %s %s is %s", strings.TrimSuffix(e.Message, "."), w.kind, w.id, last.Status)
+	if last.Failure != nil {
+		e.Message += ": " + last.Failure.Code + ": " + last.Failure.Message
+	}
 }
 
 func wait[T any, S ~string](ctx context.Context, c *Client, w waiter[S]) (*T, error) {
@@ -198,6 +230,9 @@ func wait[T any, S ~string](ctx context.Context, c *Client, w waiter[S]) (*T, er
 		if apiErr := (*APIError)(nil); errors.As(err, &apiErr) && IsWaitTimeout(err) {
 			last = apiErr
 			continue
+		} else if apiErr != nil && IsUnexpectedStatus(err) {
+			w.explain(ctx, c, apiErr)
+			return nil, err
 		}
 		if ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
 			return nil, err

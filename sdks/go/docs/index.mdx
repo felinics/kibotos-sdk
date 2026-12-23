@@ -53,14 +53,14 @@ func run(ctx context.Context) error {
 		return err
 	}
 
-	// Files work like those of package os.
+	// Files work like those of package os. Paths start at the home directory.
 	script := []byte("import sys; print('Hello from Python', sys.version)")
-	if err := ws.Files.WriteFile(ctx, "/tmp/hello.py", script, 0o644); err != nil {
+	if err := ws.Files.WriteFile(ctx, "hello.py", script, 0o644); err != nil {
 		return err
 	}
 
 	// Commands work like those of package os/exec.
-	out, err := ws.Command("python3", "/tmp/hello.py").Output(ctx)
+	out, err := ws.Command("python3", "hello.py").Output(ctx)
 	if err != nil {
 		return err
 	}

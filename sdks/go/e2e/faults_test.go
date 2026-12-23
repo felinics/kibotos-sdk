@@ -168,7 +168,8 @@ func TestFaultControlPlane(t *testing.T) {
 	}
 	cleanup(t, func(ctx context.Context) error { return never.Delete(ctx) })
 	last, ok := kibotos.ResourceFromError(err)
-	check(t, kibotos.IsUnexpectedStatus(err) && ok && last.Failure != nil && never.Status == kibotos.WorkspaceStatusFailed, "Create = %+v, %v", never.WorkspaceData, err)
+	check(t, kibotos.IsUnexpectedStatus(err) && ok && last.Failure != nil && never.Status == kibotos.WorkspaceStatusFailed &&
+		strings.Contains(err.Error(), last.Failure.Code+": "+last.Failure.Message), "Create = %+v, %v", never.WorkspaceData, err)
 }
 
 func TestFaultErrorCodes(t *testing.T) {
