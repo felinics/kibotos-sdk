@@ -213,10 +213,12 @@ func TestVolumes(t *testing.T) {
 	need(t, ws.SetVolumes(ctx, []kibotos.VolumeMount{{ID: volumes[0], MountPath: "/data"}, {ID: volumes[1], MountPath: "/more"}}))
 	check(t, len(ws.Volumes) == 2, "volumes %+v", ws.Volumes)
 	need(t, ws.Start(ctx))
-	volume, err = client.Volumes.Wait(ctx, volumes[0], kibotos.VolumeStatusAttached)
+	volume, err = client.Volumes.Get(ctx, volumes[0])
 	need(t, err)
-	check(t, volume.Status == kibotos.VolumeStatusAttached, "volume in use %+v", volume)
+	// A volume in use is recognized by its workspace. Its status may stay available.
+	check(t, volume.WorkspaceID != nil && *volume.WorkspaceID == ws.ID &&
+		(volume.Status == kibotos.VolumeStatusAvailable || volume.Status == kibotos.VolumeStatusAttached), "volume in use %+v", volume)
 	need(t, ws.Files.As("root").WriteFile(ctx, "/data/file", []byte("x"), 0o644))
 	_, err = client.Volumes.Delete(ctx, volumes[0])
-	check(t, err != nil, "a volume in use was deleted")
+	check(t, kibotos.HasCode(err, "volume_attached"), "deleting a volume in use: %v", err)
 }

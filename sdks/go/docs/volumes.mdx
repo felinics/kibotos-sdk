@@ -24,11 +24,12 @@ volume, err = client.Volumes.Wait(ctx, volume.ID)
 
 | Status | Meaning |
 | --- | --- |
-| `VolumeStatusAvailable` | Ready. No running workspace uses it, though one may be bound to it. |
-| `VolumeStatusAttached` | A running workspace uses it. |
+| `VolumeStatusAvailable` | Ready. A volume that a workspace uses can have this status as well. |
 | `VolumeStatusCreating`, `VolumeStatusResizing`, `VolumeStatusDeleting` | The operation is in progress. |
 | `VolumeStatusFailed` | Creating it failed. `volume.Failure` tells why. |
 | `VolumeStatusLost` | Its data is lost. |
+
+To find out whether a volume is in use, look at `volume.WorkspaceID`: it is `nil` when no workspace is bound to it. Do not wait for `VolumeStatusAttached`, because a volume in use need not have that status.
 
 ## Use a volume
 

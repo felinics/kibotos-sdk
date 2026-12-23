@@ -239,7 +239,8 @@ type (
 	CreateVolumeRequest = v1.CreateVolumeRequest
 )
 
-// The statuses of a volume.
+// The statuses of a volume. To see whether a volume is in use, look at its
+// WorkspaceID and not for [VolumeStatusAttached].
 const (
 	VolumeStatusCreating  = v1.VolumeStatusCreating
 	VolumeStatusAvailable = v1.VolumeStatusAvailable
