@@ -151,6 +151,9 @@ func (p *Processes) Start(request *ctrlv1.StartRequest) (*Process, *Subscription
 
 // Find returns the process with an exec_id.
 func (p *Processes) Find(id string) (*Process, error) {
+	if !validID(id) {
+		return nil, Fail(connect.CodeInvalidArgument, stageUse, "exec_id must be 16 lowercase hexadecimal digits")
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, process := range p.list {
