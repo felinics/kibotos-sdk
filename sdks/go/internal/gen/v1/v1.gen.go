@@ -3513,7 +3513,7 @@ type ClientInterface interface {
 
 	// GetBuildLogs Read the log of a build
 	//
-	// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+	// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the organization has another limit, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
 	//
 	// Corresponds with GET /v1/builds/{id}/logs (the `GetBuildLogs` operationId).
 	GetBuildLogs(ctx context.Context, id string, params *GetBuildLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -4370,7 +4370,7 @@ func (c *Client) CancelBuild(ctx context.Context, id string, params *CancelBuild
 
 // GetBuildLogs Read the log of a build
 //
-// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the organization has another limit, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
 //
 // Corresponds with GET /v1/builds/{id}/logs (the `GetBuildLogs` operationId).
 func (c *Client) GetBuildLogs(ctx context.Context, id string, params *GetBuildLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -10086,7 +10086,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetBuildLogsWithResponse Read the log of a build
 	//
-	// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+	// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the organization has another limit, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -16969,7 +16969,7 @@ func (c *ClientWithResponses) CancelBuildWithResponse(ctx context.Context, id st
 
 // GetBuildLogsWithResponse Read the log of a build
 //
-// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the organization has another limit, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
 //
 // Returns a wrapper object for the known response body format(s).
 //
