@@ -37,6 +37,15 @@ type Client struct {
 	minBackoff time.Duration
 	maxBackoff time.Duration
 
+	// waitChunk is how long the server holds a request open that waits for a
+	// status, and waitGrace how much later the client gives up.
+	waitChunk time.Duration
+	waitGrace time.Duration
+	// resumeWindow is how long a broken connection to a process is given to
+	// come back. A process can run for hours, so this is longer than for a
+	// request.
+	resumeWindow time.Duration
+
 	// http serves requests that end by themselves; stream serves those that
 	// may go on for hours. Neither follows redirects.
 	http   *http.Client
@@ -177,6 +186,10 @@ func NewClient(apiKey string, opts ...ClientOption) (*Client, error) {
 		maxBackoff: max(cfg.maxBackoff, cfg.minBackoff),
 		http:       &short,
 		stream:     &long,
+
+		waitChunk:    time.Minute,
+		waitGrace:    15 * time.Second,
+		resumeWindow: 2 * time.Minute,
 	}
 	c.Workspaces = &WorkspacesService{c}
 	c.Volumes = &VolumesService{c}
