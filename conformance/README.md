@@ -106,7 +106,7 @@ A key is a single character or one of `shift`, `ctrl`, `alt`, `super`, `enter`, 
 Two more rules refuse a request without a violation:
 
 - **Unix sockets.** The platform connects only to sockets below `/run/kibotos/services`. Any other path answers the handshake with 403, `permission_denied` and `unix service path is outside the managed directory`. The directory and the socket belong to `root:root`, the socket has mode `0600`, and no part of the path may be a symbolic link. Creating the session does not check this.
-- **Addresses of an egress.** An IP address in `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, or a loopback or link-local address, answers 400 `invalid_request`. Host names such as `proxy.example.com:1080` are accepted.
+- **Addresses of an egress.** It must be public. A private or special-purpose address, such as one in `10.0.0.0/8`, `203.0.113.0/24` or `fc00::/7`, answers 400 `invalid_request`, and so does `localhost`. Other host names, such as `proxy.example.com:1080`, are accepted without a lookup; the platform also refuses names that resolve to such an address. Resolvers take any address.
 
 ## What a workspace has
 

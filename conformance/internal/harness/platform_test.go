@@ -363,14 +363,22 @@ func TestEgressAddresses(t *testing.T) {
 		},
 	}
 	for field, input := range inputs {
-		for _, address := range []string{"192.0.2.10:1080", "198.51.100.1:1080", "203.0.113.255:1080", "127.0.0.1:1080", "169.254.1.1:1080", "[::1]:1080", "[fe80::1]:1080", "[::ffff:127.0.0.1]:1080"} {
+		for _, address := range []string{
+			"0.0.0.0:1080", "10.0.0.1:1080", "100.64.0.1:1080", "127.0.0.1:1080", "169.254.1.1:1080", "172.31.255.255:1080", "192.0.0.1:1080",
+			"192.0.2.10:1080", "192.168.1.1:1080", "198.19.0.1:1080", "198.51.100.1:1080", "203.0.113.255:1080", "224.0.0.1:1080", "255.255.255.255:1080",
+			"[::]:1080", "[::1]:1080", "[::ffff:8.8.8.8]:1080", "[64:ff9b::1]:1080", "[100::1]:1080", "[2001:db8::1]:1080", "[fd00::1]:1080",
+			"[fe80::1]:1080", "[fe80::1%eth0]:1080", "[ff02::1]:1080", "localhost:1080", "LOCALHOST:1080",
+		} {
 			if problem := c.refused(http.StatusBadRequest, "invalid_request", "POST", "/egresses", input(address)); problem.Details["field"] != field {
 				t.Errorf("%s: %+v", address, problem)
 			}
 		}
-		for _, address := range []string{"proxy.example.com:1080", "9.9.9.9:1080", "[2620:fe::fe]:1080"} {
+		for _, address := range []string{"proxy.example.com:1080", "8.8.8.8:1080", "100.63.255.255:1080", "172.32.0.1:1080", "[2620:fe::fe]:1080"} {
 			call[any](c, http.StatusCreated, "POST", "/egresses", input(address))
 		}
+	}
+	for _, address := range []string{"10.0.0.1:53", "100.64.0.1:53", "[2001:db8::1]:53", "[fd00::1]:53", "8.8.8.8:53"} { // a resolver may be private
+		call[any](c, http.StatusCreated, "POST", "/resolvers", object{"protocol": "udp", "udp": object{"address": address}})
 	}
 	egress := call[v1.Egress](c, http.StatusCreated, "POST", "/egresses", inputs["socks5.address"]("proxy.example.com:1080"))
 	c.refused(http.StatusBadRequest, "invalid_request", "PUT", "/egresses/"+egress.ID, inputs["socks5.address"]("192.0.2.10:1080"))
