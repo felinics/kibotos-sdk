@@ -70,7 +70,7 @@ func (a *App) newVolumeListCmd() *cobra.Command {
 			ctx := cmd.Context()
 			p := a.printer()
 
-			page, err := readPages(cmd, "volumes", client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{
+			page, err := readPages(cmd, client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{
 				Zone:      strings.TrimSpace(zone),
 				Attached:  attachedPtr,
 				Labels:    parsedLabels,

@@ -14,7 +14,7 @@ import (
 )
 
 func (a *App) newPackCmd() *cobra.Command {
-	root := &cobra.Command{Use: "pack", Aliases: []string{"packs"}, Short: "Browse available workspace Packs"}
+	root := &cobra.Command{Use: "pack", Aliases: []string{"packs"}, Short: "Browse, build and manage workspace Packs"}
 	root.AddCommand(
 		newCatalogListCmd(a, "Packs", false, []string{"ID", "NAME", "VERSION", "ARCHITECTURE", "ZONES", "ARCHITECTURES", "TAGS"},
 			func(ctx context.Context, c *kibotos.Client, o listOptions) pageSeq[kibotos.Pack] {
@@ -54,9 +54,11 @@ func (a *App) newPackCmd() *cobra.Command {
 			})
 		},
 	}
-	revision := &cobra.Command{Use: "revision", Short: "Inspect Pack revisions"}
-	revision.AddCommand(a.newPackRevisionGetCmd())
-	root.AddCommand(get, revision)
+	revision := &cobra.Command{Use: "revision", Short: "Manage Pack revisions"}
+	revision.AddCommand(a.newPackRevisionGetCmd(), a.newRegisterCmd(packKind, true), a.newBuildCmd(packKind, true), a.newCatalogDeleteCmd(packKind, "revision"))
+	tag := &cobra.Command{Use: "tag", Short: "Manage organization Pack tags"}
+	tag.AddCommand(a.newTagSetCmd(packKind), a.newCatalogDeleteCmd(packKind, "tag"))
+	root.AddCommand(get, a.newBuildCmd(packKind, false), a.newRegisterCmd(packKind, false), a.newCatalogDeleteCmd(packKind, ""), revision, tag)
 	return root
 }
 
@@ -95,7 +97,7 @@ func newCatalogListCmd[T any](a *App, noun string, filterLabels bool, headers []
 				return err
 			}
 			ctx := cmd.Context()
-			page, err := readPages(cmd, noun, pages(ctx, client, options))
+			page, err := readPages(cmd, pages(ctx, client, options))
 			if err != nil {
 				return err
 			}

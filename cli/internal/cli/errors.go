@@ -533,7 +533,8 @@ func isCobraUsageError(err error) bool {
 }
 
 // formatErrorDetails renders only scalar details (strings, booleans, numbers and
-// short string lists) as key=value pairs.
+// short string lists) as key=value pairs. The stage at which a call to a
+// workspace failed is only of use in JSON.
 func formatErrorDetails(details map[string]any) string {
 	if len(details) == 0 {
 		return ""
@@ -541,7 +542,7 @@ func formatErrorDetails(details map[string]any) string {
 	keys := make([]string, 0, len(details))
 	for k := range details {
 		switch k {
-		case "missing_flags", "candidates", "workspace", "volume", "suggestions", "available_commands":
+		case "missing_flags", "candidates", "workspace", "volume", "suggestions", "available_commands", "stage":
 			continue
 		}
 		keys = append(keys, k)

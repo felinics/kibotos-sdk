@@ -75,7 +75,11 @@ func (a *App) uploadFile(ctx context.Context, files *kibotos.Files, local, remot
 	sum := hex.EncodeToString(digest.Sum(nil))
 	p := a.printer()
 	if p.IsJSON() {
-		return p.JSON(map[string]any{"path": remote, "size_bytes": counted.n, "sha256": sum})
+		return p.JSON(struct {
+			Path      string `json:"path"`
+			SizeBytes int64  `json:"size_bytes"`
+			SHA256    string `json:"sha256"`
+		}{remote, counted.n, sum})
 	}
 	if p.IsQuiet() {
 		return p.ID(remote)
@@ -147,40 +151,44 @@ func (a *App) downloadFile(ctx context.Context, files *kibotos.Files, remote, lo
 	}
 	if p.IsJSON() {
 		return p.JSON(map[string]any{
-			"path": remote, "local_path": local, "size_bytes": written, "etag": "", "content_range": contentRange,
+			"path": remote, "local_path": local, "size_bytes": written, "etag": body.ETag, "content_range": contentRange,
 		})
 	}
 	return p.ID(local)
 }
 
+// openRemote opens the part of a file that a valid --range asks for. The
+// second result describes it like the Content-Range of HTTP.
 func openRemote(ctx context.Context, files *kibotos.Files, remote, rawRange string) (*kibotos.File, string, error) {
 	part, err := parseByteRange(rawRange)
 	if err != nil {
 		return nil, "", err
 	}
-	whole, err := files.Open(ctx, remote)
-	if err != nil || part == nil {
-		return whole, "", err
+	if part == nil {
+		body, err := files.Open(ctx, remote)
+		return body, "", err
 	}
-	// The size tells where a suffix starts, and what Content-Range says.
-	size := whole.Size
-	_ = whole.Close()
 	start, length := part.start, int64(-1)
 	switch {
-	case start < 0:
-		start = max(0, size-part.end)
+	case start < 0: // the last bytes; where they start depends on the size
+		file, err := files.OpenRange(ctx, remote, 0, 0)
+		if err != nil {
+			return nil, "", err
+		}
+		_ = file.Close()
+		start = max(0, file.TotalSize-part.end)
 	case part.end >= 0:
 		length = part.end - start + 1
-	}
-	if start >= size {
-		return nil, "", &CLIError{ExitCode: ExitError, Code: "range_not_satisfiable",
-			Message: fmt.Sprintf("the range starts after the end of %q, which has %d bytes", remote, size)}
 	}
 	body, err := files.OpenRange(ctx, remote, start, length)
 	if err != nil {
 		return nil, "", err
 	}
-	return body, fmt.Sprintf("bytes %d-%d/%d", start, start+body.Size-1, size), nil
+	contentRange := ""
+	if body.Size > 0 {
+		contentRange = fmt.Sprintf("bytes %d-%d/%d", start, start+body.Size-1, body.TotalSize)
+	}
+	return body, contentRange, nil
 }
 
 // saveDownload writes a file completely or not at all. perm 0 stands for 0644
@@ -427,6 +435,9 @@ func (a *App) renderTree(count *treeCount, remote, local, target string) error {
 
 // copyError names the file of a directory that could not be copied.
 func copyError(name string, err error) error {
+	if name == "." {
+		return err
+	}
 	var apiErr *kibotos.APIError
 	if errors.As(err, &apiErr) {
 		named := *apiErr

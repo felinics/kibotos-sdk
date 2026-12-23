@@ -234,7 +234,9 @@ func TestInteractiveGuidedFlowsAndConfirmations(t *testing.T) {
 
 	var deleteCalls atomic.Int32
 	var lastCreate kibotos.CreateWorkspaceRequest
-	var lastExposure kibotos.CreateExposureRequest
+	var lastExposure struct {
+		Port int `json:"port"`
+	}
 
 	ws1 := kibotos.WorkspaceData{
 		ID:       "wks_alpha",

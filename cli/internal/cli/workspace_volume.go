@@ -475,7 +475,7 @@ func (a *App) resolveBoundVolume(ctx context.Context, client *kibotos.Client, ws
 	}
 	var candidates []kibotos.WorkspaceVolume
 	if !strings.HasPrefix(ref, "vol_") {
-		page, err := collectPages("volumes", client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{}))
+		page, err := collectPages(client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{}))
 		if err != nil {
 			return kibotos.WorkspaceVolume{}, err
 		}
@@ -622,7 +622,7 @@ func (a *App) promptVolumeBindings(ws *kibotos.Workspace) ([]kibotos.VolumeMount
 // printAvailableVolumes lists the unbound volumes the workspace could use and
 // caches every volume it reads for the eligibility check.
 func (a *App) printAvailableVolumes(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, known map[string]*kibotos.Volume) error {
-	page, err := collectPages("volumes", client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{}))
+	page, err := collectPages(client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{}))
 	if err != nil {
 		return err
 	}

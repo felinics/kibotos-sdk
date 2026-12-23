@@ -49,7 +49,10 @@ func (a *App) newFilesCmd() *cobra.Command {
 			for i := range entries {
 				views[i] = viewFile(&entries[i])
 			}
-			return p.JSON(map[string]any{"path": dir, "entries": views})
+			return p.JSON(struct {
+				Path    string      `json:"path"`
+				Entries []fileEntry `json:"entries"`
+			}{dir, views})
 		}
 		if p.IsQuiet() {
 			for _, entry := range entries {

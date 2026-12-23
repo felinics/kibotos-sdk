@@ -34,7 +34,7 @@ func workspaceDesktopPackID(ws *kibotos.Workspace) string {
 }
 
 func resolveDesktopPackID(ctx context.Context, client *kibotos.Client, zone string) (string, error) {
-	page, err := collectPages("packs", client.Packs.Pages(ctx, kibotos.ListPacksRequest{Zone: zone}))
+	page, err := collectPages(client.Packs.Pages(ctx, kibotos.ListPacksRequest{Zone: zone}))
 	if err != nil {
 		return "", err
 	}

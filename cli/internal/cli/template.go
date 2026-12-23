@@ -22,13 +22,14 @@ func (a *App) newTemplateCmd() *cobra.Command {
 
 	revision := &cobra.Command{Use: "revision", Short: "Manage workspace template revisions"}
 	revision.AddCommand(a.newTemplateRevisionGetCmd(), a.newTemplateRevisionListCmd(),
-		a.newTemplateRegisterCmd(true), a.newTemplateDeleteCmd("revision"))
+		a.newRegisterCmd(templateKind, true), a.newBuildCmd(templateKind, true), a.newCatalogDeleteCmd(templateKind, "revision"))
 	tag := &cobra.Command{Use: "tag", Short: "Manage organization template tags"}
-	tag.AddCommand(a.newTemplateTagSetCmd(), a.newTemplateDeleteCmd("tag"))
+	tag.AddCommand(a.newTagSetCmd(templateKind), a.newCatalogDeleteCmd(templateKind, "tag"))
 	cmd.AddCommand(
 		a.newTemplateListCmd(),
 		a.newTemplateGetCmd(),
-		revision, tag, a.newTemplateRegisterCmd(false), a.newTemplateDeleteCmd("template"),
+		a.newBuildCmd(templateKind, false), a.newRegisterCmd(templateKind, false), a.newCatalogDeleteCmd(templateKind, ""),
+		revision, tag,
 	)
 	return cmd
 }
@@ -64,7 +65,7 @@ func (a *App) newTemplateListCmd() *cobra.Command {
 			ctx := cmd.Context()
 			p := a.printer()
 
-			page, err := readPages(cmd, "templates", client.Templates.Pages(ctx, kibotos.ListTemplatesRequest{
+			page, err := readPages(cmd, client.Templates.Pages(ctx, kibotos.ListTemplatesRequest{
 				Owner:     parsedOwner,
 				Zone:      strings.TrimSpace(zone),
 				Limit:     limit,

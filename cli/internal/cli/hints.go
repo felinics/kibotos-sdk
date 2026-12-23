@@ -17,6 +17,23 @@ func hasBoolFlag(cmd *cobra.Command, name string) bool {
 	return f != nil && f.Value.Type() == "bool"
 }
 
+// usesFiles reports whether cmd reads or writes the files of a workspace.
+func usesFiles(cmd *cobra.Command) bool {
+	return cmd != nil && (cmd.Name() == "cp" || cmd.HasParent() && cmd.Parent().Name() == "files")
+}
+
+// usesWorkspaceData reports whether cmd works inside a running workspace.
+func usesWorkspaceData(cmd *cobra.Command) bool {
+	if cmd == nil {
+		return false
+	}
+	switch cmd.Name() {
+	case "exec", "shell", "tunnel":
+		return true
+	}
+	return usesFiles(cmd) || strings.Contains(cmd.CommandPath(), " desktop ")
+}
+
 // commandResourceKind guesses whether the failing command targets a volume.
 func commandResourceKind(cmd *cobra.Command, res *kibotos.ResourceSnapshot) string {
 	if res != nil && res.Kind != "" {
@@ -90,8 +107,10 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 		switch {
 		case hasBoolFlag(hc.Cmd, "restart") && status == "available":
 			return "The workspace is running. Re-run with `--restart` to stop it, apply the change, and start it again."
-		case hasBoolFlag(hc.Cmd, "start") && status == "stopped":
+		case hasBoolFlag(hc.Cmd, "start") && status == "stopped" && !usesWorkspaceData(hc.Cmd):
 			return "The workspace is stopped. Re-run with `--start` to start it first."
+		case usesWorkspaceData(hc.Cmd) && status == "stopped":
+			return "The workspace is stopped. Start it with `kibo ws start <workspace>`, then try again."
 		}
 		kind := commandResourceKind(hc.Cmd, res)
 		if status == "" {
@@ -103,6 +122,14 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 			return "Another change is still running. Wait for it with `kibo volume wait <id> --status available,failed`, then retry."
 		}
 		return "Another change is still running. Wait for it with `kibo workspace wait <id> --status available,stopped,failed`, then retry."
+	case "already_exists":
+		if hasBoolFlag(hc.Cmd, "create-only") && hc.Cmd.Flag("create-only").Changed {
+			return "Omit `--create-only` to replace the existing file."
+		}
+	case "not_found":
+		if _, inWorkspace := d.Details["stage"]; inWorkspace && usesFiles(hc.Cmd) {
+			return "Look for the path with `kibo files ls <workspace> <dir>`."
+		}
 	case "resource_in_use":
 		return "A workspace network policy still references this resource. Remove the reference first (see `kibo workspace network <workspace>`)."
 	case "expired_token":

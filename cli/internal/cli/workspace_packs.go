@@ -98,7 +98,7 @@ func (a *App) newWorkspacePacksSetCmd() *cobra.Command {
 // the whole list with the current one as the default. The bool is false when
 // the answer leaves the list unchanged.
 func (a *App) promptPackSelectors(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace) ([]kibotos.PackRef, bool, error) {
-	page, err := collectPages("Packs", client.Packs.Pages(ctx, kibotos.ListPacksRequest{Zone: ws.Zone}))
+	page, err := collectPages(client.Packs.Pages(ctx, kibotos.ListPacksRequest{Zone: ws.Zone}))
 	if err != nil {
 		return nil, false, err
 	}

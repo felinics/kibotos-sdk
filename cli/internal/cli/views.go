@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"iter"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
@@ -98,19 +97,19 @@ type pageSeq[T any] = iter.Seq2[*kibotos.Page[T], error]
 
 // readPages reads the one page that --limit or --page-token asks for, and
 // every page without those flags.
-func readPages[T any](cmd *cobra.Command, noun string, pages pageSeq[T]) (*kibotos.Page[T], error) {
+func readPages[T any](cmd *cobra.Command, pages pageSeq[T]) (*kibotos.Page[T], error) {
 	if cmd.Flags().Changed("limit") || cmd.Flags().Changed("page-token") {
 		for page, err := range pages {
 			return page, err
 		}
 	}
-	return collectPages(noun, pages)
+	return collectPages(pages)
 }
 
-// collectPages reads every page into one. noun is the plural resource name.
-func collectPages[T any](noun string, pages pageSeq[T]) (*kibotos.Page[T], error) {
+// collectPages reads every page into one.
+func collectPages[T any](pages pageSeq[T]) (*kibotos.Page[T], error) {
 	all := &kibotos.Page[T]{Data: []T{}, UnavailableZones: []string{}}
-	seenTokens, seenZones := map[string]bool{}, map[string]bool{}
+	seenZones := map[string]bool{}
 	for page, err := range pages {
 		if err != nil {
 			return nil, err
@@ -122,11 +121,6 @@ func collectPages[T any](noun string, pages pageSeq[T]) (*kibotos.Page[T], error
 				all.UnavailableZones = append(all.UnavailableZones, zone)
 			}
 		}
-		token := page.Token()
-		if token != "" && seenTokens[token] {
-			return nil, fmt.Errorf("repeated page token while listing %s", noun)
-		}
-		seenTokens[token] = true
 	}
 	return all, nil
 }

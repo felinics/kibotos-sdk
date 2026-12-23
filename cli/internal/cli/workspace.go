@@ -91,7 +91,7 @@ func (a *App) newWorkspaceListCmd() *cobra.Command {
 				PageToken: pageToken,
 			}
 
-			page, err := readPages(cmd, "workspaces", client.Workspaces.Pages(ctx, req))
+			page, err := readPages(cmd, client.Workspaces.Pages(ctx, req))
 			if err != nil {
 				return err
 			}
@@ -1169,7 +1169,7 @@ func (a *App) pickCreateTemplate(ctx context.Context, client *kibotos.Client, zo
 			return nil, err
 		}
 	}
-	page, err := collectPages("templates", client.Templates.Pages(ctx, kibotos.ListTemplatesRequest{Zone: zone}))
+	page, err := collectPages(client.Templates.Pages(ctx, kibotos.ListTemplatesRequest{Zone: zone}))
 	if err != nil {
 		return nil, err
 	}

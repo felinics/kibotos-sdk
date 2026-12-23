@@ -51,7 +51,7 @@ func (a *App) resolveWorkspace(
 	}
 
 	// Name lookup fallback.
-	page, err := collectPages("workspaces", client.Workspaces.Pages(ctx, kibotos.ListWorkspacesRequest{}))
+	page, err := collectPages(client.Workspaces.Pages(ctx, kibotos.ListWorkspacesRequest{}))
 	if err != nil {
 		return "", nil, err
 	}
@@ -125,7 +125,7 @@ func wantsStartHint(ctx context.Context) bool {
 }
 
 func (a *App) pickWorkspace(ctx context.Context, client *kibotos.Client, filter func(*kibotos.Workspace) bool, emptyFilterMsg, promptTitle string, compare func(*kibotos.Workspace, *kibotos.Workspace) int) (string, *kibotos.Workspace, error) {
-	page, err := collectPages("workspaces", client.Workspaces.Pages(ctx, kibotos.ListWorkspacesRequest{}))
+	page, err := collectPages(client.Workspaces.Pages(ctx, kibotos.ListWorkspacesRequest{}))
 	if err != nil {
 		return "", nil, err
 	}
@@ -194,7 +194,7 @@ func (a *App) resolveVolume(
 		if !a.isInteractive() {
 			return "", nil, missingVolumeRef()
 		}
-		page, err := collectPages("volumes", client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{}))
+		page, err := collectPages(client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{}))
 		if err != nil {
 			return "", nil, err
 		}
@@ -240,7 +240,7 @@ func (a *App) resolveVolume(
 		return ref, nil, nil
 	}
 
-	page, err := collectPages("volumes", client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{}))
+	page, err := collectPages(client.Volumes.Pages(ctx, kibotos.ListVolumesRequest{}))
 	if err != nil {
 		return "", nil, err
 	}
@@ -431,7 +431,7 @@ func (a *App) warnUnavailableZones(noun string, zones []string) {
 
 // resolveTemplate interactively picks a template when omitted in TTY mode.
 func (a *App) resolveTemplate(ctx context.Context, client *kibotos.Client, zoneFilter string) (*kibotos.Template, error) {
-	page, err := collectPages("templates", client.Templates.Pages(ctx, kibotos.ListTemplatesRequest{Zone: zoneFilter}))
+	page, err := collectPages(client.Templates.Pages(ctx, kibotos.ListTemplatesRequest{Zone: zoneFilter}))
 	if err != nil {
 		return nil, err
 	}
@@ -598,7 +598,7 @@ func (a *App) resolvePack(ctx context.Context, client *kibotos.Client, ref, zone
 	if !a.isInteractive() {
 		return "", nil, missingPackRef()
 	}
-	page, err := collectPages("Packs", client.Packs.Pages(ctx, kibotos.ListPacksRequest{Zone: zoneFilter}))
+	page, err := collectPages(client.Packs.Pages(ctx, kibotos.ListPacksRequest{Zone: zoneFilter}))
 	if err != nil {
 		return "", nil, err
 	}
@@ -635,7 +635,7 @@ func (a *App) resolvePack(ctx context.Context, client *kibotos.Client, ref, zone
 // zone so the caller can report a mismatch.
 func (a *App) resolveEgress(ctx context.Context, client *kibotos.Client, ref, zone, promptTitle string) (string, *kibotos.Egress, error) {
 	return resolveNetworkResource(a, ref, zone, "egress", "egresses", "egr_", promptTitle, func(zone string) (*kibotos.Page[kibotos.Egress], error) {
-		return collectPages("egresses", client.Egresses.Pages(ctx, kibotos.ListEgressesRequest{Zone: zone}))
+		return collectPages(client.Egresses.Pages(ctx, kibotos.ListEgressesRequest{Zone: zone}))
 	}, func(e kibotos.Egress) (string, string, string) {
 		return e.ID, deref(e.Name), fmt.Sprintf("%s · %s", egressEndpoint(e), e.Zone)
 	}, func(e kibotos.Egress) string { return e.Zone })
@@ -644,7 +644,7 @@ func (a *App) resolveEgress(ctx context.Context, client *kibotos.Client, ref, zo
 // resolveResolver is resolveEgress for DNS resolvers.
 func (a *App) resolveResolver(ctx context.Context, client *kibotos.Client, ref, zone, promptTitle string) (string, *kibotos.Resolver, error) {
 	return resolveNetworkResource(a, ref, zone, "resolver", "resolvers", "rsv_", promptTitle, func(zone string) (*kibotos.Page[kibotos.Resolver], error) {
-		return collectPages("resolvers", client.Resolvers.Pages(ctx, kibotos.ListResolversRequest{Zone: zone}))
+		return collectPages(client.Resolvers.Pages(ctx, kibotos.ListResolversRequest{Zone: zone}))
 	}, func(r kibotos.Resolver) (string, string, string) {
 		return r.ID, deref(r.Name), fmt.Sprintf("%s · %s · %s", r.Protocol, resolverUpstream(r), r.Zone)
 	}, func(r kibotos.Resolver) string { return r.Zone })

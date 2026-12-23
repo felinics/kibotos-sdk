@@ -430,21 +430,21 @@ func TestWave3CatalogPagination(t *testing.T) {
 		collect  func(context.Context, *kibotos.Client) ([]string, error)
 	}{
 		{"pack", "/v1/packs", func(ctx context.Context, c *kibotos.Client) ([]string, error) {
-			p, err := collectPages("packs", c.Packs.Pages(ctx, kibotos.ListPacksRequest{}))
+			p, err := collectPages(c.Packs.Pages(ctx, kibotos.ListPacksRequest{}))
 			if err != nil {
 				return nil, err
 			}
 			return p.UnavailableZones, nil
 		}},
 		{"egress", "/v1/egresses", func(ctx context.Context, c *kibotos.Client) ([]string, error) {
-			p, err := collectPages("egresses", c.Egresses.Pages(ctx, kibotos.ListEgressesRequest{}))
+			p, err := collectPages(c.Egresses.Pages(ctx, kibotos.ListEgressesRequest{}))
 			if err != nil {
 				return nil, err
 			}
 			return p.UnavailableZones, nil
 		}},
 		{"resolver", "/v1/resolvers", func(ctx context.Context, c *kibotos.Client) ([]string, error) {
-			p, err := collectPages("resolvers", c.Resolvers.Pages(ctx, kibotos.ListResolversRequest{}))
+			p, err := collectPages(c.Resolvers.Pages(ctx, kibotos.ListResolversRequest{}))
 			if err != nil {
 				return nil, err
 			}
