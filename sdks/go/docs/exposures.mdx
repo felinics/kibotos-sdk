@@ -1,79 +1,46 @@
 ---
 title: Exposures
-description: Create, list, iterate, inspect, and revoke temporary public HTTPS port exposures for Kibotos workspaces in Go.
+description: Give a port of a Kibotos workspace a temporary public HTTPS address in Go.
 ---
 
-Expose a TCP port of an `available` workspace on a temporary public HTTPS URL (`*.kibo.run`) via `client.Exposures` (`*kibotos.ExposuresService`). To reach a workspace service with your API key and no public URL, use [`Workspaces.Proxy`](./exec-files-and-tunnels#proxy-to-a-workspace-service) instead.
-
-## Create an Exposure
-
-`client.Exposures.Create(ctx context.Context, workspaceID string, params CreateExposureParams, opts ...RequestOption) (*Exposure, error)`
-
-Creates an active HTTPS exposure (`POST /v1/workspaces/{id}/exposures`, HTTP `201 Created`). `Port` must be between `1` and `65535`.
+An exposure is a public HTTPS address for a TCP port of a running workspace. **Anyone who has the address can use it.** To reach a port only from your own program, use [`ws.DialContext`](./exec-files-and-tunnels#connections) or [`ws.ForwardPort`](./exec-files-and-tunnels#forward-a-port) instead.
 
 ```go
-exp, err := client.Exposures.Create(ctx, "wks_01j9...", kibotos.CreateExposureParams{
-	Port:       8080,
-	TTLSeconds: 3600,
-})
+exposure, err := ws.Expose(ctx, 8080, 30*time.Minute)
 if err != nil {
-	log.Fatal(err)
+	return err
 }
-fmt.Printf("Exposure %s -> %s (expires %s)\n", exp.ID, exp.URL, exp.ExpiresAt)
+fmt.Println(exposure.URL, "until", exposure.ExpiresAt)
+
+// End it before it expires.
+_, err = client.Exposures.Revoke(ctx, ws.ID, exposure.ID)
 ```
 
-### `Exposure` Struct Fields
+A `ttl` of zero stands for the default of one hour. The limit is one day, or less if your organization says so.
 
-| Field | Type | Description |
-| --- | --- | --- |
-| `ID` | `string` | Unique exposure identifier (`exp_...`). |
-| `WorkspaceID` | `string` | Owning workspace ID. |
-| `Port` | `int` | Exposed TCP port. |
-| `URL` | `string` | Temporary public HTTPS URL. |
-| `Status` | `ExposureStatus` | `ExposureStatusActive` or `ExposureStatusRevoked`. |
-| `ExpiresAt` | `time.Time` | Expiration timestamp. |
-| `RevokedAt` | `*time.Time` | Revocation timestamp, or `nil` if not revoked. |
-| `CreatedAt` | `time.Time` | Creation timestamp. |
-
-## List and Iterate Exposures
-
-### Single Page (`List`)
-
-Returns `*kibotos.Page[kibotos.Exposure]`:
+## Find exposures
 
 ```go
-page, err := client.Exposures.List(ctx, "wks_01j9...", &kibotos.ExposureListParams{
-	IncludeRevoked: true,
-	Limit:          20,
-})
-```
+active, err := ws.Exposures(ctx)
+if err != nil {
+	return err
+}
+fmt.Println(len(active))
 
-### Auto-Pagination (`Iter`)
-
-```go
-for exp, err := range client.Exposures.Iter(ctx, "wks_01j9...", nil) {
+for exposure, err := range client.Exposures.Iter(ctx, ws.ID, kibotos.ListExposuresRequest{IncludeRevoked: true}) {
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-	fmt.Printf("%s port=%d status=%s url=%s\n", exp.ID, exp.Port, exp.Status, exp.URL)
+	fmt.Println(exposure.Port, exposure.Status, exposure.URL)
 }
 ```
 
-## Get and Revoke an Exposure
+| Field | Meaning |
+| --- | --- |
+| `URL` | The public address. |
+| `Port` | The port of the workspace. |
+| `Status` | `ExposureStatusActive` or `ExposureStatusRevoked`. |
+| `ExpiresAt` | When it ends by itself. |
+| `RevokedAt` | When it was revoked, or `nil`. |
 
-```go
-// Inspect a single exposure
-exp, err := client.Exposures.Get(ctx, "wks_01j9...", "exp_01j9...")
-if err != nil {
-	log.Fatal(err)
-}
-
-// Revoke immediately (DELETE /v1/workspaces/{id}/exposures/{exposure_id})
-revoked, err := client.Exposures.Revoke(ctx, "wks_01j9...", exp.ID)
-if err != nil {
-	log.Fatal(err)
-}
-fmt.Println(revoked.Status, revoked.RevokedAt) // revoked
-```
-
-Revoking an already revoked exposure succeeds.
+`client.Exposures.Get(ctx, workspaceID, exposureID)` returns a single one. Revoking an exposure twice is no error.

@@ -69,7 +69,7 @@ export const cancelBuild = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Read the log of a build
  *
- * Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+ * Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the organization has another limit, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
  */
 export const getBuildLogs = <ThrowOnError extends boolean = false>(options: Options<GetBuildLogsData, ThrowOnError>): RequestResult<GetBuildLogsResponses, GetBuildLogsErrors, ThrowOnError> => (options.client ?? client).get<GetBuildLogsResponses, GetBuildLogsErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],

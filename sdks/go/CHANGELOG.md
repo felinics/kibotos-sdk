@@ -2,6 +2,65 @@
 
 All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks/go`) are documented in this file.
 
+## [0.3.0] - Unreleased
+
+The SDK was rewritten. Requests and answers are generated from the API contracts, and commands, files and connections use the direct connection to a workspace. The endpoints that version 0.2 used for them no longer exist, so version 0.2 cannot run commands or transfer files any more.
+
+It needs Go 1.26 or later.
+
+### What replaces what
+
+A workspace is now a handle with methods. `client.Workspaces.Get(ctx, id)` returns one, and `client.Workspaces.Ref(id)` does without a request.
+
+| 0.2 | 0.3 |
+| --- | --- |
+| `Workspaces.Create`, then `Workspaces.Wait` | `Workspaces.Create`. It waits; `WithoutWait()` does not. |
+| `CreateWorkspaceParams` | `CreateWorkspaceRequest` |
+| `WorkspaceTemplateSpec`, `*WorkspaceResourcesSpec`, `*TimeoutSpec` | `TemplateRef`, `Resources`, `Timeout`, without pointers |
+| `VCPUs`, `MemoryMiB`, `DiskMiB`, `SizeGiB` | `Vcpus`, `MemoryMib`, `DiskMib`, `SizeGib` |
+| `NoTimeout: true`, `Workspaces.ClearTimeout` | `Timeout{Seconds: NoTimeout}` |
+| `Packs: []string{"node-22"}` | `Packs: []PackRef{{ID: "node-22"}}` |
+| `Workspaces.SetPacks(ctx, id, []string{...})` | `ws.SetPacks(ctx, []PackRef{...})` |
+| `Workspaces.Start(ctx, id, params)` | `ws.Start(ctx)`, `WithStartTimeout(timeout)` |
+| `Workspaces.Stop(ctx, id, params)` | `ws.Stop(ctx)`, `WithForce()` |
+| `Workspaces.Wait(ctx, id, WaitWorkspaceParams{...})` | `ws.Wait(ctx, statuses...)`, limited by the context |
+| `Workspaces.Update`, `Delete`, `SetTimeout`, `SetNetwork`, `SetVolumes`, `AttachVolume`, `DetachVolume` | the same method of `ws` |
+| `Workspaces.GetMetrics` | `ws.Metrics` |
+| `Workspaces.Exec` | `ws.Command(name, args...).Output(ctx)`, `CombinedOutput`, `Run` |
+| `Workspaces.ExecStream` | `cmd.Stdout` and `cmd.Stderr`, or `cmd.Spawn(ctx)` and `process.Output(ctx)` |
+| `Workspaces.DialWS` | `cmd.Spawn(ctx)`; `cmd.Terminal` for a terminal |
+| `Workspaces.ReadFile`, `WriteFile` | `ws.Files.ReadFile`, `WriteFile`; `Open`, `Upload` for large files |
+| `Workspaces.ListFiles`, `StatFile` | `ws.Files.ReadDir`, `ReadTree`, `Stat` |
+| `Workspaces.MakeDir`, `MoveFile`, `DeleteFile` | `ws.Files.MkdirAll`, `Rename`, `Remove` |
+| `Workspaces.Proxy` | `http.Transport{DialContext: ws.DialContext}` |
+| `Workspaces.DialTunnel` | `ws.DialContext`, `ws.ForwardPort` |
+| `Workspaces.DialDesktopVNC` | `ws.DialContext(ctx, "unix", "/run/kibotos/services/desktop/vnc.sock")` |
+| `Exposures.Create(ctx, id, CreateExposureParams{...})` | `ws.Expose(ctx, port, ttl)` |
+| `Volumes.Resize(ctx, id, ResizeVolumeParams{...})` | `Volumes.Resize(ctx, id, sizeGiB)` |
+| `Volumes.Wait(ctx, id, WaitVolumeParams{...})` | `Volumes.Wait(ctx, id, statuses...)` |
+| `*WorkspaceListParams` and the like, or `nil` | `ListWorkspacesRequest{}` and the like |
+| `MultiZonePage[T]` | `Page[T]` |
+| `Resolver` fields such as `UDP: &ResolverAddress{...}` in requests | the same without a pointer |
+| `TemplateOwnerPlatform` | `CatalogOwnerPlatform` |
+| `FailureInfo` | `Failure` |
+
+### Added
+
+- Commands like `os/exec`, processes that survive the program that started them, and a terminal of any size.
+- Files of any size, which continue after a broken connection, and `Files.Watch`.
+- `ws.DialContext`, a `net.Conn` to TCP and Unix socket services, and `ws.ForwardPort`.
+- `ws.Desktop`: screenshots, mouse, keyboard and clipboard.
+- `Templates.Build`, `Packs.Build` and `client.Builds`: build a Containerfile or convert an image on Kibotos.
+- All operations for Packs of your organization.
+- `WithOrganization` and `WithDefaultHeader`.
+- `Iter` for all lists, and `Pages` to see which zones did not answer.
+- `ConnectionError`, and more helpers such as `IsConflict` and `IsPermissionDenied`.
+
+### Changed
+
+- `DrainSeconds` has no effect any more: connections whose route changes are cut.
+- A request option that a call does not know is an error.
+
 ## [0.1.0] - 2026-11-21
 
 ### Added

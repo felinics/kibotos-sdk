@@ -1,115 +1,175 @@
 ---
-title: Templates & Zones
-description: Discover available Kibotos compute zones, workspace templates, and template revisions in Go.
+title: Templates, Builds & Zones
+description: Find Kibotos templates, build your own templates and Packs from a Containerfile or an image, and list zones in Go.
 ---
-
-Inspect available compute zones through `client.Zones` (`*kibotos.ZonesService`) and workspace templates/revisions through `client.Templates` (`*kibotos.TemplatesService`). The Pack catalog is covered in [Packs & Networking](./packs-and-networking#packs).
-
-## Zones
-
-### List and Iterate Zones
-
-```go
-// Single page
-page, err := client.Zones.List(ctx, &kibotos.ZoneListParams{Limit: 50})
-if err != nil {
-	log.Fatal(err)
-}
-for _, z := range page.Data {
-	country := "-"
-	if z.Country != nil {
-		country = *z.Country
-	}
-	fmt.Printf("%s (%s, %s, country=%s) status=%s default=%t\n",
-		z.ID, z.DisplayName, z.Region, country, z.Status, z.Default)
-}
-
-// Auto-paginate with iter.Seq2
-for z, err := range client.Zones.Iter(ctx, nil) {
-	if err != nil {
-		log.Fatal(err)
-	}
-	if z.Default {
-		fmt.Println("Default zone:", z.ID)
-	}
-}
-```
-
-`ZoneStatus` constants: `ZoneStatusAvailable` (`"available"`) and `ZoneStatusDraining` (`"draining"`). `Zone.Description` (`*string`) holds an optional human-readable description (up to 200 characters), and `Zone.Country` (`*string`) holds the ISO 3166-1 alpha-2 uppercase country/region code (e.g. `"JP"`, `"US"`), or `nil` when unspecified.
 
 ## Templates
 
-### List and Iterate Templates
-
-Filter by `Owner` (`kibotos.TemplateOwnerPlatform` or `kibotos.TemplateOwnerOrganization`) and/or `Zone`:
+A template is the root file system that workspaces start from. It has immutable revisions, and tags such as `latest` point at them.
 
 ```go
-// Single page (MultiZonePage[Template])
-page, err := client.Templates.List(ctx, &kibotos.TemplateListParams{
-	Owner: kibotos.TemplateOwnerPlatform,
-	Zone:  "global-1",
-	Limit: 20,
-})
-if err != nil {
-	log.Fatal(err)
-}
-
-// Iterate all pages
-for tpl, err := range client.Templates.Iter(ctx, &kibotos.TemplateListParams{
-	Owner: kibotos.TemplateOwnerOrganization,
+for template, err := range client.Templates.Iter(ctx, kibotos.ListTemplatesRequest{
+	Owner: kibotos.CatalogOwnerPlatform, // or CatalogOwnerOrganization
 }) {
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-	fmt.Println(tpl.ID, tpl.DisplayName, tpl.DefaultRevision)
+	fmt.Println(template.ID, template.DisplayName, template.Tags)
 }
-```
 
-### Get a Template
-
-```go
-tpl, err := client.Templates.Get(ctx, "python-3.12")
+template, err := client.Templates.Get(ctx, "python-3.12")
 if err != nil {
-	log.Fatal(err)
+	return err
 }
-fmt.Printf("%s default=%s zones=%v\n", tpl.DisplayName, tpl.DefaultRevision, tpl.Zones)
+for revision, err := range client.Templates.IterRevisions(ctx, template.ID, kibotos.ListTemplateRevisionsRequest{}) {
+	if err != nil {
+		return err
+	}
+	fmt.Println(revision.ID, revision.Status, revision.SelectionState)
+}
 ```
 
-### List and Get Template Revisions
+## Build from a Containerfile
+
+`Build` sends a directory, builds it on Kibotos and registers the result. You do not need a local container engine.
 
 ```go
-revs, err := client.Templates.ListRevisions(ctx, "python-3.12", &kibotos.TemplateRevisionListParams{
-	Limit: 10,
+result, err := client.Templates.Build(ctx, kibotos.BuildRequest{
+	Dir:         "./image", // with a Containerfile or Dockerfile
+	DisplayName: "Training",
+	Description: "Python with our libraries",
+	Log:         os.Stderr,
 })
 if err != nil {
-	log.Fatal(err)
-}
-for _, rev := range revs.Data {
-	fmt.Println(rev.ID, rev.Status, rev.Zones)
+	return err
 }
 
-rev, err := client.Templates.GetRevision(ctx, "python-3.12", "rev_20260101")
-if err != nil {
-	log.Fatal(err)
-}
-if rev.Failure != nil {
-	fmt.Printf("Revision failed: %s: %s\n", rev.Failure.Code, rev.Failure.Message)
+ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
+	Template: kibotos.TemplateRef{ID: result.ID},
+})
+```
+
+`client.Packs.Build` does the same for a Pack.
+
+To add a revision to an existing template, name it. Tags move to the new revision:
+
+```go
+result, err := client.Templates.Build(ctx, kibotos.BuildRequest{
+	Dir:        "./image",
+	RevisionOf: "tpl_01j9...",
+	Tags:       []string{"latest", "2026-12"},
+	Args:       map[string]string{"PYTHON_VERSION": "3.12"},
+	Secrets:    map[string]string{"pip_token": os.Getenv("PIP_TOKEN")},
+	Log:        os.Stderr,
+})
+```
+
+| Field | Meaning |
+| --- | --- |
+| `Dir`, `FS`, `Archive`, `Image` | What to build: a local directory, an `fs.FS`, a tar file, or an existing image to convert. Set exactly one. |
+| `Containerfile`, `Target`, `Args`, `NoCache` | As for other build tools. The values of `Args` stay visible in the image. |
+| `Secrets` | Values for `RUN --mount=type=secret,id=NAME`. They are erased when the build ends. |
+| `RegistryLogins` | Accounts of private registries to pull images from. |
+| `Resources` | Resources of the workspace the build runs in. A large image needs more `DiskMib`. |
+| `AddUser` | Add an account named `user` to an image that would run as `root`, which a template cannot. |
+| `User`, `Shell` | Account and shell of a template. |
+| `Log` | Receives the log while the build runs. |
+| `OnCreate` | Is called with the new build, for example to remember its ID. |
+
+What `.dockerignore` names is not sent. When `ctx` ends, the build is canceled.
+
+A build that fails returns a `*kibotos.BuildError`:
+
+```go
+_, err := client.Templates.Build(ctx, kibotos.BuildRequest{
+	Image: "docker.io/library/python:3.12", AddUser: true,
+	DisplayName: "Python", Description: "Python from Docker Hub",
+})
+var failed *kibotos.BuildError
+if errors.As(err, &failed) && failed.Build.Failure != nil {
+	fmt.Println(failed.Build.Failure.Code, failed.Build.Failure.Message)
 }
 ```
 
-## Managed OCI registry and organization templates
+### Step by step
 
-Call `client.Registry.CreateCredential(ctx, kibotos.CreateRegistryCredentialRequest{Zone: "global-1", LifetimeSeconds: 600})` with a key that has `templates:write`. Both arguments in the request body are optional. The credential lasts 60–3600 seconds and defaults to 3600. Use its `registry`, `username`, and one-time `password` to push an OCI image under `repository_prefix` before `expires_at`.
+`client.Builds` has the single steps, and works with builds that another program started:
 
-Register the pushed image by repository and immutable digest (`sha256:` followed by 64 lowercase hex digits). The Go request structs use exported field names such as `DisplayName`, `ExpectedRevision`, and `ExpectAbsent`. All template writes accept an explicit idempotency key through `kibotos.WithIdempotencyKey(key)`.
+```go
+build, err := client.Builds.Get(ctx, "bld_01j9...")
+if err != nil {
+	return err
+}
+if err := client.Builds.FollowLogs(ctx, build.ID, os.Stdout); err != nil {
+	return err
+}
+build, err = client.Builds.Wait(ctx, build.ID)
+if err != nil {
+	return err
+}
+fmt.Println(build.Result.ID, build.Result.Revision)
+```
 
-| Operation on `client.Templates` | Inputs and result |
+The methods are `Create`, `Upload`, `Start`, `Cancel`, `Get`, `List`, `Iter`, `Wait`, `Logs` and `FollowLogs`. Without a deadline in the context, `Wait` waits as long as the build takes. `kibotos.ArchiveDir` writes the tar file that `Build` would send.
+
+## Push an image yourself
+
+If you build images elsewhere, push them to the registry of a zone and register them:
+
+```go
+credential, err := client.Registry.CreateCredential(ctx, kibotos.CreateRegistryCredentialRequest{
+	Repository: "training",
+})
+if err != nil {
+	return err
+}
+fmt.Println(credential.Registry, credential.Username, credential.ExpiresAt)
+// Log in with credential.Password and push to
+// <Registry>/<RepositoryPrefix>/<Repository>. Then register the digest:
+
+template, err := client.Templates.Create(ctx, kibotos.CreateTemplateRequest{
+	DisplayName: "Training",
+	Description: "Python with our libraries",
+	Repository:  credential.RepositoryPrefix + "/" + credential.Repository,
+	Digest:      "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+	Zone:        credential.Zone,
+})
+if err != nil {
+	return err
+}
+fmt.Println(template.ID, template.Revision.ID)
+```
+
+The credential allows pushing to this one repository, for at most an hour. The password is returned only once.
+
+| Method | What it does |
 | --- | --- |
-| `Create(ctx, CreateTemplateRequest, opts...)` | Supply `display_name`, `description`, `repository`, and `digest`. Optional fields are `zone`, `tags`, `user`, and `shell`. Returns the template fields and the initial `revision` together in `CreateTemplateResponse`. |
-| `CreateRevision(ctx, id, CreateTemplateRevisionRequest, opts...)` | Register another image by `repository` and `digest` in the template's zone. Optional `display_name`, `description`, `user`, `shell`, and `tags` apply to this registration. Returns `TemplateRevision`. |
-| `SetTag(ctx, id, tag, SetTemplateTagRequest, opts...)` | Bind the tag to `revision`. Supply `expect_absent=true` for a new binding or `expected_revision` for a move. Returns the bound tag and revision. |
-| `DeleteTag(ctx, id, tag, expectedRevision, opts...)` | Remove the tag only if it still points to the expected revision. A stale binding returns HTTP 409. |
-| `DeleteRevision(ctx, id, revisionID, opts...)` | Delete a revision after removing referencing tags and workspaces. |
-| `Delete(ctx, id, opts...)` | Delete the template after deleting all revisions. |
+| `Create`, `CreateRevision` | Register an image as a new template, or as a new revision of one. |
+| `SetTag`, `DeleteTag` | Move or delete a tag, but only if it still points where you think it does. |
+| `DeleteRevision` | Delete a revision that no tag and no workspace uses. |
+| `Delete` | Delete a template without revisions. |
 
-Template creation binds `latest`. The template's `tags` map resolves names to revision IDs, and `zone` is nullable. Revision registration moves the supplied tags. Inspect `selection_state` for selectability and `delivery_state` for readiness. Both have nullable reason fields. A revision can have `status="disabled"`, and `source` and `published_at` can be null.
+`client.Packs` has the same methods for Packs.
+
+```go
+_, err := client.Templates.SetTag(ctx, "tpl_01j9...", "stable", kibotos.SetTemplateTagRequest{
+	Revision:         "rev_02",
+	ExpectedRevision: "rev_01", // or ExpectAbsent: true for a new tag
+})
+if kibotos.IsConflict(err) {
+	fmt.Println("somebody else moved the tag")
+}
+```
+
+## Zones
+
+```go
+for zone, err := range client.Zones.Iter(ctx, kibotos.ListZonesRequest{}) {
+	if err != nil {
+		return err
+	}
+	fmt.Println(zone.ID, zone.DisplayName, zone.Region, zone.Status, zone.Default)
+}
+```
+
+A zone with the status `ZoneStatusDraining` does not accept new workspaces.

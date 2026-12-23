@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -180,7 +179,9 @@ func wait[T any, S ~string](ctx context.Context, c *Client, w waiter[S]) (*T, er
 			}
 			chunk = min(chunk, remaining)
 		}
-		seconds := max(int(math.Ceil(chunk.Seconds())), 1)
+		// Rounded down, so that the server answers with the status of the
+		// resource before the context ends.
+		seconds := max(int(chunk.Seconds()), 1)
 		req, err := w.request(w.statuses, &seconds)
 		if err != nil {
 			return nil, fmt.Errorf("kibotos: build request: %w", err)
