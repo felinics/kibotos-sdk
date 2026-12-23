@@ -45,7 +45,14 @@ A Pack with `desktop.v1` in `provided_capabilities` adds a [desktop](./exec-file
 
 `kibotos.packs.build(params: BuildParams, opts?: BuildOptions): Promise<PackWithRevision>`
 
-Builds a Pack of your organization from a local directory with a Containerfile:
+Builds a Pack of your organization from a local directory with a Containerfile. The image needs two labels: `app.kibotos.pack.schema=v1`, and `app.kibotos.pack.mount` with a name of up to 63 lowercase letters, digits and hyphens.
+
+```dockerfile
+FROM scratch
+LABEL app.kibotos.pack.schema=v1
+LABEL app.kibotos.pack.mount=my-tools
+COPY bin/ /bin/
+```
 
 ```ts
 const pack = await kibotos.packs.build({
@@ -54,9 +61,16 @@ const pack = await kibotos.packs.build({
   description: 'What our jobs need',
 });
 await ws.setPacks([pack.id]);
+await ws.stop();
+await ws.start();
+await ws.exec(['/opt/kibotos/packs/my-tools/bin/hello']);
 ```
 
-It works the same as [for a template](./templates-and-zones#build-a-template), except that a Pack has no `user`, `shell` or `add_user`. The other methods, from `create` for an image that you pushed to `deleteTag`, are also [those of templates](./templates-and-zones#manage-templates). Only the revisions of a Pack cannot be listed: its `tags` name them.
+A workspace has the content of the image, read-only, in `/opt/kibotos/packs/` and the name from the label. Without the labels the build fails with `image_invalid`.
+
+The API key needs the scopes `packs:write` and `packs:read`, because waiting for a build and following its log read it.
+
+Otherwise it works the same as [for a template](./templates-and-zones#build-a-template), except that a Pack has no `user`, `shell` or `add_user`. The other methods, from `create` for an image that you pushed to `deleteTag`, are also [those of templates](./templates-and-zones#manage-templates). Only the revisions of a Pack cannot be listed: its `tags` name them.
 
 ## Network Policy
 
@@ -99,7 +113,7 @@ await ws.setNetwork({
 
 ## Egresses
 
-An egress sends traffic through a server of yours, by SOCKS5, WireGuard or Shadowsocks. It belongs to a zone.
+An egress sends traffic through a server of yours, by SOCKS5, WireGuard or Shadowsocks. The server needs a public address. An egress belongs to a zone.
 
 ```ts
 const egress = await kibotos.egresses.create({

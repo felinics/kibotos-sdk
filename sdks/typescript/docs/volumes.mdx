@@ -52,7 +52,14 @@ await ws.start();
 | `mount_path` | `string` | Absolute path to mount it at. Defaults to `/data`. |
 | `delete_with_workspace` | `boolean` | Whether deleting the workspace also deletes the volume and its data. Defaults to `false`. |
 
-`setVolumes` replaces the whole list, and an empty list detaches all volumes.
+`setVolumes` replaces the whole list, and an empty list detaches all volumes. To change one volume and keep the others, attach or detach it:
+
+```ts
+await ws.attachVolume({ id: 'vol_models', mount_path: '/models' });
+await ws.detachVolume('vol_cache');
+```
+
+Attaching a volume that is attached already changes its mount path and options. Detaching one that is not attached throws a `KibotosError`.
 
 ## Find a Volume
 
@@ -70,13 +77,13 @@ for await (const volume of kibotos.volumes.iterate({ attached: false, labels: { 
 | Status | Meaning |
 | --- | --- |
 | `'creating'`, `'resizing'`, `'deleting'` | A change is under way. |
-| `'available'` | Ready, and not mounted in a running workspace. |
-| `'attached'` | Mounted in a running workspace. |
+| `'available'` | Ready, whether or not a workspace uses it. |
+| `'attached'` | A running workspace uses it. The status can also be `'available'` then, so do not wait for this one. |
 | `'failed'` | The volume could not be created. `failure` says why. |
 | `'lost'` | The data cannot be recovered. The volume can only be read and deleted. |
 | `'unknown'` | The status cannot be determined at the moment. |
 
-`workspace_id` names the workspace the volume is bound to, also while that workspace is stopped.
+To see whether a workspace uses a volume, look at `workspace_id`. It names the workspace also while that is stopped, and is `null` if there is none.
 
 ## Change a Volume
 
