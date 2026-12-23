@@ -211,6 +211,11 @@ func (s *Server) run(c *call, handle handler) (int, http.Header, []byte) {
 		return status, header, body
 	}
 	maps.Copy(checked, header)
+	// The client hung up, for example at a deadline of its own during a wait:
+	// nobody reads this answer.
+	if c.Context().Err() != nil {
+		return status, header, body
+	}
 	if err := s.document.CheckResponse(c.Request, c.operation, status, checked, body); err != nil {
 		log.Printf("BUG: %s answered against the contract: %v", c.operation.ID, err)
 		s.record.Violate(record.Violation{Contract: contract.V1, Operation: c.operation.ID, Side: "server", Message: err.Error(), RequestID: c.requestID})

@@ -339,7 +339,7 @@ func (f *Files) List(name, user string, depth uint32) ([]*ctrlv1.EntryInfo, erro
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if depth < 1 || depth > maxListDepth {
-		return nil, invalid(fmt.Sprintf("depth must be between 1 and %d", maxListDepth))
+		return nil, beyond("depth is %d, but must be 1 to %d", depth, maxListDepth)
 	}
 	at, where, err := f.existing(name, user, stageInspect, true, true)
 	if err != nil {

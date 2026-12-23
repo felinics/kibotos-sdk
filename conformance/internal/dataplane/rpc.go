@@ -105,6 +105,10 @@ func (s *Server) runRPC(ctx context.Context, e *exchange, spec connect.Spec, nex
 	defer cancel()
 	defer context.AfterFunc(e.session.revoked, cancel)()
 	err := next(ctx, spec, stream)
+	var failure *guest.Failure
+	if errors.As(err, &failure) && failure.Limit {
+		e.violate("limit of the platform: " + failure.Message)
+	}
 	if e.session.over() && err != nil {
 		return revoked()
 	}

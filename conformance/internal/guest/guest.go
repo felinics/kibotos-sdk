@@ -5,6 +5,7 @@ package guest
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"connectrpc.com/connect/v2"
@@ -73,6 +74,9 @@ type Failure struct {
 	Message   string
 	// AcceptedBytes and InputOffset are set by a SendInput that failed.
 	AcceptedBytes, InputOffset *uint64
+	// Limit marks a request beyond a limit of the platform. It is recorded like
+	// a violation of the contract.
+	Limit bool
 }
 
 func (f *Failure) Error() string { return f.Code.String() + ": " + f.Message }
@@ -102,6 +106,14 @@ const validating = ctrlv1.FailureStage_FAILURE_STAGE_VALIDATING
 
 func invalid(message string) *Failure {
 	return Fail(connect.CodeInvalidArgument, validating, message)
+}
+
+// beyond refuses a request because of a limit of the platform. The contracts do
+// not mention these limits, README.md does.
+func beyond(format string, values ...any) *Failure {
+	failure := invalid(fmt.Sprintf(format, values...))
+	failure.Limit = true
+	return failure
 }
 
 // The accounts of a guest.

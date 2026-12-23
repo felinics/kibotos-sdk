@@ -92,8 +92,15 @@ func page() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello from port 8080\n") })
 	mux.HandleFunc("/echo", func(w http.ResponseWriter, r *http.Request) {
+		// All of it first: net/http drops the rest of a body once the answer
+		// has begun.
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		w.Header().Set("Content-Type", r.Header.Get("Content-Type"))
-		_, _ = io.Copy(w, r.Body)
+		_, _ = w.Write(body)
 	})
 	mux.HandleFunc("GET /bytes/{count}", func(w http.ResponseWriter, r *http.Request) {
 		count, err := strconv.ParseInt(r.PathValue("count"), 10, 32)
