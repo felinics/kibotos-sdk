@@ -101,6 +101,14 @@ func (h *Harness) controlAPI() http.Handler {
 		return inside.Desktop.Actions(), nil
 	})
 
+	handle("POST /builds/fail", func(_ *http.Request, body []byte) (any, error) {
+		request := failure{Code: "capacity_unavailable", Message: "The zone has no capacity for the build.", Retryable: true}
+		if err := request.read(body); err != nil {
+			return nil, err
+		}
+		h.platform.FailNextBuild(request.Code, request.Message, request.Retryable)
+		return nil, nil
+	})
 	handle("POST /builds/{id}/fail", func(r *http.Request, body []byte) (any, error) {
 		request := failure{Code: "platform_error", Message: "The build failed because a test asked for it.", Retryable: true}
 		if err := request.read(body); err != nil {
