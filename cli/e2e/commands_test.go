@@ -217,19 +217,24 @@ func TestCopy(t *testing.T) {
 	fails(t, 1, "not_found", "cp", ws+":"+dir+"/missing", local+"/x")
 }
 
+// echoSocket is in the only directory with sockets that Kibotos connects to.
+const echoSocket = "/run/kibotos/services/echo.sock"
+
 // echo makes sure that something in the shared workspace answers with what it
 // gets, on TCP port 7 and on a Unix socket. The conformance server has that;
 // elsewhere a small program does it.
 const echo = `
 import os, socketserver, threading
+path = "` + echoSocket + `"
+os.makedirs(os.path.dirname(path), exist_ok=True)
 class Echo(socketserver.BaseRequestHandler):
     def handle(self):
         while data := self.request.recv(65536):
             self.request.sendall(data)
 class TCP(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
-tcp, unix = TCP(("127.0.0.1", 7), Echo), socketserver.ThreadingUnixStreamServer("/run/echo.sock", Echo)
-os.chmod("/run/echo.sock", 0o777)
+tcp, unix = TCP(("127.0.0.1", 7), Echo), socketserver.ThreadingUnixStreamServer(path, Echo)
+os.chmod(path, 0o600)
 threading.Thread(target=tcp.serve_forever).start()
 print("ready", flush=True)
 unix.serve_forever()
@@ -254,24 +259,39 @@ func withEcho(t *testing.T) string {
 	return ws
 }
 
+// startTunnel starts kibo tunnel and returns the address it listens on. end
+// interrupts it and returns what it wrote to stderr.
+func startTunnel(t *testing.T, ws string, target ...string) (address string, end func() string) {
+	t.Helper()
+	c := call{args: append(append([]string{"tunnel", ws}, target...), "--listen", "127.0.0.1:0")}
+	cmd, cancel := c.command()
+	t.Cleanup(cancel)
+	stdout, err := cmd.StdoutPipe()
+	need(t, err)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	need(t, cmd.Start())
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	address, ok := strings.CutPrefix(strings.TrimSpace(line), "Listening on ")
+	if !ok {
+		_ = cmd.Wait()
+		t.Fatalf("tunnel %v printed %q, %v\n%s", target, line, err, &stderr)
+	}
+	return address, func() string {
+		t.Helper()
+		need(t, cmd.Process.Signal(os.Interrupt))
+		_, _ = io.Copy(io.Discard, stdout)
+		_ = cmd.Wait()
+		check(t, cmd.ProcessState.ExitCode() == 0, "tunnel %v ends with %v", target, cmd.ProcessState)
+		return stderr.String()
+	}
+}
+
 func TestTunnel(t *testing.T) {
 	t.Parallel()
 	ws := withEcho(t)
-	for _, target := range [][]string{{"7"}, {"7", "--family", "ipv4"}, {"--unix-path", "/run/echo.sock"}} {
-		c := call{args: append(append([]string{"tunnel", ws}, target...), "--listen", "127.0.0.1:0")}
-		cmd, cancel := c.command()
-		defer cancel()
-		stdout, err := cmd.StdoutPipe()
-		need(t, err)
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		need(t, cmd.Start())
-		line, err := bufio.NewReader(stdout).ReadString('\n')
-		address, ok := strings.CutPrefix(strings.TrimSpace(line), "Listening on ")
-		if !ok {
-			_ = cmd.Wait()
-			t.Fatalf("tunnel %v printed %q, %v\n%s", target, line, err, &stderr)
-		}
+	for _, target := range [][]string{{"7"}, {"7", "--family", "ipv4"}, {"--unix-path", echoSocket}} {
+		address, end := startTunnel(t, ws, target...)
 		// Several connections at once, each with its own data.
 		done := make(chan error)
 		for i := range 3 {
@@ -279,14 +299,19 @@ func TestTunnel(t *testing.T) {
 		}
 		for range 3 {
 			if err := <-done; err != nil {
-				t.Errorf("tunnel %v: %v\n%s", target, err, &stderr)
+				t.Errorf("tunnel %v: %v", target, err)
 			}
 		}
-		need(t, cmd.Process.Signal(os.Interrupt))
-		_, _ = io.Copy(io.Discard, stdout)
-		_ = cmd.Wait()
-		check(t, cmd.ProcessState.ExitCode() == 0, "tunnel %v ends with %v", target, cmd.ProcessState)
+		if stderr := end(); stderr != "" {
+			t.Errorf("tunnel %v wrote %s", target, stderr)
+		}
 	}
 	covered([]string{"tunnel"})
-	fails(t, 2, "invalid_usage", "tunnel", ws, "7", "--unix-path", "/run/echo.sock")
+	fails(t, 2, "invalid_usage", "tunnel", ws, "7", "--unix-path", echoSocket)
+
+	address, end := startTunnel(t, ws, "--unix-path", "/run/other.sock")
+	check(t, throughEcho(address, []byte("x")) != nil, "a socket in another directory is reachable")
+	if stderr := end(); !strings.Contains(stderr, "Hint: Kibotos connects only to sockets below /run/kibotos/services") {
+		t.Errorf("the refused connection wrote %s", stderr)
+	}
 }

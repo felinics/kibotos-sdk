@@ -84,10 +84,10 @@ Run `kibo tunnel` to choose an available workspace and enter a guest TCP port. T
 ```bash
 kibo tunnel devbox 8080
 kibo tunnel wks_123 8080 --family ipv4 --listen 127.0.0.1:18080 --no-input --json
-kibo tunnel wks_123 --unix-path /run/app.sock --listen 127.0.0.1:18081 --no-input --json
+kibo tunnel wks_123 --unix-path /run/kibotos/services/app.sock --listen 127.0.0.1:18081 --no-input --json
 ```
 
-Use a positional port for guest loopback TCP. Use `--unix-path` for a guest Unix socket. The service only has to listen inside the workspace, on loopback. Each local connection gets a connection of its own. The tunnel stays open until cancelled. Startup prints `Listening on <addr>`, writes the address alone with `-q`, or emits `{"workspace_id":"...","listen":"..."}` with `--json`.
+Use a positional port for guest loopback TCP. Use `--unix-path` for a guest Unix socket. It has to be below `/run/kibotos/services`, which belongs to root; for any other service, let it listen on a TCP port. The service only has to listen inside the workspace, on loopback. Each local connection gets a connection of its own. The tunnel stays open until cancelled. Startup prints `Listening on <addr>`, writes the address alone with `-q`, or emits `{"workspace_id":"...","listen":"..."}` with `--json`.
 
 ## Open a temporary HTTPS URL
 

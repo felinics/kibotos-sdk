@@ -41,22 +41,22 @@ func TestEgressesAndResolvers(t *testing.T) {
 	t.Parallel()
 	name := run + "-net"
 	secret := []string{"E2E_PASSWORD=" + randomHex(8)}
-	created := call{env: secret, args: []string{"egress", "create", "--name", name, "--label", label, "--address", "192.0.2.1:1080",
+	created := call{env: secret, args: []string{"egress", "create", "--name", name, "--label", label, "--address", "proxy-1.example.com:1080",
 		"--username", "user", "--password-env", "E2E_PASSWORD", "--json"}}.ok(t)
 	check(t, !strings.Contains(created, strings.TrimPrefix(secret[0], "E2E_PASSWORD=")), "the output has the password")
 	egress := fmt.Sprint(parse(t, nil, created)["id"])
 	cleanup(t, "egress", "delete", egress)
 	check(t, contains(t, egress, "egress", "list", "--label", label), "%s is not in the list", egress)
 	got := asJSON(t, "egress", "get", name)
-	check(t, got["id"] == egress && got["protocol"] == "socks5" && got.at("socks5", "address") == "192.0.2.1:1080", "got %v", got)
+	check(t, got["id"] == egress && got["protocol"] == "socks5" && got.at("socks5", "address") == "proxy-1.example.com:1080", "got %v", got)
 	updated := asJSON(t, "egress", "update", egress, "--name", name+"-2")
 	check(t, updated["name"] == name+"-2", "updated %v", updated)
-	fails(t, 2, "invalid_usage", "egress", "update", egress, "--address", "192.0.2.2:1080") // the platform never returns the password
-	updated = parse(t, nil, call{env: secret, args: []string{"egress", "update", egress, "--address", "192.0.2.2:1080", "--username", "user",
+	fails(t, 2, "invalid_usage", "egress", "update", egress, "--address", "proxy-2.example.com:1080") // the platform never returns the password
+	updated = parse(t, nil, call{env: secret, args: []string{"egress", "update", egress, "--address", "proxy-2.example.com:1080", "--username", "user",
 		"--password-env", "E2E_PASSWORD", "--json"}}.ok(t))
-	check(t, updated.at("socks5", "address") == "192.0.2.2:1080", "updated %v", updated)
+	check(t, updated.at("socks5", "address") == "proxy-2.example.com:1080", "updated %v", updated)
 
-	resolver := id(t, "resolver", "create", "--name", name, "--label", label, "--upstream", "192.0.2.53")
+	resolver := id(t, "resolver", "create", "--name", name, "--label", label, "--upstream", "1.1.1.1")
 	cleanup(t, "resolver", "delete", resolver)
 	check(t, contains(t, resolver, "resolver", "list", "--label", label), "%s is not in the list", resolver)
 	got = asJSON(t, "resolver", "get", name)

@@ -217,7 +217,7 @@ kibo files mv wks_123 /app/main.py /app/archive/main.py --no-input --json
 kibo files rm wks_123 /app/archive/main.py --no-input --json
 
 kibo tunnel wks_123 8080 --listen 127.0.0.1:18080 --no-input --json
-kibo tunnel wks_123 --unix-path /run/app.sock --listen 127.0.0.1:18081 --no-input --json
+kibo tunnel wks_123 --unix-path /run/kibotos/services/app.sock --listen 127.0.0.1:18081 --no-input --json
 ```
 
 `exec` prints output as it arrives, runs without a time limit unless you pass `--timeout`, and forwards the remote exit status. Use `--stream --json` for one JSON event per line. Download to a local file with `files get --json` to receive metadata, or omit JSON and the destination to stream raw bytes. A single integer argument to `open`, `tunnel`, or `exp create` is the port. A tunnel with `--listen` fails with `listen_failed` when the address is busy. A tunnel prints its local address at startup and stays open until cancelled. [Exec, files, and tunnels](docs/exec-files-and-tunnels.mdx)

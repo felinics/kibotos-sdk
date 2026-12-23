@@ -41,7 +41,7 @@ func (a *App) newTunnelCmd(listenTCP func(context.Context, string, string) (net.
 	cmd := &cobra.Command{
 		Use:     "tunnel [workspace] [port]",
 		Short:   "Forward a local TCP listener to a workspace TCP port or Unix socket",
-		Example: "  kibo tunnel\n  kibo tunnel wks_123 8080\n  kibo tunnel wks_123 --unix-path /run/app.sock",
+		Example: "  kibo tunnel\n  kibo tunnel wks_123 8080\n  kibo tunnel wks_123 --unix-path /run/kibotos/services/app.sock",
 		Args:    cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ref, port, err := parseWorkspacePortArgs(args)
@@ -131,15 +131,21 @@ func (a *App) newTunnelCmd(listenTCP func(context.Context, string, string) (net.
 				return target.dial(ctx, ws)
 			}, func(err error) {
 				_, detail := classifyError(err, hintContext{})
+				if unixPath && kibotos.IsPermissionDenied(err) {
+					detail.Hint = "Kibotos connects only to sockets below /run/kibotos/services. Let the service listen there as root, or on a TCP port."
+				}
 				if p.IsJSON() {
 					p.ErrorJSON(jsonErrorEnvelope{Error: detail})
-				} else {
-					_, _ = fmt.Fprintln(p.Err, "Tunnel connection:", err)
+					return
+				}
+				_, _ = fmt.Fprintln(p.Err, "Tunnel connection:", err)
+				if unixPath && detail.Hint != "" {
+					_, _ = fmt.Fprintln(p.Err, "Hint:", detail.Hint)
 				}
 			})
 		},
 	}
-	cmd.Flags().StringVar(&target.unixPath, "unix-path", "", "Absolute path to a guest Unix stream socket")
+	cmd.Flags().StringVar(&target.unixPath, "unix-path", "", "Forward to this Unix socket, which has to be below /run/kibotos/services")
 	cmd.Flags().StringVar(&target.family, "family", "", "Guest loopback family (ipv4 or ipv6)")
 	cmd.Flags().StringVar(&listen, "listen", "", "Local TCP address to listen on (default 127.0.0.1:<port>, or a free port when taken)")
 	return cmd
