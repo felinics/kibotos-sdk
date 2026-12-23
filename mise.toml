@@ -1,0 +1,34 @@
+[tools]
+go = "1.27.5"
+node = "24.24.0"
+pnpm = "12.30.1"
+buf = "1.76.0"
+uv = "0.14.0"
+
+[tasks.generate]
+description = "Generate the internal code of all SDKs from contracts/"
+depends = ["generate:go", "generate:typescript", "generate:python"]
+
+[tasks."generate:go"]
+description = "Generate sdks/go/internal/gen"
+run = "codegen/generate.sh go"
+
+[tasks."generate:typescript"]
+description = "Generate sdks/typescript/src/gen"
+run = "codegen/generate.sh typescript"
+
+[tasks."generate:python"]
+description = "Generate sdks/python/src/kibotos/_gen"
+run = "codegen/generate.sh python"
+
+[tasks.generate-check]
+description = "Fail when the generated code does not match contracts/"
+depends = ["generate"]
+run = '''
+changes=$(git status --porcelain -- sdks/go/internal/gen sdks/typescript/src/gen sdks/python/src/kibotos/_gen)
+if [ -n "$changes" ]; then
+  echo "$changes"
+  echo "Generated code is out of date. Run: mise run generate" >&2
+  exit 1
+fi
+'''

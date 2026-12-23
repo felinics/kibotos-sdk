@@ -1,0 +1,6807 @@
+components:
+  schemas:
+    APIError:
+      properties:
+        code:
+          example: invalid_state
+          type: string
+        details:
+          additionalProperties: {}
+          type: object
+        message:
+          example: Human-readable message
+          type: string
+        request_id:
+          example: req_01jd8k3m9qv7x2n4p6r8t0w2y7
+          type: string
+        retryable:
+          example: false
+          type: boolean
+        status:
+          example: 409
+          type: integer
+      required:
+        - code
+        - details
+        - message
+        - request_id
+        - retryable
+        - status
+      type: object
+    CatalogOwner:
+      enum:
+        - platform
+        - organization
+      type: string
+    CreateEgressRequest:
+      properties:
+        icmp_enabled:
+          description: ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+          type: boolean
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        name:
+          example: corp-socks5
+          type: string
+        protocol:
+          $ref: '#/components/schemas/EgressProtocol'
+          example: socks5
+        shadowsocks:
+          $ref: '#/components/schemas/EgressShadowsocksInput'
+        socks5:
+          $ref: '#/components/schemas/EgressSocks5Input'
+        udp_enabled:
+          description: UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+          example: true
+          type: boolean
+        wireguard:
+          $ref: '#/components/schemas/EgressWireGuardInput'
+        zone:
+          example: global-1
+          type: string
+      required:
+        - protocol
+      type: object
+    CreateExposureRequest:
+      properties:
+        port:
+          example: 8080
+          type: integer
+        ttl_seconds:
+          example: 3600
+          type: integer
+      required:
+        - port
+      type: object
+    CreatePackRequest:
+      properties:
+        description:
+          maxLength: 1024
+          minLength: 1
+          type: string
+        digest:
+          pattern: ^sha256:[0-9a-f]{64}$
+          type: string
+        display_name:
+          maxLength: 63
+          minLength: 1
+          type: string
+        repository:
+          minLength: 1
+          type: string
+        tags:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        zone:
+          type: string
+      required:
+        - description
+        - digest
+        - display_name
+        - repository
+      type: object
+    CreatePackRevisionRequest:
+      properties:
+        description:
+          maxLength: 1024
+          type: string
+        digest:
+          pattern: ^sha256:[0-9a-f]{64}$
+          type: string
+        display_name:
+          maxLength: 63
+          type: string
+        repository:
+          minLength: 1
+          type: string
+        tags:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - digest
+        - repository
+      type: object
+    CreateRegistryCredentialRequest:
+      properties:
+        lifetime_seconds:
+          default: 3600
+          maximum: 3600
+          minimum: 60
+          type: integer
+        repository:
+          description: Repository is a single OCI repository relative to the tenant prefix, without a tag or digest.
+          example: images/runner
+          maxLength: 255
+          minLength: 1
+          type: string
+        zone:
+          type: string
+      required:
+        - repository
+      type: object
+    CreateResolverRequest:
+      properties:
+        https:
+          $ref: '#/components/schemas/ResolverHTTPS'
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        name:
+          example: corp-dns
+          type: string
+        protocol:
+          $ref: '#/components/schemas/ResolverProtocol'
+          example: udp
+        tcp:
+          $ref: '#/components/schemas/ResolverAddress'
+        tls:
+          $ref: '#/components/schemas/ResolverAddress'
+        udp:
+          $ref: '#/components/schemas/ResolverAddress'
+        zone:
+          example: global-1
+          type: string
+      required:
+        - protocol
+      type: object
+    CreateTemplateRequest:
+      properties:
+        description:
+          maxLength: 1024
+          minLength: 1
+          type: string
+        digest:
+          pattern: ^sha256:[0-9a-f]{64}$
+          type: string
+        display_name:
+          maxLength: 63
+          minLength: 1
+          type: string
+        repository:
+          minLength: 1
+          type: string
+        shell:
+          type: string
+        tags:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        user:
+          type: string
+        zone:
+          type: string
+      required:
+        - description
+        - digest
+        - display_name
+        - repository
+      type: object
+    CreateTemplateRevisionRequest:
+      properties:
+        description:
+          maxLength: 1024
+          type: string
+        digest:
+          pattern: ^sha256:[0-9a-f]{64}$
+          type: string
+        display_name:
+          maxLength: 63
+          type: string
+        repository:
+          minLength: 1
+          type: string
+        shell:
+          type: string
+        tags:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        user:
+          type: string
+      required:
+        - digest
+        - repository
+      type: object
+    CreateVolumeRequest:
+      properties:
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        name:
+          example: datasets
+          type: string
+        size_gib:
+          example: 50
+          type: integer
+        zone:
+          example: global-1
+          type: string
+      required:
+        - size_gib
+      type: object
+    CreateWorkspaceRequest:
+      properties:
+        directories:
+          description: Directories adds up to 16 distinct, non-nested absolute paths on the writable layer.
+          items:
+            type: string
+          maxItems: 16
+          type: array
+          uniqueItems: false
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        name:
+          example: agent-runner
+          type: string
+        network:
+          $ref: '#/components/schemas/WorkspaceNetworkCreateInput'
+        packs:
+          items:
+            $ref: '#/components/schemas/WorkspacePackSelectorInput'
+          maxItems: 4
+          type: array
+          uniqueItems: false
+        resources:
+          $ref: '#/components/schemas/WorkspaceResourcesInput'
+        template:
+          $ref: '#/components/schemas/WorkspaceTemplateInput'
+        timeout:
+          $ref: '#/components/schemas/WorkspaceTimeoutInput'
+        volume:
+          $ref: '#/components/schemas/WorkspaceVolumeInput'
+        volumes:
+          items:
+            $ref: '#/components/schemas/WorkspaceVolumeInput'
+          type: array
+          uniqueItems: false
+        zone:
+          example: global-1
+          type: string
+      required:
+        - template
+      type: object
+    CreateWorkspaceSessionRequest:
+      additionalProperties: false
+      description: Send {} for a session on the current execution.
+      properties:
+        expected_generation:
+          description: ExpectedGeneration is the generation of the session being renewed. The request fails if the workspace has started a new execution since.
+          example: 12
+          minimum: 1
+          type: integer
+        service_targets:
+          description: ServiceTargets lists the services inside the workspace the session may connect to.
+          items:
+            $ref: '#/components/schemas/ServiceTarget'
+          maxItems: 16
+          type: array
+          uniqueItems: false
+      type: object
+    DirectoryUnmountedReason:
+      enum:
+        - removed
+        - covered
+        - not_a_directory
+        - storage_full
+        - unknown
+      type: string
+    Egress:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        icmp_enabled:
+          description: ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+          type: boolean
+        id:
+          example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
+          type: string
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        name:
+          example: corp-socks5
+          type:
+            - string
+            - "null"
+        protocol:
+          $ref: '#/components/schemas/EgressProtocol'
+          example: socks5
+        revision:
+          description: Revision Increases by one each time the configuration is replaced.
+          example: 1
+          type: integer
+        shadowsocks:
+          $ref: '#/components/schemas/EgressShadowsocks'
+        socks5:
+          $ref: '#/components/schemas/EgressSocks5'
+        udp_enabled:
+          description: UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+          example: true
+          type: boolean
+        updated_at:
+          format: date-time
+          type: string
+        wireguard:
+          $ref: '#/components/schemas/EgressWireGuard'
+        zone:
+          example: global-1
+          type: string
+      required:
+        - created_at
+        - icmp_enabled
+        - id
+        - labels
+        - name
+        - protocol
+        - revision
+        - udp_enabled
+        - updated_at
+        - zone
+      type: object
+    EgressPage:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Egress'
+          type: array
+          uniqueItems: false
+        next_page_token:
+          type:
+            - string
+            - "null"
+        unavailable_zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - data
+        - next_page_token
+        - unavailable_zones
+      type: object
+    EgressProtocol:
+      enum:
+        - socks5
+        - wireguard
+        - shadowsocks
+      type: string
+    EgressShadowsocks:
+      properties:
+        address:
+          type: string
+        method:
+          $ref: '#/components/schemas/ShadowsocksMethod'
+      required:
+        - address
+        - method
+      type: object
+    EgressShadowsocksInput:
+      properties:
+        address:
+          type: string
+        method:
+          $ref: '#/components/schemas/ShadowsocksMethod'
+        password:
+          description: Password Standard base64 user key, optionally preceded by up to three colon-separated identity keys for AES methods.
+          format: password
+          type: string
+          writeOnly: true
+      required:
+        - address
+        - method
+        - password
+      type: object
+    EgressSocks5:
+      properties:
+        address:
+          description: Address SOCKS5 endpoint as host:port.
+          example: proxy.example.com:1080
+          type: string
+        tls:
+          anyOf:
+            - $ref: '#/components/schemas/EgressTLS'
+            - type: "null"
+        username:
+          example: kibotos
+          type:
+            - string
+            - "null"
+      required:
+        - address
+        - tls
+        - username
+      type: object
+    EgressSocks5Input:
+      properties:
+        address:
+          description: Address SOCKS5 endpoint as host:port.
+          example: proxy.example.com:1080
+          type: string
+        password:
+          description: Password Write-only. It is never returned, so a replacement must send it again.
+          format: password
+          maxLength: 255
+          type:
+            - string
+            - "null"
+          writeOnly: true
+        tls:
+          anyOf:
+            - $ref: '#/components/schemas/EgressTLSInput'
+            - type: "null"
+        username:
+          example: kibotos
+          maxLength: 255
+          type:
+            - string
+            - "null"
+      required:
+        - address
+      type: object
+    EgressTLS:
+      properties:
+        ca_cert:
+          description: CaCert PEM trust roots that replace the system roots for this endpoint.
+          type:
+            - string
+            - "null"
+        server_name:
+          description: ServerName Name sent as SNI and verified against the endpoint certificate.
+          example: proxy.example.com
+          type:
+            - string
+            - "null"
+      required:
+        - ca_cert
+        - server_name
+      type: object
+    EgressTLSInput:
+      properties:
+        ca_cert:
+          description: CaCert PEM trust roots, at most 64 KiB. Replaces the system roots for this endpoint.
+          type:
+            - string
+            - "null"
+        server_name:
+          description: ServerName Name sent as SNI and verified against the endpoint certificate. Defaults to the endpoint host.
+          example: proxy.example.com
+          type:
+            - string
+            - "null"
+      type: object
+    EgressWireGuard:
+      properties:
+        addresses:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        endpoint:
+          type: string
+        mtu:
+          type: integer
+        peer_public_key:
+          description: PeerPublicKey The endpoint's public key, in standard base64.
+          type: string
+        public_key:
+          description: PublicKey The client public key derived by the server, in standard base64.
+          type: string
+      required:
+        - addresses
+        - endpoint
+        - mtu
+        - peer_public_key
+        - public_key
+      type: object
+    EgressWireGuardInput:
+      properties:
+        addresses:
+          description: Addresses Tunnel client IPs, one per address family, without prefix lengths.
+          items:
+            type: string
+          maxItems: 2
+          minItems: 1
+          type: array
+          uniqueItems: false
+        endpoint:
+          type: string
+        mtu:
+          description: MTU Accepts 1280 to 1420. Zero or omission selects 1420.
+          type: integer
+        peer_public_key:
+          type: string
+        preshared_key:
+          format: password
+          type:
+            - string
+            - "null"
+          writeOnly: true
+        private_key:
+          format: password
+          type: string
+          writeOnly: true
+      required:
+        - addresses
+        - endpoint
+        - peer_public_key
+        - private_key
+      type: object
+    ErrorResponse:
+      properties:
+        error:
+          $ref: '#/components/schemas/APIError'
+      required:
+        - error
+      type: object
+    Exposure:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+        id:
+          example: exp_01jd8k3m9qv7x2n4p6r8t0w2y6
+          type: string
+        port:
+          example: 8080
+          type: integer
+        revoked_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        status:
+          $ref: '#/components/schemas/ExposureStatus'
+          example: active
+        url:
+          example: https://k7x2n4p6r8t0w2y6.kibo.run
+          type: string
+        workspace_id:
+          example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
+          type: string
+      required:
+        - created_at
+        - expires_at
+        - id
+        - port
+        - revoked_at
+        - status
+        - url
+        - workspace_id
+      type: object
+    ExposurePage:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Exposure'
+          type: array
+          uniqueItems: false
+        next_page_token:
+          type:
+            - string
+            - "null"
+      required:
+        - data
+        - next_page_token
+      type: object
+    ExposureStatus:
+      enum:
+        - active
+        - revoked
+      type: string
+    Failure:
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        retryable:
+          type: boolean
+      required:
+        - code
+        - message
+        - retryable
+      type: object
+    GuestAccountUnavailableReason:
+      enum:
+        - not_found
+        - lookup_failed
+        - privileged
+        - no_home
+      type: string
+    GuestCondition:
+      enum:
+        - responding
+        - unresponsive
+      type: string
+    GuestDefaultAccount:
+      properties:
+        available:
+          type: boolean
+        name:
+          type: string
+        unavailable_reason:
+          anyOf:
+            - $ref: '#/components/schemas/GuestAccountUnavailableReason'
+            - type: "null"
+      required:
+        - available
+        - name
+        - unavailable_reason
+      type: object
+    GuestMemoryCondition:
+      enum:
+        - normal
+        - saturated
+      type: string
+    GuestMemoryKill:
+      properties:
+        anon_bytes:
+          type: integer
+        command:
+          type: string
+        full_stall_permille:
+          type: integer
+        killed_at:
+          format: date-time
+          type: string
+        pid:
+          type: integer
+        process_count:
+          type: integer
+        rss_bytes:
+          type: integer
+        saturated_for_ms:
+          type: integer
+        window_ms:
+          type: integer
+      required:
+        - anon_bytes
+        - command
+        - full_stall_permille
+        - killed_at
+        - pid
+        - process_count
+        - rss_bytes
+        - saturated_for_ms
+        - window_ms
+      type: object
+    GuestObservation:
+      properties:
+        condition:
+          $ref: '#/components/schemas/GuestCondition'
+        default_account:
+          anyOf:
+            - $ref: '#/components/schemas/GuestDefaultAccount'
+            - type: "null"
+        error:
+          type:
+            - string
+            - "null"
+        latest_memory_kill:
+          anyOf:
+            - $ref: '#/components/schemas/GuestMemoryKill'
+            - type: "null"
+        memory_condition:
+          anyOf:
+            - $ref: '#/components/schemas/GuestMemoryCondition'
+            - type: "null"
+        memory_kill_count:
+          type: integer
+        memory_saturated_since:
+          format: date-time
+          type:
+            - string
+            - "null"
+        observed_at:
+          format: date-time
+          type: string
+        process_limits:
+          anyOf:
+            - $ref: '#/components/schemas/GuestProcessLimits'
+            - type: "null"
+        tmpfs:
+          items:
+            $ref: '#/components/schemas/GuestTmpfsUsage'
+          type: array
+          uniqueItems: false
+        unresponsive_since:
+          format: date-time
+          type:
+            - string
+            - "null"
+      required:
+        - condition
+        - default_account
+        - error
+        - latest_memory_kill
+        - memory_condition
+        - memory_kill_count
+        - memory_saturated_since
+        - observed_at
+        - process_limits
+        - tmpfs
+        - unresponsive_since
+      type: object
+    GuestProcessLimits:
+      properties:
+        guest_oom_kills:
+          type: integer
+        managed_oom_kills:
+          type: integer
+        managed_task_limit_hits:
+          type: integer
+        session_task_limit_hits:
+          type: integer
+      required:
+        - guest_oom_kills
+        - managed_oom_kills
+        - managed_task_limit_hits
+        - session_task_limit_hits
+      type: object
+    GuestTmpfsUsage:
+      properties:
+        path:
+          type: string
+        size_bytes:
+          type: integer
+        used_bytes:
+          type: integer
+      required:
+        - path
+        - size_bytes
+        - used_bytes
+      type: object
+    LatestTemplateRevision:
+      properties:
+        id:
+          type: string
+        status:
+          $ref: '#/components/schemas/TemplateRevisionStatus'
+      required:
+        - id
+        - status
+      type: object
+    LoopbackAddressFamily:
+      enum:
+        - ipv4
+        - ipv6
+      type: string
+    NetworkEgressRule:
+      properties:
+        destinations:
+          description: Destinations Canonical IP addresses or CIDRs.
+          example:
+            - 10.0.0.0/8
+          items:
+            type: string
+          maxItems: 256
+          minItems: 1
+          type: array
+          uniqueItems: false
+        egress_id:
+          description: EgressID Egress in the same zone and organization as the workspace.
+          example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
+          type: string
+      required:
+        - destinations
+        - egress_id
+      type: object
+    NetworkMode:
+      enum:
+        - public_internet
+        - deny_all
+      type: string
+    NetworkResolverPath:
+      properties:
+        egress_id:
+          description: EgressID Required when type is egress. The egress must be listed in the same policy's egresses.
+          example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
+          type: string
+        type:
+          $ref: '#/components/schemas/ResolverPathType'
+          example: egress
+      required:
+        - type
+      type: object
+    NetworkResolverRule:
+      properties:
+        path:
+          $ref: '#/components/schemas/NetworkResolverPath'
+        resolver_id:
+          description: ResolverID Resolver in the same zone and organization as the workspace.
+          example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2
+          type: string
+      required:
+        - path
+        - resolver_id
+      type: object
+    Pack:
+      properties:
+        architecture:
+          type: string
+        architectures:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        default_revision:
+          type: string
+        description:
+          type: string
+        display_name:
+          type: string
+        guest_requirements:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        id:
+          type: string
+        owner:
+          $ref: '#/components/schemas/CatalogOwner'
+        provided_capabilities:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        published_at:
+          format: date-time
+          type: string
+        tags:
+          additionalProperties:
+            type: string
+          type: object
+        version:
+          type: string
+        zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - architecture
+        - architectures
+        - default_revision
+        - description
+        - display_name
+        - guest_requirements
+        - id
+        - owner
+        - provided_capabilities
+        - published_at
+        - tags
+        - version
+        - zones
+      type: object
+    PackPage:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Pack'
+          type: array
+          uniqueItems: false
+        next_page_token:
+          type:
+            - string
+            - "null"
+        unavailable_zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - data
+        - next_page_token
+        - unavailable_zones
+      type: object
+    PackRevision:
+      properties:
+        architecture:
+          type: string
+        architectures:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        delivery_reason:
+          type:
+            - string
+            - "null"
+        delivery_state:
+          $ref: '#/components/schemas/RevisionDeliveryState'
+        guest_requirements:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        id:
+          type: string
+        pack_id:
+          type: string
+        provided_capabilities:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        published_at:
+          format: date-time
+          type: string
+        selection_reason:
+          type:
+            - string
+            - "null"
+        selection_state:
+          $ref: '#/components/schemas/RevisionSelectionState'
+        version:
+          type: string
+        zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - architecture
+        - architectures
+        - delivery_reason
+        - delivery_state
+        - guest_requirements
+        - id
+        - pack_id
+        - provided_capabilities
+        - published_at
+        - selection_reason
+        - selection_state
+        - version
+        - zones
+      type: object
+    PackTag:
+      properties:
+        revision:
+          type: string
+        tag:
+          type: string
+      required:
+        - revision
+        - tag
+      type: object
+    PlatformDirectories:
+      properties:
+        architecture:
+          type: string
+        directories:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - architecture
+        - directories
+      type: object
+    RegistryCredential:
+      properties:
+        expires_at:
+          format: date-time
+          type: string
+        password:
+          format: password
+          type: string
+        registry:
+          type: string
+        repository:
+          description: Repository is the granted name relative to repository_prefix.
+          minLength: 1
+          type: string
+        repository_prefix:
+          type: string
+        username:
+          type: string
+        zone:
+          type: string
+      required:
+        - expires_at
+        - password
+        - registry
+        - repository
+        - repository_prefix
+        - username
+        - zone
+      type: object
+    ReplaceEgressRequest:
+      properties:
+        drain_seconds:
+          deprecated: true
+          description: DrainSeconds Deprecated. Existing connections are cut when the new settings take effect. WireGuard accepts only zero or omission.
+          example: 60
+          maximum: 3600
+          minimum: 0
+          type: integer
+        icmp_enabled:
+          description: ICMPEnabled Allows ICMP and ICMPv6 echo through a WireGuard tunnel.
+          type: boolean
+        protocol:
+          $ref: '#/components/schemas/EgressProtocol'
+          example: socks5
+        shadowsocks:
+          $ref: '#/components/schemas/EgressShadowsocksInput'
+        socks5:
+          $ref: '#/components/schemas/EgressSocks5Input'
+        udp_enabled:
+          description: UDPEnabled Forwards UDP traffic to policy destinations, including UDP resolver queries. SOCKS5 uses UDP ASSOCIATE with an unencrypted relay even when TLS is enabled.
+          example: true
+          type: boolean
+        wireguard:
+          $ref: '#/components/schemas/EgressWireGuardInput'
+      required:
+        - protocol
+      type: object
+    ReplaceResolverRequest:
+      properties:
+        https:
+          $ref: '#/components/schemas/ResolverHTTPS'
+        protocol:
+          $ref: '#/components/schemas/ResolverProtocol'
+          example: udp
+        tcp:
+          $ref: '#/components/schemas/ResolverAddress'
+        tls:
+          $ref: '#/components/schemas/ResolverAddress'
+        udp:
+          $ref: '#/components/schemas/ResolverAddress'
+      required:
+        - protocol
+      type: object
+    ResizeVolumeRequest:
+      properties:
+        size_gib:
+          example: 100
+          type: integer
+      required:
+        - size_gib
+      type: object
+    Resolver:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        https:
+          $ref: '#/components/schemas/ResolverHTTPS'
+        id:
+          example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2
+          type: string
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        name:
+          example: corp-dns
+          type:
+            - string
+            - "null"
+        protocol:
+          $ref: '#/components/schemas/ResolverProtocol'
+          example: udp
+        revision:
+          description: Revision Increases by one each time the configuration is replaced.
+          example: 1
+          type: integer
+        tcp:
+          $ref: '#/components/schemas/ResolverAddress'
+        tls:
+          $ref: '#/components/schemas/ResolverAddress'
+        udp:
+          $ref: '#/components/schemas/ResolverAddress'
+        updated_at:
+          format: date-time
+          type: string
+        zone:
+          example: global-1
+          type: string
+      required:
+        - created_at
+        - id
+        - labels
+        - name
+        - protocol
+        - revision
+        - updated_at
+        - zone
+      type: object
+    ResolverAddress:
+      properties:
+        address:
+          description: Address udp and tcp take IP or IP:port (default port 53); tls also accepts a hostname (default port 853).
+          example: 10.0.0.53:53
+          type: string
+      required:
+        - address
+      type: object
+    ResolverHTTPS:
+      properties:
+        url:
+          description: URL Endpoint as https://host[:port]/path.
+          example: https://dns.example.com/dns-query
+          type: string
+      required:
+        - url
+      type: object
+    ResolverPage:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Resolver'
+          type: array
+          uniqueItems: false
+        next_page_token:
+          type:
+            - string
+            - "null"
+        unavailable_zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - data
+        - next_page_token
+        - unavailable_zones
+      type: object
+    ResolverPathType:
+      enum:
+        - direct
+        - egress
+      type: string
+    ResolverProtocol:
+      enum:
+        - udp
+        - tcp
+        - tls
+        - https
+      type: string
+    RevisionDeliveryState:
+      enum:
+        - ready
+        - not_ready
+        - unknown
+      type: string
+    RevisionSelectionState:
+      enum:
+        - selectable
+        - not_selectable
+      type: string
+    ServiceTarget:
+      additionalProperties: false
+      description: Set tcp_family and tcp_port for a loopback TCP port, or unix_path for a Unix socket.
+      properties:
+        tcp_family:
+          $ref: '#/components/schemas/LoopbackAddressFamily'
+          example: ipv4
+        tcp_port:
+          example: 5432
+          maximum: 65535
+          minimum: 1
+          type: integer
+        unix_path:
+          type: string
+      type: object
+    SetPackTagRequest:
+      properties:
+        expect_absent:
+          type: boolean
+        expected_revision:
+          minLength: 1
+          type: string
+        revision:
+          minLength: 1
+          type: string
+      required:
+        - revision
+      type: object
+    SetTemplateTagRequest:
+      properties:
+        expect_absent:
+          type: boolean
+        expected_revision:
+          minLength: 1
+          type: string
+        revision:
+          minLength: 1
+          type: string
+      required:
+        - revision
+      type: object
+    SetWorkspaceDirectoriesRequest:
+      properties:
+        directories:
+          items:
+            type: string
+          maxItems: 16
+          type: array
+          uniqueItems: false
+        expected_directories_revision:
+          minimum: 1
+          type: integer
+      required:
+        - directories
+        - expected_directories_revision
+      type: object
+    SetWorkspacePacksRequest:
+      properties:
+        packs:
+          items:
+            $ref: '#/components/schemas/WorkspacePackSelectorInput'
+          maxItems: 4
+          type: array
+          uniqueItems: false
+      required:
+        - packs
+      type: object
+    SetWorkspaceVolumesRequest:
+      properties:
+        volumes:
+          items:
+            $ref: '#/components/schemas/WorkspaceVolumeInput'
+          type: array
+          uniqueItems: false
+      required:
+        - volumes
+      type: object
+    ShadowsocksMethod:
+      enum:
+        - 2022-blake3-aes-128-gcm
+        - 2022-blake3-aes-256-gcm
+        - 2022-blake3-chacha20-poly1305
+      type: string
+    StartWorkspaceRequest:
+      properties:
+        timeout:
+          $ref: '#/components/schemas/WorkspaceTimeoutInput'
+      type: object
+    StopWorkspaceRequest:
+      properties:
+        force:
+          example: false
+          type: boolean
+      type: object
+    StorageObservation:
+      properties:
+        observed_at:
+          format: date-time
+          type: string
+        target:
+          $ref: '#/components/schemas/StorageObservationTarget'
+        volume_id:
+          type:
+            - string
+            - "null"
+      required:
+        - observed_at
+        - target
+        - volume_id
+      type: object
+    StorageObservationTarget:
+      enum:
+        - writable_layer
+        - volume
+      type: string
+    Template:
+      properties:
+        created_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        default_revision:
+          example: r42
+          type:
+            - string
+            - "null"
+        description:
+          type:
+            - string
+            - "null"
+        display_name:
+          example: Python 3.12
+          type: string
+        id:
+          example: python-3.12
+          type: string
+        latest_revision:
+          anyOf:
+            - $ref: '#/components/schemas/LatestTemplateRevision'
+            - type: "null"
+        owner:
+          $ref: '#/components/schemas/CatalogOwner'
+          example: platform
+        tags:
+          additionalProperties:
+            type: string
+          type: object
+        updated_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        zone:
+          type:
+            - string
+            - "null"
+        zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - created_at
+        - default_revision
+        - description
+        - display_name
+        - id
+        - latest_revision
+        - owner
+        - tags
+        - updated_at
+        - zone
+        - zones
+      type: object
+    TemplatePage:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Template'
+          type: array
+          uniqueItems: false
+        next_page_token:
+          type:
+            - string
+            - "null"
+        unavailable_zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - data
+        - next_page_token
+        - unavailable_zones
+      type: object
+    TemplateProcess:
+      properties:
+        env:
+          additionalProperties:
+            type: string
+          type: object
+        shell:
+          type: string
+        user:
+          type:
+            - string
+            - "null"
+        working_dir:
+          type:
+            - string
+            - "null"
+      required:
+        - env
+        - shell
+        - user
+        - working_dir
+      type: object
+    TemplateRevision:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        delivery_reason:
+          type:
+            - string
+            - "null"
+        delivery_state:
+          $ref: '#/components/schemas/RevisionDeliveryState'
+        failure:
+          anyOf:
+            - $ref: '#/components/schemas/Failure'
+            - type: "null"
+        id:
+          example: r42
+          type: string
+        platform_directories:
+          description: PlatformDirectories lists image-declared VOLUME paths by architecture.
+          items:
+            $ref: '#/components/schemas/PlatformDirectories'
+          type: array
+          uniqueItems: false
+        process:
+          $ref: '#/components/schemas/TemplateProcess'
+        published_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        ready_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        selection_reason:
+          type:
+            - string
+            - "null"
+        selection_state:
+          $ref: '#/components/schemas/RevisionSelectionState'
+        size_mib:
+          type:
+            - integer
+            - "null"
+        source:
+          additionalProperties: {}
+          type:
+            - object
+            - "null"
+        status:
+          $ref: '#/components/schemas/TemplateRevisionStatus'
+          example: ready
+        template_id:
+          example: python-3.12
+          type: string
+        zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - created_at
+        - delivery_reason
+        - delivery_state
+        - failure
+        - id
+        - platform_directories
+        - process
+        - published_at
+        - ready_at
+        - selection_reason
+        - selection_state
+        - size_mib
+        - source
+        - status
+        - template_id
+        - zones
+      type: object
+    TemplateRevisionPage:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/TemplateRevision'
+          type: array
+          uniqueItems: false
+        next_page_token:
+          type:
+            - string
+            - "null"
+      required:
+        - data
+        - next_page_token
+      type: object
+    TemplateRevisionStatus:
+      enum:
+        - building
+        - deleting
+        - disabled
+        - failed
+        - pending
+        - publishing
+        - ready
+      type: string
+    TemplateTag:
+      properties:
+        revision:
+          type: string
+        tag:
+          type: string
+      required:
+        - revision
+        - tag
+      type: object
+    TemplateWithRevision:
+      properties:
+        created_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        default_revision:
+          example: r42
+          type:
+            - string
+            - "null"
+        description:
+          type:
+            - string
+            - "null"
+        display_name:
+          example: Python 3.12
+          type: string
+        id:
+          example: python-3.12
+          type: string
+        latest_revision:
+          anyOf:
+            - $ref: '#/components/schemas/LatestTemplateRevision'
+            - type: "null"
+        owner:
+          $ref: '#/components/schemas/CatalogOwner'
+          example: platform
+        revision:
+          $ref: '#/components/schemas/TemplateRevision'
+        tags:
+          additionalProperties:
+            type: string
+          type: object
+        updated_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        zone:
+          type:
+            - string
+            - "null"
+        zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - created_at
+        - default_revision
+        - description
+        - display_name
+        - id
+        - latest_revision
+        - owner
+        - revision
+        - tags
+        - updated_at
+        - zone
+        - zones
+      type: object
+    TimeoutAction:
+      enum:
+        - stop
+        - delete
+      type: string
+    UpdateEgressRequest:
+      properties:
+        labels:
+          additionalProperties:
+            type:
+              - string
+              - "null"
+          description: Labels Values replace existing labels. A null value deletes the label.
+          type: object
+        name:
+          type:
+            - string
+            - "null"
+      type: object
+    UpdateResolverRequest:
+      properties:
+        labels:
+          additionalProperties:
+            type:
+              - string
+              - "null"
+          description: Labels Values replace existing labels. A null value deletes the label.
+          type: object
+        name:
+          type:
+            - string
+            - "null"
+      type: object
+    UpdateVolumeRequest:
+      properties:
+        labels:
+          additionalProperties:
+            type:
+              - string
+              - "null"
+          description: Labels Values replace existing labels. A null value deletes the label.
+          type: object
+        name:
+          type:
+            - string
+            - "null"
+      type: object
+    UpdateWorkspaceRequest:
+      properties:
+        labels:
+          additionalProperties:
+            type:
+              - string
+              - "null"
+          description: Labels Values replace existing labels. A null value deletes the label.
+          type: object
+        name:
+          type:
+            - string
+            - "null"
+        resources:
+          $ref: '#/components/schemas/WorkspaceResourcesInput'
+      type: object
+    Volume:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        failure:
+          anyOf:
+            - $ref: '#/components/schemas/Failure'
+            - type: "null"
+        id:
+          example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
+          type: string
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        name:
+          example: datasets
+          type:
+            - string
+            - "null"
+        size_gib:
+          example: 50
+          type: integer
+        status:
+          $ref: '#/components/schemas/VolumeStatus'
+          example: available
+        updated_at:
+          format: date-time
+          type: string
+        workspace_id:
+          type:
+            - string
+            - "null"
+        zone:
+          example: global-1
+          type: string
+      required:
+        - created_at
+        - failure
+        - id
+        - labels
+        - name
+        - size_gib
+        - status
+        - updated_at
+        - workspace_id
+        - zone
+      type: object
+    VolumePage:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Volume'
+          type: array
+          uniqueItems: false
+        next_page_token:
+          type:
+            - string
+            - "null"
+        unavailable_zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - data
+        - next_page_token
+        - unavailable_zones
+      type: object
+    VolumeStatus:
+      enum:
+        - creating
+        - available
+        - attached
+        - resizing
+        - deleting
+        - failed
+        - lost
+        - unknown
+      type: string
+    Workspace:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        directories:
+          description: Directories is the configured list for the next start, excluding directories added by the image.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        directories_revision:
+          minimum: 1
+          type: integer
+        directory_observations:
+          description: DirectoryObservations describes actual mounts at the last start, including image declarations and retained data.
+          items:
+            $ref: '#/components/schemas/WorkspaceDirectory'
+          type: array
+          uniqueItems: false
+        failure:
+          anyOf:
+            - $ref: '#/components/schemas/Failure'
+            - type: "null"
+        guest_observation:
+          anyOf:
+            - $ref: '#/components/schemas/GuestObservation'
+            - type: "null"
+        id:
+          example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
+          type: string
+        labels:
+          additionalProperties:
+            type: string
+          type: object
+        last_stop:
+          anyOf:
+            - $ref: '#/components/schemas/WorkspaceStop'
+            - type: "null"
+        name:
+          example: agent-runner
+          type:
+            - string
+            - "null"
+        network:
+          $ref: '#/components/schemas/WorkspaceNetwork'
+        packs:
+          items:
+            $ref: '#/components/schemas/WorkspacePack'
+          type: array
+          uniqueItems: false
+        resources:
+          $ref: '#/components/schemas/WorkspaceResources'
+        status:
+          $ref: '#/components/schemas/WorkspaceStatus'
+          example: available
+        storage_observations:
+          items:
+            $ref: '#/components/schemas/StorageObservation'
+          type: array
+          uniqueItems: false
+        template:
+          $ref: '#/components/schemas/WorkspaceTemplate'
+        timeout:
+          anyOf:
+            - $ref: '#/components/schemas/WorkspaceTimeout'
+            - type: "null"
+        updated_at:
+          format: date-time
+          type: string
+        volume:
+          anyOf:
+            - $ref: '#/components/schemas/WorkspaceVolume'
+            - type: "null"
+        volumes:
+          items:
+            $ref: '#/components/schemas/WorkspaceVolume'
+          type: array
+          uniqueItems: false
+        zone:
+          example: global-1
+          type: string
+      required:
+        - created_at
+        - directories
+        - directories_revision
+        - directory_observations
+        - failure
+        - guest_observation
+        - id
+        - labels
+        - last_stop
+        - name
+        - network
+        - packs
+        - resources
+        - status
+        - storage_observations
+        - template
+        - timeout
+        - updated_at
+        - volume
+        - volumes
+        - zone
+      type: object
+    WorkspaceDirectory:
+      properties:
+        mounted:
+          type: boolean
+        path:
+          type: string
+        retains_data:
+          type: boolean
+        unmounted_reason:
+          $ref: '#/components/schemas/DirectoryUnmountedReason'
+      required:
+        - mounted
+        - path
+        - retains_data
+      type: object
+    WorkspaceGuestMetricsPoint:
+      properties:
+        cpu_count:
+          type: integer
+        cpu_used_percent:
+          type: number
+        disk_total_bytes:
+          type: integer
+        disk_used_bytes:
+          type: integer
+        memory_cache_bytes:
+          type: integer
+        memory_total_bytes:
+          type: integer
+        memory_used_bytes:
+          type: integer
+        time:
+          format: date-time
+          type: string
+      required:
+        - cpu_count
+        - cpu_used_percent
+        - disk_total_bytes
+        - disk_used_bytes
+        - memory_cache_bytes
+        - memory_total_bytes
+        - memory_used_bytes
+        - time
+      type: object
+    WorkspaceHostMetricsPoint:
+      properties:
+        cpu_cores:
+          type: number
+        cpu_pressure_some_ratio:
+          type: number
+        io_pressure_full_ratio:
+          type: number
+        io_pressure_some_ratio:
+          type: number
+        memory_bytes:
+          type: integer
+        memory_pressure_full_ratio:
+          type: number
+        memory_pressure_some_ratio:
+          type: number
+        network_receive_bytes_per_second:
+          type: number
+        network_receive_dropped_per_second:
+          type: number
+        network_receive_packets_per_second:
+          type: number
+        network_transmit_bytes_per_second:
+          type: number
+        network_transmit_dropped_per_second:
+          type: number
+        network_transmit_packets_per_second:
+          type: number
+        time:
+          format: date-time
+          type: string
+      required:
+        - time
+      type: object
+    WorkspaceMetrics:
+      properties:
+        earliest_time:
+          format: date-time
+          type:
+            - string
+            - "null"
+        guest:
+          items:
+            $ref: '#/components/schemas/WorkspaceGuestMetricsPoint'
+          type: array
+          uniqueItems: false
+        host:
+          items:
+            $ref: '#/components/schemas/WorkspaceHostMetricsPoint'
+          type: array
+          uniqueItems: false
+        step_seconds:
+          type: integer
+      required:
+        - earliest_time
+        - guest
+        - host
+        - step_seconds
+      type: object
+    WorkspaceNetwork:
+      properties:
+        allow:
+          description: Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+          example:
+            - 203.0.113.0/24
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        applied:
+          description: Applied True once the running workspace has confirmed the policy. Null while the workspace is not running.
+          type:
+            - boolean
+            - "null"
+        deny:
+          description: Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+          example:
+            - 198.51.100.0/24
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        egresses:
+          items:
+            $ref: '#/components/schemas/NetworkEgressRule'
+          type: array
+          uniqueItems: false
+        mode:
+          $ref: '#/components/schemas/NetworkMode'
+          example: public_internet
+        resolvers:
+          items:
+            $ref: '#/components/schemas/NetworkResolverRule'
+          type: array
+          uniqueItems: false
+        revision:
+          description: Revision of the network policy. It changes on every policy update. Pass it as `expected_revision` to update the policy only if nobody changed it since you read it. It is null when the workspace has no stored policy yet; omit `expected_revision` then.
+          example: 3
+          minimum: 1
+          type:
+            - integer
+            - "null"
+      required:
+        - allow
+        - applied
+        - deny
+        - egresses
+        - mode
+        - resolvers
+        - revision
+      type: object
+    WorkspaceNetworkCreateInput:
+      properties:
+        allow:
+          description: Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+          example:
+            - 203.0.113.0/24
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        deny:
+          description: Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+          example:
+            - 198.51.100.0/24
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        drain_seconds:
+          deprecated: true
+          description: DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing route are cut immediately. Omit on create.
+          example: 60
+          maximum: 3600
+          minimum: 0
+          type: integer
+        egresses:
+          description: Egresses At most one rule sending the listed destinations through an egress.
+          items:
+            $ref: '#/components/schemas/NetworkEgressRule'
+          maxItems: 1
+          type: array
+          uniqueItems: false
+        mode:
+          $ref: '#/components/schemas/NetworkMode'
+          example: public_internet
+        resolvers:
+          description: Resolvers At most one rule replacing the default DNS upstream.
+          items:
+            $ref: '#/components/schemas/NetworkResolverRule'
+          maxItems: 1
+          type: array
+          uniqueItems: false
+      required:
+        - mode
+      type: object
+    WorkspaceNetworkInput:
+      properties:
+        allow:
+          description: Allow Canonical IP addresses or CIDRs admitted even when deny also covers them.
+          example:
+            - 203.0.113.0/24
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        deny:
+          description: Deny Canonical IP addresses or CIDRs refused for outbound traffic.
+          example:
+            - 198.51.100.0/24
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        drain_seconds:
+          deprecated: true
+          description: DrainSeconds Deprecated. Updates still validate 0..3600, but connections changing route are cut immediately. Omit on create.
+          example: 60
+          maximum: 3600
+          minimum: 0
+          type: integer
+        egresses:
+          description: Egresses At most one rule sending the listed destinations through an egress.
+          items:
+            $ref: '#/components/schemas/NetworkEgressRule'
+          maxItems: 1
+          type: array
+          uniqueItems: false
+        expected_revision:
+          description: Update the policy only when its current revision equals this value; otherwise the request fails with `409 conflict` and nothing changes. Omit it to replace the policy unconditionally. Send an `Idempotency-Key` with it so automatic retries are safe.
+          example: 3
+          minimum: 1
+          type: integer
+        mode:
+          $ref: '#/components/schemas/NetworkMode'
+          example: public_internet
+        resolvers:
+          description: Resolvers At most one rule replacing the default DNS upstream.
+          items:
+            $ref: '#/components/schemas/NetworkResolverRule'
+          maxItems: 1
+          type: array
+          uniqueItems: false
+      required:
+        - mode
+      type: object
+    WorkspacePack:
+      properties:
+        id:
+          type: string
+        provided_capabilities:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+        revision:
+          type: string
+        tag:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - provided_capabilities
+        - revision
+        - tag
+      type: object
+    WorkspacePackSelectorInput:
+      oneOf:
+        - minLength: 1
+          type: string
+        - additionalProperties: false
+          description: Use a string ID to follow latest, or an object with id and an optional tag or revision.
+          not:
+            required:
+              - tag
+              - revision
+          properties:
+            id:
+              minLength: 1
+              type: string
+            revision:
+              minLength: 1
+              type: string
+            tag:
+              minLength: 1
+              type: string
+          required:
+            - id
+          type: object
+    WorkspacePage:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Workspace'
+          type: array
+          uniqueItems: false
+        next_page_token:
+          type:
+            - string
+            - "null"
+        unavailable_zones:
+          items:
+            type: string
+          type: array
+          uniqueItems: false
+      required:
+        - data
+        - next_page_token
+        - unavailable_zones
+      type: object
+    WorkspaceResources:
+      properties:
+        disk_mib:
+          example: 20480
+          type: integer
+        memory_mib:
+          example: 4096
+          type: integer
+        vcpus:
+          example: 2
+          type: integer
+      required:
+        - disk_mib
+        - memory_mib
+        - vcpus
+      type: object
+    WorkspaceResourcesInput:
+      properties:
+        disk_mib:
+          example: 20480
+          type: integer
+        memory_mib:
+          example: 4096
+          type: integer
+        vcpus:
+          example: 2
+          type: integer
+      type: object
+    WorkspaceSession:
+      description: Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow redirects.
+      properties:
+        credential:
+          format: password
+          type: string
+        endpoint:
+          format: uri
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+        generation:
+          minimum: 1
+          type: integer
+        id:
+          type: string
+        max_request_body_bytes:
+          description: MaxRequestBodyBytes is the limit at the public entry point. Zero means no limit there.
+          minimum: 0
+          type: integer
+        scopes:
+          description: Scopes lists what the credential allows, which may be less than the caller holds. Requests do not accept it.
+          items:
+            $ref: '#/components/schemas/WorkspaceSessionScope'
+          minItems: 1
+          readOnly: true
+          type: array
+          uniqueItems: false
+        workspace_id:
+          type: string
+      required:
+        - credential
+        - endpoint
+        - expires_at
+        - generation
+        - id
+        - max_request_body_bytes
+        - scopes
+        - workspace_id
+      type: object
+    WorkspaceSessionScope:
+      enum:
+        - files:read
+        - files:write
+        - processes:execute
+        - desktop:control
+        - services:connect
+      type: string
+    WorkspaceStatus:
+      enum:
+        - creating
+        - available
+        - stopping
+        - stopped
+        - starting
+        - deleting
+        - failed
+        - unknown
+      type: string
+    WorkspaceStop:
+      properties:
+        cause:
+          $ref: '#/components/schemas/WorkspaceStopCause'
+        durability:
+          anyOf:
+            - $ref: '#/components/schemas/WorkspaceStopDurability'
+            - type: "null"
+        message:
+          type:
+            - string
+            - "null"
+      required:
+        - cause
+        - durability
+        - message
+      type: object
+    WorkspaceStopCause:
+      enum:
+        - requested
+        - expired
+        - host_memory_exhausted
+        - guest_shutdown
+        - guest_reset
+        - machine_exited
+        - host_isolated
+        - execution_lost
+      type: string
+    WorkspaceStopDurability:
+      enum:
+        - confirmed
+        - unconfirmed
+      type: string
+    WorkspaceTemplate:
+      properties:
+        id:
+          example: python-3.12
+          type: string
+        revision:
+          example: r42
+          type: string
+      required:
+        - id
+        - revision
+      type: object
+    WorkspaceTemplateInput:
+      not:
+        required:
+          - tag
+          - revision
+      properties:
+        id:
+          example: python-3.12
+          type: string
+        revision:
+          example: r42
+          type: string
+        tag:
+          minLength: 1
+          type: string
+      required:
+        - id
+      type: object
+    WorkspaceTimeout:
+      properties:
+        action:
+          $ref: '#/components/schemas/TimeoutAction'
+          example: stop
+        expires_at:
+          format: date-time
+          type: string
+      required:
+        - action
+        - expires_at
+      type: object
+    WorkspaceTimeoutInput:
+      properties:
+        action:
+          $ref: '#/components/schemas/TimeoutAction'
+          description: Action taken when the timeout expires (stop or delete, default stop). Ignored when seconds is 0.
+          example: stop
+        seconds:
+          description: Seconds from now until the workspace expires. Pass 0 to disable automatic expiration (allowed by default; organizations may restrict it).
+          example: 3600
+          minimum: 0
+          type: integer
+      required:
+        - seconds
+      type: object
+    WorkspaceVolume:
+      properties:
+        delete_with_workspace:
+          example: false
+          type: boolean
+        id:
+          example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
+          type: string
+        mount_path:
+          example: /data
+          type: string
+      required:
+        - delete_with_workspace
+        - id
+        - mount_path
+      type: object
+    WorkspaceVolumeInput:
+      properties:
+        delete_with_workspace:
+          example: false
+          type: boolean
+        id:
+          example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5
+          type: string
+        mount_path:
+          example: /data
+          type: string
+      required:
+        - id
+      type: object
+    Zone:
+      properties:
+        country:
+          example: JP
+          maxLength: 2
+          minLength: 2
+          type:
+            - string
+            - "null"
+        default:
+          example: true
+          type: boolean
+        description:
+          example: Tokyo, Japan
+          maxLength: 200
+          type:
+            - string
+            - "null"
+        display_name:
+          example: Global 1
+          type: string
+        id:
+          example: global-1
+          type: string
+        region:
+          example: global
+          type: string
+        status:
+          $ref: '#/components/schemas/ZoneStatus'
+          example: available
+      required:
+        - country
+        - default
+        - description
+        - display_name
+        - id
+        - region
+        - status
+      type: object
+    ZonePage:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Zone'
+          type: array
+          uniqueItems: false
+        next_page_token:
+          type:
+            - string
+            - "null"
+      required:
+        - data
+        - next_page_token
+      type: object
+    ZoneStatus:
+      enum:
+        - available
+        - draining
+      type: string
+  securitySchemes:
+    BearerAuth:
+      description: 'Kibotos API key in the format: Bearer kb_<40 base62><6 base62 crc32>'
+      in: header
+      name: Authorization
+      type: apiKey
+info:
+  description: Public v1 REST API for managing Kibotos workspaces, volumes, exposures, templates, and zones.
+  title: Kibotos API
+  version: 1.0.0
+openapi: 3.1.0
+paths:
+  /v1/egresses:
+    get:
+      description: List egresses across zones permitted for the API key. Supports filtering by zone and label.<key>=<value>. Requires workspaces:read.
+      operationId: listEgresses
+      parameters:
+        - description: Filter by zone ID
+          in: query
+          name: zone
+          schema:
+            type: string
+        - description: Maximum items per page (default 20, max 100)
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Opaque pagination cursor
+          in: query
+          name: page_token
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EgressPage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Insufficient Storage
+      security:
+        - BearerAuth: []
+      summary: List egresses
+      tags:
+        - Egresses
+    post:
+      description: Create a SOCKS5, WireGuard, or Shadowsocks 2022 outbound proxy. Provide only the selected protocol configuration. A WireGuard egress can serve one workspace. Credentials are write-only. Requires workspaces:write.
+      operationId: createEgress
+      parameters:
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEgressRequest'
+              description: Egress specification
+              summary: body
+        description: Egress specification
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Egress'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Zone lacks the requested network capability.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Create egress
+      tags:
+        - Egresses
+  /v1/egresses/{id}:
+    delete:
+      description: Delete an egress. Returns 409 resource_in_use while the network policy of a workspace that has not been deleted still references it. Requires workspaces:write.
+      operationId: deleteEgress
+      parameters:
+        - description: Egress ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Delete egress
+      tags:
+        - Egresses
+    get:
+      description: Retrieve an egress, including the derived client public key for WireGuard. Private keys, preshared keys, and passwords are write-only. Requires workspaces:read.
+      operationId: getEgress
+      parameters:
+        - description: Egress ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Egress'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Insufficient Storage
+      security:
+        - BearerAuth: []
+      summary: Get egress
+      tags:
+        - Egresses
+    patch:
+      description: Update an egress's display name and merge-patch labels. Requires workspaces:write.
+      operationId: updateEgress
+      parameters:
+        - description: Egress ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEgressRequest'
+              description: Fields to update
+              summary: body
+        description: Fields to update
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Egress'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Update egress
+      tags:
+        - Egresses
+    put:
+      description: Replace the complete SOCKS5, WireGuard, or Shadowsocks 2022 configuration and resend its credentials. Omit drain_seconds or pass zero for WireGuard. A referenced egress cannot change protocol, lose an address family in use, or disable UDP while a UDP resolver uses it (409 resource_in_use). Requires workspaces:write.
+      operationId: replaceEgress
+      parameters:
+        - description: Egress ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplaceEgressRequest'
+              description: Complete egress configuration
+              summary: body
+        description: Complete egress configuration
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Egress'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Zone lacks the requested network capability.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Replace egress configuration
+      tags:
+        - Egresses
+  /v1/openapi.json:
+    get:
+      description: Return the OpenAPI 3.1 document of the Kibotos v1 API that this deployment serves. No authentication is required.
+      operationId: getOpenAPIJSON
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+          description: OpenAPI 3.1 document
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Internal Server Error
+      summary: Get the OpenAPI document (JSON)
+      tags:
+        - OpenAPI
+  /v1/openapi.yaml:
+    get:
+      description: Return the OpenAPI 3.1 document of the Kibotos v1 API that this deployment serves. No authentication is required.
+      operationId: getOpenAPIYAML
+      responses:
+        "200":
+          content:
+            application/yaml:
+              schema:
+                type: string
+          description: OpenAPI 3.1 document
+      summary: Get the OpenAPI document (YAML)
+      tags:
+        - OpenAPI
+  /v1/packs:
+    get:
+      description: List platform Packs across permitted zones. With packs:read, include organization Packs.
+      operationId: listPacks
+      parameters:
+        - description: Availability zone
+          in: query
+          name: zone
+          schema:
+            type: string
+        - description: Maximum items per page (default 20, max 100)
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Opaque pagination cursor
+          in: query
+          name: page_token
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackPage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: List Packs
+      tags:
+        - Packs
+    post:
+      description: Register a managed OCI image and return its first revision with a zone-qualified pack_id. Requires packs:write.
+      operationId: createPack
+      parameters:
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePackRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackRevision'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Register an organization Pack
+      tags:
+        - Packs
+  /v1/packs/{id}:
+    delete:
+      description: All revisions must have been removed first. Requires packs:write.
+      operationId: deletePack
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Delete an organization Pack
+      tags:
+        - Packs
+    get:
+      description: Retrieve a Pack across permitted zones. Organization Packs require packs:read.
+      operationId: getPack
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pack'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Get Pack
+      tags:
+        - Packs
+  /v1/packs/{id}/revisions:
+    post:
+      description: Publish another image of an organization Pack in the same zone. Requires packs:write.
+      operationId: createPackRevision
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePackRevisionRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackRevision'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Register a Pack revision
+      tags:
+        - Packs
+  /v1/packs/{id}/revisions/{revision_id}:
+    delete:
+      description: Remove all tags and workspace bindings to this revision first. Requires packs:write.
+      operationId: deletePackRevision
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Revision ID
+          in: path
+          name: revision_id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Delete a Pack revision
+      tags:
+        - Packs
+    get:
+      description: Retrieve an exact revision. Organization Packs require packs:read.
+      operationId: getPackRevision
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Revision ID
+          in: path
+          name: revision_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackRevision'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Get Pack revision
+      tags:
+        - Packs
+  /v1/packs/{id}/tags/{tag}:
+    delete:
+      description: Delete only when the tag still points to expected_revision. Requires packs:write.
+      operationId: deletePackTag
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Tag
+          in: path
+          name: tag
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+        - description: Current tag revision
+          in: query
+          name: expected_revision
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Delete a Pack tag
+      tags:
+        - Packs
+    put:
+      description: Pass expected_revision or expect_absent=true. A concurrent change returns 409. Requires packs:write.
+      operationId: setPackTag
+      parameters:
+        - description: Pack ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Tag
+          in: path
+          name: tag
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetPackTagRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackTag'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Set a Pack tag
+      tags:
+        - Packs
+  /v1/registry/credentials:
+    post:
+      description: The credential permits pushes only to the named repository under the tenant prefix, not its descendants. The password is returned once. Requires templates:write.
+      operationId: createRegistryCredential
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRegistryCredentialRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryCredential'
+          description: Created
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Issue a registry push credential
+      tags:
+        - Registry
+  /v1/resolvers:
+    get:
+      description: List resolvers across zones permitted for the API key. Supports filtering by zone and label.<key>=<value>. Requires workspaces:read.
+      operationId: listResolvers
+      parameters:
+        - description: Filter by zone ID
+          in: query
+          name: zone
+          schema:
+            type: string
+        - description: Maximum items per page (default 20, max 100)
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Opaque pagination cursor
+          in: query
+          name: page_token
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolverPage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: List resolvers
+      tags:
+        - Resolvers
+    post:
+      description: Create a custom DNS upstream in a zone. protocol selects udp, tcp, tls (DNS over TLS), or https (DNS over HTTPS), and exactly the matching branch must be set. Requires workspaces:write.
+      operationId: createResolver
+      parameters:
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateResolverRequest'
+              description: Resolver specification
+              summary: body
+        description: Resolver specification
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resolver'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Create resolver
+      tags:
+        - Resolvers
+  /v1/resolvers/{id}:
+    delete:
+      description: Delete a resolver. Returns 409 resource_in_use while the network policy of a workspace that has not been deleted still references it. Requires workspaces:write.
+      operationId: deleteResolver
+      parameters:
+        - description: Resolver ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Delete resolver
+      tags:
+        - Resolvers
+    get:
+      description: Retrieve a resolver by ID. Requires workspaces:read.
+      operationId: getResolver
+      parameters:
+        - description: Resolver ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resolver'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Get resolver
+      tags:
+        - Resolvers
+    patch:
+      description: Update a resolver's display name and merge-patch labels. Requires workspaces:write.
+      operationId: updateResolver
+      parameters:
+        - description: Resolver ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateResolverRequest'
+              description: Fields to update
+              summary: body
+        description: Fields to update
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resolver'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Update resolver
+      tags:
+        - Resolvers
+    put:
+      description: Replace the protocol and upstream of a resolver. Exactly the branch named by protocol must be set. Requires workspaces:write.
+      operationId: replaceResolver
+      parameters:
+        - description: Resolver ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplaceResolverRequest'
+              description: Complete resolver configuration
+              summary: body
+        description: Complete resolver configuration
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resolver'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Replace resolver configuration
+      tags:
+        - Resolvers
+  /v1/templates:
+    get:
+      description: |-
+        List available templates across zones permitted for the API key.
+        Platform templates are public to authenticated callers. Organization templates require templates:read.
+      operationId: listTemplates
+      parameters:
+        - description: Filter by owner
+          in: query
+          name: owner
+          schema:
+            $ref: '#/components/schemas/CatalogOwner'
+        - description: Filter by zone ID
+          in: query
+          name: zone
+          schema:
+            type: string
+        - description: Maximum items per page (default 20, max 100)
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Opaque pagination cursor
+          in: query
+          name: page_token
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplatePage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: List templates
+      tags:
+        - Templates
+    post:
+      description: Register the first OCI image revision and bind the latest tag in the target zone. Requires templates:write.
+      operationId: createTemplate
+      parameters:
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTemplateRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateWithRevision'
+          description: Created
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Create an organization template
+      tags:
+        - Templates
+  /v1/templates/{id}:
+    delete:
+      description: All revisions must be deleted first. Requires templates:write.
+      operationId: deleteTemplate
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Delete an organization template
+      tags:
+        - Templates
+    get:
+      description: |-
+        Retrieve a template by ID, with zones filtered to those permitted for the API key.
+        Platform templates are public to authenticated callers. Organization templates require templates:read.
+      operationId: getTemplate
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Get template
+      tags:
+        - Templates
+  /v1/templates/{id}/revisions:
+    get:
+      description: |-
+        List the projected revision and all currently tagged revisions in zones permitted for the API key.
+        Platform templates are public to authenticated callers. Organization templates require templates:read.
+      operationId: listTemplateRevisions
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Maximum items per page (default 20, max 100)
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Opaque pagination cursor
+          in: query
+          name: page_token
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateRevisionPage'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: List template revisions
+      tags:
+        - Templates
+    post:
+      description: Register the OCI image in the template zone and move the supplied tags to the new revision. Requires templates:write.
+      operationId: createTemplateRevision
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTemplateRevisionRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateRevision'
+          description: Created
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Register a template revision
+      tags:
+        - Templates
+  /v1/templates/{id}/revisions/{revision_id}:
+    delete:
+      description: Tags and workspaces referencing the revision prevent deletion. Requires templates:write.
+      operationId: deleteTemplateRevision
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Revision ID
+          in: path
+          name: revision_id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Delete a template revision
+      tags:
+        - Templates
+    get:
+      description: |-
+        Retrieve a specific revision of a template.
+        Platform templates are public to authenticated callers. Organization templates require templates:read.
+      operationId: getTemplateRevision
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Template revision ID
+          in: path
+          name: revision_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateRevision'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Get template revision
+      tags:
+        - Templates
+  /v1/templates/{id}/tags/{tag}:
+    delete:
+      description: The current tag binding must match expected_revision. A changed binding returns 409 conflict. Requires templates:write.
+      operationId: deleteTemplateTag
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Tag name
+          in: path
+          name: tag
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+        - description: Current revision of the tag
+          in: query
+          name: expected_revision
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Delete a template tag
+      tags:
+        - Templates
+    put:
+      description: Supply either the expected revision or expect_absent=true. A changed binding returns 409 conflict. Requires templates:write.
+      operationId: setTemplateTag
+      parameters:
+        - description: Template ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Tag name
+          in: path
+          name: tag
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetTemplateTagRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateTag'
+          description: OK
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+          headers:
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+      security:
+        - BearerAuth: []
+      summary: Set a template tag
+      tags:
+        - Templates
+  /v1/volumes:
+    get:
+      description: List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>.
+      operationId: listVolumes
+      parameters:
+        - description: Filter by zone ID
+          in: query
+          name: zone
+          schema:
+            type: string
+        - description: Filter by attachment state
+          in: query
+          name: attached
+          schema:
+            type: boolean
+        - description: Maximum items per page (default 20, max 100)
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Opaque pagination cursor
+          in: query
+          name: page_token
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VolumePage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: List volumes
+      tags:
+        - Volumes
+    post:
+      description: Create a new persistent Kibotos volume asynchronously.
+      operationId: createVolume
+      parameters:
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVolumeRequest'
+              description: Volume creation specification
+              summary: body
+        description: Volume creation specification
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Volume'
+          description: Accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Workspace storage is full.
+      security:
+        - BearerAuth: []
+      summary: Create volume
+      tags:
+        - Volumes
+  /v1/volumes/{id}:
+    delete:
+      description: Delete an unattached persistent volume asynchronously. Idempotent when already deleting.
+      operationId: deleteVolume
+      parameters:
+        - description: Volume ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Volume'
+          description: Accepted
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Delete volume
+      tags:
+        - Volumes
+    get:
+      description: Retrieve a persistent Kibotos volume by ID.
+      operationId: getVolume
+      parameters:
+        - description: Volume ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Volume'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Get volume
+      tags:
+        - Volumes
+    patch:
+      description: Update a volume's display name and merge-patch labels.
+      operationId: updateVolume
+      parameters:
+        - description: Volume ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateVolumeRequest'
+              description: Fields to update
+              summary: body
+        description: Fields to update
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Volume'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Update volume
+      tags:
+        - Volumes
+  /v1/volumes/{id}/resize:
+    post:
+      description: Expand an available persistent volume asynchronously.
+      operationId: resizeVolume
+      parameters:
+        - description: Volume ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResizeVolumeRequest'
+              description: New volume size
+              summary: body
+        description: New volume size
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Volume'
+          description: Accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Workspace storage is full.
+      security:
+        - BearerAuth: []
+      summary: Resize volume
+      tags:
+        - Volumes
+  /v1/volumes/{id}/wait:
+    get:
+      description: Block up to 60 seconds waiting for a volume to enter one of the target statuses.
+      operationId: waitVolume
+      parameters:
+        - description: Volume ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Target volume status (repeatable)
+          in: query
+          name: status
+          required: true
+          schema:
+            items:
+              $ref: '#/components/schemas/VolumeStatus'
+            type: array
+        - description: Maximum seconds to wait (default 30, max 60)
+          in: query
+          name: timeout
+          schema:
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Volume'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "408":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Request Timeout
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Wait for volume status
+      tags:
+        - Volumes
+  /v1/workspaces:
+    get:
+      description: List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>.
+      operationId: listWorkspaces
+      parameters:
+        - description: Filter by workspace status
+          in: query
+          name: status
+          schema:
+            $ref: '#/components/schemas/WorkspaceStatus'
+        - description: Filter by guest condition
+          in: query
+          name: guest_condition
+          schema:
+            $ref: '#/components/schemas/GuestCondition'
+        - description: Filter by zone ID
+          in: query
+          name: zone
+          schema:
+            type: string
+        - description: Maximum items per page (default 20, max 100)
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Opaque pagination cursor
+          in: query
+          name: page_token
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspacePage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: List workspaces
+      tags:
+        - Workspaces
+    post:
+      description: Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+      operationId: createWorkspace
+      parameters:
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkspaceRequest'
+              description: Workspace creation specification
+              summary: body
+        description: Workspace creation specification
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: Accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Workspace storage is full.
+      security:
+        - BearerAuth: []
+      summary: Create workspace
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}:
+    delete:
+      description: Delete a Kibotos workspace asynchronously. Idempotent when already deleting.
+      operationId: deleteWorkspace
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: Accepted
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Delete workspace
+      tags:
+        - Workspaces
+    get:
+      description: Retrieve a Kibotos workspace by ID.
+      operationId: getWorkspace
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Get workspace
+      tags:
+        - Workspaces
+    patch:
+      description: Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk.
+      operationId: updateWorkspace
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWorkspaceRequest'
+              description: Fields to update
+              summary: body
+        description: Fields to update
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Workspace storage is full.
+      security:
+        - BearerAuth: []
+      summary: Update workspace
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/directories:
+    put:
+      description: Requires workspaces:write. Supply the observed directories_revision and the complete list, including [] to clear it. The new set takes effect on next start. Removing a path does not erase its stored contents.
+      operationId: setWorkspaceDirectories
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetWorkspaceDirectoriesRequest'
+              description: Complete directory set
+              summary: body
+        description: Complete directory set
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Replace writable-layer directories
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/exposures:
+    get:
+      description: List active (and optionally revoked) port exposures for a workspace.
+      operationId: listExposures
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Include revoked exposures (default false)
+          in: query
+          name: include_revoked
+          schema:
+            type: boolean
+        - description: Maximum items per page (default 20, max 100)
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Opaque pagination cursor
+          in: query
+          name: page_token
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExposurePage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: List workspace exposures
+      tags:
+        - Exposures
+    post:
+      description: Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+      operationId: createExposure
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateExposureRequest'
+              description: Exposure parameters
+              summary: body
+        description: Exposure parameters
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Exposure'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Create workspace exposure
+      tags:
+        - Exposures
+  /v1/workspaces/{id}/exposures/{exposure_id}:
+    delete:
+      description: Revoke a workspace port exposure. Idempotent on already revoked exposures.
+      operationId: revokeExposure
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Exposure ID
+          in: path
+          name: exposure_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Exposure'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Revoke workspace exposure
+      tags:
+        - Exposures
+    get:
+      description: Retrieve a port exposure by ID.
+      operationId: getExposure
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Exposure ID
+          in: path
+          name: exposure_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Exposure'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Get workspace exposure
+      tags:
+        - Exposures
+  /v1/workspaces/{id}/metrics:
+    get:
+      description: Read host and guest time series, including retained metrics for deleted workspaces. Requires workspaces:read.
+      operationId: getWorkspaceMetrics
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Range start in RFC3339 format
+          in: query
+          name: start
+          schema:
+            format: date-time
+            type: string
+        - description: Range end in RFC3339 format
+          in: query
+          name: end
+          schema:
+            format: date-time
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceMetrics'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Get workspace metrics
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/network:
+    put:
+      description: Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+      operationId: setWorkspaceNetwork
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkspaceNetworkInput'
+              description: Network policy
+              summary: body
+        description: Network policy
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: OK
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: Accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Set workspace network policy
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/packs:
+    put:
+      description: Replace the workspace's Pack list with up to four unique Pack IDs. An empty array clears the list. The change takes effect on the next start. Requires workspaces:write.
+      operationId: setWorkspacePacks
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetWorkspacePacksRequest'
+              description: Complete Pack list
+              summary: body
+        description: Complete Pack list
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Set workspace Packs
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/sessions:
+    post:
+      description: 'Requires workspaces:read. The session carries what the caller may do to the workspace: with workspaces:read it reads and watches files; with workspaces:write it also writes files, runs processes and controls the desktop. A suspended organization gets read access only. service_targets requires workspaces:write. File access covers the whole workspace, including files owned by root. To renew, send expected_generation with a new idempotency key. Send the credential only to the returned HTTPS origin and do not follow redirects.'
+      operationId: createWorkspaceSession
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Reuse only to retry this issuance.
+          in: header
+          name: Idempotency-Key
+          schema:
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkspaceSessionRequest'
+              description: Session request
+              summary: body
+        description: Session request
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkspaceSession'
+          description: Created
+          headers:
+            Cache-Control:
+              description: no-store
+              schema:
+                type: string
+            Request-Id:
+              description: Request identifier for diagnostics.
+              schema:
+                type: string
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+      security:
+        - BearerAuth: []
+      summary: Issue a workspace session
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/start:
+    post:
+      description: Start a stopped or failed workspace asynchronously.
+      operationId: startWorkspace
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartWorkspaceRequest'
+              description: Optional start options
+              summary: body
+        description: Optional start options
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: Accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Workspace storage is full.
+      security:
+        - BearerAuth: []
+      summary: Start workspace
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/stop:
+    post:
+      description: Stop a workspace asynchronously.
+      operationId: stopWorkspace
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StopWorkspaceRequest'
+              description: Optional stop options
+              summary: body
+        description: Optional stop options
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: Accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Stop workspace
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/timeout:
+    post:
+      description: Reset the expiration policy on an available workspace.
+      operationId: setWorkspaceTimeout
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Idempotency key (1-255 chars)
+          in: header
+          name: Idempotency-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkspaceTimeoutInput'
+              description: New expiration policy
+              summary: body
+        description: New expiration policy
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Set workspace timeout
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/volume:
+    delete:
+      description: Detach the volume bound to a stopped or failed workspace.
+      operationId: detachWorkspaceVolume
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Detach volume from workspace
+      tags:
+        - Workspaces
+    put:
+      description: Attach an existing volume in the same zone to a stopped or failed workspace.
+      operationId: attachWorkspaceVolume
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkspaceVolumeInput'
+              description: Volume binding
+              summary: body
+        description: Volume binding
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Attach volume to workspace
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/volumes:
+    put:
+      description: Replace all volume bindings on a stopped or failed workspace. An empty array detaches all volumes. Requires workspaces:write.
+      operationId: setWorkspaceVolumes
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetWorkspaceVolumesRequest'
+              description: Complete volume binding list
+              summary: body
+        description: Complete volume binding list
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Set workspace volumes
+      tags:
+        - Workspaces
+  /v1/workspaces/{id}/wait:
+    get:
+      description: Block up to 60 seconds waiting for a workspace to enter one of the target statuses.
+      operationId: waitWorkspace
+      parameters:
+        - description: Workspace ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Target workspace status (repeatable)
+          in: query
+          name: status
+          required: true
+          schema:
+            items:
+              $ref: '#/components/schemas/WorkspaceStatus'
+            type: array
+        - description: Maximum seconds to wait (default 30, max 60)
+          in: query
+          name: timeout
+          schema:
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workspace'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
+        "408":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Request Timeout
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: Wait for workspace status
+      tags:
+        - Workspaces
+  /v1/zones:
+    get:
+      description: List availability zones permitted for the authenticated API key.
+      operationId: listZones
+      parameters:
+        - description: Maximum items per page (default 20, max 100)
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Opaque pagination cursor
+          in: query
+          name: page_token
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ZonePage'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Unauthorized
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Service Unavailable
+      security:
+        - BearerAuth: []
+      summary: List zones
+      tags:
+        - Zones
+servers:
+  - url: https://api.kibo.to

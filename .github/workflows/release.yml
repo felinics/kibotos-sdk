@@ -57,7 +57,7 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 12
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -126,7 +126,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version: "1.27"
           cache-dependency-path: sdks/go/go.mod
 
       - name: Run tests with race detector
@@ -148,7 +148,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version: "1.27"
           cache-dependency-path: cli/go.sum
 
       - name: Run CLI tests with race detector
@@ -202,7 +202,7 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 12
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -283,7 +283,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version: "1.27"
           cache-dependency-path: sdks/go/go.mod
 
       - name: Trigger proxy.golang.org indexing

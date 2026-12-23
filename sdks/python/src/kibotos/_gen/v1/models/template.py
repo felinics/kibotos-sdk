@@ -1,0 +1,239 @@
+from __future__ import annotations
+
+import datetime
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, TypeVar, cast
+
+from attrs import define as _attrs_define
+from attrs import field as _attrs_field
+
+from ..models.catalog_owner import CatalogOwner, check_catalog_owner
+
+if TYPE_CHECKING:
+    from ..models.latest_template_revision import LatestTemplateRevision
+    from ..models.template_tags import TemplateTags
+
+
+T = TypeVar("T", bound="Template")
+
+
+@_attrs_define
+class Template:
+    """
+    Attributes:
+        created_at (datetime.datetime | None):
+        default_revision (None | str):  Example: r42.
+        description (None | str):
+        display_name (str):  Example: Python 3.12.
+        id (str):  Example: python-3.12.
+        latest_revision (LatestTemplateRevision | None):
+        owner (CatalogOwner | str):
+        tags (TemplateTags):
+        updated_at (datetime.datetime | None):
+        zone (None | str):
+        zones (list[str]):
+    """
+
+    created_at: datetime.datetime | None
+    default_revision: None | str
+    description: None | str
+    display_name: str
+    id: str
+    latest_revision: LatestTemplateRevision | None
+    owner: CatalogOwner | str
+    tags: TemplateTags
+    updated_at: datetime.datetime | None
+    zone: None | str
+    zones: list[str]
+    additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        from ..models.latest_template_revision import LatestTemplateRevision  # noqa: PLC0415
+
+        created_at: None | str
+        if isinstance(self.created_at, datetime.datetime):
+            created_at = self.created_at.isoformat()
+        else:
+            created_at = self.created_at
+
+        default_revision: None | str
+        default_revision = self.default_revision
+
+        description: None | str
+        description = self.description
+
+        display_name = self.display_name
+
+        id = self.id
+
+        latest_revision: dict[str, Any] | None
+        if isinstance(self.latest_revision, LatestTemplateRevision):
+            latest_revision = self.latest_revision.to_dict()
+        else:
+            latest_revision = self.latest_revision
+
+        owner: str
+        if isinstance(self.owner, str):
+            owner = self.owner
+        else:
+            owner = self.owner
+
+        tags = self.tags.to_dict()
+
+        updated_at: None | str
+        if isinstance(self.updated_at, datetime.datetime):
+            updated_at = self.updated_at.isoformat()
+        else:
+            updated_at = self.updated_at
+
+        zone: None | str
+        zone = self.zone
+
+        zones = self.zones
+
+        field_dict: dict[str, Any] = {}
+        field_dict.update(self.additional_properties)
+        field_dict.update(
+            {
+                "created_at": created_at,
+                "default_revision": default_revision,
+                "description": description,
+                "display_name": display_name,
+                "id": id,
+                "latest_revision": latest_revision,
+                "owner": owner,
+                "tags": tags,
+                "updated_at": updated_at,
+                "zone": zone,
+                "zones": zones,
+            }
+        )
+
+        return field_dict
+
+    @classmethod
+    def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.latest_template_revision import LatestTemplateRevision  # noqa: PLC0415
+        from ..models.template_tags import TemplateTags  # noqa: PLC0415
+
+        d = dict(src_dict)
+
+        def _parse_created_at(data: object) -> datetime.datetime | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, str):
+                    raise TypeError()
+                created_at_type_0 = datetime.datetime.fromisoformat(data)
+
+                return created_at_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(datetime.datetime | None, data)
+
+        created_at = _parse_created_at(d.pop("created_at"))
+
+        def _parse_default_revision(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        default_revision = _parse_default_revision(d.pop("default_revision"))
+
+        def _parse_description(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        description = _parse_description(d.pop("description"))
+
+        display_name = d.pop("display_name")
+
+        id = d.pop("id")
+
+        def _parse_latest_revision(data: object) -> LatestTemplateRevision | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                latest_revision_type_0 = LatestTemplateRevision.from_dict(data)
+
+                return latest_revision_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(LatestTemplateRevision | None, data)
+
+        latest_revision = _parse_latest_revision(d.pop("latest_revision"))
+
+        def _parse_owner(data: object) -> CatalogOwner | str:
+            try:
+                if not isinstance(data, str):
+                    raise TypeError()
+                owner_type_0 = check_catalog_owner(data)
+
+                return owner_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(CatalogOwner | str, data)
+
+        owner = _parse_owner(d.pop("owner"))
+
+        tags = TemplateTags.from_dict(d.pop("tags"))
+
+        def _parse_updated_at(data: object) -> datetime.datetime | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, str):
+                    raise TypeError()
+                updated_at_type_0 = datetime.datetime.fromisoformat(data)
+
+                return updated_at_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(datetime.datetime | None, data)
+
+        updated_at = _parse_updated_at(d.pop("updated_at"))
+
+        def _parse_zone(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        zone = _parse_zone(d.pop("zone"))
+
+        zones = cast(list[str], d.pop("zones"))
+
+        template = cls(
+            created_at=created_at,
+            default_revision=default_revision,
+            description=description,
+            display_name=display_name,
+            id=id,
+            latest_revision=latest_revision,
+            owner=owner,
+            tags=tags,
+            updated_at=updated_at,
+            zone=zone,
+            zones=zones,
+        )
+
+        template.additional_properties = d
+        return template
+
+    @property
+    def additional_keys(self) -> list[str]:
+        return list(self.additional_properties.keys())
+
+    def __getitem__(self, key: str) -> Any:
+        return self.additional_properties[key]
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self.additional_properties[key] = value
+
+    def __delitem__(self, key: str) -> None:
+        del self.additional_properties[key]
+
+    def __contains__(self, key: str) -> bool:
+        return key in self.additional_properties

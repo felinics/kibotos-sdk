@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, TypeVar
+
+from attrs import define as _attrs_define
+from attrs import field as _attrs_field
+
+from ..types import UNSET, Unset
+
+T = TypeVar("T", bound="WorkspaceVolumeInput")
+
+
+@_attrs_define
+class WorkspaceVolumeInput:
+    """
+    Attributes:
+        id (str):  Example: vol_01jd8k3m9qv7x2n4p6r8t0w2y5.
+        delete_with_workspace (bool | Unset):  Example: False.
+        mount_path (str | Unset):  Example: /data.
+    """
+
+    id: str
+    delete_with_workspace: bool | Unset = UNSET
+    mount_path: str | Unset = UNSET
+    additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        id = self.id
+
+        delete_with_workspace = self.delete_with_workspace
+
+        mount_path = self.mount_path
+
+        field_dict: dict[str, Any] = {}
+        field_dict.update(self.additional_properties)
+        field_dict.update(
+            {
+                "id": id,
+            }
+        )
+        if delete_with_workspace is not UNSET:
+            field_dict["delete_with_workspace"] = delete_with_workspace
+        if mount_path is not UNSET:
+            field_dict["mount_path"] = mount_path
+
+        return field_dict
+
+    @classmethod
+    def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        d = dict(src_dict)
+        id = d.pop("id")
+
+        delete_with_workspace = d.pop("delete_with_workspace", UNSET)
+
+        mount_path = d.pop("mount_path", UNSET)
+
+        workspace_volume_input = cls(
+            id=id,
+            delete_with_workspace=delete_with_workspace,
+            mount_path=mount_path,
+        )
+
+        workspace_volume_input.additional_properties = d
+        return workspace_volume_input
+
+    @property
+    def additional_keys(self) -> list[str]:
+        return list(self.additional_properties.keys())
+
+    def __getitem__(self, key: str) -> Any:
+        return self.additional_properties[key]
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self.additional_properties[key] = value
+
+    def __delitem__(self, key: str) -> None:
+        del self.additional_properties[key]
+
+    def __contains__(self, key: str) -> bool:
+        return key in self.additional_properties

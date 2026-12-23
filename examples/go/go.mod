@@ -1,6 +1,6 @@
 module github.com/felinics/kibotos-sdk/examples/go
 
-go 1.24
+go 1.26.0
 
 require github.com/felinics/kibotos-sdk/sdks/go v0.0.0
 

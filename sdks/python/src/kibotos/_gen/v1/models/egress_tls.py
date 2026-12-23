@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, TypeVar, cast
+
+from attrs import define as _attrs_define
+from attrs import field as _attrs_field
+
+T = TypeVar("T", bound="EgressTLS")
+
+
+@_attrs_define
+class EgressTLS:
+    """
+    Attributes:
+        ca_cert (None | str): CaCert PEM trust roots that replace the system roots for this endpoint.
+        server_name (None | str): ServerName Name sent as SNI and verified against the endpoint certificate. Example:
+            proxy.example.com.
+    """
+
+    ca_cert: None | str
+    server_name: None | str
+    additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        ca_cert: None | str
+        ca_cert = self.ca_cert
+
+        server_name: None | str
+        server_name = self.server_name
+
+        field_dict: dict[str, Any] = {}
+        field_dict.update(self.additional_properties)
+        field_dict.update(
+            {
+                "ca_cert": ca_cert,
+                "server_name": server_name,
+            }
+        )
+
+        return field_dict
+
+    @classmethod
+    def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        d = dict(src_dict)
+
+        def _parse_ca_cert(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        ca_cert = _parse_ca_cert(d.pop("ca_cert"))
+
+        def _parse_server_name(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        server_name = _parse_server_name(d.pop("server_name"))
+
+        egress_tls = cls(
+            ca_cert=ca_cert,
+            server_name=server_name,
+        )
+
+        egress_tls.additional_properties = d
+        return egress_tls
+
+    @property
+    def additional_keys(self) -> list[str]:
+        return list(self.additional_properties.keys())
+
+    def __getitem__(self, key: str) -> Any:
+        return self.additional_properties[key]
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self.additional_properties[key] = value
+
+    def __delitem__(self, key: str) -> None:
+        del self.additional_properties[key]
+
+    def __contains__(self, key: str) -> bool:
+        return key in self.additional_properties

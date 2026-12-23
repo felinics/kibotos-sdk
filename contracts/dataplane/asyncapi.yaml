@@ -1,0 +1,430 @@
+asyncapi: 3.0.0
+info:
+  title: Kibotos data plane WebSocket API
+  version: 0.4.0-rc.1
+  description: |
+    The WebSocket endpoint `/v1/service` on the public data-plane listener of a
+    Kibotos node. One WebSocket carries one service connection: the node relays
+    bytes between the WebSocket and one TCP loopback port or one Unix stream
+    socket inside the guest of a Workspace.
+
+    This document describes the node. Operations with `action: receive` are
+    messages the client sends to the node; operations with `action: send` are
+    messages the node sends to the client.
+
+    Other parts of the data plane are described elsewhere: the Connect RPC
+    services by the protobuf descriptor set, and the file endpoints by the
+    OpenAPI document.
+
+    ## Obtaining the endpoint and the credential
+
+    Ask the platform API for a data plane session of the Workspace that
+    permits service connections, naming the exact targets the caller will
+    connect to (at most 16). The session carries `endpoint`, the origin of the
+    node's data plane (`https://host[:port]`, with no path), and `credential`,
+    an opaque bearer value. Connect to `wss://host[:port]/v1/service`. Callers
+    must not inspect, log, or place the credential in URLs.
+
+    ## Handshake
+
+    The target is named by the query string of the handshake, not by a frame.
+    The node checks the credential, checks that the session names the
+    target, and connects the guest socket before it
+    answers the upgrade. A `101 Switching Protocols` therefore means the guest
+    socket is connected. A failure of the method, credential, target,
+    connection limit or guest dial is an ordinary HTTP response whose JSON
+    body is the same as the error body of `/v1/files` (see
+    `components.schemas.ErrorBody` and `x-handshake-errors` on the channel).
+    A request that passes those checks but is not a valid WebSocket upgrade
+    is refused by the WebSocket layer with a plain-text response instead. The
+    handshake is HTTP/1.1 only; there is no HTTP/2 form.
+    Every HTTP response, the 101 and errors included, carries
+    `Cache-Control: no-store`. The node does not check `Origin`.
+
+    The credential is checked once, at the handshake. An established
+    connection is not ended when the credential expires; it is ended when the
+    data-plane target is revoked, for example when the Workspace execution
+    ends.
+
+    ## Frames
+
+    Every WebSocket message is a binary message whose first byte is an
+    opcode, followed by the opcode's payload:
+
+    | Opcode | Message   | Direction       | Payload                         |
+    |--------|-----------|-----------------|---------------------------------|
+    | `0x00` | Data      | both            | 1 to 32768 application bytes    |
+    | `0x01` | HalfClose | client to node  | none (the message is one byte)  |
+    | `0x02` | EOF       | node to client  | none (the message is one byte)  |
+
+    A WebSocket close frame cannot end a single direction, so both
+    end-of-direction markers travel inside the binary message.
+
+    Neither side sends anything first: after the 101 either side may send
+    Data at any time. HalfClose ends the client's write direction; the node
+    half-closes the guest socket's write side. EOF says the service in the
+    guest ended its write direction; it is not a failure, and the client may
+    keep sending Data and then HalfClose afterwards. The client must not send
+    any message after HalfClose. The connection ends normally, with close
+    code 1000, only after the client sent HalfClose and the node sent EOF.
+
+    ## Closing
+
+    After the upgrade the node reports the outcome only in its close frame.
+    See `x-close-codes` on the channel. The close reason is empty on success;
+    on failure it is the lowercase Connect error code (such as
+    `invalid_argument` or `permission_denied`), followed by `: ` and a
+    message when there is one, cut to at most 123 bytes on a UTF-8 character
+    boundary. Only 1000 means success: 1001, which many WebSocket libraries
+    treat as a normal end, is a failure here. A connection that ends without
+    a close frame was interrupted; treat it as a failure.
+
+    ## Flow control, keepalive and deadlines
+
+    All service connections of one Workspace share a byte rate in each
+    direction (64 MiB/s with a 1 MiB burst). Above it a connection waits; it
+    is never closed for it. A side that stops reading holds the other side's
+    writes by backpressure. The connection has no deadline and no idle
+    timeout of its own; set one in the client when needed.
+
+    When the node has written nothing to a connection for 30 s, it
+    sends a WebSocket ping, so that proxies in front of the node do not close
+    an idle connection. It sends none while bytes it wrote are not yet
+    acknowledged by the peer or while it holds client input the guest has not
+    taken, and it does not close the connection when no pong comes back.
+    WebSocket libraries answer pings while they read, so keep a reader
+    running.
+
+    When the node closes the connection, it waits up to 5 seconds for the
+    peer to answer its close frame.
+
+    No WebSocket extension (such as `permessage-deflate`) is negotiated.
+defaultContentType: application/octet-stream
+servers:
+  dataPlane:
+    host: '{dataPlaneHost}'
+    protocol: wss
+    description: |
+      The node's public data-plane listener, served over TLS. `dataPlaneHost`
+      is the host and optional port of the `endpoint` of the data plane session.
+    variables:
+      dataPlaneHost:
+        description: Host and optional port of the data-plane session endpoint.
+        examples:
+          - dp.example.com
+          - 'dp.example.com:8443'
+    security:
+      - $ref: '#/components/securitySchemes/bearerCredential'
+      - $ref: '#/components/securitySchemes/subprotocolCredential'
+channels:
+  service:
+    address: /v1/service
+    title: Service connection
+    summary: One byte stream to a TCP loopback port or a Unix stream socket in the guest.
+    description: |
+      Opened with `GET /v1/service?<target query>` and a WebSocket upgrade. The
+      query names exactly one target, which must equal one of the targets the
+      data plane session names (for TCP: the same address family and port;
+      for Unix: the same path). TCP targets are dialed inside the guest at
+      `127.0.0.1` (`ipv4`) or `::1` (`ipv6`). The guest must declare the
+      capability of the target kind: `service.tcp-loopback.v1` for TCP,
+      `service.unix-stream.v1` for Unix.
+    messages:
+      data:
+        $ref: '#/components/messages/data'
+      halfClose:
+        $ref: '#/components/messages/halfClose'
+      eof:
+        $ref: '#/components/messages/eof'
+    bindings:
+      ws:
+        bindingVersion: 0.1.0
+        method: GET
+        query:
+          type: object
+          description: |
+            Name exactly one target: `tcp_family` together with `tcp_port`, or
+            `unix_path` alone. A parameter that repeats, parameters of both
+            kinds, or neither kind answer 400 (`invalid_argument`).
+          properties:
+            tcp_family:
+              type: string
+              enum:
+                - ipv4
+                - ipv6
+              description: Loopback address family of a TCP target. Given with `tcp_port`.
+            tcp_port:
+              type: integer
+              minimum: 1
+              maximum: 65535
+              description: Port of a TCP target, as an unsigned decimal number. Given with `tcp_family`.
+            unix_path:
+              type: string
+              minLength: 2
+              maxLength: 107
+              pattern: '^/'
+              description: |
+                Path of a Unix stream socket target. Given alone. It must be a
+                canonical absolute pathname of at most 107 bytes: not `/`, no
+                empty, `.` or `..` segments and no trailing slash (it must
+                equal its own cleaned form), and none of the characters NUL,
+                `*`, `?`, `[`, `]`.
+          oneOf:
+            - required:
+                - tcp_family
+                - tcp_port
+              not:
+                required:
+                  - unix_path
+            - required:
+                - unix_path
+              not:
+                anyOf:
+                  - required:
+                      - tcp_family
+                  - required:
+                      - tcp_port
+        headers:
+          type: object
+          description: |
+            The credential travels in `Authorization` or, for clients that
+            cannot set handshake headers (such as browsers), in
+            `Sec-WebSocket-Protocol`. It never travels in the query string.
+          properties:
+            Authorization:
+              type: string
+              pattern: '^[Bb][Ee][Aa][Rr][Ee][Rr] [^ \t\r\n]+$'
+              description: |
+                `Bearer <credential>`, with the credential of the data
+                plane session. Exactly one `Authorization` header is
+                accepted. When this header is present, `Sec-WebSocket-Protocol`
+                is not used for the credential and no subprotocol is selected
+                in the 101 response.
+            Sec-WebSocket-Protocol:
+              type: string
+              description: |
+                Used for the credential only when `Authorization` is absent.
+                Offer exactly one subprotocol of the form
+                `kibotos-dp-credential.<credential>`: the credential follows
+                the dot unchanged (it is already base64url text). The 101
+                response selects that same value. No offer, more than one
+                such offer, or an empty credential answers 401
+                (`unauthenticated`). Other offered subprotocols are ignored.
+    x-handshake-errors:
+      description: |
+        Failures before the upgrade are HTTP responses with
+        `Content-Type: application/json` and an `ErrorBody`. The HTTP status
+        follows from the Connect code, also for failures the guest reports
+        while it connects the socket:
+
+        - 400: `invalid_argument`
+        - 401: `unauthenticated`
+        - 403: `permission_denied`
+        - 404: `not_found`
+        - 405: `unimplemented`
+        - 409: `already_exists`, `failed_precondition`, `aborted`
+        - 413: `resource_exhausted`
+        - 499: `canceled`
+        - 500: `unknown`, `out_of_range`, `internal`, `data_loss`
+        - 503: `unavailable`
+        - 504: `deadline_exceeded`
+      errors:
+        - status: 405
+          code: invalid_argument
+          when: "The method is not GET. The response carries `Allow: GET`."
+        - status: 401
+          code: unauthenticated
+          when: |
+            No usable credential: no `Authorization` header and no credential
+            subprotocol, more than one credential subprotocol, an empty
+            credential, more than one `Authorization` header, a scheme other
+            than Bearer, or a credential that does not verify
+            (`FAILURE_REASON_UNAUTHENTICATED`). An expired credential answers
+            the same status with `FAILURE_REASON_SESSION_EXPIRED`.
+        - status: 400
+          code: invalid_argument
+          when: The target query is malformed or the target fails its rules.
+        - status: 403
+          code: permission_denied
+          when: |
+            The credential does not grant the service connect scope, or the
+            session does not name the target
+            (`FAILURE_REASON_PERMISSION_DENIED`), or the data-plane target is
+            no longer active (`FAILURE_REASON_SESSION_REVOKED`).
+        - status: 503
+          code: unavailable
+          when: |
+            The guest is restarting, or cleanup of an earlier target is
+            incomplete. `detail.retryable` is true.
+        - status: 405
+          code: unimplemented
+          when: The guest does not serve service connections.
+        - status: 409
+          code: failed_precondition
+          when: |
+            The guest does not declare the capability of the target kind
+            (`FAILURE_REASON_CAPABILITY_UNAVAILABLE`).
+        - status: 413
+          code: resource_exhausted
+          when: |
+            The concurrency limit is reached: 128 service connections per
+            Workspace execution (counted across all of its service targets),
+            or 4096 per node.
+        - status: 504
+          code: deadline_exceeded
+          when: The guest did not confirm the socket connection within 5 s.
+    x-close-codes:
+      - code: 1000
+        reason: empty
+        when: Both directions ended (the client sent HalfClose and the node sent EOF).
+      - code: 1007
+        connectCodes:
+          - invalid_argument
+        when: |
+          The client broke the frame protocol: a text message, an empty
+          message, an unknown opcode, Data without payload, HalfClose with a
+          payload, or EOF sent by the client.
+      - code: 1008
+        connectCodes:
+          - resource_exhausted
+          - permission_denied
+          - unauthenticated
+          - failed_precondition
+        when: |
+          For example a Data payload larger than 32768 bytes
+          (`resource_exhausted: service message size budget exhausted`), or
+          the data-plane target was revoked
+          (`permission_denied: data-plane target is no longer active`).
+      - code: 1009
+        reason: set by the WebSocket implementation, not in the format above
+        when: |
+          A message so far over the limit of a Data payload that the node stops
+          reading it, before it decodes it.
+      - code: 1001
+        connectCodes:
+          - canceled
+          - deadline_exceeded
+          - unavailable
+        when: |
+          A failure, not a normal end. For example the guest's side of the
+          connection failed (`unavailable: guest data plane is unavailable`).
+      - code: 1011
+        connectCodes:
+          - any other code
+        when: Any other failure, such as `internal`.
+    x-limits:
+      maxDataPayloadBytes: 32768
+      dialTimeoutSeconds: 5
+      maxConnectionsPerWorkspaceExecution: 128
+      maxConnectionsPerNode: 4096
+      workspaceRateBytesPerSecond: 67108864
+      workspaceRateBurstBytes: 1048576
+      pingIntervalSeconds: 30
+      closeReasonMaxBytes: 123
+operations:
+  receiveData:
+    action: receive
+    channel:
+      $ref: '#/channels/service'
+    title: Client sends Data
+    summary: Application bytes from the client, written to the guest socket.
+    description: |
+      The node writes the payload to the guest socket in order. A payload
+      larger than 32768 bytes closes the connection with 1008
+      (`resource_exhausted`). Not allowed after HalfClose.
+    messages:
+      - $ref: '#/channels/service/messages/data'
+  receiveHalfClose:
+    action: receive
+    channel:
+      $ref: '#/channels/service'
+    title: Client sends HalfClose
+    summary: The client ends its write direction.
+    description: |
+      The node half-closes the write side of the guest socket and keeps
+      relaying the other direction. HalfClose is the last message the client
+      sends; closing the WebSocket before sending it is a protocol failure
+      that ends the guest connection.
+    messages:
+      - $ref: '#/channels/service/messages/halfClose'
+  sendData:
+    action: send
+    channel:
+      $ref: '#/channels/service'
+    title: Node sends Data
+    summary: Application bytes the service in the guest wrote.
+    description: The payload is never empty and never larger than 32768 bytes.
+    messages:
+      - $ref: '#/channels/service/messages/data'
+  sendEof:
+    action: send
+    channel:
+      $ref: '#/channels/service'
+    title: Node sends EOF
+    summary: The service in the guest ended its write direction.
+    description: |
+      Sent once; the node sends no Data after it. This is not a failure: the
+      client may still send Data and HalfClose. When the client has also sent
+      HalfClose, the node then closes the WebSocket with 1000.
+    messages:
+      - $ref: '#/channels/service/messages/eof'
+components:
+  messages:
+    data:
+      name: Data
+      title: Data (opcode 0x00)
+      summary: Opcode byte 0x00 followed by 1 to 32768 application bytes.
+      contentType: application/octet-stream
+      description: |
+        A binary WebSocket message: the byte `0x00`, then the application
+        bytes. The payload must not be empty. Sent by both sides. The whole
+        message is therefore 2 to 32769 bytes.
+      x-opcode: 0
+      payload:
+        type: string
+        format: binary
+        description: The opcode byte 0x00 followed by 1 to 32768 application bytes.
+    halfClose:
+      name: HalfClose
+      title: HalfClose (opcode 0x01)
+      summary: The single byte 0x01. Sent only by the client.
+      contentType: application/octet-stream
+      description: |
+        A binary WebSocket message consisting of exactly the byte `0x01`, with
+        no payload. Ends the client's write direction.
+      x-opcode: 1
+      payload:
+        type: string
+        format: binary
+        description: Exactly one byte, 0x01.
+    eof:
+      name: EOF
+      title: EOF (opcode 0x02)
+      summary: The single byte 0x02. Sent only by the node.
+      contentType: application/octet-stream
+      description: |
+        A binary WebSocket message consisting of exactly the byte `0x02`, with
+        no payload. The service in the guest ended its write direction. A
+        client that sends it breaks the protocol (close 1007).
+      x-opcode: 2
+      payload:
+        type: string
+        format: binary
+        description: Exactly one byte, 0x02.
+  securitySchemes:
+    bearerCredential:
+      type: http
+      scheme: bearer
+      description: |
+        `Authorization: Bearer <credential>` on the handshake request, with the
+        credential of a data-plane session that has
+        `DATA_PLANE_SCOPE_SERVICE_CONNECT` and names the target.
+    subprotocolCredential:
+      type: httpApiKey
+      name: Sec-WebSocket-Protocol
+      in: header
+      description: |
+        For clients that cannot set handshake headers: offer exactly one
+        subprotocol `kibotos-dp-credential.<credential>`, with the credential
+        unchanged after the dot. Used only when no `Authorization` header is
+        present. The 101 response selects the same value.

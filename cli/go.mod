@@ -1,6 +1,6 @@
 module github.com/felinics/kibotos-sdk/cli
 
-go 1.24
+go 1.26.0
 
 require (
 	github.com/coder/websocket v1.8.15

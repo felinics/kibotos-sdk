@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, TypeVar, cast
+
+from attrs import define as _attrs_define
+from attrs import field as _attrs_field
+
+from ..types import UNSET, Unset
+
+T = TypeVar("T", bound="CreateTemplateRequest")
+
+
+@_attrs_define
+class CreateTemplateRequest:
+    """
+    Attributes:
+        description (str):
+        digest (str):
+        display_name (str):
+        repository (str):
+        shell (str | Unset):
+        tags (list[str] | Unset):
+        user (str | Unset):
+        zone (str | Unset):
+    """
+
+    description: str
+    digest: str
+    display_name: str
+    repository: str
+    shell: str | Unset = UNSET
+    tags: list[str] | Unset = UNSET
+    user: str | Unset = UNSET
+    zone: str | Unset = UNSET
+    additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        description = self.description
+
+        digest = self.digest
+
+        display_name = self.display_name
+
+        repository = self.repository
+
+        shell = self.shell
+
+        tags: list[str] | Unset = UNSET
+        if not isinstance(self.tags, Unset):
+            tags = self.tags
+
+        user = self.user
+
+        zone = self.zone
+
+        field_dict: dict[str, Any] = {}
+        field_dict.update(self.additional_properties)
+        field_dict.update(
+            {
+                "description": description,
+                "digest": digest,
+                "display_name": display_name,
+                "repository": repository,
+            }
+        )
+        if shell is not UNSET:
+            field_dict["shell"] = shell
+        if tags is not UNSET:
+            field_dict["tags"] = tags
+        if user is not UNSET:
+            field_dict["user"] = user
+        if zone is not UNSET:
+            field_dict["zone"] = zone
+
+        return field_dict
+
+    @classmethod
+    def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        d = dict(src_dict)
+        description = d.pop("description")
+
+        digest = d.pop("digest")
+
+        display_name = d.pop("display_name")
+
+        repository = d.pop("repository")
+
+        shell = d.pop("shell", UNSET)
+
+        tags = cast(list[str], d.pop("tags", UNSET))
+
+        user = d.pop("user", UNSET)
+
+        zone = d.pop("zone", UNSET)
+
+        create_template_request = cls(
+            description=description,
+            digest=digest,
+            display_name=display_name,
+            repository=repository,
+            shell=shell,
+            tags=tags,
+            user=user,
+            zone=zone,
+        )
+
+        create_template_request.additional_properties = d
+        return create_template_request
+
+    @property
+    def additional_keys(self) -> list[str]:
+        return list(self.additional_properties.keys())
+
+    def __getitem__(self, key: str) -> Any:
+        return self.additional_properties[key]
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self.additional_properties[key] = value
+
+    def __delitem__(self, key: str) -> None:
+        del self.additional_properties[key]
+
+    def __contains__(self, key: str) -> bool:
+        return key in self.additional_properties
