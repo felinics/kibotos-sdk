@@ -2,6 +2,65 @@
 
 All notable changes to `@kibotos/sdk` are documented in this file.
 
+## [0.3.0] - Unreleased
+
+A new SDK for the same platform. Commands, files, ports and the desktop are now on the workspace itself, and everything goes on after a broken connection. Code for 0.2 has to be changed: the endpoints it used for commands, files, tunnels and the desktop no longer exist.
+
+### Added
+
+- `workspaces.create`, `get`, `list` and `iterate` return a `Workspace` with everything that can be done with it. `create`, `start` and `stop` wait for the result.
+- `ws.spawn` for processes and terminals, with output, input, signals and `ws.attach` to return to one.
+- `ws.files` with uploads and downloads of any size, and `watch`.
+- `ws.forwardPort` for a local port, and `ws.connect` and `ws.connectSocket` for single connections.
+- `ws.desktop` with screenshots, mouse, keyboard and clipboard.
+- `templates.build` and `packs.build` from a directory, an archive or an image, and `builds` for the single steps.
+- All methods for Packs of your own, `ws.setDirectories`, and `iterate` for every list.
+- The `organization` option of the client.
+
+### Changed
+
+- Node.js 22 is the oldest version.
+- `exec` has no time limit unless you set `timeoutMs`. In 0.2 a command ended after 30 seconds.
+- `delete` of a workspace returns nothing.
+- `iterate` returns a `PageIterator`, which names zones that did not answer in `unavailableZones`.
+- A failure inside a workspace throws the same classes as one of the API, with a `reason`.
+
+### What Replaces What
+
+`id` is the ID of a workspace. Without a request, `kibotos.workspaces.ref(id)` gives the `ws` for it.
+
+| 0.2 | 0.3 |
+| --- | --- |
+| `workspaces.create(...)`, then `workspaces.wait(id, ...)` | `workspaces.create(...)` |
+| `workspaces.create(...)` without waiting | `workspaces.create(..., { wait: false })` |
+| `workspaces.wait(id, { status })` | `ws.wait({ status })` |
+| `workspaces.start(id, body)`, `stop(id, body)`, `update(id, body)`, `delete(id)` | `ws.start(body)`, `ws.stop(body)`, `ws.update(body)`, `ws.delete()` |
+| `workspaces.setTimeout(id, body)`, `clearTimeout(id)` | `ws.setTimeout(body)`, `ws.setTimeout({ seconds: 0 })` |
+| `noTimeout: true` | `timeout: { seconds: 0 }` |
+| `workspaces.setNetwork(id, body)` | `ws.setNetwork(body)` |
+| `workspaces.setVolumes(id, { volumes })`, `setPacks(id, { packs })` | `ws.setVolumes(volumes)`, `ws.setPacks(packs)` |
+| `workspaces.attachVolume(id, body)`, `detachVolume(id)` | `ws.attachVolume(body)`, `ws.detachVolume()` |
+| `workspaces.getMetrics(id, params)` | `ws.metrics(params)` |
+| `workspaces.exec(id, { argv, working_dir, timeout_seconds })` | `ws.exec(argv, { cwd, timeoutMs })` |
+| `result.exit_code`, `result.termination_reason` | `result.exitCode`, `result.terminationReason` |
+| `workspaces.execStream(id, { argv })` | `ws.spawn(argv)` and its `output` |
+| `workspaces.listFiles`, `statFile` | `ws.files.list`, `ws.files.stat` |
+| `workspaces.readFile(id, path)` | `ws.files.read(path)`, `readText(path)`, or `stream(path)` for a part or a stream |
+| `workspaces.writeFile(id, path, body)` | `ws.files.write(path, data)`, or `upload(source, path)` for a `Blob` or a stream |
+| `workspaces.makeDir`, `moveFile`, `deleteFile` | `ws.files.makeDir`, `ws.files.move`, `ws.files.remove` |
+| `mode: '0755'` | `mode: 0o755` |
+| `workspaces.connectWS` with a `process` stream | `ws.spawn(argv, { pty })` or `{ stdin: true }` |
+| `workspaces.connectWS` with an `fs.watch` stream | `ws.files.watch(path)` |
+| `workspaces.connectTunnel`, `connectWS` with a `tunnel` stream | `ws.forwardPort(port)` or `ws.connect(port)` |
+| `workspaces.connectDesktop`, `desktopVNCUrl` | `ws.desktop` |
+| `workspaces.connectProxy`, `proxyUrl`, `proxyWSUrl` | `ws.forwardPort(port)`, or `ws.expose(port)` for a public address |
+| `wsUrl`, `tunnelWSUrl`, `wsHeaders`, `encodeBinaryFrame`, `decodeBinaryFrame`, `WorkspaceChannel` | Not needed any more |
+| `exposures.create(id, { port, ttl_seconds })` | `ws.expose(port, { ttlSeconds })` |
+| `iter` | `iterate` |
+| The type `Workspace` for the plain fields | `WorkspaceData`. `Workspace` is the class. |
+| The types `ExecResponse`, `FileWriteResult`, `CreateTemplateResponse` | `ExecResult`, `WrittenFile`, `TemplateWithRevision` |
+| The types `WorkspaceVolumeAttachmentInput`, `SetWorkspaceNetworkRequest`, `SetWorkspaceTimeoutRequest` | `WorkspaceVolumeInput`, `WorkspaceNetworkInput`, `WorkspaceTimeoutInput` |
+
 ## [0.1.0] - 2026-11-21
 
 ### Added
