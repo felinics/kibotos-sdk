@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	v1 "github.com/felinics/kibotos-sdk/conformance/internal/gen/v1"
@@ -200,15 +201,25 @@ func (e *egress) configure(input v1.ReplaceEgressRequest) error {
 	return nil
 }
 
-const reservedAddress = "The address is in a reserved range, which the platform never sends to."
+const reservedAddress = "The address must be public. The platform never sends to private or special-purpose addresses."
 
-// documentation holds the ranges that are only for examples.
-var documentation = []netip.Prefix{
-	netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
+// reservedRanges are the private and special-purpose addresses.
+var reservedRanges = prefixes(
+	"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
+	"192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+	"::/128", "::1/128", "::ffff:0:0/96", "64:ff9b::/96", "100::/64", "2001:db8::/32", "fc00::/7", "fe80::/10", "ff00::/8",
+)
+
+func prefixes(ranges ...string) []netip.Prefix {
+	var parsed []netip.Prefix
+	for _, r := range ranges {
+		parsed = append(parsed, netip.MustParsePrefix(r))
+	}
+	return parsed
 }
 
-// reserved reports whether the host of host:port is an IP address no egress
-// can have. A host name is not resolved.
+// reserved reports whether the host of host:port is localhost or an IP address
+// no egress can have. Other host names are not resolved.
 func reserved(endpoint string) bool {
 	host, _, err := net.SplitHostPort(endpoint)
 	if err != nil {
@@ -216,11 +227,10 @@ func reserved(endpoint string) bool {
 	}
 	address, err := netip.ParseAddr(host)
 	if err != nil {
-		return false
+		return strings.EqualFold(host, "localhost")
 	}
-	address = address.Unmap()
-	return address.IsLoopback() || address.IsLinkLocalUnicast() ||
-		slices.ContainsFunc(documentation, func(r netip.Prefix) bool { return r.Contains(address) })
+	address = address.WithZone("") // no range contains an address with a zone
+	return slices.ContainsFunc(reservedRanges, func(r netip.Prefix) bool { return r.Contains(address) })
 }
 
 func wireGuard(input v1.EgressWireGuardInput) (*v1.EgressWireGuard, error) {
