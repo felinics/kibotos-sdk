@@ -114,5 +114,6 @@ func (s *VolumesService) Wait(ctx context.Context, id string, statuses ...Volume
 		request: func(statuses []VolumeStatus, seconds *int) (*http.Request, error) {
 			return v1.NewWaitVolumeRequest(s.client.server, id, &v1.WaitVolumeParams{Status: statuses, Timeout: seconds})
 		},
+		load: func() (*http.Request, error) { return v1.NewGetVolumeRequest(s.client.server, id) },
 	})
 }

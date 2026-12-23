@@ -63,12 +63,12 @@ func run(ctx context.Context) (err error) {
 	}
 	fmt.Printf("%s", out)
 
-	// Write a file and serve it.
-	if err := ws.Files.WriteFile(ctx, "/tmp/site/index.html", []byte(page), 0o644); err != nil {
+	// Write a file and serve it. Paths are relative to the home directory.
+	if err := ws.Files.WriteFile(ctx, "site/index.html", []byte(page), 0o644); err != nil {
 		return err
 	}
 	server := ws.Command("python3", "-m", "http.server", "8000", "--bind", "127.0.0.1")
-	server.Dir = "/tmp/site"
+	server.Dir = "site"
 	if err := server.Start(ctx); err != nil {
 		return err
 	}

@@ -238,6 +238,7 @@ func (s *BuildsService) Wait(ctx context.Context, id string, statuses ...BuildSt
 		request: func(statuses []BuildStatus, seconds *int) (*http.Request, error) {
 			return v1.NewWaitBuildRequest(s.client.server, id, &v1.WaitBuildParams{Status: statuses, Timeout: seconds})
 		},
+		load: func() (*http.Request, error) { return v1.NewGetBuildRequest(s.client.server, id) },
 	})
 }
 

@@ -48,8 +48,12 @@ func Example() {
 }
 
 func ExampleCommand() {
+	script := []byte("import os; print(os.getcwd(), os.environ['MODE'])")
+	if err := ws.Files.WriteFile(ctx, "project/train.py", script, 0o644); err != nil {
+		log.Fatal(err)
+	}
 	cmd := ws.Command("python3", "-u", "train.py")
-	cmd.Dir = "/app"
+	cmd.Dir = "project" // relative to the home directory
 	cmd.Env = map[string]string{"MODE": "test"}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 
@@ -78,10 +82,10 @@ func ExampleCommand_Spawn() {
 }
 
 func ExampleFiles() {
-	if err := ws.Files.WriteFile(ctx, "/app/config.json", []byte("{}"), 0o644); err != nil {
+	if err := ws.Files.WriteFile(ctx, "project/config.json", []byte("{}"), 0o644); err != nil {
 		log.Fatal(err)
 	}
-	data, err := ws.Files.ReadFile(ctx, "/app/config.json")
+	data, err := ws.Files.ReadFile(ctx, "project/config.json")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -94,13 +98,13 @@ func ExampleFiles_Upload() {
 		log.Fatal(err)
 	}
 	defer file.Close()
-	if err := ws.Files.Upload(ctx, "/app/model.bin", file); err != nil {
+	if err := ws.Files.Upload(ctx, "project/model.bin", file); err != nil {
 		log.Fatal(err)
 	}
 }
 
 func ExampleFiles_Watch() {
-	for event, err := range ws.Files.Watch(ctx, "/app") {
+	for event, err := range ws.Files.Watch(ctx, "project") {
 		if err != nil {
 			log.Fatal(err)
 		}

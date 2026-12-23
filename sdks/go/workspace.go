@@ -76,6 +76,7 @@ func (w *Workspace) Wait(ctx context.Context, statuses ...WorkspaceStatus) error
 		request: func(statuses []WorkspaceStatus, seconds *int) (*http.Request, error) {
 			return v1.NewWaitWorkspaceRequest(w.client.server, w.id, &v1.WaitWorkspaceParams{Status: statuses, Timeout: seconds})
 		},
+		load: func() (*http.Request, error) { return v1.NewGetWorkspaceRequest(w.client.server, w.id) },
 	})
 	if err != nil {
 		if last, ok := ResourceFromError(err); ok && last.Workspace != nil && last.ID == w.id {

@@ -56,7 +56,7 @@ Include the `RequestID` when you ask for support. Errors of files also match `fs
 
 ## Why a workspace failed
 
-When a workspace does not become available, `ResourceFromError` returns its last known state:
+When a workspace does not become available, the text of the error includes the reason, for example that the zone has no capacity. `ResourceFromError` returns the last known state, so that your program can decide:
 
 ```go
 ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{

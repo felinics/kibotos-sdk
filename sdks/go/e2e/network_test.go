@@ -26,17 +26,30 @@ import (
 const services = `
 import hashlib, http.server, os, socket, socketserver, threading
 
-def serve(handler, port, path):
+def serve(handler, port):
     class Handler(socketserver.BaseRequestHandler):
         def handle(self):
             handler(self.request)
     class TCP(socketserver.ThreadingTCPServer):
         allow_reuse_address = True
         daemon_threads = True
+    threading.Thread(target=TCP(("127.0.0.1", port), Handler).serve_forever).start()
+
+# The platform connects only to sockets of root in this directory. Whether
+# root may create one there is up to the deployment.
+def serve_unix(handler, path):
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            handler(self.request)
     class Unix(socketserver.ThreadingUnixStreamServer):
         daemon_threads = True
-    for server in (TCP(("127.0.0.1", port), Handler), Unix(path, Handler)):
-        threading.Thread(target=server.serve_forever).start()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        os.umask(0o177)
+        threading.Thread(target=Unix(path, Handler).serve_forever).start()
+    except OSError as e:
+        with open("/root/unix-socket-error", "w") as f:
+            f.write(str(e))
 
 def echo(s):
     while data := s.recv(65536):
@@ -69,11 +82,12 @@ class Web(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-serve(echo, 7, "/run/echo.sock")
-serve(greeter, 9000, "/run/greeter.sock")
-serve(large, 9002, "/run/large.sock")
+serve(echo, 7)
+serve(greeter, 9000)
+serve(large, 9002)
+serve_unix(digest, "/run/kibotos/services/digest.sock")
 threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", 8080), Web).serve_forever).start()
-serve(digest, 9001, "/run/digest.sock")
+serve(digest, 9001) # the last one, the tests wait for it
 `
 
 var startServices sync.Once
@@ -110,17 +124,32 @@ func TestDialContext(t *testing.T) {
 	ctx, ws := t.Context(), withServices(t)
 	question := make([]byte, 3<<20)
 	rand.Read(question)
-	for _, address := range [][2]string{{"tcp", "127.0.0.1:9001"}, {"tcp4", "localhost:9001"}, {"unix", "/run/digest.sock"}} {
-		conn, err := ws.DialContext(ctx, address[0], address[1])
+	ask := func(t *testing.T, network, address string) {
+		t.Helper()
+		conn, err := ws.DialContext(ctx, network, address)
 		need(t, err)
 		_, err = conn.Write(question)
 		need(t, err)
 		need(t, conn.(interface{ CloseWrite() error }).CloseWrite())
 		answer, err := io.ReadAll(conn)
 		want := fmt.Sprintf("%d %x\n", len(question), sha256.Sum256(question))
-		check(t, err == nil && string(answer) == want, "%v answered %q, %v", address, answer, err)
+		check(t, err == nil && string(answer) == want, "%s answered %q, %v", address, answer, err)
 		need(t, conn.Close())
 	}
+	ask(t, "tcp", "127.0.0.1:9001")
+	ask(t, "tcp4", "localhost:9001")
+	t.Run("unix", func(t *testing.T) {
+		_, err := ws.DialContext(ctx, "unix", "/tmp/digest.sock")
+		check(t, kibotos.IsPermissionDenied(err), "a socket of nobody: %v", err)
+		if controlURL == "" {
+			reason, err := ws.Files.As("root").ReadFile(ctx, "/root/unix-socket-error")
+			if err == nil {
+				t.Skipf("SKIP: root cannot create a socket in the directory of the platform: %s", reason)
+			}
+			check(t, kibotos.IsNotFound(err), "the reason: %v", err)
+		}
+		ask(t, "unix", "/run/kibotos/services/digest.sock")
+	})
 
 	greeter, err := ws.DialContext(ctx, "tcp", "127.0.0.1:9000")
 	need(t, err)
@@ -231,19 +260,20 @@ func TestExposures(t *testing.T) {
 	check(t, len(page.Data) > 0, "page %+v", page)
 }
 
-// The addresses belong to a range for documentation, so nothing is reached.
+// No traffic goes to these addresses. The platform refuses reserved ranges for
+// a proxy, so it has a name of a domain for examples.
 func TestNetworkPolicy(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	egress, err := client.Egresses.Create(ctx, kibotos.CreateEgressRequest{
 		Name: t.Name(), Labels: labels, Protocol: kibotos.EgressProtocolSocks5, UDPEnabled: true, Zone: shared(t).Zone,
-		Socks5: kibotos.EgressSocks5Input{Address: "192.0.2.1:1080", Username: "user", Password: "password"},
+		Socks5: kibotos.EgressSocks5Input{Address: "proxy.example.com:1080", Username: "user", Password: "password"},
 	})
 	lacking(t, "egresses", err)
 	cleanup(t, func(ctx context.Context) error { return client.Egresses.Delete(ctx, egress.ID) })
 	resolver, err := client.Resolvers.Create(ctx, kibotos.CreateResolverRequest{
-		Name: t.Name(), Labels: labels, Protocol: kibotos.ResolverProtocolUDP, UDP: kibotos.ResolverAddress{Address: "192.0.2.53:53"}, Zone: shared(t).Zone,
+		Name: t.Name(), Labels: labels, Protocol: kibotos.ResolverProtocolUDP, UDP: kibotos.ResolverAddress{Address: "1.1.1.1:53"}, Zone: shared(t).Zone,
 	})
 	lacking(t, "resolvers", err)
 	cleanup(t, func(ctx context.Context) error { return client.Resolvers.Delete(ctx, resolver.ID) })
@@ -254,7 +284,7 @@ func TestNetworkPolicy(t *testing.T) {
 	check(t, ws.Network.Mode == kibotos.NetworkModeDenyAll, "network %+v", ws.Network)
 	need(t, ws.SetNetwork(ctx, kibotos.SetNetworkRequest{
 		Mode: kibotos.NetworkModePublicInternet, Deny: []string{"198.51.100.0/24"},
-		Egresses:  []kibotos.NetworkEgressRule{{EgressID: egress.ID, Destinations: []string{"203.0.113.0/24"}}},
+		Egresses:  []kibotos.NetworkEgressRule{{EgressID: egress.ID, Destinations: []string{"10.0.0.0/8"}}},
 		Resolvers: []kibotos.NetworkResolverRule{{ResolverID: resolver.ID, Path: kibotos.NetworkResolverPath{Type: kibotos.ResolverPathTypeDirect}}},
 	}))
 	check(t, len(ws.Network.Egresses) == 1 && len(ws.Network.Resolvers) == 1 && ws.Network.Deny[0] == "198.51.100.0/24", "network %+v", ws.Network)
@@ -265,7 +295,7 @@ func TestNetworkPolicy(t *testing.T) {
 	check(t, egress.Name != nil && *egress.Name == "renamed" && egress.Labels["x"] == "y", "updated %+v", egress)
 	_, err = client.Egresses.Replace(ctx, egress.ID, kibotos.ReplaceEgressRequest{
 		Protocol:    kibotos.EgressProtocolShadowsocks,
-		Shadowsocks: kibotos.EgressShadowsocksInput{Address: "192.0.2.2:8388", Method: kibotos.ShadowsocksMethodAES256GCM, Password: key},
+		Shadowsocks: kibotos.EgressShadowsocksInput{Address: "proxy.example.com:8388", Method: kibotos.ShadowsocksMethodAES256GCM, Password: key},
 	})
 	need(t, err)
 	egress, err = client.Egresses.Get(ctx, egress.ID)
@@ -276,7 +306,7 @@ func TestNetworkPolicy(t *testing.T) {
 	need(t, err)
 	check(t, resolver.Name == nil, "updated %+v", resolver)
 	_, err = client.Resolvers.Replace(ctx, resolver.ID, kibotos.ReplaceResolverRequest{
-		Protocol: kibotos.ResolverProtocolHTTPS, HTTPS: kibotos.ResolverHTTPS{URL: "https://192.0.2.53/dns-query"},
+		Protocol: kibotos.ResolverProtocolHTTPS, HTTPS: kibotos.ResolverHTTPS{URL: "https://dns.example.com/dns-query"},
 	})
 	need(t, err)
 	resolver, err = client.Resolvers.Get(ctx, resolver.ID)
