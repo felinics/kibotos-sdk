@@ -1,151 +1,113 @@
 ---
 title: Python SDK
-description: Install, configure, and get started with kibotos — the official synchronous and asynchronous Python SDK for Kibotos.
+description: Install and use kibotos, the official Python SDK for Kibotos, with and without asyncio.
 ---
 
-`kibotos` is the official Python SDK for the **Kibotos** v1 API. It ships synchronous (`Kibotos`) and asynchronous (`AsyncKibotos`) clients built on `httpx`, with typed Pydantic v2 models (`py.typed` included). Both cover the control plane (workspaces, volumes, exposures, Packs, egresses, resolvers) and the workspace data plane (exec, files, metrics, tunnel and proxy URLs).
+`kibotos` creates workspaces and works in them: it runs commands, moves files, forwards ports and controls the desktop. `Kibotos` is the blocking client, and `AsyncKibotos` has the same methods for asyncio. The package is typed.
 
-## Requirements
-
-- **Python**: 3.10 or later
-- **Dependencies**: `httpx>=0.27`, `pydantic>=2.7`
-
-## Installation
+## Install
 
 ```bash
 pip install kibotos
 ```
 
-Or with `uv`:
+or with uv:
 
 ```bash
 uv add kibotos
 ```
 
+It needs Python 3.11 or later.
+
 ## Quickstart
 
-Set your API key in the environment (or pass `api_key="kb_..."` directly):
+Create an API key in the console and set it as `KIBOTOS_API_KEY`:
 
 ```bash
 export KIBOTOS_API_KEY="kb_..."
 ```
 
-### Synchronous Client (`Kibotos`)
-
-Use `Kibotos` as a context manager so the underlying `httpx.Client` connection pool closes cleanly:
-
 ```python
+import sys
+
 from kibotos import Kibotos
 
 with Kibotos() as client:
-    # 1. Create a workspace
-    created = client.workspaces.create(
+    workspace = client.workspaces.create(
         template="python-3.12",
-        name="agent-runner",
         resources={"vcpus": 2, "memory_mib": 4096},
         timeout={"seconds": 3600, "action": "stop"},
-        labels={"team": "ml"},
     )
 
-    # 2. Wait until available (auto-chunks timeouts > 60s)
-    ws = client.workspaces.wait(created.id, status=["available", "failed"], timeout=120)
-    print(f"Workspace {ws.id} is {ws.status} in zone {ws.zone}")
-
-    # 3. Run a command
-    result = client.workspaces.exec(ws.id, {"argv": ["python3", "--version"]})
+    result = workspace.exec(["python3", "--version"])
     print(result.exit_code, result.stdout)
 
-    # 4. Expose port 8080 over HTTPS
-    exp = client.exposures.create(ws.id, port=8080, ttl_seconds=3600)
-    print("Preview URL:", exp.url)
+    workspace.files.write("app/main.py", "print('hello')")
+    process = workspace.spawn(["python3", "-u", "main.py"], cwd="app")
+    for chunk in process.output:
+        sys.stdout.buffer.write(chunk.data)
+    print(process.wait().exit_code)
 
-    # 5. Clean up
-    client.exposures.revoke(ws.id, exp.id)
-    client.workspaces.delete(ws.id)
+    workspace.delete()
 ```
 
-### Asynchronous Client (`AsyncKibotos`)
+`create` returns when the workspace can be used. The object it returns has the data of the workspace as attributes, such as `workspace.id` and `workspace.status`, and methods for everything you can do with it.
 
-`AsyncKibotos` has the same resources and methods. Await each call, and use `async for` with `iterate` and `exec_stream`:
+## Asyncio
 
 ```python
 import asyncio
+
 from kibotos import AsyncKibotos
 
 
 async def main() -> None:
     async with AsyncKibotos() as client:
-        created = await client.workspaces.create(
-            template="python-3.12",
-            name="async-agent",
+        workspace = await client.workspaces.create("python-3.12")
+        results = await asyncio.gather(
+            workspace.exec(["uname", "-a"]),
+            workspace.exec(["id"]),
         )
-        ws = await client.workspaces.wait(created.id, status=["available", "failed"], timeout=120)
-        print(ws.id, ws.status)
-
-        result = await client.workspaces.exec(ws.id, {"argv": ["uname", "-a"]})
-        print(result.stdout)
-
+        for result in results:
+            print(result.stdout)
         async for item in client.workspaces.iterate(status="available"):
-            print(item.id, item.name)
-
-        await client.workspaces.delete(ws.id)
+            print(item.id)
+        await workspace.delete()
 
 
 asyncio.run(main())
 ```
 
-## Client Configuration
+Lists you walk through and events are read with `async for`, and what is closed at the end is opened with `async with`. The examples on these pages use the blocking client.
 
-Both `Kibotos` and `AsyncKibotos` accept identical configuration options (with `httpx.Client` / `httpx.BaseTransport` for sync and `httpx.AsyncClient` / `httpx.AsyncBaseTransport` for async):
+## Settings
 
-```python
-import httpx
-from kibotos import Kibotos
-
-client = Kibotos(
-    api_key="kb_...",
-    base_url="https://api.kibo.to/v1",
-    timeout=30.0,
-    max_retries=3,
-    initial_backoff=0.5,
-    max_backoff=8.0,
-)
-```
-
-| Parameter | Type | Env Fallback | Default | Description |
-| --- | --- | --- | --- | --- |
-| `api_key` | `str \| None` | `KIBOTOS_API_KEY` | *(required)* | Organization API key (`kb_...`). Raises `ValueError` if missing or blank. |
-| `base_url` | `str \| None` | `KIBOTOS_API_URL` | `"https://api.kibo.to/v1"` | API base URL. Automatically normalized to end in `/v1`. |
-| `timeout` | `float \| httpx.Timeout` | — | `30.0` | Default per-request HTTP timeout in seconds. |
-| `max_retries` | `int` | — | `3` | Maximum retry attempts for transient errors. Set `0` to disable. |
-| `http_client` | `httpx.Client \| httpx.AsyncClient \| None` | — | `None` | Bring your own `httpx` client (not closed by `close()` / `aclose()`). |
-| `transport` | `httpx.BaseTransport \| httpx.AsyncBaseTransport \| None` | — | `None` | Custom `httpx` transport (e.g. `httpx.MockTransport` in tests). |
-| `initial_backoff` | `float` | — | `0.5` | Initial exponential backoff delay in seconds. |
-| `max_backoff` | `float` | — | `8.0` | Maximum exponential backoff delay in seconds. |
-
-Inspect the normalized base URL via `client.base_url`. If you do not use a `with` / `async with` block, call `client.close()` (sync) or `await client.aclose()` (async) when finished.
-
-## Pydantic v2 Models & Forward Compatibility
-
-All response objects inherit from `KibotosModel` (`pydantic.BaseModel` configured with `extra="ignore"` and `populate_by_name=True`). Fields added in later Kibotos v1 API releases are ignored instead of breaking deserialization. Timestamps (`created_at`, `updated_at`, `expires_at`, `revoked_at`, `ready_at`, `published_at`, `modified_at`) are parsed into `datetime` objects.
-
-Request arguments that take a model (`resources`, `network`, `volumes`, `timeout`, `socks5`, an `ExecRequest`, and so on) also accept a plain `dict` with the same keys.
-
-## Resource Namespaces
-
-| Namespace | Guide | Methods |
+| Argument | Default | Meaning |
 | --- | --- | --- |
-| `client.workspaces` | [Workspaces](./workspaces) | `create`, `list`, `iterate`, `get`, `update`, `delete`, `start`, `stop`, `set_timeout`, `set_network`, `set_volumes`, `set_packs`, `attach_volume`, `detach_volume`, `wait` |
-| `client.workspaces` | [Exec, Files & Tunnels](./exec-files-and-tunnels) | `exec`, `exec_stream`, `list_files`, `stat_file`, `read_file`, `write_file`, `make_dir`, `move_file`, `delete_file`, `get_metrics`, `ws_url`, `tunnel_ws_url`, `desktop_vnc_url`, `proxy_url`, `proxy_ws_url`, `ws_headers` |
-| `client.volumes` | [Volumes](./volumes) | `create`, `list`, `iterate`, `get`, `update`, `resize`, `delete`, `wait` |
-| `client.exposures` | [Exposures](./exposures) | `create`, `list`, `iterate`, `get`, `revoke` |
-| `client.packs` | [Packs & Networking](./packs-and-networking) | `list`, `get`, `get_revision` |
-| `client.egresses` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
-| `client.resolvers` | [Packs & Networking](./packs-and-networking) | `create`, `list`, `get`, `replace`, `update`, `delete` |
-| `client.registry` | [Templates & Zones](./templates-and-zones) | `create_credential` |
-| `client.templates` | [Templates & Zones](./templates-and-zones) | `list`, `iterate`, `get`, `list_revisions`, `get_revision`, `create`, `delete`, `create_revision`, `delete_revision`, `set_tag`, `delete_tag` |
-| `client.zones` | [Templates & Zones](./templates-and-zones) | `list`, `iterate` |
+| `api_key` | `KIBOTOS_API_KEY` | API key |
+| `base_url` | `KIBOTOS_API_URL`, then `https://api.kibo.to/v1` | Address of the API. The `/v1` may be missing |
+| `timeout` | `30` | Seconds for one attempt of a request |
+| `max_retries` | `3` | How often a failed request is [repeated](./errors-and-retries) |
+| `initial_backoff`, `max_backoff` | `0.5`, `8` | Shortest and longest pause between attempts, in seconds |
+| `headers` | | Sent with every request to the API, but not to workspaces |
+| `organization` | | Only needed with a token that belongs to a person |
+| `http_client` | | Your own `httpx2.Client` or `httpx2.AsyncClient`. The SDK does not close it |
+| `transport` | | An `httpx2` transport, for example with a proxy |
 
-`client.packs`, `client.egresses`, and `client.resolvers` have no `iterate` helper. Pass `next_page_token` from the previous page as `page_token`.
+One client can be used by several threads. Create it once and close it with `with` or `close()`.
 
-See [Errors & Retries](./errors-and-retries) for the exception hierarchy, automatic retries, and `Idempotency-Key` handling.
+## Conventions
+
+- **Nested values** can be dictionaries or typed objects: `resources={"vcpus": 2}` is the same as `resources=WorkspaceResourcesInput(vcpus=2)`.
+- **`list`** returns one page, with `next_page_token`. **`iterate`** walks through all pages. When a zone does not answer, its items are missing and `unavailable_zones` names it.
+- **Newer servers** can send fields and statuses this version does not know. Fields are in `to_dict()`, and an unknown status is a plain string.
+
+## Pages
+
+- [Workspaces](./workspaces): create, find, change, start and stop
+- [Commands, files and connections](./exec-files-and-tunnels): everything inside a workspace, the desktop included
+- [Volumes](./volumes): storage that outlives a workspace
+- [Exposures](./exposures): public addresses for ports
+- [Packs and networking](./packs-and-networking): software to mount, and rules for outbound traffic
+- [Templates, builds and zones](./templates-and-zones): make your own templates and Packs
+- [Errors and retries](./errors-and-retries)
