@@ -97,8 +97,9 @@ def sync_detailed(
     """Read the log of a build
 
      Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the
-    next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days
-    after the build ended. Requires templates:read for a template and packs:read for a Pack.
+    next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the
+    organization has another limit, for 7 days after the build ended. Requires templates:read for a
+    template and packs:read for a Pack.
 
     Args:
         id (str):
@@ -136,8 +137,9 @@ def sync(
     """Read the log of a build
 
      Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the
-    next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days
-    after the build ended. Requires templates:read for a template and packs:read for a Pack.
+    next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the
+    organization has another limit, for 7 days after the build ended. Requires templates:read for a
+    template and packs:read for a Pack.
 
     Args:
         id (str):
@@ -170,8 +172,9 @@ async def asyncio_detailed(
     """Read the log of a build
 
      Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the
-    next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days
-    after the build ended. Requires templates:read for a template and packs:read for a Pack.
+    next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the
+    organization has another limit, for 7 days after the build ended. Requires templates:read for a
+    template and packs:read for a Pack.
 
     Args:
         id (str):
@@ -207,8 +210,9 @@ async def asyncio(
     """Read the log of a build
 
      Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the
-    next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept, for 7 days
-    after the build ended. Requires templates:read for a template and packs:read for a Pack.
+    next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the
+    organization has another limit, for 7 days after the build ended. Requires templates:read for a
+    template and packs:read for a Pack.
 
     Args:
         id (str):
