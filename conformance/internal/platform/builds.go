@@ -123,6 +123,9 @@ func checkBuild(request v1.CreateBuildRequest) error {
 	if request.Kind != "template" && (request.Shell != nil || request.User != nil || value(request.AddUser, false)) {
 		return invalid("kind", "shell, user and add_user are only for a template.")
 	}
+	if request.User != nil && runsAsRoot(*request.User) {
+		return invalid("user", "user must name an account other than root.")
+	}
 	if shell := value(request.Shell, "/bin/sh"); !strings.HasPrefix(shell, "/") {
 		return invalid("shell", "shell must be an absolute path.")
 	}
@@ -409,8 +412,8 @@ func (s *Server) work(b *build) {
 		return
 	}
 	if !s.step(b, func() {
-		if b.Kind == "template" && runsAsRoot(value(b.request.User, image.user)) && !value(b.request.AddUser, false) {
-			s.failBuild(b, "image_invalid", "The image runs as root, which a template cannot. Name another account with USER or set add_user.", false)
+		if reason := image.refusal(b.request); reason != "" {
+			s.failBuild(b, "image_invalid", "The image cannot be published: "+reason+".", false)
 			return
 		}
 		s.setBuild(b, "registering")
@@ -427,11 +430,6 @@ func (s *Server) work(b *build) {
 		b.Result = &v1.BuildResult{ID: id, Revision: revision, BaseImages: image.bases}
 		s.endBuild(b, "succeeded")
 	})
-}
-
-func runsAsRoot(user string) bool {
-	name, _, _ := strings.Cut(user, ":")
-	return name == "" || name == "root" || name == "0"
 }
 
 // register makes the image a template or Pack, or a revision of one.

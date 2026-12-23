@@ -118,10 +118,16 @@ func (s *Server) deletePack(c *call) (reply, error) {
 		return reply{}, err
 	}
 	if len(p.revisions) > 0 {
-		return reply{}, fail(http.StatusConflict, "invalid_state", "Delete all revisions of the pack first.")
+		return reply{}, packState()
 	}
 	s.packs = slices.DeleteFunc(s.packs, func(other *pack) bool { return other == p })
 	return reply{status: http.StatusNoContent}, nil
+}
+
+// packState refuses to delete a Pack that has revisions, or a revision a tag or
+// a workspace refers to.
+func packState() *problem {
+	return fail(http.StatusConflict, "invalid_state", "The Pack or revision cannot be changed in its current state.")
 }
 
 func (s *Server) getPackRevision(c *call) (reply, error) {
@@ -149,7 +155,7 @@ func (s *Server) deletePackRevision(c *call) (reply, error) {
 		return !w.deleted && slices.ContainsFunc(w.Packs, func(bound v1.WorkspacePack) bool { return bound.ID == p.ID && bound.Revision == revision.ID })
 	})
 	if used || tagged(p.Tags, revision.ID) {
-		return reply{}, inUse("A tag or a workspace still refers to the revision.")
+		return reply{}, packState()
 	}
 	p.revisions = slices.DeleteFunc(p.revisions, func(other *v1.PackRevision) bool { return other == revision })
 	return reply{status: http.StatusNoContent}, nil
