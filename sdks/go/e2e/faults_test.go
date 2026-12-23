@@ -188,11 +188,10 @@ func TestFaultErrorCodes(t *testing.T) {
 		{429, "resource_exhausted", kibotos.IsResourceExhausted},
 		{429, "rate_limited", kibotos.IsRateLimited},
 	} {
-		inject(t, ws, fault{"operation": "getWorkspace", "times": 4, "status": tt.status, "code": tt.code, "message": "a fault", "retryable": false})
+		inject(t, ws, fault{"operation": "getWorkspace", "status": tt.status, "code": tt.code, "message": "a fault", "retryable": false})
 		err := ws.Refresh(ctx)
 		var apiErr *kibotos.APIError
 		check(t, tt.is(err) && errors.As(err, &apiErr) && apiErr.Status == tt.status && strings.Contains(err.Error(), "a fault"), "%s: %v", tt.code, err)
-		control(t, "DELETE", "/faults", nil, nil)
 	}
 	inject(t, ws, fault{"operation": "FilesystemService/Stat", "code": "failed_precondition", "reason": "FAILURE_REASON_CAPABILITY_UNAVAILABLE"},
 		fault{"operation": "FilesystemService/Stat", "code": "resource_exhausted", "reason": "FAILURE_REASON_STORAGE_FULL"})

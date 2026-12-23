@@ -16,6 +16,9 @@ import (
 // Every operation of the contracts is used somewhere in the SDK. That it works
 // is what the e2e suite proves.
 func TestEveryOperationIsUsed(t *testing.T) {
+	if _, err := os.Stat("../../contracts"); err != nil {
+		t.Skip("the contracts are only in the repository, not in the module:", err)
+	}
 	var source strings.Builder
 	names, err := filepath.Glob("*.go")
 	if err != nil {

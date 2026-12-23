@@ -1,217 +1,103 @@
 ---
 title: Errors & Retries
-description: Inspect *kibotos.APIError responses, use error helper predicates, configure automatic retries with Retry-After, and pass WithIdempotencyKey in Go.
+description: Tell errors of the Kibotos Go SDK apart, and understand retries, timeouts and idempotency.
 ---
 
-The Go SDK returns structured `*kibotos.APIError` values for API failures and uses jittered exponential backoff on retry-enabled requests. Process execution, file content transfers, file mutations, and proxied requests send one request.
+## Error types
 
-## `*kibotos.APIError`
+| Type | When |
+| --- | --- |
+| `*kibotos.APIError` | Kibotos refused a request or could not carry it out. Calls into a workspace return it as well. |
+| `*kibotos.ConnectionError` | A request got no answer. Whether it was carried out is unknown. |
+| `*kibotos.WaitTimeoutError` | A workspace, volume or build did not reach a status in time. |
+| `*kibotos.ExitError` | A [command](./exec-files-and-tunnels#exit-codes) did not end with exit code 0. |
+| `*kibotos.BuildError` | A [build](./templates-and-zones#build-from-a-containerfile) failed or was canceled. |
+
+Most of the time a helper is enough:
 
 ```go
-type APIError struct {
-	Code      string         `json:"code"`
-	Message   string         `json:"message"`
-	Status    int            `json:"status"`
-	RequestID string         `json:"request_id"`
-	Retryable bool           `json:"retryable"`
-	Details   map[string]any `json:"details,omitempty"`
+ws, err := client.Workspaces.Get(ctx, "wks_01j9...")
+switch {
+case err == nil:
+	fmt.Println(ws.Status)
+case kibotos.IsNotFound(err):
+	fmt.Println("no such workspace")
+case kibotos.IsUnauthenticated(err):
+	fmt.Println("check your API key")
+default:
+	return err
 }
 ```
-
-### Error Predicate Helpers
-
-All helpers work cleanly with wrapped errors via `errors.As`:
 
 | Helper | Matches |
 | --- | --- |
-| `kibotos.IsNotFound(err)` | HTTP `404` or codes `not_found`, `workspace_not_found`, `volume_not_found`, `exposure_not_found`, `template_not_found`, `template_revision_not_found`, `pack_not_found`, `egress_not_found`, `resolver_not_found`, `file_not_found`. |
-| `kibotos.IsUnauthenticated(err)` | HTTP `401` or code `unauthenticated`. |
-| `kibotos.IsRateLimited(err)` | HTTP `429` or code `rate_limited`. |
-| `kibotos.IsWaitTimeout(err)` | A `*kibotos.WaitTimeoutError`, HTTP `408`, or code `wait_timeout`. |
-| `kibotos.IsUnexpectedStatus(err)` | Code `unexpected_status` (HTTP `409` during `Wait`). |
-| `kibotos.IsRetryable(err)` | Effective retry decision for the API error. Always `true` for a `*kibotos.WaitTimeoutError`. |
-| `kibotos.IsStorageFull(err)` | HTTP 507 or code `storage_full`. |
-| `kibotos.IsCapabilityUnavailable(err)` | HTTP 501 or code `capability_unavailable`. |
-| `kibotos.IsTemplateUnavailable(err)` / `kibotos.IsPackUnavailable(err)` | Template or Pack selection conflicts. |
-| `kibotos.IsResourceInUse(err)` | Code `resource_in_use`. |
-| `kibotos.IsInvalidState(err)` | Code `invalid_state`. |
-| `kibotos.IsResourceExhausted(err)` | Code `resource_exhausted`. |
-| `kibotos.IsOperationInProgress(err)` | Code `operation_in_progress`. |
-| `kibotos.IsCapacityUnavailable(err)` | Code `capacity_unavailable`. |
-| `kibotos.IsPermissionDenied(err)` | HTTP `403` or code `permission_denied`. |
-| `kibotos.IsConflict(err)` | HTTP `409`. |
-| `kibotos.HasCode(err, codes...)` | The error is an `*kibotos.APIError` whose `Code` equals any of `codes`, or a `*kibotos.WaitTimeoutError` and `codes` includes `wait_timeout`. Use it for codes without a dedicated helper. |
+| `IsNotFound` | What the request names does not exist. |
+| `IsUnauthenticated`, `IsPermissionDenied` | The credential is invalid, or may not do this. |
+| `IsConflict` | The state does not allow the request, or somebody else was faster. |
+| `IsInvalidState`, `IsOperationInProgress`, `IsResourceInUse` | Certain conflicts. |
+| `IsRateLimited` | Too many requests. |
+| `IsResourceExhausted`, `IsCapacityUnavailable` | A quota is used up, or the zone has no room. |
+| `IsTemplateUnavailable`, `IsPackUnavailable`, `IsCapabilityUnavailable` | The workspace cannot get what it asked for. |
+| `IsStorageFull` | A disk is full. |
+| `IsWaitTimeout`, `IsUnexpectedStatus` | Waiting took too long, or became pointless. |
+| `IsConnectionError` | There was no answer. |
+| `IsRetryable` | The same request can succeed later. |
 
-### Common Error Codes
-
-Match other failures on `apiErr.Code`:
-
-| Code | Status | When |
-| --- | --- | --- |
-| `invalid_state` | `409` | The workspace is in the wrong status, such as `SetVolumes` or a resize on a running workspace. |
-| `volume_attached` | `409` | Deleting a volume that is bound to a workspace. |
-| `resource_in_use` | `409` | Deleting an egress or resolver that a workspace policy still references. |
-| `file_exists` | `409` | `MakeDir` on an existing path, or `WriteFile` with `CreateOnly` on an existing file. |
-| `desktop_not_enabled` | `409` | `DialDesktopVNC` on a workspace without a `desktop.v1` Pack. |
+`kibotos.HasCode(err, "code")` compares the code of the API. For everything else, look into the error:
 
 ```go
 var apiErr *kibotos.APIError
-if errors.As(err, &apiErr) && apiErr.Code == "file_exists" {
-	// the destination already exists
+if errors.As(err, &apiErr) {
+	log.Printf("%s: %s (request %s)", apiErr.Code, apiErr.Message, apiErr.RequestID)
 }
 ```
 
-### Handling Errors
+Include the `RequestID` when you ask for support. Errors of files also match `fs.ErrNotExist`, `fs.ErrExist` and `fs.ErrPermission`.
+
+## Why a workspace failed
+
+When a workspace does not become available, `ResourceFromError` returns its last known state:
 
 ```go
-ws, err := client.Workspaces.Wait(ctx, "wks_01j9...", kibotos.WaitWorkspaceParams{
-	Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable},
-	Timeout:  time.Minute,
+ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
+	Template: kibotos.TemplateRef{ID: "python-3.12"},
 })
-if err != nil {
-	switch {
-	case kibotos.IsUnauthenticated(err):
-		log.Fatal("invalid or missing KIBOTOS_API_KEY")
-	case kibotos.IsNotFound(err):
-		log.Fatal("workspace not found")
-	case kibotos.IsUnexpectedStatus(err):
-		log.Printf("workspace entered an unexpected status: %v", err)
-	case kibotos.IsWaitTimeout(err):
-		log.Printf("timed out waiting for available: %v", err)
-	case kibotos.IsRateLimited(err):
-		log.Printf("rate limited after retries: %v", err)
-	default:
-		var apiErr *kibotos.APIError
-		if errors.As(err, &apiErr) {
-			log.Fatalf("API error %d (%s): %s (request_id=%s, retryable=%t)",
-				apiErr.Status, apiErr.Code, apiErr.Message, apiErr.RequestID, apiErr.Retryable)
-		}
-		log.Fatal(err)
-	}
+if last, ok := kibotos.ResourceFromError(err); ok && last.Failure != nil {
+	log.Printf("%s %s is %s: %s", last.Kind, last.ID, last.Status, last.Failure.Message)
+}
+if err != nil && ws != nil {
+	return errors.Join(err, ws.Delete(ctx))
 }
 ```
 
-### `*kibotos.WaitTimeoutError`
+A `*kibotos.WaitTimeoutError` also matches `context.DeadlineExceeded`.
 
-`Wait` returns `*kibotos.WaitTimeoutError` when its time budget runs out before the resource reaches a target status. Its code is `wait_timeout` (`Code()` returns it), it corresponds to HTTP `408`, and it is safe to retry by waiting again. It also matches `context.DeadlineExceeded` through `errors.Is`. Context cancellation is not converted: a canceled `ctx` returns `context.Canceled` unchanged.
+## Retries
 
-```go
-type WaitTimeoutError struct {
-	Kind       kibotos.ResourceKind // kibotos.ResourceKindWorkspace or kibotos.ResourceKindVolume
-	ID         string
-	Statuses   []string          // the target statuses
-	LastStatus string            // last status the server reported, if any
-	Timeout    time.Duration     // the wait budget
-	Resource   *kibotos.ResourceSnapshot
-	RequestID  string
-	Err        error             // the last 408 from the server, if any
-}
-```
+A request is repeated up to three times when the connection breaks, when the API says that trying again makes sense, and after the statuses 429, 500, 502, 503 and 504. The pauses grow, and the client follows `Retry-After`. `WithMaxRetries` and `WithRetryBackoff` change this.
+
+Repeating is safe, because requests that change something carry an `Idempotency-Key`. To make a call safe to repeat after your program was restarted, choose the key yourself:
 
 ```go
-var wte *kibotos.WaitTimeoutError
-if errors.As(err, &wte) {
-	log.Printf("%s %s still %s after %s (wanted %v)", wte.Kind, wte.ID, wte.LastStatus, wte.Timeout, wte.Statuses)
-}
+ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
+	Template: kibotos.TemplateRef{ID: "python-3.12"},
+}, kibotos.WithIdempotencyKey("job-42"))
 ```
 
-### Reading the Failed Resource (`ResourceFromError`)
+Inside a workspace:
 
-When a wait ends because the resource entered a status that can no longer reach the target, the API returns `unexpected_status` with the resource in `Details`. `kibotos.ResourceFromError` returns it as a `*kibotos.ResourceSnapshot` without hand-parsing `Details`. It also works for a `*kibotos.WaitTimeoutError` and for wrapped errors. Extraction is best-effort: if the full model does not decode, `ID`, `Status`, `Zone`, and `Failure` are still set and `Workspace` or `Volume` stays `nil`.
+- The output and the input of a process continue after a broken connection, without gaps and repetitions.
+- Downloads and uploads continue where they stopped.
+- What could happen twice is not repeated. Steps on the desktop, `Rename` and `Remove` return a `*kibotos.ConnectionError` when the answer is missing, and you decide.
 
-```go
-type ResourceSnapshot struct {
-	Kind      kibotos.ResourceKind
-	ID        string
-	Status    string
-	Zone      string
-	Failure   *kibotos.FailureInfo // Code, Message, Retryable
-	Workspace *kibotos.Workspace    // set when Kind is workspace
-	Volume    *kibotos.Volume       // set when Kind is volume
-}
-```
+## Timeouts
 
-```go
-ws, err := client.Workspaces.Wait(ctx, id, kibotos.WaitWorkspaceParams{
-	Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable},
-	Timeout:  5 * time.Minute,
-})
-if err != nil {
-	if res, ok := kibotos.ResourceFromError(err); ok && res.Failure != nil {
-		if res.Failure.Retryable {
-			log.Printf("%s %s failed in %s (%s); start it again later", res.Kind, res.ID, res.Zone, res.Failure.Code)
-		} else {
-			log.Printf("%s %s failed: %s", res.Kind, res.ID, res.Failure.Message)
-		}
-	}
-	return err
-}
-log.Printf("workspace %s is %s", ws.ID, ws.Status)
-```
+Every call ends with its context. Beyond that:
 
-## Automatic Retries & `Retry-After`
-
-By default, `Client` retries up to `DefaultMaxRetries` (`3`) times using exponential backoff with jitter (`500ms` min, `8s` max, jitter `[0.5, 1.0]`).
-
-Retries trigger automatically for:
-
-- Retryable network/transport errors (`net.Error`, `*net.OpError`, `io.EOF`, `io.ErrUnexpectedEOF`, attempt `context.DeadlineExceeded` while the caller's `ctx` is still active). A `Wait` request that hits its time limit is not retried here; `Wait` polls again while its budget lasts.
-- HTTP `429`, `500`, `502`, `503`, `504` when the envelope omits `retryable`
-- Any API response with `apiErr.Retryable == true`
-
-An explicit `retryable: false` stops retries. Storage exhaustion (507), an unavailable capability (501), and 409 conflicts with codes `template_unavailable`, `pack_unavailable`, or `resource_exhausted` always reach the caller immediately.
-
-On HTTP `429`, if the server returns a `Retry-After` header (seconds or HTTP-date), the client waits for that exact duration. Backoff sleeps always respect `ctx.Done()`.
-
-Configure retry settings with client options:
-
-```go
-client, err := kibotos.NewClient(
-	apiKey,
-	kibotos.WithMaxRetries(5),
-	kibotos.WithRetryBackoff(250*time.Millisecond, 10*time.Second),
-)
-
-// Disable retries
-noRetryClient, err := kibotos.NewClient(apiKey, kibotos.WithMaxRetries(0))
-```
-
-### Requests That Are Never Retried
-
-`Exec`, `ExecStream`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, `DeleteFile`, and `Proxy` are sent exactly once, regardless of `WithMaxRetries`. They can have side effects or carry a body that cannot be replayed, so decide in your own code whether a failed call is safe to repeat. These requests never send an `Idempotency-Key`.
-
-## Idempotency (`WithIdempotencyKey`)
-
-Control-plane `POST` mutations (`Workspaces.Create`, `Start`, `Stop`, `SetTimeout`, `Volumes.Create`, `Resize`, `Exposures.Create`, `Egresses.Create`, `Resolvers.Create`) and `Egresses.Replace` / `Resolvers.Replace` generate a UUID v4 `Idempotency-Key` header when omitted and reuse it across retries.
-
-Supply your own deterministic key across restarts with `kibotos.WithIdempotencyKey`:
-
-```go
-ws, err := client.Workspaces.Create(
-	ctx,
-	kibotos.CreateWorkspaceParams{
-		Name:     "job-42",
-		Template: kibotos.WorkspaceTemplateSpec{ID: "python-3.12"},
-	},
-	kibotos.WithIdempotencyKey("job-42-workspace-create-v1"),
-)
-```
-
-## Context Cancellation & Timeouts
-
-Every method takes a `context.Context` as its first argument. Canceling the context immediately cancels in-flight HTTP requests, retry sleeps, and `Wait` loops.
-
-| Method | Default bound |
+| Call | Limit |
 | --- | --- |
-| Most methods | Per-attempt timeout of `30s` (`WithTimeout`). |
-| `Wait` | Each request asks the server to wait `ceil(remaining)` seconds, capped at `60s`. The client-side limit for that request is the chunk (or the remaining budget, if smaller) plus `15s`, and it also bounds that request's retries and backoff. |
-| `Exec` | Client timeout plus the command's `TimeoutSeconds` (or `30`). |
-| `MakeDir`, `MoveFile`, `DeleteFile` | Client timeout. |
-| `DialWS`, `DialTunnel`, `DialDesktopVNC` | Client timeout for the handshake only. |
-| `ExecStream`, `ReadFile`, `WriteFile`, `Proxy` | `ctx` only (plus any `Timeout` on a custom `http.Client`). |
-
-## Streaming and WebSocket Errors
-
-- `ExecStream` returns the `*APIError` from an `error` event, and an error wrapping `io.ErrUnexpectedEOF` when the stream ends before `exited`.
-- `DialWS`, `DialTunnel`, and `DialDesktopVNC` return a `*kibotos.APIError` when the server rejects the upgrade, so the predicate helpers work on handshake failures.
-- `WorkspaceWS.Read` and `BinarySocket.Read` return `io.EOF` after a normal close. Stream-level failures on the multiplexed channel arrive as `error` control events.
+| Requests | 30 seconds for each attempt. `WithTimeout` changes it. |
+| `Workspaces.Create`, `Start`, `Stop` | They wait at most five minutes for the workspace. `WithWaitTimeout` changes it. |
+| `Wait` of workspaces and volumes | The deadline of the context, or five minutes without one. |
+| `Builds.Wait`, `Build` | The context only. |
+| Commands, files, connections | The context only. `Command.Timeout` limits a command inside the workspace. |

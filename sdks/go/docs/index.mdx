@@ -1,30 +1,20 @@
 ---
 title: Go SDK
-description: Install, configure, and get started with the official Go SDK for Kibotos.
+description: Install and configure the official Go SDK for Kibotos, create a workspace, run a command and read a file.
 ---
 
-`github.com/felinics/kibotos-sdk/sdks/go` (`package kibotos`) is the official Go SDK for the **Kibotos** v1 API. It uses `context.Context` cancellation, functional options, generic `Nullable[T]` PATCH fields, and `iter.Seq2` pagination iterators, and covers the control plane (workspaces, volumes, exposures, Packs, egresses, resolvers) and the workspace data plane (exec, files, metrics, proxy, WebSocket sessions, tunnels, desktop).
+`github.com/felinics/kibotos-sdk/sdks/go` (`package kibotos`) is the official Go SDK for **Kibotos**. It needs Go 1.26 or later.
 
-## Requirements
-
-- **Go**: 1.24 or later
-- **Dependency**: `github.com/coder/websocket` (used by `DialWS`, `DialTunnel`, and `DialDesktopVNC`)
+It looks like the standard library where it can: commands work like `os/exec`, files like `os`, connections are a `net.Conn`, and lists are iterators.
 
 ## Installation
 
 ```bash
 go get github.com/felinics/kibotos-sdk/sdks/go
-```
-
-## Quickstart
-
-Set `KIBOTOS_API_KEY` in your environment:
-
-```bash
 export KIBOTOS_API_KEY="kb_..."
 ```
 
-Then create a workspace, wait until it is available, run a command, expose a port over HTTPS, and clean up:
+## Quickstart
 
 ```go
 package main
@@ -33,137 +23,115 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"time"
+	"os"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 )
 
 func main() {
-	ctx := context.Background()
+	if err := run(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+}
 
-	// Reads KIBOTOS_API_KEY and optional KIBOTOS_API_URL (default: https://api.kibo.to/v1)
+func run(ctx context.Context) error {
 	client, err := kibotos.NewClientFromEnv()
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
-	// 1. Create a workspace
-	ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceParams{
-		Name:     "agent-runner",
-		Template: kibotos.WorkspaceTemplateSpec{ID: "python-3.12"},
-		Resources: &kibotos.WorkspaceResourcesSpec{
-			VCPUs:     2,
-			MemoryMiB: 4096,
-		},
-		Timeout: &kibotos.TimeoutSpec{
-			Seconds: 3600,
-			Action:  kibotos.TimeoutActionStop,
-		},
-		Labels: map[string]string{"team": "ml"},
+	// Create waits until the workspace is available.
+	ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
+		Template:  kibotos.TemplateRef{ID: "python-3.12"},
+		Resources: kibotos.Resources{Vcpus: 2, MemoryMib: 4096},
+		Timeout:   kibotos.Timeout{Seconds: 3600, Action: kibotos.TimeoutActionStop},
 	})
+	if ws != nil {
+		defer ws.Delete(ctx)
+	}
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
-	// 2. Wait until available (auto-chunks timeouts > 60s)
-	ws, err = client.Workspaces.Wait(ctx, ws.ID, kibotos.WaitWorkspaceParams{
-		Statuses: []kibotos.WorkspaceStatus{
-			kibotos.WorkspaceStatusAvailable,
-			kibotos.WorkspaceStatusFailed,
-		},
-		Timeout: 3 * time.Minute,
-	})
-	if err != nil {
-		log.Fatal(err)
+	// Files work like those of package os.
+	script := []byte("import sys; print('Hello from Python', sys.version)")
+	if err := ws.Files.WriteFile(ctx, "/tmp/hello.py", script, 0o644); err != nil {
+		return err
 	}
-	fmt.Printf("Workspace %s is %s in zone %s\n", ws.ID, ws.Status, ws.Zone)
 
-	// 3. Run a command
-	result, err := client.Workspaces.Exec(ctx, ws.ID, kibotos.ExecRequest{
-		Argv: []string{"python3", "--version"},
-	})
+	// Commands work like those of package os/exec.
+	out, err := ws.Command("python3", "/tmp/hello.py").Output(ctx)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-	fmt.Print(result.Stdout)
+	fmt.Printf("%s", out)
 
-	// 4. Expose port 8080 over HTTPS
-	exp, err := client.Exposures.Create(ctx, ws.ID, kibotos.CreateExposureParams{
-		Port:       8080,
-		TTLSeconds: 1800,
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Printf("Public URL: %s\n", exp.URL)
-
-	// 5. Clean up
-	_, _ = client.Exposures.Revoke(ctx, ws.ID, exp.ID)
-	_, _ = client.Workspaces.Delete(ctx, ws.ID)
+	cmd := ws.Command("python3", "-m", "pip", "list")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Run(ctx)
 }
 ```
 
-## Client Configuration & Functional Options
+`Create` returns the workspace together with the error if it was created but did not become available, so the `defer` stands before the check of the error.
 
-Initialize a client explicitly with `kibotos.NewClient(apiKey, opts...)` or from environment variables with `kibotos.NewClientFromEnv(opts...)`:
+## Configure the client
+
+`NewClientFromEnv` reads `KIBOTOS_API_KEY` and, if set, `KIBOTOS_API_URL`. `NewClient` takes the key as an argument. Both accept options, which win over the environment:
 
 ```go
-client, err := kibotos.NewClient(
-	"kb_...",
-	kibotos.WithBaseURL("https://api.kibo.to/v1"),
-	kibotos.WithTimeout(30*time.Second),
-	kibotos.WithMaxRetries(3),
-	kibotos.WithRetryBackoff(500*time.Millisecond, 8*time.Second),
+client, err := kibotos.NewClient("kb_...",
+	kibotos.WithTimeout(10*time.Second),
+	kibotos.WithMaxRetries(5),
 	kibotos.WithUserAgent("my-service/1.0"),
-	kibotos.WithHTTPClient(&http.Client{}),
 )
-if err != nil {
-	log.Fatal(err)
-}
-fmt.Println("Base URL:", client.BaseURL())
 ```
 
-### `ClientOption` Functions
-
-| Option | Default | Description |
+| Option | Default | Meaning |
 | --- | --- | --- |
-| `WithBaseURL(baseURL string)` | `DefaultBaseURL` (`"https://api.kibo.to/v1"`) | Overrides the API base URL. Normalized cleanly to end in `/v1`. |
-| `WithTimeout(d time.Duration)` | `DefaultTimeout` (`30s`) | Default per-attempt HTTP timeout. |
-| `WithMaxRetries(n int)` | `DefaultMaxRetries` (`3`) | Maximum retry attempts after the initial request. Clamped to `0` if negative. |
-| `WithRetryBackoff(minDelay, maxDelay time.Duration)` | `500ms` / `8s` | Bounds for exponential retry backoff with jitter. |
-| `WithUserAgent(ua string)` | `"kibotos-go/0.2.0"` | Custom `User-Agent` header value. |
-| `WithHTTPClient(hc *http.Client)` | `&http.Client{}` | Custom `*http.Client` for transport, TLS, or testing. |
+| `WithBaseURL(url)` | `https://api.kibo.to/v1` | Address of the API. `/v1` is added when it is missing. |
+| `WithTimeout(d)` | 30 seconds | Limit for one attempt of a request. File transfers and the output of processes are not limited. |
+| `WithMaxRetries(n)` | 3 | How often a request is repeated. Zero turns retries off. |
+| `WithRetryBackoff(min, max)` | 500 ms, 8 s | Shortest and longest pause between attempts. |
+| `WithHTTPClient(client)` | | HTTP client for all connections, those into workspaces included. |
+| `WithUserAgent(ua)` | `kibotos-go/<version>` | `User-Agent` header. |
+| `WithDefaultHeader(key, value)` | | Header for every request to the API. |
+| `WithOrganization(id)` | | Organization the requests are for. Needed only when the credential belongs to a user. |
 
-When using `NewClientFromEnv(opts...)`, explicit options passed to `opts` take precedence over `KIBOTOS_API_URL`.
+A client can be used by many goroutines at the same time. Create one and share it.
 
-## Services
+## Where to find what
 
-| Service | Guide | Methods |
-| --- | --- | --- |
-| `client.Workspaces` | [Workspaces](./workspaces) | `Create`, `List`, `Iter`, `Get`, `Update`, `Delete`, `Start`, `Stop`, `SetTimeout`, `SetNetwork`, `SetVolumes`, `SetPacks`, `AttachVolume`, `DetachVolume`, `Wait` |
-| `client.Workspaces` | [Exec, Files & Tunnels](./exec-files-and-tunnels) | `Exec`, `ExecStream`, `ListFiles`, `StatFile`, `ReadFile`, `WriteFile`, `MakeDir`, `MoveFile`, `DeleteFile`, `GetMetrics`, `Proxy`, `DialWS`, `DialTunnel`, `DialDesktopVNC` |
-| `client.Volumes` | [Volumes](./volumes) | `Create`, `List`, `Iter`, `Get`, `Update`, `Resize`, `Delete`, `Wait` |
-| `client.Exposures` | [Exposures](./exposures) | `Create`, `List`, `Iter`, `Get`, `Revoke` |
-| `client.Registry` | [Templates & Zones](./templates-and-zones) | `CreateCredential` |
-| `client.Templates` | [Templates & Zones](./templates-and-zones) | `List`, `Iter`, `Get`, `ListRevisions`, `GetRevision`, `Create`, `Delete`, `CreateRevision`, `DeleteRevision`, `SetTag`, `DeleteTag` |
-| `client.Zones` | [Templates & Zones](./templates-and-zones) | `List`, `Iter` |
-| `client.Packs` | [Packs & Networking](./packs-and-networking) | `List`, `Get`, `GetRevision` |
-| `client.Egresses` | [Packs & Networking](./packs-and-networking) | `Create`, `List`, `Get`, `Replace`, `Update`, `Delete` |
-| `client.Resolvers` | [Packs & Networking](./packs-and-networking) | `Create`, `List`, `Get`, `Replace`, `Update`, `Delete` |
+| | |
+| --- | --- |
+| [Workspaces](./workspaces) | Create, find, change, start, stop and delete workspaces |
+| [Commands, Files & Connections](./exec-files-and-tunnels) | Everything inside a running workspace, the desktop included |
+| [Volumes](./volumes) | Storage that outlives a workspace |
+| [Exposures](./exposures) | Public HTTPS addresses for ports |
+| [Packs & Networking](./packs-and-networking) | Additional software, outbound traffic, egresses, resolvers |
+| [Templates, Builds & Zones](./templates-and-zones) | Your own templates and Packs |
+| [Errors & Retries](./errors-and-retries) | Error types, retries, timeouts |
 
-`client.Packs`, `client.Egresses`, and `client.Resolvers` have no `Iter` method. Page through them with `List` and the returned page's `Token()`.
+## Conventions
 
-## Per-Request Options
+**Zero means "not given".** Request structs have plain fields. Leave out what you do not need, and the default applies. Where zero could be a real choice, it has a name, like `kibotos.NoTimeout`.
 
-Every service method accepts variadic `opts ...kibotos.RequestOption`:
+**Updates** tell a field that stays from one that is removed: leave it out to keep it, use `kibotos.Some(v)` to set it and `kibotos.Null[T]()` to remove it. In a map of labels, `nil` deletes a label and `kibotos.Ptr("value")` sets one.
 
-- `kibotos.WithIdempotencyKey(key string)` — Set an explicit `Idempotency-Key` header.
-- `kibotos.WithHeader(key, value string)` — Add a custom HTTP header to a single request.
+**Answers** use pointers where a value can be missing: `ws.Name` is `nil` when the workspace has no name.
 
-## Helpers
+**Lists** come in three forms. `Iter` yields the items of all pages, `Pages` the pages, and `List` returns a single page:
 
-- `kibotos.Ptr(v)` returns a pointer to `v`, for optional fields such as `DrainSeconds`, `Username`, or label values.
-- `kibotos.Some(v)` and `kibotos.Null[T]()` build `Nullable[T]` values for PATCH fields. The zero value omits the field.
-- `page.HasMore()` and `page.Token()` on `Page[T]` and `MultiZonePage[T]` report and return the next page token.
+```go
+for ws, err := range client.Workspaces.Iter(ctx, kibotos.ListWorkspacesRequest{
+	Labels: map[string]string{"team": "ml"},
+}) {
+	if err != nil {
+		return err
+	}
+	fmt.Println(ws.ID, ws.Status)
+}
+```
 
-See [Errors & Retries](./errors-and-retries) for `*kibotos.APIError` helpers, retry semantics, and idempotency details.
+**Request options** change a single call: `WithIdempotencyKey(key)` and `WithHeader(key, value)` work for every call that takes options. Others belong to certain calls, and using them elsewhere is an error.
+
+Coming from version 0.2? The [changelog](https://github.com/felinics/kibotos-sdk/blob/main/sdks/go/CHANGELOG.md) has a table that shows what replaces what.

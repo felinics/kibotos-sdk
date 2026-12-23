@@ -75,6 +75,10 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
+      - name: Compile the example
+        working-directory: examples/go
+        run: go vet ./...
+
   go-sdk-e2e:
     name: Go SDK against the conformance server
     runs-on: ubuntu-latest
