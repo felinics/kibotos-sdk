@@ -93,10 +93,10 @@ kibo desktop screenshot wks_123 ./screen.png --no-input --json
 kibo desktop click wks_123 640 360 --no-input
 kibo desktop click wks_123 640 360 --button right --no-input
 kibo desktop type wks_123 'hello world' --no-input
-kibo desktop press wks_123 ctrl+a Delete --no-input
+kibo desktop press wks_123 ctrl+a delete --no-input
 ```
 
-These commands need an available workspace with a running desktop. Positions are pixels from the upper left corner of a screenshot. `press` sends its keys one after another; join keys with `+` to press them together. A screenshot is a PNG file, and `-` writes it to stdout. After the workspace has started, the desktop takes a few seconds to appear, and until then a screenshot is black. A workspace whose name is `screenshot`, `click`, `type`, or `press` needs its ID here.
+These commands need an available workspace with a running desktop. Positions are pixels from the upper left corner of a screenshot. `press` sends its keys one after another; join keys with `+` to press them together. A character is its own name, and `plus` is the key `+`. The other keys are `shift`, `ctrl`, `alt`, `super`, `enter`, `tab`, `escape`, `backspace`, `delete`, `insert`, `space`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`, and `f1` to `f12`. A screenshot is a PNG file, and `-` writes it to stdout. After the workspace has started, the desktop takes a few seconds to appear, and until then a screenshot is black. A workspace whose name is `screenshot`, `click`, `type`, or `press` needs its ID here.
 
 ## List and Inspect Workspaces
 

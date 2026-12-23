@@ -211,7 +211,7 @@ func TestDesktop(t *testing.T) {
 		clicked := asJSON(t, desktop("click", ws, "20", "30")...)
 		check(t, clicked.at("pointer", "x") == 20.0 && clicked.at("pointer", "y") == 30.0, "clicked %v", clicked)
 		kibo(t, desktop("type", ws, "hello, 你好")...)
-		kibo(t, desktop("press", ws, "ctrl", "a")...)
+		kibo(t, desktop("press", ws, "ctrl+a", "delete", "plus", "Enter")...)
 	}
 	failure := fails(t, 1, "invalid_request", "desktop", "press", ws, "no-such-key")
 	check(t, failure["message"] != "", "failure %v", failure)

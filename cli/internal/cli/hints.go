@@ -135,6 +135,9 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 		}
 		return fmt.Sprintf("The %s is %s. Check it with `kibo %s get <id>` and retry once it allows this operation.", kind, status, kind)
 	case "invalid_request":
+		if hc.Cmd != nil && hc.Cmd.Name() == "press" {
+			return "A character is its own key name. The other keys are " + keyNames + "."
+		}
 		if hc.Cmd == nil || hc.Cmd.Name() != "register" {
 			break
 		}

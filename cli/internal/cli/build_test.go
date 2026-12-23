@@ -87,6 +87,25 @@ func TestBuildAsksForNames(t *testing.T) {
 	requireText(t, stdout, "Pack:", "pck_1", "Revision:", "r1", "Build:", "bld_1")
 }
 
+// TestBuildWithoutReadScope uses a key that may build but not read.
+func TestBuildWithoutReadScope(t *testing.T) {
+	h := newTestHarness(t, &http.Client{Transport: cliRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		if r.Method == http.MethodPost {
+			_, _ = w.WriteString(strings.Replace(buildJSON("building", ""), `"template"`, `"pack"`, 1))
+		} else {
+			writeAPIError(w, http.StatusForbidden, "permission_denied", "The key lacks a scope.", false)
+		}
+		return w.Result(), nil
+	})})
+	h.env["KIBOTOS_API_KEY"] = "kb_test"
+	code, _, stderr := h.run("pack", "build", "--image", "acme/tools:2", "--display-name", "x", "--no-input")
+	if code != ExitError {
+		t.Errorf("exit %d", code)
+	}
+	requireText(t, stderr, "Hint: Build bld_1 continues in Kibotos", "packs:read")
+}
+
 func TestRevisionBuild(t *testing.T) {
 	h := wave3Harness(t,
 		expectedRequest{"POST", buildsURI, `{"kind":"template","revision_of":"tpl_1","source":{"type":"image","image":"python:3.13"}}`, buildJSON("building", "")},
@@ -310,6 +329,18 @@ func TestPackWrites(t *testing.T) {
 	} {
 		if got := expectSuccess(t, h, append(strings.Fields(tc.args), "--no-input")...); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
+
+func TestParseKeys(t *testing.T) {
+	for in, want := range map[string]string{
+		"a": "a", "ctrl+c": "ctrl c", "ctrl+shift+F5": "ctrl shift F5", "+": "+", "plus": "+", "ctrl+plus": "ctrl +", "ctrl+Plus+a": "ctrl + a", "ctrl++": "ctrl +",
+		"": "", "++": "", "+a": "", "a+": "", "ctrl++a": "", "ctrl+++": "",
+	} {
+		keys, err := parseKeys(in)
+		if got := strings.Join(keys, " "); got != want || (err == nil) != (want != "") {
+			t.Errorf("%q: %q, %v", in, got, err)
 		}
 	}
 }

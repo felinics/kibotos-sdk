@@ -211,6 +211,10 @@ func (a *App) followBuild(ctx context.Context, client *kibotos.Client, build *ki
 	} else if err = client.Builds.FollowLogs(ctx, build.ID, a.stderr); err == nil {
 		build, err = client.Builds.Get(ctx, build.ID)
 	}
+	if kibotos.IsPermissionDenied(err) {
+		return nil, &errorWithHint{Err: err, Resource: buildSnapshot(build),
+			Hint: fmt.Sprintf("Build %s continues in Kibotos, but this key cannot read it. Waiting for a build and reading its log need the scope %ss:read.", build.ID, build.Kind)}
+	}
 	if err != nil {
 		return nil, &errorWithHint{Err: err, Resource: buildSnapshot(build),
 			Hint: fmt.Sprintf("Build %s continues in Kibotos. Follow it with `kibo build logs -f %s` or cancel it with `kibo build cancel %s`.", build.ID, build.ID, build.ID)}

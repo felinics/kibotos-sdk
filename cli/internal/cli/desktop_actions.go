@@ -122,22 +122,54 @@ func (a *App) newDesktopTypeCmd() *cobra.Command {
 	}
 }
 
+const keyNames = "shift, ctrl, alt, super, enter, tab, escape, backspace, delete, insert, space, home, end, pageup, pagedown, up, down, left, right, and f1 to f12"
+
+// parseKeys splits keys that are pressed together, such as ctrl+c. The key + is
+// written plus, or + at the end.
+func parseKeys(combination string) ([]string, error) {
+	rest, plus := combination, combination == "+"
+	if !plus {
+		rest, plus = strings.CutSuffix(combination, "++")
+	}
+	var keys []string
+	if combination != "+" {
+		keys = strings.Split(rest, "+")
+	}
+	for i, key := range keys {
+		if key == "" {
+			return nil, usageErrorWithHint("Join key names with +, for example ctrl+c. The key + is called plus.", "invalid key %q", combination)
+		}
+		if strings.EqualFold(key, "plus") {
+			keys[i] = "+"
+		}
+	}
+	if plus {
+		keys = append(keys, "+")
+	}
+	return keys, nil
+}
+
 func (a *App) newDesktopPressCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:     "press [workspace] [key...]",
-		Short:   "Press keys on the desktop",
-		Long:    "Press keys on the desktop, one after another. Join keys with + to press them together, such as ctrl+c.",
-		Example: "  kibo desktop press dev Return\n  kibo desktop press dev ctrl+a Delete",
+		Use:   "press [workspace] [key...]",
+		Short: "Press keys on the desktop",
+		Long: "Press keys on the desktop, one after another. Join keys with + to press them together, such as ctrl+c.\n\n" +
+			"A character is its own name, and plus is the key +. The other keys are " + keyNames + ".",
+		Example: "  kibo desktop press dev enter\n  kibo desktop press dev ctrl+a delete",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, arg := range args[min(len(args), 1):] {
-				if arg != "" && strings.HasPrefix("+"+arg+"+", "++") || strings.Contains(arg, "++") || strings.HasSuffix(arg, "+") {
-					return usageErrorWithHint("Join key names with +, for example ctrl+c. The key itself is called plus.", "invalid key %q", arg)
+				if _, err := parseKeys(arg); arg != "" && err != nil {
+					return err
 				}
 			}
-			return a.runDesktopAction(cmd, args, []fileArgument{{label: "Keys, for example ctrl+c"}}, func(values []string) []kibotos.DesktopAction {
+			return a.runDesktopAction(cmd, args, []fileArgument{{label: "Keys, for example ctrl+c", normalize: func(_ []string, v string) (string, error) {
+				_, err := parseKeys(v)
+				return v, err
+			}}}, func(values []string) []kibotos.DesktopAction {
 				var actions []kibotos.DesktopAction
 				for _, value := range values {
-					actions = append(actions, kibotos.KeyPress{Keys: strings.Split(value, "+")})
+					keys, _ := parseKeys(value)
+					actions = append(actions, kibotos.KeyPress{Keys: keys})
 				}
 				return actions
 			})

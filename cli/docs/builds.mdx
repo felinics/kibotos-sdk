@@ -3,7 +3,7 @@ title: Build Templates and Packs
 description: Build templates and Packs from a Containerfile or an existing image on Kibotos, without Docker or Linux, and follow or cancel builds.
 ---
 
-Kibotos builds and converts images for you. You need a directory with a Containerfile or the name of an image, and a key with `templates:write` for templates or `packs:write` for Packs. Docker, Linux and KVM are not needed on your machine.
+Kibotos builds and converts images for you. You need a directory with a Containerfile or the name of an image, and a key with `templates:write` and `templates:read` for templates, or `packs:write` and `packs:read` for Packs. The read scope is for the log and for waiting. Docker, Linux and KVM are not needed on your machine.
 
 ## Build a directory
 
