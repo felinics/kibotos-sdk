@@ -38,7 +38,7 @@ versions = [
     ("sdks/typescript/package.json", ts_pkg),
     ("sdks/typescript/src/http.ts", extract_regex("sdks/typescript/src/http.ts", r"export const SDK_VERSION = '([^']+)';")),
     ("sdks/python/pyproject.toml", py_pkg),
-    ("sdks/python/src/kibotos/_transport.py", extract_regex("sdks/python/src/kibotos/_transport.py", r'SDK_VERSION:\s*Final\[str\]\s*=\s*"([^"]+)"')),
+    ("sdks/python/src/kibotos/_config.py", extract_regex("sdks/python/src/kibotos/_config.py", r'^__version__:\s*Final\s*=\s*"([^"]+)"')),
     ("sdks/go/client.go", extract_regex("sdks/go/client.go", r'^\s*Version\s*=\s*"([^"]+)"')),
     ("cli/cmd/kibo/main.go", extract_regex("cli/cmd/kibo/main.go", r'^\s*version\s*=\s*"([^"]+)"')),
     ("cli/internal/cli/root.go", extract_regex("cli/internal/cli/root.go", r'build\.Version\s*=\s*"([^"]+)"')),
