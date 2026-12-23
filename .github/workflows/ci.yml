@@ -30,6 +30,29 @@ jobs:
       - name: Generate and compare
         run: mise run generate-check
 
+  conformance:
+    name: Conformance server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: conformance
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: conformance/go.mod
+          cache-dependency-path: conformance/go.sum
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run tests with race detector
+        run: go test -race ./...
+
   go-sdk:
     name: Go SDK
     runs-on: ubuntu-latest
