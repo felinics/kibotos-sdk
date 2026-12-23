@@ -151,6 +151,8 @@ kibo build list
 kibo build logs -f bld_123
 ```
 
+The image of a Pack holds only its files and needs [labels that describe it](docs/builds.mdx#write-the-containerfile-of-a-pack).
+
 The log goes to stderr and the new template or Pack to stdout. Ctrl-C leaves a started build running and prints how to follow or cancel it. [Build flags, secrets, and failures](docs/builds.mdx)
 
 ## Registry and organization templates

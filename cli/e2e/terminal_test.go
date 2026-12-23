@@ -78,7 +78,15 @@ func (term *terminal) text() string {
 func (term *terminal) expect(texts ...string) {
 	term.t.Helper()
 	for _, text := range texts {
-		for end := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+		term.expectWithin(time.Minute, text)
+	}
+}
+
+// expectWithin is expect with another limit.
+func (term *terminal) expectWithin(limit time.Duration, texts ...string) {
+	term.t.Helper()
+	for _, text := range texts {
+		for end := time.Now().Add(limit); ; time.Sleep(10 * time.Millisecond) {
 			ended := false
 			select {
 			case <-term.ended:

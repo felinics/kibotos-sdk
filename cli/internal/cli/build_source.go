@@ -39,7 +39,7 @@ func (f *buildFlags) register(cmd *cobra.Command, kind *catalogKind, revision bo
 	flags.StringArrayVar(&f.args, "build-arg", nil, "Value of an ARG instruction as KEY=VALUE, or KEY to take it from the environment (repeatable; stays visible in the image)")
 	flags.StringArrayVar(&f.secrets, "secret", nil, "Secret for RUN --mount=type=secret: NAME to read the environment variable NAME, id=NAME,env=VAR or id=NAME,src=FILE (repeatable)")
 	flags.BoolVar(&f.noCache, "no-cache", false, "Run every step again")
-	flags.StringVar(&f.image, "image", "", "Convert this image instead of building a directory, for example docker.io/library/python:3.12")
+	flags.StringVar(&f.image, "image", "", "Convert this image instead of building a directory, for example "+kind.exampleImage)
 	flags.StringArrayVar(&f.logins, "registry-login", nil, "Account of a private registry: registry=HOST,username=NAME with env=VAR, src=FILE or src=- for the password (repeatable)")
 	if revision {
 		flags.StringVar(&f.displayName, "display-name", "", "New display name of the "+kind.noun)

@@ -15,8 +15,8 @@
 //	KIBOTOS_E2E_TEMPLATE        the template of the workspaces, by default python-3.12
 //	KIBOTOS_E2E_PACK            any Pack, by default the first one of the platform
 //	KIBOTOS_E2E_DESKTOP_PACK    a Pack with a desktop, by default one of the platform
-//	KIBOTOS_E2E_TEMPLATE_IMAGE  a pushed image to register as a template, as repository@digest
-//	KIBOTOS_E2E_PACK_IMAGE      the same for a Pack
+//	KIBOTOS_E2E_TEMPLATE_IMAGE  a pushed image with an ordinary user to register as a template, as repository@digest
+//	KIBOTOS_E2E_PACK_IMAGE      a pushed image with the labels of a Pack, for the same
 //	KIBOTOS_E2E_SESSION_TOKEN   a user session token, for the organization commands
 //	KIBOTOS_E2E_CONSOLE_URL     the console the session belongs to
 //	KIBOTOS_E2E_BINARY          the kibo to test, by default one built from this source

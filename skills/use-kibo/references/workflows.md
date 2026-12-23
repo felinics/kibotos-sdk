@@ -246,6 +246,8 @@ kibo volume resize "$VOL_ID" --size "$NEW_VOLUME_SIZE" --no-input --json
 | `operation_in_progress` (`409`, retryable) | Workspace/volume is mid-transition | Wait for current transition (`kibo workspace wait <id> --status available,stopped,failed`) then retry |
 | `build_failed` | A step of the Containerfile failed | Read the end of the log (`kibo build logs <build>`), fix the step and build again |
 | `image_invalid` after a template build | Usually the image runs as root | Add `USER` to the Containerfile or pass `--add-user` |
+| `image_invalid` after a Pack build | The image lacks the labels of a Pack | Add `LABEL app.kibotos.pack.schema=v1 app.kibotos.pack.mount=NAME app.kibotos.pack.path=bin` |
+| `invalid_request` from `template register` | The image is not in the registry of the zone, or it runs as root | Push it to the zone. Set `USER` in the image or pass `--user` |
 | `build_timeout` | The build took too long | Pass more `--builder-vcpus` or `--builder-memory`, or do less work in the build |
 | `already_exists` from `kibo cp` or `kibo files put` | `--create-only` was set and the file exists | Choose another path, or drop `--create-only` if the user wants to overwrite |
 | `volume_attached` (`409`) | Deleting a volume still bound (`workspace_id != null`) to a workspace | Stop the workspace, run `kibo workspace volume detach <ws_id> <vol_id>`, then delete the volume |

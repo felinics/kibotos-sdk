@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // base is the image the builds start from.
@@ -137,7 +138,7 @@ func tags(t *testing.T, kind, item, first, second string) {
 	fails(t, 1, "conflict", kind, "tag", "set", item, "e2e", second, "--expected-revision", second)
 	kibo(t, kind, "tag", "set", item, "e2e", second, "--expected-revision", first)
 	check(t, at("e2e") == second, "the tag is at %v", at("e2e"))
-	failure := fails(t, 1, "resource_in_use", kind, "revision", "delete", item, second, "--yes")
+	failure := fails(t, 1, "invalid_state", kind, "revision", "delete", item, second, "--yes")
 	check(t, strings.Contains(fmt.Sprint(failure["hint"]), "kibo "+kind+" tag"), "hint %v", failure["hint"])
 	kibo(t, kind, "tag", "delete", item, "e2e", "--expected-revision", second, "--yes")
 	check(t, at("e2e") == nil, "the tag is still at %v", at("e2e"))
@@ -206,17 +207,35 @@ func TestTemplateBuild(t *testing.T) {
 	tags(t, "template", item, first, second)
 }
 
+// packSource is the Containerfile of a Pack with one program. It checks that
+// the secret "token" is there.
+const packSource = "FROM " + base + ` AS build
+RUN --mount=type=secret,id=token test -s /run/secrets/token && echo the secret is there
+RUN mkdir -p /out/bin && printf '#!/bin/sh\necho from the Pack\n' > /out/bin/e2e-tool && chmod 0755 /out/bin/e2e-tool
+FROM scratch
+COPY --from=build /out/ /
+LABEL app.kibotos.pack.schema=v1 app.kibotos.pack.mount=e2e-tool app.kibotos.pack.path=bin
+`
+
 func TestPackBuild(t *testing.T) {
 	t.Parallel()
 	needsBuilds(t)
-	name := run + "-pack"
-	// From an image, without waiting.
-	started := asJSON(t, "pack", "build", "--image", base, "--display-name", name, "--description", "Built by a test", "--no-wait")
+	secret := randomHex(12)
+	env := []string{"E2E_TOKEN=" + secret}
+
+	// From a directory, without waiting.
+	dir := t.TempDir()
+	write(t, dir+"/Containerfile", packSource)
+	args := []string{"pack", "build", dir, "--display-name", run + "-pack", "--description", "Built by a test",
+		"--secret", "id=token,env=E2E_TOKEN", "--no-wait", "--json"}
+	started := parse(t, args, call{args: args, env: env}.ok(t))
+	covered(args)
 	build := fmt.Sprint(started["id"])
 	check(t, buildID.MatchString(build) && started["result"] == nil, "started %v", started)
-	kibo(t, "build", "logs", "--follow", build)
+	log := kibo(t, "build", "logs", "--follow", build)
 	built := asJSON(t, "build", "get", build)
-	check(t, built["status"] == "succeeded", "built %v", built)
+	check(t, built["status"] == "succeeded", "built %v\n%s", built, log)
+	check(t, strings.Contains(log, "the secret is there") && !strings.Contains(log, secret), "log %q", log)
 	item, first := fmt.Sprint(built.at("result", "id")), fmt.Sprint(built.at("result", "revision"))
 	t.Cleanup(func() {
 		if err := deleteCatalogItem("pack", item); err != nil {
@@ -224,24 +243,41 @@ func TestPackBuild(t *testing.T) {
 		}
 	})
 
-	// From an archive on stdin, with a secret that nothing prints.
-	secret := randomHex(12)
+	// The program is in the PATH of a workspace.
+	if controlURL == "" {
+		ws := newWorkspace(t, "--pack", item)
+		out := kibo(t, "exec", ws, "--", "sh", "-c", "e2e-tool")
+		check(t, out == "from the Pack\n", "the Pack printed %q", out)
+		kibo(t, "workspace", "delete", ws, "--yes")
+	}
+
+	// A revision from an archive on stdin.
 	var archive bytes.Buffer
 	files := tar.NewWriter(&archive)
-	content := "FROM " + base + "\nRUN --mount=type=secret,id=token echo from the archive\n"
-	need(t, files.WriteHeader(&tar.Header{Name: "Containerfile", Mode: 0o644, Size: int64(len(content))}))
-	_, err := files.Write([]byte(content))
+	need(t, files.WriteHeader(&tar.Header{Name: "Containerfile", Mode: 0o644, Size: int64(len(packSource))}))
+	_, err := files.Write([]byte(packSource))
 	need(t, err)
 	need(t, files.Close())
-	args := []string{"pack", "revision", "build", item, "-", "--secret", "id=token,env=E2E_TOKEN", "--no-cache"}
-	r := call{args: args, stdin: &archive, env: []string{"E2E_TOKEN=" + secret}}.try(t)
-	check(t, r.code == 0 && strings.Contains(r.stderr, "from the archive") && !strings.Contains(r.stdout+r.stderr, secret), "result %+v", r)
+	args = []string{"pack", "revision", "build", item, "-", "--secret", "id=token,env=E2E_TOKEN", "--no-cache", "--json"}
+	r := call{args: args, stdin: &archive, env: env}.try(t)
+	check(t, r.code == 0 && strings.Contains(r.stderr, "the secret is there") && !strings.Contains(r.stdout+r.stderr, secret), "result %+v", r)
 	covered(args)
-	second := fmt.Sprint(asJSON(t, "pack", "get", item).at("tags", "latest"))
-	if second == first {
-		second = "r2"
-	}
+	second := fmt.Sprint(parse(t, args, r.stdout).at("result", "revision"))
+	check(t, second != first, "the second revision is %s again", second)
 	tags(t, "pack", item, first, second)
+}
+
+// TestPackImage converts an image that is no Pack. The conformance server may
+// accept it.
+func TestPackImage(t *testing.T) {
+	t.Parallel()
+	needsBuilds(t)
+	r := call{args: []string{"pack", "build", "--image", base, "--display-name", run + "-image", "--description", "Is no Pack", "--json"}}.try(t)
+	if r.code == 0 && controlURL != "" {
+		need(t, deleteCatalogItem("pack", fmt.Sprint(parse(t, nil, r.stdout).at("result", "id"))))
+		return
+	}
+	check(t, r.code == 1 && strings.Contains(r.stderr, `"image_invalid"`) && strings.Contains(r.stderr, "app.kibotos.pack.schema=v1"), "result %+v", r)
 }
 
 // needsBuilds skips the test when the deployment has no online builds.
@@ -270,9 +306,9 @@ func TestBuildFailures(t *testing.T) {
 	check(t, strings.Contains(fmt.Sprint(failure["hint"]), "kibo build get"), "hint %v", failure["hint"])
 
 	// Ctrl-C leaves a started build alone and tells how to go on.
-	write(t, dir+"/Dockerfile", "FROM "+base+"\nRUN echo the build runs\nRUN sleep 60\n")
+	write(t, dir+"/Dockerfile", "FROM "+base+"\nRUN echo the build runs\nRUN sleep 120\n")
 	term := onTerminal(t, "pack", "build", dir, "--display-name", run+"-canceled", "--description", "Is canceled")
-	term.expect("the build runs")
+	term.expectWithin(3*time.Minute, "the build runs") // the workspace of the build has to start
 	term.send("\x03")
 	term.exits(1)
 	text := term.text()

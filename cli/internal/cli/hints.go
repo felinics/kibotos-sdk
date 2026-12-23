@@ -119,7 +119,10 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 		}
 		kind := commandResourceKind(hc.Cmd, res)
 		if kind == "template" || kind == "pack" {
-			if hc.Cmd.Name() == "delete" {
+			switch path := hc.Cmd.CommandPath(); {
+			case strings.HasSuffix(path, "revision delete"):
+				return fmt.Sprintf("Move or delete the tags that point to it with `kibo %s tag set` or `kibo %s tag delete`, and delete the workspaces that use it.", kind, kind)
+			case strings.HasSuffix(path, "delete"):
 				return fmt.Sprintf("Delete its other tags and revisions first, with `kibo %s tag delete` and `kibo %s revision delete`.", kind, kind)
 			}
 			return ""
@@ -131,6 +134,14 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 			status = "not in a state that allows this operation"
 		}
 		return fmt.Sprintf("The %s is %s. Check it with `kibo %s get <id>` and retry once it allows this operation.", kind, status, kind)
+	case "invalid_request":
+		if hc.Cmd == nil || hc.Cmd.Name() != "register" {
+			break
+		}
+		if commandResourceKind(hc.Cmd, res) == "pack" {
+			return "Check that the image exists in the managed registry of the zone and has the " + packLabels + "."
+		}
+		return "Check that the image exists in the managed registry of the zone, and that it runs as an ordinary user, not root. Set USER in the image, or pass --user."
 	case "operation_in_progress":
 		if commandResourceKind(hc.Cmd, res) == "volume" {
 			return "Another change is still running. Wait for it with `kibo volume wait <id> --status available,failed`, then retry."
@@ -165,6 +176,9 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 	}
 	return ""
 }
+
+// packLabels tells what makes an image a Pack.
+const packLabels = "labels app.kibotos.pack.schema=v1, app.kibotos.pack.mount=NAME and app.kibotos.pack.path=bin"
 
 const retryableHint = "This error is retryable. Retry the command in a few seconds."
 

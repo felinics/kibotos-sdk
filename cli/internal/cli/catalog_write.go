@@ -92,6 +92,7 @@ type catalogKind struct {
 	exampleID string
 
 	// list returns those that belong to the organization.
+	exampleImage   string // for the help of build
 	list           func(context.Context, *kibotos.Client) ([]*catalogItem, []string, error)
 	get            func(context.Context, *kibotos.Client, string) (*catalogItem, error)
 	delete         func(ctx context.Context, c *kibotos.Client, id string, opts ...kibotos.RequestOption) error
@@ -100,7 +101,7 @@ type catalogKind struct {
 }
 
 var templateKind = &catalogKind{
-	build: kibotos.BuildKindTemplate, command: "template", noun: "template", title: "Template", exampleID: "tpl_123",
+	build: kibotos.BuildKindTemplate, command: "template", noun: "template", title: "Template", exampleID: "tpl_123", exampleImage: "docker.io/library/python:3.12",
 	list: func(ctx context.Context, c *kibotos.Client) ([]*catalogItem, []string, error) {
 		page, err := collectPages(c.Templates.Pages(ctx, kibotos.ListTemplatesRequest{Owner: kibotos.CatalogOwnerOrganization}))
 		if err != nil {
@@ -131,7 +132,7 @@ var templateKind = &catalogKind{
 }
 
 var packKind = &catalogKind{
-	build: kibotos.BuildKindPack, command: "pack", noun: "Pack", title: "Pack", exampleID: "pack_123",
+	build: kibotos.BuildKindPack, command: "pack", noun: "Pack", title: "Pack", exampleID: "pack_123", exampleImage: "ghcr.io/acme/tools:2",
 	list: func(ctx context.Context, c *kibotos.Client) ([]*catalogItem, []string, error) {
 		page, err := collectPages(c.Packs.Pages(ctx, kibotos.ListPacksRequest{}))
 		if err != nil {

@@ -45,7 +45,7 @@ docker push "$registry/$repository:build"
 
 ## Register the image and promote a revision
 
-Set `DIGEST` to the manifest digest printed by the push, including `sha256:` and all 64 lowercase hex digits. Use the repository path under the returned prefix. Pass the pushed image with `--image "$repository@$DIGEST"` (the registry host and tag are ignored), or use `--repository` and `--digest` separately; the two forms are mutually exclusive. In a terminal, `kibo template register` asks for the image, then the display name (default: the last part of the repository) and description (default: the display name), so `--image ... --no-input` is enough in automation. The alias is `create`.
+Set `DIGEST` to the manifest digest printed by the push, including `sha256:` and all 64 lowercase hex digits. Use the repository path under the returned prefix. Pass the pushed image with `--image "$repository@$DIGEST"` (the registry host and tag are ignored), or use `--repository` and `--digest` separately; the two forms are mutually exclusive. In a terminal, `kibo template register` asks for the image, then the display name (default: the last part of the repository) and description (default: the display name), so `--image ... --no-input` is enough in automation. The alias is `create`. The image has to run as an ordinary user: set `USER` in the image, or pass `--user`.
 
 ```bash
 TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools \
@@ -71,7 +71,7 @@ kibo template tag set "$TEMPLATE_ID" canary "$REVISION" --expect-absent --no-inp
 kibo ws create --template "$TEMPLATE_ID" --template-tag stable --no-input --json
 ```
 
-`kibo pack register`, `revision register`, `tag set`, `tag delete`, `revision delete` and `delete` work in the same way for the Packs of your organization, with a key that has `packs:write`. `--user` and `--shell` exist only for templates.
+`kibo pack register`, `revision register`, `tag set`, `tag delete`, `revision delete` and `delete` work in the same way for the Packs of your organization, with a key that has `packs:write`. `--user` and `--shell` exist only for templates. The image of a Pack needs [labels that describe it](builds#write-the-containerfile-of-a-pack).
 
 ## Remove a tag, revision, or template
 

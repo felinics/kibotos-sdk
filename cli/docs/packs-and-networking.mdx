@@ -18,7 +18,7 @@ kibo ws pack remove wks_123 node-22 --no-input --json
 
 A workspace can bind up to four unique Pack IDs. A bare ID follows latest, `id:tag` follows a named tag, and `id@revision` pins a revision. Use `ws pack add` and `ws pack remove` to change one binding or `ws packs set` to replace the ordered list. Both `pack` and `packs` work under `ws`. `ws packs set` keeps the current list as the default in a terminal and compares the new list in order, so setting the same list prints a notice and changes nothing. Clearing every Pack defaults to No in a terminal and needs `--clear` in automation. Use `--restart` in automation when the new list should take effect immediately on a running workspace. [Workspace configuration](workspaces#apply-configuration-changes-on-a-running-workspace)
 
-`kibo pack build` creates a Pack of your own from a Containerfile or an image. [Build templates and Packs](builds)
+`kibo pack build` creates a Pack of your own from a Containerfile or an image. The image needs labels that describe the Pack. [Write the Containerfile of a Pack](builds#write-the-containerfile-of-a-pack)
 
 ## SOCKS5 egresses
 

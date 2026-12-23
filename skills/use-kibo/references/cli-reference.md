@@ -153,6 +153,7 @@ Show CLI version, Go SDK version, Go runtime, and platform. Root options `kibo -
 ## Builds
 
 - `kibo template build [path]` and `kibo pack build [path]` build a directory (default `.`) with a `Containerfile` or `Dockerfile`, a tar file, or a tar file from stdin (`-`), and register a new template or Pack. `--image REF` converts an existing image instead.
+  - A Pack image needs the labels `app.kibotos.pack.schema=v1`, `app.kibotos.pack.mount=NAME` (the directory it is mounted at, the same in every revision) and `app.kibotos.pack.path=bin` (directories added to `PATH`, separated by commas). It usually starts with `FROM scratch`.
 - `kibo template revision build [template] [path]` and `kibo pack revision build [pack] [path]` do the same for a new revision. Pass `--tag latest` to make it the one workspaces use by default.
   - `--display-name` and `--description` default to the name of the directory or image for a new template or Pack; a terminal asks for them. A tar file from stdin needs `--display-name`.
   - `-f|--file` names the Containerfile inside the directory. `--target` selects a stage. `--no-cache` runs every step again. `--build-arg KEY=VALUE` (or `KEY` from the environment) is visible in the image. `.dockerignore` is respected.

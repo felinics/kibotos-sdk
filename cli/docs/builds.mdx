@@ -26,6 +26,26 @@ Build:     bld_01j9...
 
 A template cannot run as root. If the image names no other account, add a `USER` instruction, or pass `--add-user` to add the account `user`.
 
+## Write the Containerfile of a Pack
+
+A Pack is an image that holds only its files, and labels that describe it:
+
+```dockerfile
+FROM scratch
+COPY bin/ /bin/
+LABEL app.kibotos.pack.schema=v1 \
+      app.kibotos.pack.mount=tools \
+      app.kibotos.pack.path=bin
+```
+
+| Label | Value |
+| --- | --- |
+| `app.kibotos.pack.schema` | Always `v1` |
+| `app.kibotos.pack.mount` | Name of the directory the Pack is mounted at: lowercase letters, digits and hyphens. It has to be the same in every revision of the Pack |
+| `app.kibotos.pack.path` | Directories of the image that are added to `PATH`, separated by commas |
+
+To compile the files first, do it in an earlier stage and copy the result with `COPY --from`. Build them for the system of your templates, because a Pack is added to the files of a template. An image without these labels fails with `image_invalid`.
+
 ## Convert an existing image
 
 ```bash
@@ -33,6 +53,8 @@ kibo template build --image docker.io/library/python:3.12 --add-user
 kibo pack build --image ghcr.io/acme/tools:2 \
   --registry-login registry=ghcr.io,username=acme,env=GHCR_TOKEN
 ```
+
+An image you convert to a Pack needs the [labels of a Pack](#write-the-containerfile-of-a-pack).
 
 `--registry-login` works for base images in a Containerfile as well. Repeat it for several registries. The password comes from an environment variable (`env=VAR`), a file (`src=FILE`) or stdin (`src=-`).
 
@@ -108,7 +130,7 @@ A failed build exits `1`. The error has a stable code, the build in `resource`, 
 | `build_failed` | A step failed. Read the end of the log |
 | `build_timeout` | The build took too long. Try more resources with the `--builder-*` flags |
 | `source_invalid`, `source_timeout` | The files cannot be used, or did not arrive in time |
-| `image_invalid` | The image cannot become a template or Pack, for example because it runs as root |
+| `image_invalid` | The image cannot become a template or Pack: a template that runs as root, or a Pack without its labels |
 | `registration_rejected`, `quota_exceeded` | The result could not be registered, or a limit of your organization is reached |
 | `capacity_unavailable`, `platform_error` | Try again later |
 

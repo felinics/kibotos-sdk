@@ -24,6 +24,16 @@ var buildStatuses = append([]kibotos.BuildStatus{
 	kibotos.BuildStatusPublishing, kibotos.BuildStatusRegistering,
 }, buildEnds...)
 
+// packFormat describes the image of a Pack.
+const packFormat = `The image holds only the files of the Pack, and labels that describe it:
+
+  FROM scratch
+  COPY bin/ /bin/
+  LABEL app.kibotos.pack.schema=v1 app.kibotos.pack.mount=tools app.kibotos.pack.path=bin
+
+schema is always v1. mount is the name of the directory the Pack is mounted at, the same in every
+revision. path lists the directories of the image that are added to PATH, separated by commas.`
+
 func (a *App) newBuildCmd(kind *catalogKind, revision bool) *cobra.Command {
 	var flags buildFlags
 	group := "kibo " + kind.command
@@ -35,17 +45,21 @@ existing image is converted instead.
 
 The log goes to stderr while the build runs. After Ctrl-C the build continues, unless its files
 were still being sent; follow it with ` + "`kibo build logs -f <build>` or end it with `kibo build cancel <build>`."
+	about := long
+	if kind == packKind {
+		about = packFormat + "\n\n" + long
+	}
 	cmd := &cobra.Command{Use: "build [path]", Args: cobra.MaximumNArgs(1),
 		Short: "Build " + thing + " from a Containerfile or an image",
-		Long:  "Build " + thing + " and register its first revision.\n\n" + long,
+		Long:  "Build " + thing + " and register its first revision.\n\n" + about,
 		Example: "  " + group + " build\n  " + group + " build ./app --display-name App --description 'Runs my app' --no-input --json\n  " +
-			group + " build --image docker.io/library/python:3.12\n  NPM_TOKEN=... " + group + " build . --secret NPM_TOKEN --build-arg VERSION=2"}
+			group + " build --image " + kind.exampleImage + "\n  NPM_TOKEN=... " + group + " build . --secret NPM_TOKEN --build-arg VERSION=2"}
 	if revision {
 		cmd.Use, cmd.Args = "build ["+kind.command+"_id] [path]", cobra.MaximumNArgs(2)
 		cmd.Short = "Build a revision of " + thing + " from a Containerfile or an image"
-		cmd.Long = "Build a revision of " + thing + ". Workspaces that name no revision use the one with the tag\n`latest`, so pass --tag latest to make the new one the default.\n\n" + long
+		cmd.Long = "Build a revision of " + thing + ". Workspaces that name no revision use the one with the tag\n`latest`, so pass --tag latest to make the new one the default.\n\n" + about
 		cmd.Example = "  " + group + " revision build " + kind.exampleID + "\n  " + group + " revision build " + kind.exampleID + " ./app --tag latest --no-input --json\n  " +
-			group + " revision build " + kind.exampleID + " --image ghcr.io/acme/base:2 --registry-login registry=ghcr.io,username=acme,env=GHCR_TOKEN"
+			group + " revision build " + kind.exampleID + " --image ghcr.io/acme/image:2 --registry-login registry=ghcr.io,username=acme,env=GHCR_TOKEN"
 	}
 	flags.register(cmd, kind, revision)
 	addTemplateWriteFlags(cmd)
@@ -259,7 +273,7 @@ func buildFailureHint(build *kibotos.Build) string {
 		if kind == "template" {
 			return logs + ". An image that runs as root needs another USER, or --add-user."
 		}
-		return logs + "."
+		return logs + ". A Pack image needs the " + packLabels + "; see `kibo pack build --help`."
 	case kibotos.BuildFailureCodeRegistrationRejected:
 		if of := deref(build.RevisionOf); of != "" {
 			return fmt.Sprintf("Check that it still exists with `kibo %s get %s`.", kind, of)

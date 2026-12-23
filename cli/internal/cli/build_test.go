@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,6 +120,37 @@ func TestBuildFailureHints(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestImageHints checks what is said about an image that the platform refuses
+// without a reason, and about one that is no Pack.
+func TestImageHints(t *testing.T) {
+	const template, pack = "Set USER in the image, or pass --user.", "app.kibotos.pack.schema=v1"
+	for args, want := range map[string]string{
+		"template register --image " + testImage:               template,
+		"template revision register base --image " + testImage: template,
+		"pack register --image " + testImage:                   pack,
+		"pack revision register tools --image " + testImage:    pack,
+	} {
+		h := newTestHarness(t, &http.Client{Transport: cliRoundTripFunc(func(*http.Request) (*http.Response, error) {
+			w := httptest.NewRecorder()
+			writeAPIError(w, http.StatusBadRequest, "invalid_request", "Check the Kibotos request parameters and body.", false)
+			return w.Result(), nil
+		})})
+		h.env["KIBOTOS_API_KEY"] = "kb_test"
+		code, _, stderr := h.run(append(strings.Fields(args), "--no-input")...)
+		if code != ExitError {
+			t.Errorf("%s: exit %d", args, code)
+		}
+		requireText(t, stderr, "Hint: Check that the image exists in the managed registry of the zone", want)
+	}
+
+	h := wave3Harness(t,
+		expectedRequest{"POST", buildsURI, "", strings.Replace(buildJSON("building", ""), "template", "pack", 1)},
+		expectedRequest{"GET", buildURI + "/logs?timeout=60", "", logJSON("", true)},
+		expectedRequest{"GET", buildURI, "", strings.Replace(buildJSON("failed", `,"failure":{"code":"image_invalid","message":"No Pack.","retryable":false}`), "template", "pack", 1)})
+	_, _, stderr := h.run("pack", "build", "--image", "python:3.12", "--display-name", "x")
+	requireText(t, stderr, pack)
 }
 
 func TestBuildCommands(t *testing.T) {
