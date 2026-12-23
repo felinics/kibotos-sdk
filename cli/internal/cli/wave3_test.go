@@ -245,9 +245,11 @@ func TestWave3CLIWorkspaceConfiguration(t *testing.T) {
 	const second = `{"id":"vol_2","mount_path":"/cache","delete_with_workspace":true}`
 	h := wave3Harness(t,
 		expectedRequest{"POST", "/v1/workspaces", `{"template":{"id":"base"},"volumes":[{"id":"vol_1","mount_path":"/data"},{"id":"vol_2","mount_path":"/cache"}],"packs":[{"id":"desk"},{"id":"node"}]}`, workspace},
-		expectedRequest{"GET", root, "", `{"id":"wks_test","zone":"global-1","volume":` + first + `}`},
+		expectedRequest{"GET", root, "", `{"id":"wks_test","zone":"global-1","volumes":[` + first + `]}`},
 		expectedRequest{"GET", "/v1/volumes/vol_2", "", `{"id":"vol_2","zone":"global-1","status":"available"}`},
+		expectedRequest{"GET", root, "", `{"id":"wks_test","zone":"global-1","volumes":[` + first + `]}`},
 		expectedRequest{"PUT", root + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, workspace},
+		expectedRequest{"GET", root, "", `{"id":"wks_test","volumes":[` + first + `,` + second + `]}`},
 		expectedRequest{"GET", root, "", `{"id":"wks_test","volumes":[` + first + `,` + second + `]}`},
 		expectedRequest{"PUT", root + "/volumes", `{"volumes":[` + second + `]}`, workspace},
 		expectedRequest{"PUT", root + "/volumes", `{"volumes":[]}`, workspace},
@@ -269,29 +271,33 @@ func TestWave3CLIWorkspaceConfiguration(t *testing.T) {
 	expectSuccess(t, h, "ws", "network", "wks_test", "--mode", "public_internet", "--allow", "203.0.113.10", "--deny", "203.0.113.0/24", "--egress", "egr_1=10.0.0.0/8,192.0.2.1", "--resolver", "rsv_1=egr_1", "--drain-seconds", "0", "--json")
 }
 
-func TestWave3CLILegacyVolumeAttach(t *testing.T) {
+func TestVolumeAttach(t *testing.T) {
 	const root = "/v1/workspaces/wks_test"
 	const empty = `{"id":"wks_test","status":"stopped","zone":"global-1","volumes":[]}`
 	const first = `{"id":"vol_1","mount_path":"/data","delete_with_workspace":true}`
 	const second = `{"id":"vol_2","mount_path":"/cache"}`
 	const attached = `{"id":"wks_test","status":"stopped","zone":"global-1","volumes":[` + first + `]}`
-	const legacy = `{"id":"wks_test","status":"stopped","zone":"global-1","volume":` + first + `}`
 	const both = `{"id":"wks_test","status":"stopped","volumes":[` + first + `,` + second + `]}`
 	const vol2 = `{"id":"vol_2","zone":"global-1","status":"available"}`
 
-	for _, tc := range []struct{ name, workspace string }{
-		{"volumes array", attached},
-		{"legacy volume field", legacy},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h := wave3Harness(t,
-				expectedRequest{"GET", root, "", tc.workspace},
-				expectedRequest{"GET", "/v1/volumes/vol_2", "", vol2},
-				expectedRequest{"PUT", root + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
-			)
-			expectSuccess(t, h, "ws", "volume", "attach", "wks_test", "vol_2", "--mount", "/cache")
-		})
-	}
+	t.Run("other volumes are kept", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", root, "", attached},
+			expectedRequest{"GET", "/v1/volumes/vol_2", "", vol2},
+			expectedRequest{"GET", root, "", attached},
+			expectedRequest{"PUT", root + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
+		)
+		expectSuccess(t, h, "ws", "volume", "attach", "wks_test", "vol_2", "--mount", "/cache")
+	})
+	t.Run("a volume attached in the meantime is kept", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", root, "", empty},
+			expectedRequest{"GET", "/v1/volumes/vol_2", "", vol2},
+			expectedRequest{"GET", root, "", attached},
+			expectedRequest{"PUT", root + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
+		)
+		expectSuccess(t, h, "ws", "volume", "attach", "wks_test", "vol_2", "--mount", "/cache")
+	})
 	t.Run("mount required with an existing volume", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", root, "", attached})
 		code, _, stderr := h.run("ws", "volume", "attach", "wks_test", "vol_2")
@@ -303,7 +309,8 @@ func TestWave3CLILegacyVolumeAttach(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", root, "", empty},
 			expectedRequest{"GET", "/v1/volumes/vol_1", "", `{"id":"vol_1","zone":"global-1","status":"available"}`},
-			expectedRequest{"PUT", root + "/volume", `{"id":"vol_1"}`, attached},
+			expectedRequest{"GET", root, "", empty},
+			expectedRequest{"PUT", root + "/volumes", `{"volumes":[{"id":"vol_1"}]}`, attached},
 		)
 		expectSuccess(t, h, "ws", "volume", "attach", "wks_test", "vol_1")
 	})

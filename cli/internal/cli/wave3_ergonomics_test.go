@@ -596,6 +596,7 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", stopped},
 			expectedRequest{"GET", "/v1/volumes/vol_second", "", `{"id":"vol_second","name":"cache","zone":"global-1","status":"available"}`},
+			expectedRequest{"GET", wave3Workspace, "", stopped},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
 		)
 		_, stderr := guidedResult(t, h, "/cache\n", ExitOK, "ws", "volume", "attach", "wks_test", "vol_second")
@@ -605,6 +606,7 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", stopped},
 			expectedRequest{"GET", "/v1/volumes", "", volumeList},
+			expectedRequest{"GET", wave3Workspace, "", stopped},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
 		)
 		_, stderr := guidedResult(t, h, "\n\n", ExitOK, "ws", "volume", "attach", "wks_test")
@@ -615,9 +617,11 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", workspaceListPath, "", `{"data":[` + stopped + `]}`},
 			expectedRequest{"GET", "/v1/volumes", "", volumeList},
+			expectedRequest{"GET", wave3Workspace, "", stopped},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
 			expectedRequest{"GET", workspaceListPath, "", `{"data":[` + both + `]}`},
 			expectedRequest{"GET", "/v1/volumes", "", volumeList},
+			expectedRequest{"GET", wave3Workspace, "", both},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `]}`, stopped},
 		)
 		expectSuccess(t, h, "ws", "volume", "attach", "dev", "cache", "--mount", "/cache", "--json")
@@ -626,6 +630,7 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 	t.Run("select one of several bindings", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", workspaceListPath, "", `{"data":[` + empty + `,` + both + `]}`},
+			expectedRequest{"GET", wave3Workspace, "", both},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `]}`, stopped},
 		)
 		_, stderr := guidedResult(t, h, "\n2\n", ExitOK, "ws", "volume", "detach")
@@ -635,7 +640,7 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 	t.Run("select all bindings and confirm", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", both},
-			expectedRequest{"DELETE", wave3Workspace + "/volume", "", stopped},
+			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, stopped},
 		)
 		_, stderr := guidedResult(t, h, "3\ny\n", ExitOK, "ws", "volume", "detach", "wks_test")
 		requireText(t, stderr, "All volumes", "Detach all volumes from dev (wks_test)? [y/N]:")

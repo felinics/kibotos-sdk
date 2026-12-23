@@ -410,11 +410,6 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 		case r.Method == http.MethodPut && r.URL.Path == "/v1/workspaces/wks_123/volumes":
 			writeJSON(w, http.StatusOK, makeWS(kibotos.WorkspaceStatusStopped, kibotos.NetworkModePublicInternet, true))
 
-		case r.Method == http.MethodDelete && r.URL.Path == "/v1/workspaces/wks_123/volume":
-			ws := makeWS(kibotos.WorkspaceStatusStopped, kibotos.NetworkModePublicInternet, true)
-			ws.Volume = nil
-			writeJSON(w, http.StatusOK, ws)
-
 		case r.Method == http.MethodDelete && r.URL.Path == "/v1/workspaces/wks_123":
 			delPolls.Store(1)
 			writeJSON(w, http.StatusAccepted, makeWS(kibotos.WorkspaceStatusDeleting, kibotos.NetworkModePublicInternet, true))

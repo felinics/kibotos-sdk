@@ -19,7 +19,7 @@ func volumeWorkspace(w *kibotos.Workspace) bool {
 }
 
 func volumeWorkspaceWithBindings(w *kibotos.Workspace) bool {
-	return volumeWorkspace(w) && len(workspaceVolumes(w)) > 0
+	return volumeWorkspace(w) && len(w.Volumes) > 0
 }
 
 func (a *App) newWorkspaceVolumeCmd() *cobra.Command {
@@ -84,7 +84,7 @@ func (a *App) newVolumeAttachCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			bindings := workspaceVolumes(ws)
+			bindings := ws.Volumes
 			if !mountSet && len(bindings) > 0 && !a.isInteractive() {
 				return missingFlagError("--mount", fmt.Sprintf("Workspace %s already mounts %s. Pass --mount with another absolute path, for example --mount /cache.",
 					workspaceLabel(ws), describeBindings(bindings)))
@@ -141,11 +141,7 @@ func (a *App) newVolumeAttachCmd() *cobra.Command {
 				}
 			}
 			updated, err := a.withStoppedWorkspace(ctx, client, ws, workspaceChange{Action: "update volumes"}, opts, func(ws *kibotos.Workspace) error {
-				if len(bindings) == 0 && input.MountPath == "" {
-					// The first volume uses the API's default mount path.
-					return ws.AttachVolume(ctx, input)
-				}
-				return ws.SetVolumes(ctx, append(volumeInputs(bindings), input))
+				return ws.AttachVolume(ctx, input) // without a mount path, the API has a default
 			})
 			if err != nil {
 				return err
@@ -210,7 +206,7 @@ func (a *App) newVolumeDetachCmd() *cobra.Command {
 				return err
 			}
 			loaded := picked != nil || needed
-			bindings := workspaceVolumes(ws)
+			bindings := ws.Volumes
 			if loaded && len(bindings) == 0 && volumeRef == "" {
 				_, _ = fmt.Fprintf(a.stderr, "No volumes are attached to %s; nothing to detach.\n", workspaceLabel(ws))
 				return a.renderWorkspace(ws)
@@ -306,7 +302,7 @@ func (a *App) newVolumeSetCmd() *cobra.Command {
 				return err
 			}
 			loaded := picked != nil || needed
-			bindings := workspaceVolumes(ws)
+			bindings := ws.Volumes
 			known := map[string]*kibotos.Volume{}
 			if guided {
 				if err := a.printAvailableVolumes(ctx, client, ws, known); err != nil {
@@ -351,21 +347,15 @@ func (a *App) newVolumeSetCmd() *cobra.Command {
 // detachOne removes one binding. Removing the last one clears the workspace's
 // volumes, so it asks (or, on a running workspace, joins the transition question).
 func (a *App) detachOne(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, binding kibotos.WorkspaceVolume, opts transitionOptions) error {
-	remaining := make([]kibotos.VolumeMount, 0, len(workspaceVolumes(ws)))
-	for _, other := range workspaceVolumes(ws) {
-		if other.ID != binding.ID {
-			remaining = append(remaining, kibotos.VolumeMount(other))
-		}
-	}
 	change := workspaceChange{Action: fmt.Sprintf("detach volume %s", binding.ID)}
-	if len(remaining) == 0 {
+	if len(ws.Volumes) == 1 {
 		change.Clears = fmt.Sprintf("Detach the last volume from %s?", workspaceLabel(ws))
 		if err := a.confirmVolumeRemoval(ws, opts.Restart, change.Clears); err != nil {
 			return err
 		}
 	}
 	updated, err := a.withStoppedWorkspace(ctx, client, ws, change, opts, func(ws *kibotos.Workspace) error {
-		return ws.SetVolumes(ctx, remaining)
+		return ws.DetachVolume(ctx, binding.ID)
 	})
 	if err != nil {
 		return err
@@ -373,12 +363,12 @@ func (a *App) detachOne(ctx context.Context, client *kibotos.Client, ws *kibotos
 	return a.renderWorkspace(updated)
 }
 
-// detachAll removes every binding with DELETE /volume. loaded is false when
-// the workspace was not read, in which case the API enforces state.
+// detachAll removes every binding. loaded is false when the workspace was not
+// read, in which case the API enforces state.
 func (a *App) detachAll(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, loaded bool, opts transitionOptions) error {
 	question := fmt.Sprintf("Detach all volumes from %s?", workspaceLabel(ws))
 	change := workspaceChange{Action: "detach all volumes", Clears: question}
-	if only := workspaceVolumes(ws); loaded && len(only) == 1 {
+	if only := ws.Volumes; loaded && len(only) == 1 {
 		question = fmt.Sprintf("Detach volume %s from %s?", only[0].ID, workspaceLabel(ws))
 		change = workspaceChange{Action: fmt.Sprintf("detach volume %s", only[0].ID), Clears: question}
 	}
@@ -386,7 +376,7 @@ func (a *App) detachAll(ctx context.Context, client *kibotos.Client, ws *kibotos
 		return err
 	}
 	updated, err := a.withStoppedWorkspace(ctx, client, ws, change, opts, func(ws *kibotos.Workspace) error {
-		return ws.DetachVolume(ctx)
+		return ws.SetVolumes(ctx, nil)
 	})
 	if err != nil {
 		return err
@@ -450,7 +440,7 @@ func usableMountSegment(name string) bool {
 // promptMountPath asks for the mount path of a volume added to a workspace that
 // already has volumes, rejecting paths in use as the user types.
 func (a *App) promptMountPath(ws *kibotos.Workspace, volumeName string) (string, error) {
-	bindings := workspaceVolumes(ws)
+	bindings := ws.Volumes
 	raw, err := a.prompter().Input("Mount path", suggestMountPath(bindings, volumeName), func(raw string) error {
 		if err := validateMountPath(raw, "mount path"); err != nil {
 			return err
@@ -469,7 +459,7 @@ func (a *App) promptMountPath(ws *kibotos.Workspace, volumeName string) (string,
 // resolveBoundVolume finds the binding that a volume ID or name refers to.
 func (a *App) resolveBoundVolume(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, ref string) (kibotos.WorkspaceVolume, error) {
 	ref = strings.TrimSpace(ref)
-	bindings := workspaceVolumes(ws)
+	bindings := ws.Volumes
 	if binding, ok := findBinding(bindings, ref); ok {
 		return binding, nil
 	}
@@ -536,7 +526,7 @@ func (a *App) resolveBoundVolume(ctx context.Context, client *kibotos.Client, ws
 // volume newly added to the workspace can be mounted. known caches volumes the
 // caller already read; fetched volumes are added to it.
 func (a *App) checkVolumeEligibility(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, bindings []kibotos.VolumeMount, known map[string]*kibotos.Volume) error {
-	current := workspaceVolumes(ws)
+	current := ws.Volumes
 	for _, binding := range bindings {
 		if _, attached := findBinding(current, binding.ID); attached {
 			continue
@@ -592,7 +582,7 @@ func mergeVolumeBindings(current []kibotos.WorkspaceVolume, next []kibotos.Volum
 // promptVolumeBindings asks for the whole binding list, defaulting to the
 // current one. The bool is false when the answer leaves the bindings unchanged.
 func (a *App) promptVolumeBindings(ws *kibotos.Workspace) ([]kibotos.VolumeMount, bool, error) {
-	current := workspaceVolumes(ws)
+	current := ws.Volumes
 	fields := make([]string, len(current))
 	for i, binding := range current {
 		fields[i] = binding.ID + ":" + binding.MountPath

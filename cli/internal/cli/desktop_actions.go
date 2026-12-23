@@ -95,11 +95,11 @@ func (a *App) newDesktopClickCmd() *cobra.Command {
 					return v, nil
 				}}
 			}
-			return a.runDesktopAction(cmd, args, []fileArgument{position("X position"), position("Y position")}, func(values []string) []kibotos.DesktopAction {
+			return a.runDesktopAction(cmd, args, []fileArgument{position("X position"), position("Y position")}, func(ctx context.Context, d *kibotos.Desktop, values []string) (*kibotos.Point, error) {
 				x, _ := strconv.Atoi(values[0])
 				y, _ := strconv.Atoi(values[1])
 				click.At = &kibotos.Point{X: x, Y: y}
-				return []kibotos.DesktopAction{click}
+				return performed(d.Perform(ctx, click))
 			})
 		},
 	}
@@ -112,11 +112,12 @@ func (a *App) newDesktopTypeCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "type [workspace] [text]",
 		Short:   "Type a text on the desktop",
+		Long:    "Type a text on the desktop, one character after the other. 1000 characters take about 30 seconds.\n\nIf the command fails, the beginning of the text may have been typed.",
 		Example: "  kibo desktop type dev 'hello world'",
 		Args:    cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return a.runDesktopAction(cmd, args, []fileArgument{{label: "Text"}}, func(values []string) []kibotos.DesktopAction {
-				return []kibotos.DesktopAction{kibotos.TypeText{Text: values[0]}}
+			return a.runDesktopAction(cmd, args, []fileArgument{{label: "Text"}}, func(ctx context.Context, d *kibotos.Desktop, values []string) (*kibotos.Point, error) {
+				return nil, d.Type(ctx, values[0])
 			})
 		},
 	}
@@ -165,34 +166,44 @@ func (a *App) newDesktopPressCmd() *cobra.Command {
 			return a.runDesktopAction(cmd, args, []fileArgument{{label: "Keys, for example ctrl+c", normalize: func(_ []string, v string) (string, error) {
 				_, err := parseKeys(v)
 				return v, err
-			}}}, func(values []string) []kibotos.DesktopAction {
+			}}}, func(ctx context.Context, d *kibotos.Desktop, values []string) (*kibotos.Point, error) {
 				var actions []kibotos.DesktopAction
 				for _, value := range values {
 					keys, _ := parseKeys(value)
 					actions = append(actions, kibotos.KeyPress{Keys: keys})
 				}
-				return actions
+				return performed(d.Perform(ctx, actions...))
 			})
 		},
 	}
 }
 
-// runDesktopAction resolves the workspace and the arguments, carries out the
-// actions, and reports where the pointer is afterwards.
-func (a *App) runDesktopAction(cmd *cobra.Command, args []string, required []fileArgument, actions func([]string) []kibotos.DesktopAction) error {
+func performed(pointer kibotos.Point, err error) (*kibotos.Point, error) { return &pointer, err }
+
+// runDesktopAction resolves the workspace and the arguments, runs act, and
+// reports where the pointer is afterwards if act tells.
+func (a *App) runDesktopAction(cmd *cobra.Command, args []string, required []fileArgument, act func(context.Context, *kibotos.Desktop, []string) (*kibotos.Point, error)) error {
 	return a.runFileCommand(cmd.Context(), "desktop "+cmd.Name(), firstArg(args), args[min(len(args), 1):], required,
 		func(ctx context.Context, ws *kibotos.Workspace, values []string) error {
-			pointer, err := ws.Desktop.Perform(ctx, actions(values)...)
+			pointer, err := act(ctx, ws.Desktop, values)
 			if err != nil {
 				return err
 			}
 			p := a.printer()
 			if p.IsJSON() {
-				return p.JSON(map[string]any{"workspace_id": ws.ID, "pointer": map[string]int{"x": pointer.X, "y": pointer.Y}})
+				result := map[string]any{"workspace_id": ws.ID}
+				if pointer != nil {
+					result["pointer"] = map[string]int{"x": pointer.X, "y": pointer.Y}
+				}
+				return p.JSON(result)
 			}
 			if p.IsQuiet() {
 				return p.ID(ws.ID)
 			}
-			return p.Details([]output.KV{{Key: "Workspace", Value: ws.ID}, {Key: "Pointer", Value: fmt.Sprintf("%d, %d", pointer.X, pointer.Y)}})
+			details := []output.KV{{Key: "Workspace", Value: ws.ID}}
+			if pointer != nil {
+				details = append(details, output.KV{Key: "Pointer", Value: fmt.Sprintf("%d, %d", pointer.X, pointer.Y)})
+			}
+			return p.Details(details)
 		})
 }

@@ -260,7 +260,7 @@ func TestWorkspaceDeleteConfirmation(t *testing.T) {
 		})
 	}
 	t.Run("legacy single volume", func(t *testing.T) {
-		body := `{"id":"wks_123","name":"dev","status":"available","zone":"global-1","volume":{"id":"vol_1","mount_path":"/data","delete_with_workspace":true}}`
+		body := `{"id":"wks_123","name":"dev","status":"available","zone":"global-1","volumes":[{"id":"vol_1","mount_path":"/data","delete_with_workspace":true}]}`
 		h := wave3Harness(t, expectedRequest{"GET", lifecycleBase, "", body})
 		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "delete", "wks_123")
 		requireText(t, stderr, "Delete workspace dev (wks_123) and volume vol_1 (/data)? The volume is set to delete with the workspace. [y/N]:")

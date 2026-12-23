@@ -213,6 +213,7 @@ func TestDesktop(t *testing.T) {
 		kibo(t, desktop("type", ws, "hello, 你好")...)
 		kibo(t, desktop("press", ws, "ctrl+a", "delete", "plus", "Enter")...)
 	}
+	kibo(t, "desktop", "type", ws, strings.Repeat("long ", 140)) // more than one request can type
 	failure := fails(t, 1, "invalid_request", "desktop", "press", ws, "no-such-key")
 	check(t, failure["message"] != "", "failure %v", failure)
 	if controlURL != "" {

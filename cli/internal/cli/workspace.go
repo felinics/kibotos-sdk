@@ -116,7 +116,7 @@ func (a *App) newWorkspaceListCmd() *cobra.Command {
 			rows := make([][]string, 0, len(page.Data))
 			for _, ws := range page.Data {
 				volStr := "-"
-				if volumes := workspaceVolumes(ws); len(volumes) > 0 {
+				if volumes := ws.Volumes; len(volumes) > 0 {
 					ids := make([]string, 0, len(volumes))
 					for _, vol := range volumes {
 						ids = append(ids, vol.ID)
@@ -641,7 +641,7 @@ func deletableWorkspace(w *kibotos.Workspace) bool {
 func deleteWorkspacePrompt(ws *kibotos.Workspace) string {
 	label := workspaceLabel(ws)
 	var owned []kibotos.WorkspaceVolume
-	for _, v := range workspaceVolumes(ws) {
+	for _, v := range ws.Volumes {
 		if v.DeleteWithWorkspace {
 			owned = append(owned, v)
 		}
@@ -1020,7 +1020,7 @@ func (a *App) renderWorkspace(ws *kibotos.Workspace) error {
 	}
 	netStr := fmt.Sprintf("%s (applied=%s)", ws.Network.Mode, applied)
 	volumes := []string{}
-	for _, vol := range workspaceVolumes(ws) {
+	for _, vol := range ws.Volumes {
 		volumes = append(volumes, fmt.Sprintf("%s at %s (delete_with_workspace=%t)",
 			vol.ID, output.EmptyDash(vol.MountPath), vol.DeleteWithWorkspace))
 	}

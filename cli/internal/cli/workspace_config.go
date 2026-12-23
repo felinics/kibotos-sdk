@@ -52,13 +52,6 @@ func checkIntFlag(cmd *cobra.Command, name string, value, low, high int) error {
 	return nil
 }
 
-func workspaceVolumes(ws *kibotos.Workspace) []kibotos.WorkspaceVolume {
-	if ws.Volumes == nil && ws.Volume != nil {
-		return []kibotos.WorkspaceVolume{*ws.Volume}
-	}
-	return ws.Volumes
-}
-
 func parseCreateVolumes(values []string) ([]kibotos.VolumeMount, string, error) {
 	if len(values) == 1 && !strings.Contains(values[0], ":") {
 		volume := strings.TrimSpace(values[0])
