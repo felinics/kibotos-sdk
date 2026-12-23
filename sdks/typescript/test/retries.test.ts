@@ -92,7 +92,7 @@ describe('Retries, Retry-After, Idempotency-Key reuse, and AbortSignal', () => {
       return jsonResponse(sampleWorkspace);
     });
     const retryClient = new Kibotos({ apiKey: 'kb_test', fetch: retryFetch, maxRetries: 2 });
-    const p1 = retryClient.workspaces.start('wks_123');
+    const p1 = retryClient.workspaces.ref('wks_123').start();
     await vi.runAllTimersAsync();
     expect((await p1).id).toBe('wks_123');
     expect(retryReqs).toHaveLength(2);
@@ -108,7 +108,7 @@ describe('Retries, Retry-After, Idempotency-Key reuse, and AbortSignal', () => {
       errorResponse(409, 'invalid_state', 'Cannot start', { retryable: false }),
     );
     const conflictClient = new Kibotos({ apiKey: 'kb_test', fetch: conflictFetch, maxRetries: 3 });
-    await expect(conflictClient.workspaces.start('wks_123')).rejects.toBeInstanceOf(ConflictError);
+    await expect(conflictClient.workspaces.ref('wks_123').start()).rejects.toBeInstanceOf(ConflictError);
     expect(conflictReqs).toHaveLength(1);
   });
 
@@ -250,11 +250,11 @@ describe('setNetwork Idempotency-Key', () => {
       );
       const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
 
-      const first = client.workspaces.setNetwork('wks_123', { mode: 'deny_all', expected_revision: 3 });
+      const first = client.workspaces.ref('wks_123').setNetwork({ mode: 'deny_all', expected_revision: 3 });
       await vi.runAllTimersAsync();
       await first;
-      await client.workspaces.setNetwork('wks_123', { mode: 'deny_all' });
-      await client.workspaces.setNetwork('wks_123', { mode: 'deny_all' }, { idempotencyKey: 'mine' });
+      await client.workspaces.ref('wks_123').setNetwork({ mode: 'deny_all' });
+      await client.workspaces.ref('wks_123').setNetwork({ mode: 'deny_all' }, { idempotencyKey: 'mine' });
 
       const keys = requests.map((r) => r.headers.get('Idempotency-Key'));
       expect(requests.map((r) => r.method)).toEqual(['PUT', 'PUT', 'PUT', 'PUT']);

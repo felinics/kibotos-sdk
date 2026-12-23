@@ -1,133 +1,81 @@
+import {
+  createVolume,
+  deleteVolume,
+  getVolume,
+  listVolumes,
+  resizeVolume,
+  updateVolume,
+  waitVolume,
+} from '../gen/v1/sdk.gen';
 import type { HttpClient } from '../http';
-import { buildQueryParams, paginate } from '../pagination';
+import type { RequestOptions } from '../options';
+import { PageIterator, labelQuery } from '../pagination';
 import type {
   CreateVolumeRequest,
-  ListVolumesParams,
   MultiZonePage,
-  RequestOptions,
+  PaginationParams,
   ResizeVolumeRequest,
   UpdateVolumeRequest,
   Volume,
   VolumeStatus,
-  WaitVolumeParams,
 } from '../types';
-import { executeWaitLoop } from '../wait';
+import { waitForStatus, type WaitParams } from '../wait';
 
+export interface ListVolumesParams extends PaginationParams {
+  zone?: string;
+  /** Only volumes that are attached to a workspace, or only those that are not. */
+  attached?: boolean;
+  labels?: Record<string, string>;
+}
+
+export type WaitVolumeParams = WaitParams<VolumeStatus>;
+
+/** Storage that outlives the workspaces it is attached to. */
 export class VolumesResource {
-  constructor(private readonly http: HttpClient) {}
+  readonly #http: HttpClient;
 
-  /**
-   * Creates a new persistent volume asynchronously (`202 Accepted`).
-   * `POST /v1/volumes`
-   */
+  /** @internal */
+  constructor(http: HttpClient) {
+    this.#http = http;
+  }
+
+  /** Returns while the volume is still being created; {@link wait} until it is `available`. */
   create(body: CreateVolumeRequest, opts?: RequestOptions): Promise<Volume> {
-    return this.http.request<Volume>({
-      method: 'POST',
-      path: '/volumes',
-      body,
-      opts,
-    });
+    return this.#http.call((base) => createVolume({ ...base, body }), opts);
   }
 
-  /**
-   * Lists volumes across zones.
-   * `GET /v1/volumes`
-   */
-  list(params?: ListVolumesParams, opts?: RequestOptions): Promise<MultiZonePage<Volume>> {
-    return this.http.request<MultiZonePage<Volume>>({
-      method: 'GET',
-      path: '/volumes',
-      query: buildQueryParams({
-        zone: params?.zone,
-        attached: params?.attached,
-        labels: params?.labels,
-        limit: params?.limit,
-        page_token: params?.page_token,
-      }),
-      opts,
-    });
+  list(params: ListVolumesParams = {}, opts?: RequestOptions): Promise<MultiZonePage<Volume>> {
+    const { labels, ...query } = params;
+    return this.#http.call((base) => listVolumes({ ...base, query: { ...query, ...labelQuery(labels) } }), opts);
   }
 
-  /**
-   * Auto-paginates across all volumes matching `params`.
-   */
-  iterate(params?: ListVolumesParams, opts?: RequestOptions): AsyncIterable<Volume> {
-    return paginate(
-      (pageToken) =>
-        this.list(
-          {
-            ...params,
-            page_token: pageToken,
-          },
-          opts,
-        ),
-      params?.page_token,
-    );
+  iterate(params?: ListVolumesParams, opts?: RequestOptions): PageIterator<Volume> {
+    return new PageIterator((page_token) => this.list({ ...params, page_token }, opts), params?.page_token);
   }
 
-  /**
-   * Retrieves a volume by ID.
-   * `GET /v1/volumes/{id}`
-   */
   get(id: string, opts?: RequestOptions): Promise<Volume> {
-    return this.http.request<Volume>({
-      method: 'GET',
-      path: `/volumes/${encodeURIComponent(id)}`,
-      opts,
-    });
+    return this.#http.call((base) => getVolume({ ...base, path: { id } }), opts);
   }
 
-  /**
-   * Updates volume metadata (`name` and/or `labels`).
-   * `PATCH /v1/volumes/{id}`
-   */
+  /** Changes the name and labels. A `null` clears the name or removes the label. */
   update(id: string, body: UpdateVolumeRequest, opts?: RequestOptions): Promise<Volume> {
-    return this.http.request<Volume>({
-      method: 'PATCH',
-      path: `/volumes/${encodeURIComponent(id)}`,
-      body,
-      opts,
-    });
+    return this.#http.call((base) => updateVolume({ ...base, path: { id }, body }), opts);
   }
 
-  /**
-   * Resizes a volume asynchronously (`202 Accepted`).
-   * `POST /v1/volumes/{id}/resize`
-   */
+  /** Grows the volume. {@link wait} until it is `available` again. */
   resize(id: string, body: ResizeVolumeRequest, opts?: RequestOptions): Promise<Volume> {
-    return this.http.request<Volume>({
-      method: 'POST',
-      path: `/volumes/${encodeURIComponent(id)}/resize`,
-      body,
-      opts,
-    });
+    return this.#http.call((base) => resizeVolume({ ...base, path: { id }, body }), opts);
   }
 
-  /**
-   * Deletes a volume asynchronously (`202 Accepted`).
-   * `DELETE /v1/volumes/{id}`
-   */
+  /** Deletes the volume and its data. It must not be attached to a workspace. */
   delete(id: string, opts?: RequestOptions): Promise<Volume> {
-    return this.http.request<Volume>({
-      method: 'DELETE',
-      path: `/volumes/${encodeURIComponent(id)}`,
-      opts,
-    });
+    return this.#http.call((base) => deleteVolume({ ...base, path: { id } }), opts);
   }
 
-  /**
-   * Waits until the volume reaches one of the target statuses.
-   * Automatically chunks calls into `<= 60s` windows when `timeoutSeconds > 60`.
-   * `GET /v1/volumes/{id}/wait`
-   */
+  /** Waits until the volume has one of the statuses. */
   wait(id: string, params: WaitVolumeParams, opts?: RequestOptions): Promise<Volume> {
-    return executeWaitLoop<Volume, VolumeStatus>(this.http, {
-      path: `/volumes/${encodeURIComponent(id)}/wait`,
-      resourceKind: 'volume',
-      resourceId: id,
-      status: params.status,
-      timeoutSeconds: params.timeoutSeconds,
-      opts,
-    });
+    return waitForStatus('volume', id, params, opts, (query, callOpts, budget) =>
+      this.#http.call((base) => waitVolume({ ...base, path: { id }, query }), callOpts, budget),
+    );
   }
 }
