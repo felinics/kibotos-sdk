@@ -126,7 +126,7 @@ for await (const chunk of again.output) process[chunk.stream].write(chunk.data);
 
 ### Broken Connections
 
-If the connection breaks, the SDK tries for 30 seconds to connect again. The output goes on where it stopped, and input is not written twice. If the workspace was restarted, the process is gone and `output` and `wait` fail.
+If the connection breaks, the SDK tries for up to two minutes to connect again. The output goes on where it stopped, and input is not written twice. If the workspace was restarted, the process is gone and `output` and `wait` fail.
 
 ## Files
 
@@ -312,4 +312,4 @@ console.log(pointer.x, pointer.y);
 
 The types are `'move'`, `'click'`, `'pointerDown'`, `'pointerUp'`, `'scroll'`, `'type'`, `'press'`, `'writeClipboard'` and `'wait'`. Buttons that are still down at the end are released.
 
-One call takes 64 steps, 4096 bytes of text to type and 10 seconds of waiting. One step takes 3 clicks, a scroll by 16, 8 keys, 1024 bytes of text, or a wait of 2 seconds. Beyond that `perform` throws, and nothing is done. `type`, `scroll` and `wait` have no such limits: they send as many requests as they need.
+One call takes 64 steps, 4096 bytes of text to type and 10 seconds of waiting. Typing and waiting may take 20 seconds together, at 30 ms for a character, so 666 characters are the most. One step takes 3 clicks, a scroll by 16, 8 keys, 1024 bytes of text, or a wait of 2 seconds. Beyond that `perform` throws, and nothing is done. `type`, `scroll` and `wait` have no such limits: they send as many requests as they need.

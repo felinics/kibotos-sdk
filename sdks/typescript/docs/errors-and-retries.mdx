@@ -97,7 +97,7 @@ Set `maxRetries` of the client to change how often. `0` turns retries off.
 No change is made twice:
 
 - Changes through the API carry an `Idempotency-Key`, which is the same for every attempt. Pass your own `idempotencyKey` to repeat a call safely from another run of your program.
-- The output of a process, its input and large uploads go on where the connection broke, if it comes back within 30 seconds.
+- The output of a process and its input go on where the connection broke, if it comes back within two minutes. Large uploads do if it comes back within 30 seconds.
 - `exec`, `spawn`, `makeDir`, `move`, `remove` and the actions on the desktop are not repeated, because the workspace may have done them before the connection broke. You get the error, and decide.
 
 ```ts
@@ -114,7 +114,7 @@ await kibotos.workspaces.create({ template: 'python-3.12', name: 'job-42' }, { i
 | `wait` of a workspace, volume or build | `timeoutSeconds`, 300 by default. |
 | `exec`, `spawn` | None. `timeoutMs` ends the command. |
 | `upload`, `download`, `stream` | None, as long as data moves. |
-| `type`, `wait` and `perform` of the desktop | `timeoutMs`, plus 30 ms for every character to type and the time to wait. |
+| `type`, `wait` and `perform` of the desktop | For each request `timeoutMs`, plus 30 ms for every character to type and the time to wait. |
 | `templates.build`, `packs.build` | None. Kibotos ends a build that takes too long. |
 
 ## Cancel a Call

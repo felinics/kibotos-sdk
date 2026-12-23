@@ -176,7 +176,12 @@ await ws.setVolumes([{ id: 'vol_data', mount_path: '/data' }]);
 await ws.setPacks(['node-22', { id: 'compiler', tag: 'stable' }]);
 ```
 
-`attachVolume` and `detachVolume` are for a workspace with a single volume.
+`attachVolume` and `detachVolume` change one volume and keep the others:
+
+```ts
+await ws.attachVolume({ id: 'vol_cache', mount_path: '/cache' });
+await ws.detachVolume('vol_data');
+```
 
 ### Directories
 

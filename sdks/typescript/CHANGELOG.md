@@ -42,7 +42,7 @@ A new SDK for the same platform. Commands, files, ports and the desktop are now 
 | `noTimeout: true` | `timeout: { seconds: 0 }` |
 | `workspaces.setNetwork(id, body)` | `ws.setNetwork(body)` |
 | `workspaces.setVolumes(id, { volumes })`, `setPacks(id, { packs })` | `ws.setVolumes(volumes)`, `ws.setPacks(packs)` |
-| `workspaces.attachVolume(id, body)`, `detachVolume(id)` | `ws.attachVolume(body)`, `ws.detachVolume()` |
+| `workspaces.attachVolume(id, body)`, `detachVolume(id)` | `ws.attachVolume(body)`, `ws.detachVolume(volumeId)`. They keep the other volumes. |
 | `workspaces.getMetrics(id, params)` | `ws.metrics(params)` |
 | `workspaces.exec(id, { argv, working_dir, timeout_seconds })` | `ws.exec(argv, { cwd, timeoutMs })` |
 | `result.exit_code`, `result.termination_reason` | `result.exitCode`, `result.terminationReason` |
