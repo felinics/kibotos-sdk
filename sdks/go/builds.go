@@ -93,10 +93,12 @@ type BuildRequest struct {
 	// Zone is where the template or Pack is created.
 	Zone string
 
-	// User is the account processes of a template run as.
+	// User is the account processes of a template run as. The default is the
+	// one the image names. An image that would run as root needs AddUser, even
+	// if User is set.
 	User string
-	// AddUser adds the account "user" to an image that would run as root,
-	// which a template cannot.
+	// AddUser adds an account to an image that would run as root, which a
+	// template cannot. The account is always called "user".
 	AddUser bool
 	// Shell is the shell of a template.
 	Shell string

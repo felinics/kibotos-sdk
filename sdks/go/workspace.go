@@ -3,6 +3,7 @@ package kibotos
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"sync"
@@ -170,26 +171,61 @@ func (w *Workspace) SetPacks(ctx context.Context, packs []PackRef, opts ...Reque
 	})
 }
 
-// SetVolumes replaces all volumes of a stopped or failed workspace.
+// SetVolumes replaces all volumes of a stopped or failed workspace. Volumes
+// that are not in the list are detached and keep their data.
 func (w *Workspace) SetVolumes(ctx context.Context, volumes []VolumeMount, opts ...RequestOption) error {
 	return w.change(ctx, opts, func(server string) (*http.Request, error) {
 		return v1.NewSetWorkspaceVolumesRequest(server, w.id, v1.SetWorkspaceVolumesRequest{Volumes: list(volumes)})
 	})
 }
 
-// AttachVolume binds a volume to a stopped or failed workspace that has none.
+// AttachVolume adds a volume to a stopped or failed workspace and keeps the
+// others. For a volume that is attached already, it changes where and how it is
+// mounted.
+//
+// It loads the volumes and then replaces the list, so that a change made at the
+// same time can be lost.
 func (w *Workspace) AttachVolume(ctx context.Context, volume VolumeMount, opts ...RequestOption) error {
-	return w.change(ctx, opts, func(server string) (*http.Request, error) {
-		return v1.NewAttachWorkspaceVolumeRequest(server, w.id, volume)
+	return w.changeVolumes(ctx, opts, func(volumes []VolumeMount) ([]VolumeMount, error) {
+		if i := slices.IndexFunc(volumes, func(v VolumeMount) bool { return v.ID == volume.ID }); i >= 0 {
+			volumes[i] = volume
+			return volumes, nil
+		}
+		return append(volumes, volume), nil
 	})
 }
 
-// DetachVolume removes the volume of a stopped or failed workspace. The volume
-// keeps its data.
-func (w *Workspace) DetachVolume(ctx context.Context, opts ...RequestOption) error {
-	return w.change(ctx, opts, func(server string) (*http.Request, error) {
-		return v1.NewDetachWorkspaceVolumeRequest(server, w.id)
+// DetachVolume removes one volume from a stopped or failed workspace and keeps
+// the others. The volume keeps its data. It is an error if the volume is not
+// attached to the workspace.
+//
+// It loads the volumes and then replaces the list, so that a change made at the
+// same time can be lost.
+func (w *Workspace) DetachVolume(ctx context.Context, volumeID string, opts ...RequestOption) error {
+	return w.changeVolumes(ctx, opts, func(volumes []VolumeMount) ([]VolumeMount, error) {
+		rest := slices.DeleteFunc(volumes, func(v VolumeMount) bool { return v.ID == volumeID })
+		if len(rest) == len(volumes) {
+			return nil, fmt.Errorf("kibotos: volume %q is not attached to workspace %s", volumeID, w.id)
+		}
+		return rest, nil
 	})
+}
+
+// changeVolumes replaces the volumes by what edit makes of the present ones.
+// The API has requests for a single volume, but these drop all others.
+func (w *Workspace) changeVolumes(ctx context.Context, opts []RequestOption, edit func([]VolumeMount) ([]VolumeMount, error)) error {
+	if err := w.Refresh(ctx, opts...); err != nil {
+		return err
+	}
+	var volumes []VolumeMount
+	for _, v := range w.data().Volumes {
+		volumes = append(volumes, VolumeMount{ID: v.ID, MountPath: v.MountPath, DeleteWithWorkspace: v.DeleteWithWorkspace})
+	}
+	volumes, err := edit(volumes)
+	if err != nil {
+		return err
+	}
+	return w.SetVolumes(ctx, volumes, opts...)
 }
 
 // SetDirectories replaces the paths that are mounted from the writable layer.
@@ -197,7 +233,7 @@ func (w *Workspace) DetachVolume(ctx context.Context, opts ...RequestOption) err
 // somebody else changed them since the data of the handle was loaded.
 func (w *Workspace) SetDirectories(ctx context.Context, directories []string, opts ...RequestOption) error {
 	if w.data().DirectoriesRevision == 0 {
-		if err := w.Refresh(ctx); err != nil {
+		if err := w.Refresh(ctx, opts...); err != nil {
 			return err
 		}
 	}

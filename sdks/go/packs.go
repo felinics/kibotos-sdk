@@ -109,6 +109,13 @@ func (s *PacksService) DeleteTag(ctx context.Context, id, tag, expectedRevision 
 // and returns its ID and revision. It returns a [*BuildError] when the build
 // fails. When ctx ends before the build does, the build is canceled. The
 // options are for the request that creates it.
+//
+// The image needs the label app.kibotos.pack.schema with the value v1 and the
+// label app.kibotos.pack.mount with a name. In a workspace, its files are below
+// /opt/kibotos/packs/NAME.
+//
+// The API key needs the scope packs:read besides packs:write, because Build
+// follows the log and waits for the end.
 func (s *PacksService) Build(ctx context.Context, req BuildRequest, opts ...RequestOption) (*BuildResult, error) {
 	return s.client.Builds.run(ctx, BuildKindPack, req, opts)
 }

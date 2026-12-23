@@ -174,7 +174,11 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 
 // failure is an error with the detail a workspace sends.
 func failure(code connect.Code, reason ctrlv1.FailureReason, retryable bool) error {
-	detail, err := connectproto.NewErrorDetail(&ctrlv1.ErrorDetail{Reason: reason, Retryable: retryable, Message: "it failed"})
+	return failureWith(code, &ctrlv1.ErrorDetail{Reason: reason, Retryable: retryable, Message: "it failed"})
+}
+
+func failureWith(code connect.Code, message *ctrlv1.ErrorDetail) error {
+	detail, err := connectproto.NewErrorDetail(message)
 	if err != nil {
 		panic(err)
 	}

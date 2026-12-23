@@ -300,7 +300,13 @@ func (f *fake) PerformActions(ctx context.Context, req *ctrlv1.PerformActionsReq
 		limit = time.Until(deadline)
 	}
 	f.limits = append(f.limits, limit)
+	hook := f.onControl
 	f.mu.Unlock()
+	if hook != nil {
+		if err := hook("PerformActions"); err != nil {
+			return nil, err
+		}
+	}
 	for _, action := range req.Actions {
 		if wait := action.GetWait(); wait != nil {
 			select {

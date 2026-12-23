@@ -36,8 +36,12 @@ func TestEveryOperationIsUsed(t *testing.T) {
 	}
 	operation := regexp.MustCompile(`(?m)^ +operationId: (\w+)$`)
 	// These describe the API itself, and the parts of a resumable upload go to
-	// an address that the server names.
-	skipped := []string{"getOpenAPIJSON", "getOpenAPIYAML", "createUpload", "appendUpload", "getUploadOffset", "cancelUpload"}
+	// an address that the server names. The requests for a single volume drop
+	// all other volumes; AttachVolume and DetachVolume use setWorkspaceVolumes.
+	skipped := []string{
+		"getOpenAPIJSON", "getOpenAPIYAML", "createUpload", "appendUpload", "getUploadOffset", "cancelUpload",
+		"attachWorkspaceVolume", "detachWorkspaceVolume",
+	}
 	count := 0
 	for file, pkg := range map[string]string{"v1.yaml": "v1", "dataplane/openapi.yaml": "files"} {
 		data, err := os.ReadFile("../../contracts/" + file)

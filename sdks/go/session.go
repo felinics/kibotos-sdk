@@ -257,18 +257,11 @@ func sessionRejected(err error) bool {
 // client. Without repeatable, it is only repeated when the first attempt
 // cannot have had an effect.
 func (w *Workspace) call(ctx context.Context, repeatable bool, call func(context.Context, *session) error) error {
-	return w.callFor(ctx, 0, repeatable, call)
-}
-
-// callFor is call for something that takes some time by itself. That time is an
-// estimate, so a deadline of the caller counts instead of the limit, also when
-// it is later.
-func (w *Workspace) callFor(ctx context.Context, takes time.Duration, repeatable bool, call func(context.Context, *session) error) error {
 	return w.client.retry(ctx, func() error {
 		return w.withSession(ctx, v1.ServiceTarget{}, func(s *session) error {
 			attempt, cancel := ctx, context.CancelFunc(func() {})
-			if _, limited := ctx.Deadline(); w.client.timeout > 0 && (takes == 0 || !limited) {
-				attempt, cancel = context.WithTimeout(ctx, w.client.timeout+takes)
+			if w.client.timeout > 0 {
+				attempt, cancel = context.WithTimeout(ctx, w.client.timeout)
 			}
 			defer cancel()
 			return rpcError(ctx, call(attempt, s))

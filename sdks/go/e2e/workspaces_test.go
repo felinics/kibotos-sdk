@@ -5,6 +5,7 @@ package e2e
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -204,12 +205,26 @@ func TestVolumes(t *testing.T) {
 	ws := newWorkspace(t, func(req *kibotos.CreateWorkspaceRequest) { req.Zone = volume.Zone })
 	need(t, ws.Stop(ctx))
 	need(t, ws.AttachVolume(ctx, kibotos.VolumeMount{ID: volumes[0], MountPath: "/data"}))
-	check(t, len(ws.Volumes) == 1 && ws.Volumes[0].ID == volumes[0], "volumes %+v", ws.Volumes)
+	need(t, ws.AttachVolume(ctx, kibotos.VolumeMount{ID: volumes[1], MountPath: "/other"}))
+	need(t, ws.AttachVolume(ctx, kibotos.VolumeMount{ID: volumes[1], MountPath: "/more"}))
+	mounts := func() map[string]string {
+		need(t, ws.Refresh(ctx))
+		mounts := map[string]string{}
+		for _, v := range ws.Volumes {
+			mounts[v.ID] = v.MountPath
+		}
+		return mounts
+	}
+	bound := mounts()
+	check(t, maps.Equal(bound, map[string]string{volumes[0]: "/data", volumes[1]: "/more"}), "volumes %v", bound)
 	volume, err = client.Volumes.Get(ctx, volumes[0])
 	need(t, err)
 	check(t, volume.WorkspaceID != nil && *volume.WorkspaceID == ws.ID, "bound volume %+v", volume)
-	need(t, ws.DetachVolume(ctx))
-	check(t, len(ws.Volumes) == 0, "volumes %+v", ws.Volumes)
+	need(t, ws.DetachVolume(ctx, volumes[0]))
+	bound = mounts()
+	check(t, maps.Equal(bound, map[string]string{volumes[1]: "/more"}), "volumes %v", bound)
+	err = ws.DetachVolume(ctx, volumes[0])
+	check(t, err != nil && strings.Contains(err.Error(), "not attached"), "DetachVolume again = %v", err)
 	need(t, ws.SetVolumes(ctx, []kibotos.VolumeMount{{ID: volumes[0], MountPath: "/data"}, {ID: volumes[1], MountPath: "/more"}}))
 	check(t, len(ws.Volumes) == 2, "volumes %+v", ws.Volumes)
 	need(t, ws.Start(ctx))

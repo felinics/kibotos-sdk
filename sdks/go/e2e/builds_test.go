@@ -80,25 +80,22 @@ func TestPackBuildSteps(t *testing.T) {
 	var log strings.Builder
 	need(t, client.Builds.FollowLogs(ctx, build.ID, &log))
 	check(t, strings.Contains(log.String(), "building"), "log %q", &log)
-	build, err = client.Builds.Wait(ctx, build.ID, kibotos.BuildStatusSucceeded, kibotos.BuildStatusFailed)
+	// The image lacks the labels of a Pack.
+	build, err = client.Builds.Wait(ctx, build.ID, kibotos.BuildStatusFailed)
 	need(t, err)
-	if build.Status == kibotos.BuildStatusFailed {
-		// A Pack needs a manifest, which a plain image does not have.
-		check(t, build.Failure.Code == kibotos.BuildFailureCodeImageInvalid, "failure %+v", build.Failure)
-		return
-	}
-	need(t, deletePack(ctx, build.Result.ID, []string{build.Result.Revision}))
+	check(t, build.Failure != nil && build.Failure.Code == kibotos.BuildFailureCodeImageInvalid, "failure %+v", build.Failure)
 }
 
 func TestPackBuild(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	result, err := client.Packs.Build(ctx, kibotos.BuildRequest{Image: base, DisplayName: run, Description: "Converted by a test"})
-	var failed *kibotos.BuildError
-	if errors.As(err, &failed) {
-		check(t, failed.Build.Failure.Code == kibotos.BuildFailureCodeImageInvalid, "Build = %v", err) // see above
-		return
-	}
+	result, err := client.Packs.Build(ctx, kibotos.BuildRequest{
+		FS: fstest.MapFS{
+			"Containerfile": {Data: []byte("FROM scratch\nLABEL app.kibotos.pack.schema=v1\nLABEL app.kibotos.pack.mount=hello\nCOPY hello /bin/hello\n")},
+			"hello":         {Data: []byte("#!/bin/sh\necho hello\n"), Mode: 0o755},
+		},
+		DisplayName: run, Description: "Built by a test",
+	})
 	lacking(t, "online builds", err)
 	need(t, deletePack(ctx, result.ID, []string{result.Revision}))
 }

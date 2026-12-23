@@ -49,7 +49,9 @@ ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
 })
 ```
 
-`client.Packs.Build` does the same for a Pack.
+The API key needs `templates:read` besides `templates:write`, because `Build` follows the log and waits for the end.
+
+`client.Packs.Build` does the same for a [Pack](#build-a-pack).
 
 To add a revision to an existing template, name it. Tags move to the new revision:
 
@@ -71,8 +73,8 @@ result, err := client.Templates.Build(ctx, kibotos.BuildRequest{
 | `Secrets` | Values for `RUN --mount=type=secret,id=NAME`. They are erased when the build ends. |
 | `RegistryLogins` | Accounts of private registries to pull images from. |
 | `Resources` | Resources of the workspace the build runs in. A large image needs more `DiskMib`. |
-| `AddUser` | Add an account named `user` to an image that would run as `root`, which a template cannot. |
-| `User`, `Shell` | Account and shell of a template. |
+| `AddUser` | Add an account to an image that would run as `root`, which a template cannot. It is always called `user`. |
+| `User`, `Shell` | Account and shell of a template. `User` alone is not enough for an image that would run as `root`: set `AddUser`, or create the account in the Containerfile and name it with `USER`. |
 | `Log` | Receives the log while the build runs. |
 | `OnCreate` | Is called with the new build, for example to remember its ID. |
 
@@ -90,6 +92,40 @@ if errors.As(err, &failed) && failed.Build.Failure != nil {
 	fmt.Println(failed.Build.Failure.Code, failed.Build.Failure.Message)
 }
 ```
+
+### Build a Pack
+
+The image of a Pack needs two labels: `app.kibotos.pack.schema` with the value `v1`, and `app.kibotos.pack.mount` with a name of lowercase letters, digits and hyphens. A workspace with the Pack has the files of the image below `/opt/kibotos/packs/NAME`.
+
+```dockerfile
+FROM scratch
+LABEL app.kibotos.pack.schema=v1
+LABEL app.kibotos.pack.mount=hello
+COPY hello /bin/hello
+```
+
+```go
+result, err := client.Packs.Build(ctx, kibotos.BuildRequest{
+	Dir:         "./hello", // with the Containerfile and the program
+	DisplayName: "Hello",
+	Description: "A small program",
+	Log:         os.Stderr,
+})
+if err != nil {
+	return err
+}
+
+ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
+	Template: kibotos.TemplateRef{ID: "python-3.12"},
+	Packs:    []kibotos.PackRef{{ID: result.ID}},
+})
+if err != nil {
+	return err
+}
+out, err := ws.Command("/opt/kibotos/packs/hello/bin/hello").Output(ctx)
+```
+
+The API key needs `packs:read` besides `packs:write`.
 
 ### Step by step
 

@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	connect "connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -53,27 +54,36 @@ func TestDesktopActions(t *testing.T) {
 // What is too much for one action or request is split.
 func TestDesktopSplits(t *testing.T) {
 	f := newFake(t)
-	text := strings.Repeat("aé漢🙂", 1000) // 10 bytes
-	if err := f.ws.Desktop.Type(t.Context(), text); err != nil {
-		t.Fatal(err)
-	}
-	var typed strings.Builder
-	for _, request := range f.performed {
-		size := 0
-		for _, action := range request {
-			part := action.GetTypeText().GetText()
-			if len(part) == 0 || len(part) > 1024 || !utf8.ValidString(part) {
-				t.Errorf("a part of %d bytes", len(part))
+	// The workspace gives up after 30 seconds, so a request types for 20.
+	for text, requests := range map[string]int{
+		strings.Repeat("x", 666):     1,
+		strings.Repeat("x", 667):     2,
+		strings.Repeat("x", 4096):    7,
+		strings.Repeat("aé漢🙂", 1000): 7,
+		strings.Repeat("🙂", 1332):    2,
+	} {
+		f.performed = nil
+		if err := f.ws.Desktop.Type(t.Context(), text); err != nil {
+			t.Fatal(err)
+		}
+		var typed strings.Builder
+		for _, request := range f.performed {
+			bytes, characters := 0, 0
+			for _, action := range request {
+				part := action.GetTypeText().GetText()
+				if len(part) == 0 || len(part) > 1024 || !utf8.ValidString(part) {
+					t.Errorf("a part of %d bytes", len(part))
+				}
+				bytes, characters = bytes+len(part), characters+utf8.RuneCountInString(part)
+				typed.WriteString(part)
 			}
-			size += len(part)
-			typed.WriteString(part)
+			if bytes > 4096 || time.Duration(characters)*30*time.Millisecond > 20*time.Second {
+				t.Errorf("a request with %d characters, %d bytes", characters, bytes)
+			}
 		}
-		if size > 4096 {
-			t.Errorf("a request with %d bytes", size)
+		if typed.String() != text || len(f.performed) != requests {
+			t.Errorf("typed %d of %d bytes in %d requests, want %d", typed.Len(), len(text), len(f.performed), requests)
 		}
-	}
-	if typed.String() != text || len(f.performed) != 3 {
-		t.Errorf("typed %d bytes in %d requests", typed.Len(), len(f.performed))
 	}
 
 	f.performed = nil
@@ -111,17 +121,18 @@ func TestDesktopPerform(t *testing.T) {
 	for _, action := range []DesktopAction{
 		nil, MouseMove{Point{-1, 0}}, MouseClick{Button: "side"}, MouseClick{Count: -1}, MouseClick{Count: 4}, MouseScroll{}, Pause{-time.Second},
 		MouseScroll{Direction: ScrollUp, Amount: 1025}, Pause{10*time.Second + 1}, KeyPress{}, KeyPress{make([]string, 9)},
-		TypeText{}, TypeText{"\xff"}, TypeText{strings.Repeat("x", 4097)}, WriteClipboard{}, WriteClipboard{strings.Repeat("x", 65537)}, WriteClipboard{"\xff"},
+		TypeText{}, TypeText{"\xff"}, TypeText{strings.Repeat("x", 667)}, WriteClipboard{}, WriteClipboard{strings.Repeat("x", 65537)}, WriteClipboard{"\xff"},
 	} {
 		if _, err := f.ws.Desktop.Perform(t.Context(), action); err == nil {
 			t.Errorf("%#v was accepted", action)
 		}
 	}
 	for limit, actions := range map[string][]DesktopAction{
-		"64":   slices.Repeat([]DesktopAction{MouseMove{}}, 65),
-		"4096": {TypeText{strings.Repeat("x", 4096)}, TypeText{"x"}},
-		"10s":  {Pause{9 * time.Second}, Pause{1500 * time.Millisecond}},
-		"no":   {},
+		"64":           slices.Repeat([]DesktopAction{MouseMove{}}, 65),
+		"20s":          {TypeText{strings.Repeat("x", 600)}, Pause{2 * time.Second}, TypeText{"x"}},
+		"10s":          {Pause{9 * time.Second}, Pause{1500 * time.Millisecond}},
+		"Desktop.Type": {TypeText{strings.Repeat("x", 667)}},
+		"no":           {},
 	} {
 		if _, err := f.ws.Desktop.Perform(t.Context(), actions...); err == nil || !strings.Contains(err.Error(), limit) {
 			t.Errorf("Perform = %v, want the limit %s", err, limit)
@@ -138,23 +149,54 @@ func TestDesktopPerform(t *testing.T) {
 	if at, err := f.ws.Desktop.Perform(t.Context(), Pause{400 * time.Millisecond}); err != nil || at != (Point{3, 4}) {
 		t.Errorf("Perform = %v, %v", at, err)
 	}
-	before := f.called("PerformActions")
-	if err := f.ws.Desktop.Type(t.Context(), "break"); !IsConnectionError(err) {
-		t.Errorf("Type = %v", err)
-	}
-	if n := f.called("PerformActions") - before; n != 1 {
-		t.Errorf("typed %d times", n)
-	}
 	shot, err := f.ws.Desktop.Screenshot(t.Context())
 	if err != nil || shot.Format != "png" || shot.Width != 1280 || shot.Height != 800 || string(shot.Image) != "png" {
 		t.Errorf("Screenshot = %+v, %v", shot, err)
 	}
 }
 
+// Nobody knows how much of a failed request was typed, so it is sent once.
+func TestDesktopInputIsSentOnce(t *testing.T) {
+	for name, err := range map[string]error{
+		"the platform gave up": failure(connect.CodeUnavailable, 0, true),
+		"too many requests":    failure(connect.CodeResourceExhausted, 0, true),
+		"not authorized yet": failureWith(connect.CodeUnavailable, &ctrlv1.ErrorDetail{
+			Retryable: true, Stage: ctrlv1.FailureStage_FAILURE_STAGE_AUTHORIZING_DATA_PLANE}),
+		"a revoked session": failure(connect.CodePermissionDenied, ctrlv1.FailureReason_FAILURE_REASON_SESSION_REVOKED, false),
+	} {
+		f := newFake(t)
+		f.onControl = func(string) error { return err }
+		if err := f.ws.Desktop.Type(t.Context(), strings.Repeat("x", 2000)); err == nil || f.called("PerformActions") != 1 {
+			t.Errorf("%s: Type = %v after %d requests", name, err, f.called("PerformActions"))
+		}
+	}
+
+	f := newFake(t)
+	if err := f.ws.Desktop.Type(t.Context(), "break"); !IsConnectionError(err) || f.called("PerformActions") != 1 {
+		t.Errorf("a broken connection: Type = %v after %d requests", err, f.called("PerformActions"))
+	}
+
+	// A request without a valid session is refused before anything is typed.
+	f = newFake(t)
+	for range 2 {
+		if err := f.ws.Desktop.Type(t.Context(), "x"); err != nil {
+			t.Error(err)
+		}
+		f.revoke()
+	}
+	if len(f.performed) != 2 || f.issuedSessions() != 2 {
+		t.Errorf("typed %d times with %d sessions", len(f.performed), f.issuedSessions())
+	}
+	f.reject = true
+	if err := f.ws.Desktop.Type(t.Context(), "x"); err == nil || f.issuedSessions() != 3 {
+		t.Errorf("Type = %v with %d sessions", err, f.issuedSessions())
+	}
+}
+
 // Typing takes time, and the limit of the request leaves it. The fake sees the
 // limit as the server does.
 func TestDesktopTimeLimit(t *testing.T) {
-	const ascii = 4096
+	const most = 666
 	short, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	long, cancel := context.WithTimeout(t.Context(), time.Hour)
@@ -165,10 +207,10 @@ func TestDesktopTimeLimit(t *testing.T) {
 		want    time.Duration
 	}{
 		"a click":              {t.Context(), []DesktopAction{MouseClick{}}, 30 * time.Second},
-		"4096 characters":      {t.Context(), []DesktopAction{TypeText{strings.Repeat("x", ascii)}}, 30*time.Second + ascii*30*time.Millisecond},
+		"the longest text":     {t.Context(), []DesktopAction{TypeText{strings.Repeat("x", most)}}, 30*time.Second + most*30*time.Millisecond},
 		"several texts":        {t.Context(), []DesktopAction{TypeText{"ab"}, Pause{3 * time.Second}, TypeText{"cd"}}, 33*time.Second + 120*time.Millisecond},
 		"other characters":     {t.Context(), []DesktopAction{TypeText{strings.Repeat("a漢", 100)}}, 36 * time.Second},
-		"an earlier deadline":  {short, []DesktopAction{TypeText{strings.Repeat("x", ascii)}}, 20 * time.Second},
+		"an earlier deadline":  {short, []DesktopAction{TypeText{strings.Repeat("x", most)}}, 20 * time.Second},
 		"a later deadline":     {long, []DesktopAction{TypeText{"x"}}, time.Hour},
 		"a click with an hour": {long, []DesktopAction{MouseClick{}}, 30 * time.Second},
 	} {
@@ -184,10 +226,10 @@ func TestDesktopTimeLimit(t *testing.T) {
 
 	// Every request of a long text has its own limit.
 	f := newFake(t)
-	if err := f.ws.Desktop.Type(t.Context(), strings.Repeat("x", 2*ascii)); err != nil {
+	if err := f.ws.Desktop.Type(t.Context(), strings.Repeat("x", 2*most)); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.limits) != 2 || min(f.limits[0], f.limits[1]) < 150*time.Second {
+	if len(f.limits) != 2 || min(f.limits[0], f.limits[1]) < 45*time.Second {
 		t.Errorf("limits %v", f.limits)
 	}
 

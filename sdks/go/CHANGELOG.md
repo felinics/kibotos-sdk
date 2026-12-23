@@ -24,7 +24,8 @@ A workspace is now a handle with methods. `client.Workspaces.Get(ctx, id)` retur
 | `Workspaces.Start(ctx, id, params)` | `ws.Start(ctx)`, `WithStartTimeout(timeout)` |
 | `Workspaces.Stop(ctx, id, params)` | `ws.Stop(ctx)`, `WithForce()` |
 | `Workspaces.Wait(ctx, id, WaitWorkspaceParams{...})` | `ws.Wait(ctx, statuses...)`, limited by the context |
-| `Workspaces.Update`, `Delete`, `SetTimeout`, `SetNetwork`, `SetVolumes`, `AttachVolume`, `DetachVolume` | the same method of `ws` |
+| `Workspaces.Update`, `Delete`, `SetTimeout`, `SetNetwork`, `SetVolumes` | the same method of `ws` |
+| `Workspaces.AttachVolume(ctx, id, params)`, `DetachVolume(ctx, id)` | `ws.AttachVolume(ctx, mount)`, `ws.DetachVolume(ctx, volumeID)`. They keep the other volumes. |
 | `Workspaces.GetMetrics` | `ws.Metrics` |
 | `Workspaces.Exec` | `ws.Command(name, args...).Output(ctx)`, `CombinedOutput`, `Run` |
 | `Workspaces.ExecStream` | `cmd.Stdout` and `cmd.Stderr`, or `cmd.Spawn(ctx)` and `process.Output(ctx)` |
