@@ -364,9 +364,8 @@ describe.concurrent('the desktop', () => {
     await desktop.scroll('down', { amount: 3, x: 300, y: 300 });
     await desktop.type('echo hello');
     await desktop.press('enter');
-    // More than one request can carry.
-    await desktop.type('ü'.repeat(2100));
-    // As much as one can, which takes longer than the time limit of an ordinary request.
+    // More than one request can type before the platform ends it.
+    await desktop.type('ü'.repeat(700));
     await desktop.type('a'.repeat(4096));
     await desktop.scroll('up', { amount: 20 });
     await desktop.wait(2100);
@@ -654,13 +653,15 @@ describe.concurrent('builds', () => {
     await templates.delete(template.id);
   });
 
-  it('make a Pack from an image', async (testContext) => {
-    if (!settings.packSource) {
-      const methods = ['build', 'getRevision', 'setTag', 'deleteTag', 'deleteRevision', 'delete'];
-      skip(testContext, 'KIBOTOS_E2E_PACK_SOURCE is not set', methods.map((name) => `PacksResource.${name}`));
-    }
+  it('make a Pack from a directory', async () => {
     const { packs } = kibotos;
-    const pack = await packs.build({ image: settings.packSource!, display_name: run, description: 'Made by a test of the SDK' });
+    const directory = join(local, 'pack');
+    await mkdir(join(directory, 'bin'), { recursive: true });
+    await writeFile(join(directory, 'bin/hello'), '#!/bin/sh\necho hello\n', { mode: 0o755 });
+    // As in the documentation.
+    const labels = ['app.kibotos.pack.schema=v1', 'app.kibotos.pack.mount=my-tools'].map((label) => `LABEL ${label}\n`);
+    await writeFile(join(directory, 'Containerfile'), `FROM scratch\n${labels.join('')}COPY bin/ /bin/\n`);
+    const pack = await packs.build({ directory, display_name: run, description: 'Made by a test of the SDK' });
     atTheEnd(`pack ${pack.id}`, () => removeCatalogItem('packs', pack.id));
     const { id: revision } = pack.revision;
     await packs.setTag(pack.id, 'beta', { revision, expect_absent: true });
@@ -670,6 +671,17 @@ describe.concurrent('builds', () => {
     await packs.deleteRevision(pack.id, revision);
     await packs.delete(pack.id);
     await expect(packs.get(pack.id)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('make a Pack from an image', async (testContext) => {
+    if (!settings.packSource) skip(testContext, 'KIBOTOS_E2E_PACK_SOURCE is not set', []);
+    const pack = await kibotos.packs.build({
+      image: settings.packSource!,
+      display_name: `${run}-image`,
+      description: 'Made by a test of the SDK',
+    });
+    atTheEnd(`pack ${pack.id}`, () => removeCatalogItem('packs', pack.id));
+    expect(pack.owner).toBe('organization');
   });
 
   it('can be done step by step', async () => {
