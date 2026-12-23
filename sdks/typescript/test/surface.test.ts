@@ -48,8 +48,6 @@ const METHODS: Record<string, (kibotos: Kibotos, workspace: Workspace) => Promis
   setWorkspaceNetwork: (_, w) => w.setNetwork({ mode: 'deny_all' }),
   setWorkspacePacks: (_, w) => w.setPacks(['git']),
   setWorkspaceVolumes: (_, w) => w.setVolumes([]),
-  attachWorkspaceVolume: (_, w) => w.attachVolume({ id: 'v' }),
-  detachWorkspaceVolume: (_, w) => w.detachVolume(),
   setWorkspaceDirectories: (_, w) => w.setDirectories(['/data'], { expectedRevision: 1 }),
   getWorkspaceMetrics: (_, w) => w.metrics(),
   // Every call to the data plane starts with a session.
@@ -113,7 +111,10 @@ const METHODS: Record<string, (kibotos: Kibotos, workspace: Workspace) => Promis
 };
 
 /** Operations the SDK leaves out on purpose, with the reason. */
-const LEFT_OUT: Record<string, string> = {};
+const LEFT_OUT: Record<string, string> = {
+  attachWorkspaceVolume: 'Replaces all volumes. attachVolume() keeps the others, with setWorkspaceVolumes.',
+  detachWorkspaceVolume: 'Removes all volumes. detachVolume(id) removes one, with setWorkspaceVolumes.',
+};
 
 const operations = readOperations();
 

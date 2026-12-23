@@ -467,6 +467,10 @@ describe.concurrent('workspaces', () => {
     for await (const { id } of kibotos.volumes.iterate({ limit: 1 })) found.push(id);
     expect(found).toContain(volume.id);
 
+    const second = await kibotos.volumes.create({ name: `${run}-second`, size_gib: 1, labels });
+    atTheEnd(`volume ${second.id}`, () => kibotos.volumes.delete(second.id));
+    await kibotos.volumes.wait(second.id, { status: 'available', timeoutSeconds: 120 });
+
     const workspace = await kibotos.workspaces.create({
       name: `${run}-volume`,
       labels,
@@ -480,11 +484,20 @@ describe.concurrent('workspaces', () => {
     await workspace.setVolumes([]);
     expect(workspace.volumes).toEqual([]);
     await workspace.attachVolume({ id: volume.id, mount_path: '/data' });
-    expect(workspace.volume?.id).toBe(volume.id);
-    await workspace.detachVolume();
-    expect(workspace.volume).toBeNull();
+    await workspace.attachVolume({ id: second.id, mount_path: '/second' });
+    const attached = () => workspace.volumes.map(({ id, mount_path }) => [id, mount_path]).sort();
+    expect(attached()).toEqual([[volume.id, '/data'], [second.id, '/second']].sort());
+    // Again, which moves it and leaves the other one alone.
+    await workspace.attachVolume({ id: second.id, mount_path: '/moved' });
+    expect(attached()).toEqual([[volume.id, '/data'], [second.id, '/moved']].sort());
+    await workspace.detachVolume(volume.id);
+    expect(attached()).toEqual([[second.id, '/moved']]);
+    await expect(workspace.detachVolume(volume.id)).rejects.toThrow(`Volume ${volume.id} is not attached`);
+    await workspace.detachVolume(second.id);
+    expect(workspace.volumes).toEqual([]);
     await workspace.delete();
     await removeWhenFree(() => kibotos.volumes.delete(volume.id));
+    await removeWhenFree(() => kibotos.volumes.delete(second.id));
     await expect.poll(() => kibotos.volumes.get(volume.id).then(({ status }) => status, (error: unknown) => isNotFound(error) && 'deleted'), {
       timeout: 120_000,
       interval: 500,

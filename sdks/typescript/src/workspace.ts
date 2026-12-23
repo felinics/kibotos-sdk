@@ -5,10 +5,8 @@ import { KibotosError, unexpectedStatusError } from './errors';
 import { openConnection, type Connection } from './connection';
 import { WorkspaceFiles } from './files';
 import {
-  attachWorkspaceVolume,
   createExposure,
   deleteWorkspace,
-  detachWorkspaceVolume,
   getWorkspace,
   getWorkspaceMetrics,
   setWorkspaceDirectories,
@@ -227,14 +225,39 @@ export class Workspace {
     return this.#update((base) => setWorkspaceVolumes({ ...base, path: { id: this.#id }, body: { volumes } }), opts);
   }
 
-  /** Attaches the one volume of a workspace. For several, use {@link setVolumes}. */
+  /**
+   * Attaches a volume next to those the workspace has. One that is attached already gets the mount
+   * path and options given here.
+   */
   attachVolume(volume: WorkspaceVolumeInput, opts?: RequestOptions): Promise<this> {
-    return this.#update((base) => attachWorkspaceVolume({ ...base, path: { id: this.#id }, body: volume }), opts);
+    return this.#changeVolumes((volumes) => {
+      const attached = volumes.some(({ id }) => id === volume.id);
+      return attached ? volumes.map((other) => (other.id === volume.id ? volume : other)) : [...volumes, volume];
+    }, opts);
   }
 
-  /** Detaches the volume that {@link attachVolume} attached. */
-  detachVolume(opts?: RequestOptions): Promise<this> {
-    return this.#update((base) => detachWorkspaceVolume({ ...base, path: { id: this.#id } }), opts);
+  /** Detaches one volume. The others stay attached. */
+  detachVolume(volumeId: string, opts?: RequestOptions): Promise<this> {
+    return this.#changeVolumes((volumes) => {
+      const others = volumes.filter(({ id }) => id !== volumeId);
+      if (others.length < volumes.length) return others;
+      throw new KibotosError(`Volume ${volumeId} is not attached to workspace ${this.#id}`);
+    }, opts);
+  }
+
+  /** The API can only replace the whole list, so this starts from the current one. */
+  async #changeVolumes(
+    change: (volumes: WorkspaceVolumeInput[]) => WorkspaceVolumeInput[],
+    opts: RequestOptions = {},
+  ): Promise<this> {
+    const { signal, timeoutMs, headers } = opts;
+    await this.refresh({ signal, timeoutMs, headers });
+    const volumes = this.volumes.map(({ id, mount_path, delete_with_workspace }) => ({
+      id,
+      mount_path,
+      delete_with_workspace,
+    }));
+    return this.setVolumes(change(volumes), opts);
   }
 
   /** Replaces the directories that a start mounts from the writable layer, as `VOLUME` does in an image. */
