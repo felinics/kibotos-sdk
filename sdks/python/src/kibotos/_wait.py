@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 from ._config import Config
+from ._failures import final_status, why
 from ._retry import Deadline, Retries
 from .errors import (
     APIConnectionError,
@@ -15,10 +16,8 @@ from .errors import (
     WaitTimeoutError,
 )
 
-DEFAULT_WAIT: Final = 30.0
-"""How long ``wait`` waits."""
-DEFAULT_READY_WAIT: Final = 300.0
-"""How long ``create``, ``start`` and ``stop`` wait."""
+DEFAULT_WAIT: Final = 300.0
+"""How long to wait for a workspace or volume, in seconds."""
 # The server waits up to 60 seconds in one request.
 MAX_REQUEST_SECONDS: Final = 60
 # The server's own answer should come before the time limit of the HTTP client.
@@ -75,7 +74,7 @@ class Wait:
             f"within {self._timeout:g} seconds"
         )
         if last is not None and last.status:
-            message += f", its status is {last.status}"
+            message += f", its status is {last.status}{why(last)}"
         error = WaitTimeoutError(
             message,
             status=408,
@@ -90,11 +89,10 @@ class Wait:
 
 def ended_badly(kind: str, resource: Mapping[str, Any]) -> UnexpectedStatusError:
     """For a resource that reached a final status other than the wanted one."""
-    failure = resource.get("failure") or {}
-    why = f": {failure['message']}" if failure.get("message") else ""
+    details = {kind: dict(resource)}
     return UnexpectedStatusError(
-        f"The {kind} {resource['id']} is {resource['status']}{why}",
+        final_status(details) or f"The {kind} did not reach the status",
         status=409,
         code="unexpected_status",
-        details={kind: dict(resource)},
+        details=details,
     )

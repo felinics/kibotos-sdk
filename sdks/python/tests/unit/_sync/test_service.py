@@ -21,7 +21,7 @@ def remote(fake: Fake) -> Iterator[Services]:
 
 
 def test_connect(fake: Fake, remote: Services) -> None:
-    remote.ports = {"7": echo, "/run/echo.sock": echo}
+    remote.ports = {"7": echo, "/run/kibotos/services/echo.sock": echo}
     workspace = workspace_for(fake)
     data = b"0123456789" * 10_000
     with workspace.connect(7) as connection:
@@ -32,21 +32,21 @@ def test_connect(fake: Fake, remote: Services) -> None:
         assert connection.recv() == b""
         with pytest.raises(KibotosError, match="closed for writing"):
             connection.send(b"more")
-    with workspace.connect_socket("/run/echo.sock") as connection:
+    with workspace.connect_socket("/run/kibotos/services/echo.sock") as connection:
         connection.send("text")
         assert connection.recv() == b"text"
     with workspace.connect(7, family="ipv6") as connection:
         connection.send("text")
     assert [request.path for request in remote.requests] == [
         "/v1/service?tcp_family=ipv4&tcp_port=7",
-        "/v1/service?unix_path=%2Frun%2Fecho.sock",
+        "/v1/service?unix_path=%2Frun%2Fkibotos%2Fservices%2Fecho.sock",
         "/v1/service?tcp_family=ipv6&tcp_port=7",
     ]
     assert remote.requests[0].headers["Authorization"] == "Bearer secret-1"
     # One session for each target.
     assert [request.json["service_targets"] for request in fake.received(SESSIONS)] == [
         [{"tcp_family": "ipv4", "tcp_port": 7}],
-        [{"unix_path": "/run/echo.sock"}],
+        [{"unix_path": "/run/kibotos/services/echo.sock"}],
         [{"tcp_family": "ipv6", "tcp_port": 7}],
     ]
 

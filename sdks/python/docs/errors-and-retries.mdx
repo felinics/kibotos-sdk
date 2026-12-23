@@ -56,7 +56,7 @@ Arguments that cannot be right raise `ValueError` or `TypeError` before anything
 
 ### When something does not start
 
-`UnexpectedStatusError` and `WaitTimeoutError` know the resource:
+The message of an `UnexpectedStatusError` says what went wrong, for example that the zone has no capacity. It and `WaitTimeoutError` also know the resource:
 
 ```python
 from kibotos import UnexpectedStatusError, WaitTimeoutError
@@ -65,7 +65,7 @@ try:
     workspace = client.workspaces.create("python-3.12", wait_timeout=120)
 except UnexpectedStatusError as error:
     if error.resource is not None and error.resource.failure is not None:
-        print(error.resource.id, error.resource.failure.message)
+        print(error.resource.id, error.resource.failure.code, error.resource.failure.message)
 except WaitTimeoutError as error:
     if error.resource is not None:
         print(error.resource.id, "is still", error.resource.status)
@@ -105,4 +105,6 @@ workspace = client.workspaces.create("python-3.12", idempotency_key="job-42")
 
 ## Time limits
 
-`timeout` of the client is for one attempt, 30 seconds by default. Methods that wait have an argument of their own: `create`, `start` and `stop` of a workspace `wait_timeout` (300 seconds), `workspace.wait` and `volumes.wait` `timeout` (30), and builds `timeout` (3600). A command runs until it ends, or for the `timeout` you give it.
+`timeout` of the client is for one attempt, 30 seconds by default. Methods that wait have an argument of their own: `create`, `start` and `stop` of a workspace `wait_timeout` (300 seconds), `workspace.wait` and `volumes.wait` `timeout` (300), and builds `timeout` (3600). A command runs until it ends, or for the `timeout` you give it.
+
+When the connection to a process breaks, the SDK tries for up to two minutes to continue reading its output. The process itself goes on in the meantime.

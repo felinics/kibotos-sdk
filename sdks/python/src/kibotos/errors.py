@@ -142,7 +142,7 @@ class APIError(KibotosError):
     @property
     def resource(self) -> ResourceSnapshot | None:
         """The workspace, volume or build the error is about, when the error names one."""
-        return _snapshot(self.details)
+        return snapshot(self.details)
 
 
 class AuthenticationError(APIError):
@@ -184,7 +184,8 @@ class WaitTimeoutError(APIError):
 _KINDS = ("workspace", "volume", "build")
 
 
-def _snapshot(details: Mapping[str, Any]) -> ResourceSnapshot | None:
+def snapshot(details: Mapping[str, Any]) -> ResourceSnapshot | None:
+    """The resource in the details of an error. For the SDK itself."""
     for kind in _KINDS:
         raw = details.get(kind)
         if not isinstance(raw, Mapping):

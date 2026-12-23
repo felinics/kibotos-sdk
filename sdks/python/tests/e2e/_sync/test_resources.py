@@ -45,13 +45,14 @@ def test_egresses_and_resolvers(shared: Deployment) -> None:
         assert len(egresses.list(labels=LABELS)) >= 1
         assert egress.id in [item.id for item in egresses.iterate(labels=LABELS)]
 
-        address = {"address": "192.0.2.53:53"}
-        resolver = resolvers.create(udp=address, name=RUN, labels=LABELS)
-        assert resolver.protocol == "udp"
+        # The platform refuses addresses of reserved ranges, and accepts names that do not exist.
+        server = {"address": "dns.example.com"}
+        resolver = resolvers.create(tls=server, name=RUN, labels=LABELS)
+        assert resolver.protocol == "tls"
         resolvers.update(resolver.id, labels={"size": "s"})
-        resolvers.replace(resolver.id, tcp=address)
+        resolvers.replace(resolver.id, https={"url": "https://dns.example.com/dns-query"})
         found = resolvers.get(resolver.id)
-        assert (found.protocol, found.labels["size"]) == ("tcp", "s")
+        assert (found.protocol, found.labels["size"]) == ("https", "s")
         assert len(resolvers.list(labels=LABELS)) >= 1
         assert resolver.id in [item.id for item in resolvers.iterate(labels=LABELS)]
 

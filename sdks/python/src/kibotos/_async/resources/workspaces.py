@@ -10,7 +10,7 @@ from ..._gen.v1.models.workspace_network_create_input import WorkspaceNetworkCre
 from ..._gen.v1.models.workspace_resources_input import WorkspaceResourcesInput
 from ..._gen.v1.models.workspace_status import WorkspaceStatus
 from ..._pages import Page
-from ..._wait import DEFAULT_READY_WAIT
+from ..._wait import DEFAULT_WAIT
 from ..._workspace import PackInput, TemplateInput, TimeoutInput, VolumeInput, create_request
 from ..http import AsyncHTTP
 from ..pages import AsyncItems
@@ -37,7 +37,7 @@ class AsyncWorkspaces:
         timeout: TimeoutInput | None = None,
         labels: Mapping[str, str] | None = None,
         wait: bool = True,
-        wait_timeout: float = DEFAULT_READY_WAIT,
+        wait_timeout: float = DEFAULT_WAIT,
         idempotency_key: str | None = None,
     ) -> AsyncWorkspace:
         """Creates a workspace and waits until it can be used.

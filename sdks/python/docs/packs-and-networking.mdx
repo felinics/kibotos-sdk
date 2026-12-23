@@ -72,7 +72,7 @@ workspace.set_network(
 )
 ```
 
-Give exactly one of `socks5`, `wireguard` and `shadowsocks`:
+The address is a public one: a private or reserved address is refused. Give exactly one of `socks5`, `wireguard` and `shadowsocks`:
 
 ```python
 client.egresses.create(
@@ -123,4 +123,4 @@ workspace.set_network(
 )
 ```
 
-With `"path": {"type": "direct"}` the queries do not go through an egress. Give exactly one of `udp`, `tcp`, `tls` and `https`; the last one is `{"url": "https://dns.example.com/dns-query"}`. `update`, `replace` and `delete` work as for egresses.
+An egress that carries queries to a `udp` resolver needs `udp_enabled=True`. With `"path": {"type": "direct"}` the queries do not go through an egress, and the resolver needs a public address. Give exactly one of `udp`, `tcp`, `tls` and `https`; the last one is `{"url": "https://dns.example.com/dns-query"}`. `update`, `replace` and `delete` work as for egresses.

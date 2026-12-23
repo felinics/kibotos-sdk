@@ -173,17 +173,19 @@ with workspace.forward_port(8080) as tunnel:
 
 The local port is a free one, or the one you pass as `local_port`. The service in the workspace has to listen on `127.0.0.1` or on all addresses; for one that only listens on `::1`, pass `family="ipv6"`.
 
-`connect` opens a single connection for your program, without a local port, and `connect_socket` one to a Unix socket, whose path must be absolute:
+`connect` opens a single connection for your program, without a local port:
 
 ```python
-with workspace.connect_socket("/var/run/docker.sock") as connection:
-    connection.send(b"GET /version HTTP/1.0\r\n\r\n")
+with workspace.connect(8080) as connection:
+    connection.send(b"GET / HTTP/1.0\r\n\r\n")
     connection.close_write()
     for data in connection:
         print(data)
 ```
 
 `recv` returns what has arrived, and empty bytes when the other side is done.
+
+`connect_socket` does the same with a Unix socket. It is for the services of the platform: the socket has to be below `/run/kibotos/services`, belong to `root:root` and have the mode `0600`, and any other raises `PermissionDeniedError`. Let your own programs listen on a TCP port.
 
 ## Desktop
 

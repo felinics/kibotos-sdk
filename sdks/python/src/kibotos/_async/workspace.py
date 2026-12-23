@@ -46,7 +46,7 @@ from .._gen.v1.models.workspace_timeout_input import WorkspaceTimeoutInput
 from .._gen.v1.models.workspace_volume_input import WorkspaceVolumeInput
 from .._process import DEFAULT_MAX_OUTPUT, Argv, ProcessResult, PtySize, start_request, to_bytes
 from .._session import port_target, socket_target
-from .._wait import DEFAULT_READY_WAIT, DEFAULT_WAIT, Wait
+from .._wait import DEFAULT_WAIT, Wait
 from .._workspace import (
     PackInput,
     TimeoutInput,
@@ -117,7 +117,7 @@ class AsyncWorkspace(WorkspaceFields):
         *,
         timeout: TimeoutInput | None = None,
         wait: bool = True,
-        wait_timeout: float = DEFAULT_READY_WAIT,
+        wait_timeout: float = DEFAULT_WAIT,
         idempotency_key: str | None = None,
     ) -> None:
         """Starts a workspace that is stopped or failed, and waits until it can be used.
@@ -141,7 +141,7 @@ class AsyncWorkspace(WorkspaceFields):
         *,
         force: bool = False,
         wait: bool = True,
-        wait_timeout: float = DEFAULT_READY_WAIT,
+        wait_timeout: float = DEFAULT_WAIT,
         idempotency_key: str | None = None,
     ) -> None:
         """Stops the workspace, and waits until it has stopped.
@@ -431,5 +431,10 @@ class AsyncWorkspace(WorkspaceFields):
         return connect(self._plane, port_target(port, family))
 
     def connect_socket(self, path: str) -> Opening[AsyncConnection, bytes]:
-        """Opens a connection to a Unix socket of the workspace. The path is absolute."""
+        """Opens a connection to a Unix socket of the workspace.
+
+        The platform only connects to sockets below ``/run/kibotos/services`` that belong to
+        ``root:root`` and have the mode ``0600``. Others are refused with a PermissionDeniedError.
+        Let programs of your own listen on a TCP port instead, and use ``connect``.
+        """
         return connect(self._plane, socket_target(path))

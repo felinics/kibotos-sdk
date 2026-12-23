@@ -24,9 +24,11 @@ from .errors import (
     NotFoundError,
     PermissionDeniedError,
     RateLimitError,
+    ResourceSnapshot,
     StorageFullError,
     UnexpectedStatusError,
     WaitTimeoutError,
+    snapshot,
 )
 
 RETRYABLE_STATUSES: Final = frozenset({429, 500, 502, 503, 504})
@@ -96,17 +98,40 @@ def api_error(status: int, headers: Mapping[str, str], body: bytes) -> APIError:
     retryable = flag if isinstance(flag, bool) else status in RETRYABLE_STATUSES
     if status in (501, 507) or (status == 409 and code in _NOT_WORTH_RETRYING):
         retryable = False
-    details = error.get("details")
+    raw_details = error.get("details")
+    details = raw_details if isinstance(raw_details, Mapping) else {}
     kind = _BY_CODE.get(code) or _BY_STATUS.get(status, APIError)
+    message = _text(error.get("message")) or f"HTTP {status} {_phrase(status)}"
+    if kind is UnexpectedStatusError:
+        # The server's own sentence names neither the resource nor what went wrong.
+        message = final_status(details) or message
     return kind(
-        _text(error.get("message")) or f"HTTP {status} {_phrase(status)}",
+        message,
         status=status,
         code=code or "http_error",
         request_id=_text(error.get("request_id")) or headers.get("request-id"),
         retryable=retryable,
-        details=details if isinstance(details, Mapping) else None,
+        details=details,
         retry_after=retry_after(headers),
     )
+
+
+def final_status(details: Mapping[str, Any]) -> str | None:
+    """What became of the resource in the details of an error, or None when there is none."""
+    resource = snapshot(details)
+    if resource is None or not resource.status:
+        return None
+    return f"The {resource.kind} {resource.id} ended as {resource.status}{why(resource)}"
+
+
+def why(resource: ResourceSnapshot) -> str:
+    """The failure of a resource as the end of a sentence."""
+    failure = resource.failure
+    if failure is None:
+        return ""
+    if not failure.message:
+        return f": {failure.code}"
+    return f": {failure.message.rstrip('.')} ({failure.code})"
 
 
 def invalid_response(status: int, headers: Mapping[str, str], problem: str) -> APIError:

@@ -25,7 +25,7 @@ Argv: TypeAlias = Sequence[str]
 DEFAULT_MAX_OUTPUT: Final = 10 << 20
 INPUT_CHUNK_BYTES: Final = 64 << 10
 
-_RESUME_SECONDS: Final = 30.0
+_RESUME_SECONDS: Final = 120.0
 _RESUME_FIRST_DELAY: Final = 0.2
 _RESUME_MAX_DELAY: Final = 2.0
 

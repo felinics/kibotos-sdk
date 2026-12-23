@@ -6,10 +6,10 @@ import socket
 import httpx2
 import pytest
 
-from kibotos import KibotosError
+from kibotos import KibotosError, PermissionDeniedError
 
-from ..deployment import Deployment
-from ..services import GREETING, LARGE
+from ..deployment import Deployment, skip
+from ..services import GREETING, LARGE, SOCKET
 from .tools import elsewhere, new_client
 
 
@@ -19,16 +19,25 @@ async def test_connect(shared: Deployment) -> None:
         async with workspace.connect(7) as connection:
             await connection.send("ping")
             assert await connection.recv() == b"ping"
-        async with workspace.connect_socket("/run/echo.sock") as connection:
-            await connection.send(b"pong")
-            await connection.close_write()
-            assert b"".join([part async for part in connection]) == b"pong"
         connection = await workspace.connect(9000)
         assert await connection.recv() == GREETING
         assert await connection.recv() == b""
         await connection.close()
         with pytest.raises(KibotosError):
             await workspace.connect(1)
+
+
+async def test_connect_to_a_socket(shared: Deployment) -> None:
+    async with new_client() as client:
+        workspace = client.workspaces.ref(shared.services)
+        with pytest.raises(PermissionDeniedError):
+            await workspace.connect_socket("/run/other.sock")
+        if shared.missing_socket is not None:
+            skip(f"the workspace cannot have a socket of its own: {shared.missing_socket}")
+        async with workspace.connect_socket(SOCKET) as connection:
+            await connection.send(b"pong")
+            await connection.close_write()
+            assert b"".join([part async for part in connection]) == b"pong"
 
 
 async def test_much_data(shared: Deployment) -> None:

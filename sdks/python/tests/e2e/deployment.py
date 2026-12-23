@@ -29,7 +29,7 @@ import pytest
 import kibotos
 from kibotos import ConflictError, Kibotos, KibotosError, NotFoundError, Workspace
 
-from .services import start_services
+from .services import missing_socket, start_services
 
 CONTROL_URL = os.environ.get("KIBOTOS_CONTROL_URL")
 TEMPLATE = os.environ.get("KIBOTOS_E2E_TEMPLATE", "python-3.12")
@@ -220,6 +220,11 @@ class Deployment:
         """The ID of the workspace, in which programs listen on ports by now. See services.py."""
         start_services(self.workspace)
         return self.workspace.id
+
+    @functools.cached_property
+    def missing_socket(self) -> str | None:
+        """Why no program in the workspace ``services`` listens on a socket, if none does."""
+        return missing_socket(self.client.workspaces.ref(self.services))
 
     @functools.cached_property
     def desktop(self) -> str:

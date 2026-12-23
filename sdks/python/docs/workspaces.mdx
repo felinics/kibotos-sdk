@@ -37,9 +37,9 @@ Only `template` is required.
 
 ### Waiting
 
-`create`, `start` and `stop` return when the workspace has reached the status, and wait for up to `wait_timeout` seconds, 300 by default. When it fails instead, they raise `UnexpectedStatusError` with the reason.
+`create`, `start` and `stop` return when the workspace has reached the status, and wait for up to `wait_timeout` seconds, 300 by default. When it fails instead, they raise `UnexpectedStatusError`, whose message says why.
 
-With `wait=False` they return at once. You can wait later, for one status or several:
+With `wait=False` they return at once. You can wait later, for one status or several, and 300 seconds unless you pass a `timeout`:
 
 ```python
 workspace = client.workspaces.create("python-3.12", wait=False)

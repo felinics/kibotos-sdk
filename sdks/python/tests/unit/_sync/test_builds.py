@@ -206,3 +206,4 @@ def test_wait_for_a_build(fake: Fake) -> None:
     assert isinstance(error.value, UnexpectedStatusError)
     assert error.value.resource is not None
     assert error.value.resource.status == "canceled"
+    assert error.value.message == "The build bld_1 ended as canceled"

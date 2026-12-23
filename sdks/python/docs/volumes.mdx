@@ -17,7 +17,7 @@ workspace = client.workspaces.create(
 )
 ```
 
-The size is in GiB. A volume can be used once it is `available`; `wait` waits for up to 30 seconds unless you pass a `timeout`.
+The size is in GiB. A volume can be used once it is `available`; `wait` waits for up to 300 seconds unless you pass a `timeout`.
 
 `mount_path` defaults to `/data`. With `"delete_with_workspace": True` the volume is deleted together with the workspace.
 

@@ -82,17 +82,20 @@ def test_everything_a_workspace_can_be_created_with(fake: Fake) -> None:
 
 
 def test_a_workspace_that_fails(fake: Fake) -> None:
-    why = {"code": "image_pull_failed", "message": "no such image", "retryable": False}
+    why = {"code": "capacity_unavailable", "message": "The zone is full.", "retryable": True}
     failed = workspace(status="failed", failure=why)
     fake.on("POST", WORKSPACES, Reply(202, workspace(status="creating")))
     fake.on("GET", WAIT, Reply(409, failure("unexpected_status", details={"workspace": failed})))
     with pytest.raises(UnexpectedStatusError) as error:
         client_for(fake).workspaces.create("t")
+    message = "The workspace wks_1 ended as failed: The zone is full (capacity_unavailable)"
+    assert error.value.message == message
+    assert message in str(error.value)
     resource = resource_from_error(error.value)
     assert resource is not None
     assert (resource.kind, resource.id, resource.status) == ("workspace", "wks_1", "failed")
     assert resource.failure is not None
-    assert resource.failure.message == "no such image"
+    assert resource.failure.message == "The zone is full."
 
 
 def test_wait_ends(fake: Fake) -> None:

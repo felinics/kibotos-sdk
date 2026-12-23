@@ -21,6 +21,7 @@ A new SDK on top of generated code. A workspace is now an object with methods, c
 
 - Python 3.11 or later. The dependencies are `httpx2`, `attrs` and `websockets`; `httpx` and `pydantic` are gone.
 - `workspaces.create`, `start` and `stop` wait until the workspace is ready. Pass `wait=False` for the behaviour of 0.2.
+- `wait` waits for up to 5 minutes unless you pass `timeout`, and not for 30 seconds. `UnexpectedStatusError` says in its message why the workspace, volume or build failed.
 - `exec` has no time limit unless you pass `timeout`. In 0.2 a command ended after 30 seconds. It keeps up to 10 MiB of output instead of 1 MiB.
 - Errors of a workspace are the same classes as those of the API, with the new attribute `reason`.
 - `delete` of a workspace returns nothing.
@@ -45,7 +46,7 @@ A new SDK on top of generated code. A workspace is now an object with methods, c
 | `client.workspaces.write_file(id, path, data)` | `ws.files.write(path, data)`, or `ws.files.upload(source, path)` for files and streams |
 | `client.workspaces.list_files`, `stat_file`, `make_dir`, `move_file`, `delete_file` | `ws.files.list`, `stat`, `make_dir`, `move`, `remove` |
 | `ws_url`, `ws_headers`, `encode_open_frame`, `encode_binary_frame`, `decode_binary_frame` | `ws.spawn(..., stdin=True)` or `pty={...}` |
-| `tunnel_ws_url(id, port=...)`, `tunnel_ws_url(id, unix_path=...)` | `ws.forward_port(port)` or `ws.connect(port)`, `ws.connect_socket(path)` |
+| `tunnel_ws_url(id, port=...)`, `tunnel_ws_url(id, unix_path=...)` | `ws.forward_port(port)` or `ws.connect(port)`, `ws.connect_socket(path)`. The platform only allows sockets below `/run/kibotos/services` |
 | `proxy_url(id, port, path)`, `proxy_ws_url` | `ws.forward_port(port)`, or `ws.expose(port)` for a public address |
 | `desktop_vnc_url(id)` | `ws.desktop` |
 | `client.exposures.create(id, port=...)` | `ws.expose(port)`. The old call still works |

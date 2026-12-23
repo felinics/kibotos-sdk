@@ -7,10 +7,10 @@ import socket
 import httpx2
 import pytest
 
-from kibotos import KibotosError
+from kibotos import KibotosError, PermissionDeniedError
 
-from ..deployment import Deployment
-from ..services import GREETING, LARGE
+from ..deployment import Deployment, skip
+from ..services import GREETING, LARGE, SOCKET
 from .tools import elsewhere, new_client
 
 
@@ -20,16 +20,25 @@ def test_connect(shared: Deployment) -> None:
         with workspace.connect(7) as connection:
             connection.send("ping")
             assert connection.recv() == b"ping"
-        with workspace.connect_socket("/run/echo.sock") as connection:
-            connection.send(b"pong")
-            connection.close_write()
-            assert b"".join([part for part in connection]) == b"pong"
         connection = workspace.connect(9000)
         assert connection.recv() == GREETING
         assert connection.recv() == b""
         connection.close()
         with pytest.raises(KibotosError):
             workspace.connect(1)
+
+
+def test_connect_to_a_socket(shared: Deployment) -> None:
+    with new_client() as client:
+        workspace = client.workspaces.ref(shared.services)
+        with pytest.raises(PermissionDeniedError):
+            workspace.connect_socket("/run/other.sock")
+        if shared.missing_socket is not None:
+            skip(f"the workspace cannot have a socket of its own: {shared.missing_socket}")
+        with workspace.connect_socket(SOCKET) as connection:
+            connection.send(b"pong")
+            connection.close_write()
+            assert b"".join([part for part in connection]) == b"pong"
 
 
 def test_much_data(shared: Deployment) -> None:
