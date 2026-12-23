@@ -134,7 +134,7 @@ func (s *Server) deleteTemplate(c *call) (reply, error) {
 		return reply{}, err
 	}
 	if len(t.revisions) > 0 {
-		return reply{}, templateState()
+		return reply{}, fail(http.StatusConflict, "invalid_state", "The template's current state does not allow this operation.")
 	}
 	s.templates = slices.DeleteFunc(s.templates, func(other *template) bool { return other == t })
 	return reply{status: http.StatusNoContent}, nil
@@ -185,7 +185,7 @@ func (s *Server) deleteTemplateRevision(c *call) (reply, error) {
 		return !w.deleted && w.Template == v1.WorkspaceTemplate{ID: t.ID, Revision: revision.ID}
 	})
 	if used || tagged(t.Tags, revision.ID) {
-		return reply{}, templateState()
+		return reply{}, inUse("The revision is still referenced by a tag or workspace.")
 	}
 	t.revisions = slices.DeleteFunc(t.revisions, func(other *templateRevision) bool { return other == revision })
 	t.touch()
@@ -300,12 +300,6 @@ func (s *Server) selectTemplate(input v1.WorkspaceTemplateInput, zone string) (*
 	}
 	revision, err := t.revision(id)
 	return t, revision, err
-}
-
-// templateState refuses to delete a template that has revisions, or a revision
-// a tag or a workspace refers to.
-func templateState() *problem {
-	return fail(http.StatusConflict, "invalid_state", "The template's current state does not allow this operation.")
 }
 
 func imageMissing(code string) *problem {

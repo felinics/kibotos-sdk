@@ -186,35 +186,43 @@ func TestTagsAreCompareAndSet(t *testing.T) {
 	c.refused(http.StatusConflict, "conflict", "PUT", path+"/tags/latest", object{"revision": next.ID, "expect_absent": true})
 	c.refused(http.StatusConflict, "conflict", "PUT", path+"/tags/latest", object{"revision": next.ID, "expected_revision": next.ID})
 	c.refused(http.StatusBadRequest, "invalid_request", "PUT", path+"/tags/latest", object{"revision": next.ID})
-	c.refused(http.StatusConflict, "invalid_state", "DELETE", path+"/revisions/"+created.Revision.ID, nil)
+	c.refused(http.StatusConflict, "resource_in_use", "DELETE", path+"/revisions/"+created.Revision.ID, nil)
 	call[any](c, http.StatusOK, "PUT", path+"/tags/latest", object{"revision": next.ID, "expected_revision": created.Revision.ID})
 	call[any](c, http.StatusNoContent, "DELETE", path+"/revisions/"+created.Revision.ID, nil)
 	c.refused(http.StatusConflict, "template_unavailable", "POST", path+"/revisions", object{"repository": "a", "digest": "sha256:" + strings.Repeat("0", 64)})
 	c.refused(http.StatusForbidden, "permission_denied", "DELETE", "/templates/node-24", nil)
 }
 
-// TestRevisionInUse deletes revisions that a tag or a workspace refers to.
+// TestRevisionInUse deletes revisions that a tag or a workspace refers to. The
+// platform has different codes for templates and Packs.
 func TestRevisionInUse(t *testing.T) {
 	c := start(t)
 	image := object{"display_name": "A", "description": "A", "repository": "a", "digest": "sha256:" + strings.Repeat("ab", 32)}
 	template := call[v1.TemplateWithRevision](c, http.StatusCreated, "POST", "/templates", image)
 	pack := call[v1.PackRevision](c, http.StatusCreated, "POST", "/packs", image)
 	w := c.workspace(object{"template": object{"id": template.ID}, "packs": []object{{"id": pack.PackID}}})
-	items := []struct{ path, revision, message string }{
-		{"/templates/" + template.ID, template.Revision.ID, "The template's current state does not allow this operation."},
-		{"/packs/" + pack.PackID, pack.ID, "The Pack or revision cannot be changed in its current state."},
+	type refusal struct{ code, message string }
+	packState := refusal{"invalid_state", "The Pack or revision cannot be changed in its current state."}
+	items := []struct {
+		path, revision string
+		filled, used   refusal
+	}{
+		{"/templates/" + template.ID, template.Revision.ID,
+			refusal{"invalid_state", "The template's current state does not allow this operation."},
+			refusal{"resource_in_use", "The revision is still referenced by a tag or workspace."}},
+		{"/packs/" + pack.PackID, pack.ID, packState, packState},
 	}
-	refused := func(path, message string) {
+	refused := func(path string, want refusal) {
 		t.Helper()
-		if problem := c.refused(http.StatusConflict, "invalid_state", "DELETE", path, nil); problem.Message != message {
+		if problem := c.refused(http.StatusConflict, want.code, "DELETE", path, nil); problem.Message != want.message {
 			t.Errorf("%s: %s", path, problem.Message)
 		}
 	}
 	for _, item := range items {
-		refused(item.path, item.message)
-		refused(item.path+"/revisions/"+item.revision, item.message) // the tag latest
+		refused(item.path, item.filled)
+		refused(item.path+"/revisions/"+item.revision, item.used) // the tag latest
 		call[any](c, http.StatusNoContent, "DELETE", item.path+"/tags/latest?expected_revision="+item.revision, nil)
-		refused(item.path+"/revisions/"+item.revision, item.message) // the workspace
+		refused(item.path+"/revisions/"+item.revision, item.used) // the workspace
 	}
 	call[any](c, http.StatusAccepted, "DELETE", "/workspaces/"+w.ID, nil)
 	eventually(t, "the deletion of the workspace", func() bool {
