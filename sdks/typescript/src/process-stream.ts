@@ -17,7 +17,7 @@ import type { OutputChunk, ProcessResult } from './process';
 import { isSessionRefusal } from './session';
 
 /** How long a broken stream or input keeps trying to get through. */
-const RESUME_WINDOW_MS = 30_000;
+const RESUME_WINDOW_MS = 120_000;
 const INITIAL_BACKOFF_MS = 200;
 const MAX_BACKOFF_MS = 2_000;
 /** A stream sends heartbeats far more often than this, so one that is silent for so long is dead. */

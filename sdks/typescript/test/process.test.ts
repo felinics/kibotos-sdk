@@ -1,6 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, type ServiceImpl } from '@connectrpc/connect';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   AttachResponseSchema,
   OutputStream,
@@ -305,6 +305,31 @@ describe('output', () => {
     const chunks = await collect(await server.workspace.spawn(['count']));
     expect(chunks).toHaveLength(numbers.length);
     expect(server.credentials(ATTACH)).toEqual(['Bearer secret-1', 'Bearer secret-2']);
+  });
+
+  it.each([
+    ['goes on when the connection is back within two minutes', 110_000],
+    ['gives up after two minutes without a connection', 130_000],
+  ])('%s', async (_, downMs) => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const process = new FakeProcess(numbers);
+    const server = fake(process);
+    server.after = (response, { url }) => (url.pathname === START ? breakAfter(response, 3) : response);
+    const startedAt = Date.now();
+    server.before = ({ url }) => {
+      if (url.pathname === ATTACH && Date.now() - startedAt < downMs) throw new TypeError('fetch failed');
+    };
+    const running = await server.workspace.spawn(['count']);
+    const result = collect(running).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(140_000);
+    if (downMs < 120_000) {
+      expect(await result).toHaveLength(numbers.length);
+      expect(await running.wait()).toMatchObject({ exitCode: 0 });
+    } else {
+      expect(await result).toBeInstanceOf(APIConnectionError);
+      expect(process.attaches).toHaveLength(0);
+    }
   });
 
   it('ends with a clear error when the workspace was restarted', async () => {
