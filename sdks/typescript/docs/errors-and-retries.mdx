@@ -29,7 +29,7 @@ The classes are the same for the API and for what happens inside a workspace: a 
 import { APIConnectionError, KibotosAPIError, NotFoundError } from '@kibotos/sdk';
 
 try {
-  await ws.files.readText('/app/config.json');
+  await ws.files.readText('project/config.json');
 } catch (error) {
   if (error instanceof NotFoundError) console.log('No configuration yet');
   else if (error instanceof KibotosAPIError) console.error(error.code, error.message, error.requestId);
@@ -58,7 +58,7 @@ try {
 
 ### What Failed
 
-An `UnexpectedStatusError`, and often a `WaitTimeoutError`, carries the workspace, volume or build it is about. `resourceFromError` returns it:
+The message of an `UnexpectedStatusError` says what failed and why, such as `Workspace wks_01j9... failed (capacity_unavailable): The zone has no capacity`. The error, and often a `WaitTimeoutError`, also carries the workspace, volume or build it is about. `resourceFromError` returns it:
 
 ```ts
 import { resourceFromError } from '@kibotos/sdk';
@@ -68,7 +68,7 @@ try {
 } catch (error) {
   const resource = resourceFromError(error);
   if (resource?.failure) {
-    console.error(`${resource.kind} ${resource.id} in ${resource.zone}: ${resource.failure.message}`);
+    console.error(resource.kind, resource.id, resource.zone, resource.failure.code, resource.failure.retryable);
   }
   throw error;
 }
@@ -111,7 +111,7 @@ await kibotos.workspaces.create({ template: 'python-3.12', name: 'job-42' }, { i
 | Call | Limit |
 | --- | --- |
 | `workspaces.create`, `start`, `stop` | `waitTimeoutSeconds`, 300 by default. |
-| `wait` of a workspace, volume or build | `timeoutSeconds`, 30 by default. |
+| `wait` of a workspace, volume or build | `timeoutSeconds`, 300 by default. |
 | `exec`, `spawn` | None. `timeoutMs` ends the command. |
 | `upload`, `download`, `stream` | None, as long as data moves. |
 | `templates.build`, `packs.build` | None. Kibotos ends a build that takes too long. |
@@ -121,7 +121,7 @@ await kibotos.workspaces.create({ template: 'python-3.12', name: 'job-42' }, { i
 Every method takes a `signal`. It ends the request, a delay before a retry, or the wait:
 
 ```ts
-await ws.files.upload('./model.bin', '/app/model.bin', { signal: AbortSignal.timeout(600_000) });
+await ws.files.upload('./model.bin', 'project/model.bin', { signal: AbortSignal.timeout(600_000) });
 ```
 
 The call then throws the reason of the signal. For `exec` the signal kills the command, and for `build` it cancels the build. What the server has begun, such as creating a workspace, goes on.

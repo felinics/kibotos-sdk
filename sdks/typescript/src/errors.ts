@@ -189,7 +189,8 @@ export class WaitTimeoutError extends KibotosAPIError {
 export class ConflictError extends KibotosAPIError {}
 
 /**
- * Thrown on HTTP 409 responses with error code `unexpected_status` during `wait()` calls.
+ * Thrown when a workspace, volume or build did not reach the status that was waited for, and no
+ * longer can. The message says why, if the resource has a `failure`.
  */
 export class UnexpectedStatusError extends ConflictError {
   /** The resource snapshot carried in `details`, if any. */
@@ -233,6 +234,33 @@ export class StorageFullError extends KibotosAPIError {}
 
 /** Thrown when the zone or the workspace does not support what the request needs. */
 export class CapabilityUnavailableError extends KibotosAPIError {}
+
+/** What became of a resource: `Workspace wks_1 failed (capacity_unavailable): No capacity`. */
+function describeOutcome({ kind, id, status, failure }: ResourceSnapshot): string {
+  const name = `${kind[0]!.toUpperCase()}${kind.slice(1)} ${id}`;
+  if (!failure) return status === 'failed' ? `${name} failed` : `${name} is ${status}`;
+  const outcome = status === 'failed' ? 'failed' : `is ${status}`;
+  return `${name} ${outcome} (${failure.code})${failure.message ? `: ${failure.message}` : ''}`;
+}
+
+/**
+ * The error for a resource that can no longer reach a status. The API only says that this happened;
+ * the resource in the details says what and why, so the message is made from it.
+ */
+export function unexpectedStatusError(
+  details: Record<string, unknown> | undefined,
+  init: Partial<KibotosAPIErrorInit> = {},
+): UnexpectedStatusError {
+  const resource = snapshotFromDetails(details);
+  return new UnexpectedStatusError({
+    status: 409,
+    code: 'unexpected_status',
+    retryable: false,
+    ...init,
+    message: resource?.id && resource.status ? describeOutcome(resource) : (init.message ?? 'Unexpected status'),
+    details,
+  });
+}
 
 const DEFAULT_RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 
@@ -337,7 +365,7 @@ export function createAPIError(
   }
   if (status === 409) {
     if (code === 'unexpected_status') {
-      return new UnexpectedStatusError(init);
+      return unexpectedStatusError(details, init);
     }
     if (['template_unavailable', 'pack_unavailable', 'resource_exhausted'].includes(code)) {
       return new ConflictError({ ...init, retryable: false });

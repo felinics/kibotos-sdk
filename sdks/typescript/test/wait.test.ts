@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 describe('workspaces.wait() and volumes.wait()', () => {
-  it('sends repeatable status query params and default 30s timeout', async () => {
+  it('sends repeatable status query params, and waits for up to 60 seconds at once', async () => {
     const { fetch, requests } = createMockFetch(() => jsonResponse(sampleWorkspace));
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
 
@@ -68,7 +68,7 @@ describe('workspaces.wait() and volumes.wait()', () => {
     expect(requests[0]?.method).toBe('GET');
     expect(requests[0]?.parsedUrl.pathname).toBe('/v1/workspaces/wks_123/wait');
     expect(requests[0]?.parsedUrl.searchParams.getAll('status')).toEqual(['available', 'failed']);
-    expect(requests[0]?.parsedUrl.searchParams.get('timeout')).toBe('30');
+    expect(requests[0]?.parsedUrl.searchParams.get('timeout')).toBe('60');
   });
 
   it('automatically loops in <=60s chunks when timeoutSeconds > 60 until target status is reached', async () => {
@@ -142,6 +142,59 @@ describe('workspaces.wait() and volumes.wait()', () => {
       client.workspaces.ref('wks_123').wait({ status: 'available', timeoutSeconds: 180 }),
     ).rejects.toBeInstanceOf(UnexpectedStatusError);
     expect(requests).toHaveLength(1);
+  });
+
+  it('waits for five minutes unless told otherwise', async () => {
+    useWallClock();
+    const { fetch, requests } = createMockFetch((req) => {
+      advanceClock(chunkSeconds(req));
+      return errorResponse(408, 'wait_timeout', 'Still creating', { retryable: true });
+    });
+    const client = new Kibotos({ apiKey: 'kb_test', fetch });
+    const waits = [
+      () => client.workspaces.ref('wks_123').wait({ status: 'available' }),
+      () => client.volumes.wait('vol_123', { status: 'available' }),
+      () => client.builds.wait('bld_123', { status: 'succeeded' }),
+    ];
+    for (const wait of waits) {
+      requests.length = 0;
+      await expect(wait()).rejects.toMatchObject({ timeoutSeconds: 300 });
+      expect(requests.map((r) => r.parsedUrl.searchParams.get('timeout'))).toEqual(['60', '60', '60', '60', '60']);
+    }
+  });
+
+  describe('says what became of', () => {
+    const failure = { code: 'capacity_unavailable', message: 'The zone has no capacity', retryable: true };
+    const refusal = (details?: Record<string, unknown>) =>
+      new Kibotos({
+        apiKey: 'kb_test',
+        fetch: createMockFetch(() => errorResponse(409, 'unexpected_status', 'It reached another status', { details })).fetch,
+      });
+
+    it.each([
+      ['a workspace', { workspace: { ...sampleWorkspace, status: 'failed', failure } }, 'Workspace wks_123 failed (capacity_unavailable): The zone has no capacity'],
+      ['a volume', { volume: { ...sampleVolume, status: 'failed', failure } }, 'Volume vol_123 failed (capacity_unavailable): The zone has no capacity'],
+      ['a volume without a failure', { volume: { ...sampleVolume, status: 'lost', failure: null } }, 'Volume vol_123 is lost'],
+      ['a build', { build: { id: 'bld_1', status: 'failed', failure } }, 'Build bld_1 failed (capacity_unavailable): The zone has no capacity'],
+      ['something the error does not describe', undefined, 'It reached another status'],
+    ])('%s', async (_, details, message) => {
+      const error = await refusal(details)
+        .volumes.wait('vol_123', { status: 'available' })
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(UnexpectedStatusError);
+      expect((error as UnexpectedStatusError).message).toBe(message);
+      expect((error as UnexpectedStatusError).code).toBe('unexpected_status');
+    });
+
+    it.each(['create', 'start'] as const)('a workspace that %s waits for', async (method) => {
+      const { fetch } = createMockFetch(({ method }) =>
+        jsonResponse({ ...sampleWorkspace, ...(method === 'GET' ? { status: 'failed', failure } : { status: 'creating' }) }),
+      );
+      const { workspaces } = new Kibotos({ apiKey: 'kb_test', fetch });
+      await expect(
+        method === 'create' ? workspaces.create({ template: 'python-3.12' }) : workspaces.ref('wks_123').start(),
+      ).rejects.toThrow('Workspace wks_123 failed (capacity_unavailable): The zone has no capacity');
+    });
   });
 
   it('supports volume lost status in wait()', async () => {

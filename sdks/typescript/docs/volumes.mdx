@@ -106,4 +106,4 @@ A volume that is bound to a workspace cannot be deleted: this throws a `Conflict
 
 `kibotos.volumes.wait(id: string, params: WaitVolumeParams, opts?: RequestOptions): Promise<Volume>`
 
-`status` is one status or several, and `timeoutSeconds` how long to wait altogether, 30 by default. When the time is over it throws a `WaitTimeoutError`, and when the volume can no longer get there an `UnexpectedStatusError`.
+`status` is one status or several, and `timeoutSeconds` how long to wait altogether, 300 by default. When the time is over it throws a `WaitTimeoutError`, and when the volume can no longer get there an `UnexpectedStatusError`.

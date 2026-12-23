@@ -81,6 +81,8 @@ await ws.setNetwork({
 
 Private and local ranges are never reachable directly.
 
+Connections whose route changes are cut at once.
+
 `setNetwork` replaces the whole policy. To change a part of it, start from the current one:
 
 ```ts
@@ -126,7 +128,7 @@ await ws.setNetwork({
 - `icmp_enabled` also sends pings through it, with WireGuard only.
 - Secrets are never returned.
 
-`replace` changes the settings and needs all of them, secrets included. `update` changes the name and labels only.
+`replace` changes the settings and needs all of them, secrets included. Existing connections through the egress are cut. `update` changes the name and labels only.
 
 ```ts
 const [egress] = (await kibotos.egresses.list({ labels: { team: 'ml' } })).data;

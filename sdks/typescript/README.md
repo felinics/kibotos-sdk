@@ -33,7 +33,7 @@ await ws.delete();
 **Processes**, with their output as it comes:
 
 ```ts
-const proc = await ws.spawn(['python3', '-u', 'train.py'], { cwd: '/app', env: { MODE: 'test' } });
+const proc = await ws.spawn(['python3', '-u', 'train.py'], { env: { MODE: 'test' } });
 for await (const chunk of proc.output) process[chunk.stream].write(chunk.data);
 const { exitCode } = await proc.wait();
 ```
@@ -49,11 +49,12 @@ await sh.resize({ rows: 40, columns: 120 });
 **Files** of any size:
 
 ```ts
-await ws.files.write('/app/config.json', '{"debug": true}');
-const text = await ws.files.readText('/app/config.json');
-await ws.files.upload('./model.bin', '/app/model.bin');
-for (const file of await ws.files.list('/app', { depth: 2 })) console.log(file.type, file.path);
-for await (const event of ws.files.watch('/app')) console.log(event.type, event.path);
+// Paths start at the home directory, unless they begin with a slash.
+await ws.files.write('project/config.json', '{"debug": true}');
+const text = await ws.files.readText('project/config.json');
+await ws.files.upload('./model.bin', 'project/model.bin');
+for (const file of await ws.files.list('project', { depth: 2 })) console.log(file.type, file.path);
+for await (const event of ws.files.watch('project')) console.log(event.type, event.path);
 ```
 
 **Ports**, for everybody or only for you:

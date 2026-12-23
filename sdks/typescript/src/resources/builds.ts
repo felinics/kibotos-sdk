@@ -1,6 +1,6 @@
 import { sleep } from '../abort';
 import { archiveDirectory } from '../build-context';
-import { UnexpectedStatusError, WaitTimeoutError } from '../errors';
+import { unexpectedStatusError, WaitTimeoutError } from '../errors';
 import { toPartReader, type UploadSource } from '../files';
 import {
   cancelBuild,
@@ -200,13 +200,7 @@ export class BuildsResource {
       throw error;
     }
     if (build.status === 'succeeded' && build.result) return build;
-    throw new UnexpectedStatusError({
-      status: 409,
-      code: 'unexpected_status',
-      message: `Build ${id} ${build.status}${build.failure ? ` (${build.failure.code}): ${build.failure.message}` : ''}`,
-      retryable: build.failure?.retryable ?? false,
-      details: { build },
-    });
+    throw unexpectedStatusError({ build }, { retryable: build.failure?.retryable ?? false });
   }
 
   async #send(id: string, reader: PartReader, opts: { signal?: AbortSignal; timeoutMs?: number }): Promise<void> {

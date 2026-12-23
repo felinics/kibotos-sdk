@@ -110,7 +110,7 @@ if (ws.status === 'failed') console.error(ws.failure?.message);
 ```
 
 - `status` is one of `'creating'`, `'available'`, `'stopping'`, `'stopped'`, `'starting'`, `'deleting'`, `'failed'` and `'unknown'`, or several of them.
-- `timeoutSeconds` is how long to wait altogether. The default is 30.
+- `timeoutSeconds` is how long to wait altogether. The default is 300.
 - When the time is over it throws a `WaitTimeoutError`. When the workspace can no longer get there it throws an `UnexpectedStatusError`.
 
 ## Start, Stop and Delete

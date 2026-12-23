@@ -1,7 +1,7 @@
 import type { DataPlane } from './dataplane';
 import { DataPlane as WorkspaceDataPlane, isUnavailable } from './dataplane';
 import { WorkspaceDesktop } from './desktop';
-import { KibotosError, UnexpectedStatusError } from './errors';
+import { KibotosError, unexpectedStatusError } from './errors';
 import { openConnection, type Connection } from './connection';
 import { WorkspaceFiles } from './files';
 import {
@@ -42,7 +42,7 @@ import type {
   WorkspaceTimeoutInput,
   WorkspaceVolumeInput,
 } from './types';
-import { waitForStatus, type WaitParams } from './wait';
+import { DEFAULT_WAIT_TIMEOUT_SECONDS, waitForStatus, type WaitParams } from './wait';
 
 export type WaitWorkspaceParams = WaitParams<WorkspaceStatus>;
 
@@ -76,8 +76,6 @@ export interface ConnectPortOptions extends CallOptions {
   /** Which loopback address the service listens on: `ipv4` (127.0.0.1, the default) or `ipv6` (::1). */
   family?: 'ipv4' | 'ipv6';
 }
-
-const DEFAULT_WAIT_TIMEOUT_SECONDS = 300;
 
 /** Every field of the API, checked by the compiler, for the properties of {@link Workspace}. */
 const FIELDS = {
@@ -198,15 +196,7 @@ export class Workspace {
     if (this.status !== 'failed') {
       await this.wait({ status: [status, 'failed'], timeoutSeconds: waitTimeoutSeconds }, { signal, headers });
     }
-    if (this.status === 'failed') {
-      throw new UnexpectedStatusError({
-        status: 409,
-        code: 'unexpected_status',
-        message: `Workspace ${this.#id} failed${this.failure ? `: ${this.failure.message}` : ''}`,
-        retryable: false,
-        details: { workspace: this.toJSON() },
-      });
-    }
+    if (this.status === 'failed') throw unexpectedStatusError({ workspace: this.toJSON() });
     return this;
   }
 
@@ -300,7 +290,13 @@ export class Workspace {
     return this.#connect({ tcp_family: opts.family ?? 'ipv4', tcp_port: port }, opts);
   }
 
-  /** Connects to a Unix socket in the workspace. Needs Node.js, Bun or Deno. */
+  /**
+   * Connects to a Unix socket in the workspace. Needs Node.js, Bun or Deno.
+   *
+   * Only sockets below `/run/kibotos/services` that belong to `root:root` and have the mode `0600`
+   * can be reached; for others this throws a {@link PermissionDeniedError}. Programs of your own
+   * listen on a TCP port instead, for {@link connect}.
+   */
   connectSocket(path: string, opts: CallOptions = {}): Promise<Connection> {
     return this.#connect({ unix_path: path }, opts);
   }

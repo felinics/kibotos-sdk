@@ -3,7 +3,7 @@ import { APIConnectionError, KibotosError, WaitTimeoutError, type ResourceKind }
 import { RetryDeadlineError, type WaitBudget } from './http';
 import type { RequestOptions } from './options';
 
-const DEFAULT_WAIT_TIMEOUT_SECONDS = 30;
+export const DEFAULT_WAIT_TIMEOUT_SECONDS = 300;
 const MAX_CHUNK_SECONDS = 60;
 /** Added to the client-side limit of each request, so that the server's own 408 normally comes first. */
 const HTTP_TIMEOUT_BUFFER_SECONDS = 15;
@@ -11,7 +11,7 @@ const HTTP_TIMEOUT_BUFFER_SECONDS = 15;
 export interface WaitParams<TStatus extends string> {
   /** The status to wait for, or several of them. */
   status: TStatus | TStatus[];
-  /** How long to wait altogether. Default 30. */
+  /** How long to wait altogether. Default 300. */
   timeoutSeconds?: number;
 }
 

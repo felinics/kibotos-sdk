@@ -225,13 +225,15 @@ describe.skipIf(!controlUrl)('with faults', () => {
       expect(await ws.files.exists('endless')).toBe(false);
     });
 
-    it('are looked at again, but not changed again', async () => {
-      await ws.files.write('twice', '');
-      await fault('FilesystemService/Stat', { disconnect: true, after: true, times: 2 });
-      expect(await ws.files.exists('twice')).toBe(true);
-      await fault('FilesystemService/Remove', { disconnect: true, after: true, times: 1 });
-      await expect(ws.files.remove('twice')).rejects.toBeInstanceOf(APIConnectionError);
-      expect(await ws.files.exists('twice')).toBe(false);
+    // The connection breaks before the workspace has done anything, or after.
+    it.each([false, true])('are looked at again, but not changed again (after: %s)', async (after) => {
+      const name = `twice-${after}`;
+      await ws.files.write(name, '');
+      await fault('FilesystemService/Stat', { disconnect: true, after, times: 2 });
+      expect(await ws.files.exists(name)).toBe(true);
+      await fault('FilesystemService/Remove', { disconnect: true, after, times: 1 });
+      await expect(ws.files.remove(name)).rejects.toBeInstanceOf(APIConnectionError);
+      expect(await ws.files.exists(name)).toBe(!after);
     });
 
     it('report when they are no longer watched', async () => {
