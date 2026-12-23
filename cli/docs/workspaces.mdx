@@ -86,6 +86,18 @@ The browser URL uses `<console-url>/desktop/<workspace-id>` and includes `?org=<
 
 `kibo desktop --json` returns `workspace_id`, `status`, `desktop_enabled`, `pack_id`, `restart_required`, and `url`. When it attaches the Pack to an available workspace and leaves it running, `restart_required` is `true`. Quiet mode prints just the URL. For `ws create --desktop`, JSON returns the workspace object and quiet mode prints the workspace ID.
 
+### Control the desktop without a browser
+
+```bash
+kibo desktop screenshot wks_123 ./screen.png --no-input --json
+kibo desktop click wks_123 640 360 --no-input
+kibo desktop click wks_123 640 360 --button right --no-input
+kibo desktop type wks_123 'hello world' --no-input
+kibo desktop press wks_123 ctrl+a Delete --no-input
+```
+
+These commands need an available workspace with a running desktop. Positions are pixels from the upper left corner of a screenshot. `press` sends its keys one after another; join keys with `+` to press them together. A screenshot is a PNG file, and `-` writes it to stdout. After the workspace has started, the desktop takes a few seconds to appear, and until then a screenshot is black. A workspace whose name is `screenshot`, `click`, `type`, or `press` needs its ID here.
+
 ## List and Inspect Workspaces
 
 When neither `--limit` nor `--page-token` is provided, `kibo workspace list` automatically collects all pages across zones:
@@ -179,11 +191,11 @@ kibo ws network agent-sandbox --mode deny_all
 kibo ws network agent-sandbox --mode public_internet
 ```
 
-Passing `--mode` with rule flags replaces the whole policy. `--mode` alone changes only the mode and keeps the existing rules (`deny_all` removes them, after a confirmation in a terminal). Rule flags alone merge into the current policy and need `public_internet`; on a `deny_all` workspace the command exits 1 with `invalid_state` and a hint to pass `--mode public_internet` explicitly. Without flags in a terminal the command asks for the mode. Combine it with repeatable `--allow` and `--deny` (an IP address or CIDR each), one `--egress egress_id=IP_OR_CIDR[,IP_OR_CIDR...]`, one `--resolver resolver_id[=egress_id]`, and `--drain-seconds` (`0`–`3600`). `deny_all` requires all four rule lists to be empty.
+Passing `--mode` with rule flags replaces the whole policy. `--mode` alone changes only the mode and keeps the existing rules (`deny_all` removes them, after a confirmation in a terminal). Rule flags alone merge into the current policy and need `public_internet`; on a `deny_all` workspace the command exits 1 with `invalid_state` and a hint to pass `--mode public_internet` explicitly. Without flags in a terminal the command asks for the mode. Combine it with repeatable `--allow` and `--deny` (an IP address or CIDR each), one `--egress egress_id=IP_OR_CIDR[,IP_OR_CIDR...]`, and one `--resolver resolver_id[=egress_id]`. Connections that change route are cut at once; `--drain-seconds` has no effect any more. `deny_all` requires all four rule lists to be empty.
 
 ```bash
 kibo ws network agent-sandbox --mode public_internet \
-  --deny 10.0.0.0/8 --allow 10.1.2.3 --drain-seconds 60 --no-input --json
+  --deny 10.0.0.0/8 --allow 10.1.2.3 --no-input --json
 ```
 
 To edit one rule and keep the rest, use `kibo ws network allow`, `deny`, `use-egress`, and `use-resolver`. [Packs and networking](packs-and-networking#edit-one-workspace-network-rule)

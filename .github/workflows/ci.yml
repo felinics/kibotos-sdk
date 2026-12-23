@@ -138,6 +138,29 @@ jobs:
         working-directory: .
         run: ./cli/scripts/test-install.sh
 
+  cli-e2e:
+    name: kibo CLI against the conformance server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: |
+            cli/go.sum
+            conformance/go.sum
+
+      - name: Run go vet
+        working-directory: cli
+        run: go vet -tags e2e ./e2e
+
+      - name: Run the e2e suite and check that it runs every command
+        run: cli/e2e/conformance.sh -v
+
   typescript-sdk:
     name: TypeScript SDK
     runs-on: ubuntu-latest

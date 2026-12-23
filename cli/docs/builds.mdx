@@ -1,0 +1,115 @@
+---
+title: Build Templates and Packs
+description: Build templates and Packs from a Containerfile or an existing image on Kibotos, without Docker or Linux, and follow or cancel builds.
+---
+
+Kibotos builds and converts images for you. You need a directory with a Containerfile or the name of an image, and a key with `templates:write` for templates or `packs:write` for Packs. Docker, Linux and KVM are not needed on your machine.
+
+## Build a directory
+
+```bash
+kibo template build                 # Build the current directory
+kibo template build ./app --display-name App --description 'Runs my app'
+kibo pack build ./tools --tag stable
+```
+
+The path is a directory with a `Containerfile` or `Dockerfile`, a tar file, or `-` for a tar file on stdin. Name another file inside the directory with `--file`. What a `.dockerignore` file names is not sent.
+
+`kibo` sends the files, starts the build, and prints its log on stderr. At the end it prints the new template or Pack:
+
+```text
+Template:  tpl_01j9...
+Revision:  r1
+Zone:      global-1
+Build:     bld_01j9...
+```
+
+A template cannot run as root. If the image names no other account, add a `USER` instruction, or pass `--add-user` to add the account `user`.
+
+## Convert an existing image
+
+```bash
+kibo template build --image docker.io/library/python:3.12 --add-user
+kibo pack build --image ghcr.io/acme/tools:2 \
+  --registry-login registry=ghcr.io,username=acme,env=GHCR_TOKEN
+```
+
+`--registry-login` works for base images in a Containerfile as well. Repeat it for several registries. The password comes from an environment variable (`env=VAR`), a file (`src=FILE`) or stdin (`src=-`).
+
+## Build a new revision
+
+```bash
+kibo template revision build "$TEMPLATE_ID" ./app --tag latest
+kibo pack revision build "$PACK_ID" ./tools --tag latest --tag stable
+```
+
+Workspaces that name no revision use the one with the tag `latest`. The first revision gets this tag, later ones only if you pass `--tag latest`. In a terminal, omit the ID to pick a template or Pack.
+
+## Build arguments and secrets
+
+```bash
+kibo template build . --build-arg VERSION=2 --secret NPM_TOKEN
+kibo template build . --secret id=npmrc,src=./.npmrc
+```
+
+| Flag | Value |
+| --- | --- |
+| `--build-arg KEY=VALUE` | The value of an `ARG` instruction. `--build-arg KEY` takes it from the environment. It stays visible in the image, so do not use it for secrets |
+| `--secret NAME` | A secret for `RUN --mount=type=secret,id=NAME`, read from the environment variable `NAME`. Use `id=NAME,env=VAR` for another variable, `id=NAME,src=FILE` for a file, or `src=-` for stdin |
+
+`--secret` and `--registry-login` never take the value itself, and `kibo` never prints it.
+
+## Other flags
+
+| Flag | Meaning |
+| --- | --- |
+| `--display-name`, `--description` | Shown in the lists. For a new template or Pack they default to the name of the directory or image, and a terminal asks for them. An archive from stdin needs `--display-name` |
+| `-z`, `--zone` | Zone to build in and to create the template or Pack in |
+| `--target` | Stage of the Containerfile to build |
+| `--no-cache` | Run every step again |
+| `--tag` | Tag to move to the new revision (repeatable) |
+| `--user`, `--shell` | Account and shell of the processes (templates only) |
+| `--builder-vcpus`, `--builder-memory`, `--builder-disk` | Size of the workspace the build runs in, by default 2 vCPUs, 3Gi and 16Gi. Large images need more disk |
+| `--no-wait` | Return once the build has started |
+
+## Follow and cancel builds
+
+```bash
+kibo build list
+kibo build list --kind template --status failed --no-input --json
+kibo build get bld_123
+kibo build logs bld_123
+kibo build logs -f bld_123
+kibo build cancel bld_123
+```
+
+Press Ctrl-C to stop waiting. A build that has started continues, and `kibo` prints how to follow or cancel it. If the files were still being sent, `kibo` cancels the build, because nobody can complete it.
+
+`build logs` prints to stdout. Its exit status says whether the log could be read, not whether the build succeeded. Kibotos keeps the newest 8 MiB of a log for 7 days, and builds for 90 days.
+
+## Use builds in scripts
+
+```bash
+TEMPLATE_ID=$(kibo template build ./app --display-name App --add-user --no-input -q)
+kibo template build ./app --display-name App --add-user --no-input --json 2>build.log
+BUILD_ID=$(kibo template build ./app --display-name App --add-user --no-wait --no-input -q)
+```
+
+| Output | Content |
+| --- | --- |
+| `--json` | The build on stdout, with the new template or Pack in `result.id` and `result.revision`. The log goes to stderr |
+| `-q` | The ID of the template or Pack, or of the revision for `revision build`. There is no log |
+| `-q --no-wait` | The ID of the build |
+
+A failed build exits `1`. The error has a stable code, the build in `resource`, and a hint:
+
+| Code | Reason |
+| --- | --- |
+| `build_failed` | A step failed. Read the end of the log |
+| `build_timeout` | The build took too long. Try more resources with the `--builder-*` flags |
+| `source_invalid`, `source_timeout` | The files cannot be used, or did not arrive in time |
+| `image_invalid` | The image cannot become a template or Pack, for example because it runs as root |
+| `registration_rejected`, `quota_exceeded` | The result could not be registered, or a limit of your organization is reached |
+| `capacity_unavailable`, `platform_error` | Try again later |
+
+If you build images elsewhere and they are already in the format of Kibotos, push and register them. [Templates, registry, and zones](templates-and-zones#push-an-oci-image)

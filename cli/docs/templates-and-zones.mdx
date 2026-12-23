@@ -15,14 +15,24 @@ kibo template revision get "$TEMPLATE_ID" "$REVISION" --no-input --json
 
 In a terminal, `kibo template get` and `kibo template revision list` offer a template picker, and `kibo template revision get` also offers a revision picker that preselects the default revision and shows each revision's status, selection state, and tags. The catalog shows each template's owner and tags. Organization templates also carry their registry zone. Inspect `selection_state` to see whether a revision can be selected and `delivery_state` to check delivery readiness. The corresponding reason fields give more detail when available. If some zones do not respond, a picker warns `Some zones did not respond, so their templates are not listed: <zones>` on stderr before it opens.
 
+## Build a template
+
+`kibo template build` builds a Containerfile or converts an image on Kibotos and registers the result. This is the simplest way to a template of your own. [Build templates and Packs](builds)
+
+```bash
+kibo template build ./app --display-name App --add-user
+```
+
 ## Push an OCI image
 
-Use a key with `templates:write`. Run `kibo registry credential` to see the registry, repository prefix, username, password and expiry. The aliases are `credentials` and `cred`. Pass `-z` or `--zone` to select the registry zone and `--lifetime` (for example `15m`) for a lifetime of 1 minute to 1 hour. The server default is 1 hour. In a terminal, a hint on stderr shows where to push and the matching `kibo template register --image` command.
+This section is for images that are already in the format of Kibotos. `kibo template build` needs none of it.
+
+Use a key with `templates:write`. Run `kibo registry credential <repository>` to issue a credential for one repository. The repository is a name of your choice, for example `tools` or `images/runner`, without the prefix of your organization, a tag or a digest. The output has the registry, repository prefix, repository, username, password and expiry. The aliases are `credentials` and `cred`. Pass `-z` or `--zone` to select the registry zone and `--lifetime` (for example `15m`) for a lifetime of 1 minute to 1 hour. The server default is 1 hour. In a terminal, a hint on stderr shows where to push and the matching `kibo template register --image` command.
 
 In automation, capture one JSON response and use its matching username and password. Quiet mode prints just the password. Both forms contain a secret. This example uses Bash, Docker, and jq, and assumes the local image is named `tools:build`.
 
 ```bash
-credential=$(kibo registry credential -z global-1 --lifetime 15m --no-input --json)
+credential=$(kibo registry credential tools -z global-1 --lifetime 15m --no-input --json)
 registry=$(jq -r .registry <<<"$credential")
 prefix=$(jq -r .repository_prefix <<<"$credential")
 username=$(jq -r .username <<<"$credential")
@@ -60,6 +70,8 @@ kibo template tag set "$TEMPLATE_ID" stable "$REVISION" --expected-revision "$cu
 kibo template tag set "$TEMPLATE_ID" canary "$REVISION" --expect-absent --no-input --json
 kibo ws create --template "$TEMPLATE_ID" --template-tag stable --no-input --json
 ```
+
+`kibo pack register`, `revision register`, `tag set`, `tag delete`, `revision delete` and `delete` work in the same way for the Packs of your organization, with a key that has `packs:write`. `--user` and `--shell` exist only for templates.
 
 ## Remove a tag, revision, or template
 

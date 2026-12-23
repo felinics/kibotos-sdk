@@ -2,6 +2,36 @@
 
 All notable changes to the `kibo` CLI are documented in this file.
 
+## [0.3.0] - Unreleased
+
+Commands, files, tunnels and the desktop use the direct connection to a workspace. `go install` needs Go 1.26 or later.
+
+### Added
+
+- `kibo template build` and `kibo pack build` build a directory with a Containerfile, or convert an existing image, on Kibotos. Docker and Linux are not needed. `template revision build` and `pack revision build` add a revision. The log is shown while the build runs.
+- `kibo build list`, `get`, `logs [-f]` and `cancel`.
+- `kibo pack register`, `delete`, `revision register`, `revision delete`, `tag set` and `tag delete` for the Packs of your organization.
+- `kibo desktop screenshot`, `click`, `type` and `press`.
+- `kibo cp` copies directories, reads a file from stdin and writes one to stdout. It keeps permissions and symbolic links.
+
+### Changed
+
+- `kibo exec` has no time limit unless you pass `--timeout`. It was 30 seconds before. A `--timeout` above 600 seconds no longer needs `--stream`.
+- The `started` event of `exec --stream --json` has no `incarnation` any more.
+- Stdin of `exec` and uploads can have any size. The limits were 3 MiB and 1 GiB.
+- `kibo registry credential` needs the repository the credential is for, for example `kibo registry credential tools`. The result has the new field `repository`.
+- `files get --range` takes one range.
+- File commands report the error codes `not_found`, `already_exists` and `invalid_request`.
+- `--drain-seconds` has no effect any more. Connections are cut when the change takes effect.
+- A workspace named `screenshot`, `click`, `type` or `press` needs its ID in `kibo desktop`.
+- An empty `--display-name` or `--description` of a new revision is an error.
+- `kibo login` offers only organizations that can be used.
+
+### Fixed
+
+- Keys typed before a menu had appeared are no longer lost.
+- A second Ctrl-C ends `kibo` while it is still cleaning up.
+
 ## [0.1.0] - 2026-11-21
 
 ### Added

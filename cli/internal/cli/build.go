@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -148,13 +149,14 @@ func (a *App) sendSource(ctx context.Context, client *kibotos.Client, plan *buil
 		return nil, err
 	}
 	defer archive.Close()
-	from := plan.dir
-	switch plan.archive {
-	case "":
-	case "-":
+	from := plan.archive
+	switch {
+	case from == "-":
 		from = "stdin"
-	default:
-		from = plan.archive
+	case from == "" && filepath.Clean(plan.dir) == ".":
+		from = "the current directory"
+	case from == "":
+		from = plan.dir
 	}
 	stop := a.printer().StartSpinner("Sending " + from + "...")
 	defer stop("", false)
