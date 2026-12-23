@@ -6,15 +6,32 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+out=
+
+# A failed run puts back what was there, so that nobody commits half of it.
+finish() {
+  status=$?
+  if [ "$status" -ne 0 ] && [ -n "$out" ] && [ -d "$work/previous" ]; then
+    rm -rf "$out"
+    mv "$work/previous" "$out"
+  fi
+  rm -rf "$work"
+}
+trap finish EXIT
+
+# replace DIR moves the generated directory out of the way.
+replace() {
+  out=$1
+  if [ -d "$out" ]; then mv "$out" "$work/previous"; fi
+  mkdir -p "$out"
+}
 
 # The OpenAPI operations return the contract itself, which no SDK needs.
 script() { uv run --quiet --script "$@"; }
 
 case "${1:?usage: codegen/generate.sh go|typescript|python}" in
 go)
-  out=sdks/go/internal/gen
-  rm -rf "$out"
+  replace sdks/go/internal/gen
   mkdir -p "$out"/{v1,files,rpc,service}
   generator=github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
   script codegen/spec.py contracts/v1.yaml "$work/v1.json" --skip-tag OpenAPI
@@ -26,9 +43,7 @@ go)
   gofmt -w "$out"
   ;;
 typescript)
-  out=sdks/typescript/src/gen
-  rm -rf "$out"
-  mkdir -p "$out"
+  replace sdks/typescript/src/gen
   script codegen/spec.py contracts/v1.yaml "$work/v1.json" --skip-tag OpenAPI
   script codegen/spec.py contracts/dataplane/openapi.yaml "$work/files.json"
   pnpm --dir sdks/typescript install --frozen-lockfile --silent
@@ -39,9 +54,7 @@ typescript)
   script codegen/service.py contracts/dataplane/asyncapi.yaml --typescript "$out/service.ts"
   ;;
 python)
-  out=sdks/python/src/kibotos/_gen
-  rm -rf "$out"
-  mkdir -p "$out"
+  replace sdks/python/src/kibotos/_gen
   script codegen/spec.py contracts/v1.yaml "$work/v1.json" --skip-tag OpenAPI --open-enums
   script codegen/spec.py contracts/dataplane/openapi.yaml "$work/files.json" --open-enums --drop-const
   for api in v1 files; do
