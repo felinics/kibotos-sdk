@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs tests/e2e against the conformance server and checks that the tests reach
-# every operation of contracts/. More arguments go to pytest.
+# every operation of contracts/, with every parameter. More arguments go to pytest.
 #
 #   uv run scripts/conformance.sh
 #   PYTHON=/path/to/python scripts/conformance.sh -k files
@@ -31,6 +31,9 @@ cd "$sdk"
 status=0
 "${PYTHON:-python}" -m pytest tests/e2e "$@" || status=$?
 # No SDK offers these. The first two return the contract itself, the others detach every volume.
-"$work/conformance" report --url "$KIBOTOS_CONTROL_URL" --require-all \
-  --allow getOpenAPIJSON,getOpenAPIYAML,attachWorkspaceVolume,detachWorkspaceVolume || status=$?
+allow=getOpenAPIJSON,getOpenAPIYAML,attachWorkspaceVolume,detachWorkspaceVolume
+# "volumes" does what "volume" does, and "drain_seconds" has no effect.
+allow+=,createWorkspace.volume,createWorkspace.network.drain_seconds
+allow+=,setWorkspaceNetwork.drain_seconds,replaceEgress.drain_seconds
+"$work/conformance" report --url "$KIBOTOS_CONTROL_URL" --require-all --allow "$allow" || status=$?
 exit "$status"

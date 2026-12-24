@@ -122,8 +122,8 @@ async def test_large_files(shared: Deployment, tmp_path: pathlib.Path) -> None:
             for start in range(0, len(content), 100_000):
                 yield content[start : start + 100_000]
 
-        await files.upload(pieces(), f"{root}/pieces")
-        assert await files.read(f"{root}/pieces") == content
+        await files.upload(pieces(), f"{root}/pieces", create_only=True, user="root")
+        assert await files.read(f"{root}/pieces", user="root") == content
 
 
 async def test_watch(shared: Deployment) -> None:
