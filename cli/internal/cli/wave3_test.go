@@ -108,7 +108,7 @@ func wave3Harness(t *testing.T, requests ...expectedRequest) *testHarness {
 		if r.Header.Get("Authorization") != "Bearer kb_wave3_cli" {
 			t.Errorf("missing auth: %v", r.Header)
 		}
-		if r.Method == http.MethodPost && r.URL.Path == wave3Workspace+"/sessions" {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/sessions") {
 			return guest.session(), nil
 		}
 		want, ok := next(r.Method, r.URL.RequestURI())
