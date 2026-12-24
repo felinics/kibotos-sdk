@@ -5,7 +5,7 @@ description: Create, find, update, start, stop and delete Kibotos workspaces in 
 
 A workspace is an isolated Linux machine. `client.Workspaces` creates and finds workspaces. Everything you do with one is a method of `*kibotos.Workspace`.
 
-What happens inside a workspace is described in [Commands, Files & Connections](./exec-files-and-tunnels).
+What happens inside a workspace is described in [Exec, Files & Tunnels](./exec-files-and-tunnels).
 
 ## Create a workspace
 
@@ -56,12 +56,27 @@ ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
 | `Template` | Template to start from, with a `Tag` or a `Revision` if you want a certain version. The default is the tag `latest`. |
 | `Resources` | 1 vCPU and 1024 MiB of memory by default. The default size of the disk depends on the zone. |
 | `Timeout` | When the workspace expires. See [below](#when-a-workspace-expires). |
-| `Zone` | The default zone of your organization by default. |
+| `Zone` | The [zone](#zones) to create it in. The default zone of your organization by default. |
 | `Volumes` | Up to four [volumes](./volumes) in the same zone. |
-| `Packs` | Up to four [Packs](./packs-and-networking#packs). |
-| `Network` | [Outbound network policy](./packs-and-networking#outbound-network-policy). |
+| `Packs` | Up to four [Packs](./templates-and-packs#use-packs-in-a-workspace). |
+| `Network` | What it can reach: a [network policy](./networking#network-policy). |
 | `Directories` | Up to 16 absolute paths to mount from the writable layer, as `VOLUME` does in an image. |
 | `Name`, `Labels` | Yours to use. Names do not have to be unique. |
+
+## Zones
+
+A zone is a place where workspaces run. Workspaces, volumes, egresses and resolvers belong to one, and only those of the same zone work together.
+
+```go
+for zone, err := range client.Zones.Iter(ctx, kibotos.ListZonesRequest{}) {
+	if err != nil {
+		return err
+	}
+	fmt.Println(zone.ID, zone.DisplayName, zone.Region, zone.Status, zone.Default)
+}
+```
+
+A zone with the status `ZoneStatusDraining` does not accept new workspaces.
 
 ## Find workspaces
 

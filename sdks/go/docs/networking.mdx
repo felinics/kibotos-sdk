@@ -1,44 +1,13 @@
 ---
-title: Packs & Networking
-description: Mount Packs into Kibotos workspaces and control their outbound traffic with network policies, egresses and DNS resolvers in Go.
+title: Networking
+description: Control what Kibotos workspaces can reach with network policies, egresses and DNS resolvers in Go.
 ---
 
-## Packs
+By default a workspace can reach the public internet. A policy narrows this down, or sends traffic and DNS queries through servers of yours.
 
-A Pack is read-only software that can be mounted into any workspace, such as a language runtime or a desktop. A workspace has up to four.
+## Network policy
 
-```go
-ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
-	Template: kibotos.TemplateRef{ID: "kibotos-coding"},
-	Packs: []kibotos.PackRef{
-		{ID: "node-22"},
-		{ID: "compiler", Tag: "stable"},
-	},
-})
-if err != nil {
-	return err
-}
-
-// Replaces the list. It takes effect on the next start.
-err = ws.SetPacks(ctx, []kibotos.PackRef{{ID: "node-22"}})
-```
-
-A `PackRef` can name a `Tag` or a `Revision`. The default is the tag `latest`. `ws.Packs` tells which revision each one stands for.
-
-```go
-for pack, err := range client.Packs.Iter(ctx, kibotos.ListPacksRequest{Zone: "nrt-1"}) {
-	if err != nil {
-		return err
-	}
-	fmt.Println(pack.ID, pack.Version, pack.ProvidedCapabilities)
-}
-```
-
-You can [build your own](./templates-and-zones#build-from-a-containerfile).
-
-## Outbound network policy
-
-By default a workspace can reach the public internet. Set a policy with `Network` when you create it, or change it at any time:
+Set a policy with `Network` when you create it, or change it at any time:
 
 ```go
 err := ws.SetNetwork(ctx, kibotos.SetNetworkRequest{
@@ -53,7 +22,7 @@ err := ws.SetNetwork(ctx, kibotos.SetNetworkRequest{
 | `Mode` | `NetworkModePublicInternet` or `NetworkModeDenyAll`. With the latter, the other rules must be empty. |
 | `Deny`, `Allow` | IP addresses or CIDR ranges. |
 | `Egresses` | Destinations that go through an [egress](#egresses). At most one rule. |
-| `Resolvers` | [Resolver](#dns-resolvers) to use instead of the default DNS. At most one rule. |
+| `Resolvers` | [Resolver](#resolvers) to use instead of the default DNS. At most one rule. |
 | `ExpectedRevision` | Change the policy only if it still has this revision. |
 
 `SetNetwork` replaces the whole policy, so send everything you want to keep. To change a part of it safely, pass the revision you read. If somebody else was faster, the error matches `kibotos.IsConflict` and nothing changes:
@@ -139,7 +108,7 @@ _, err := client.Egresses.Replace(ctx, "egr_01j9...", kibotos.ReplaceEgressReque
 
 `Delete` fails with an error that matches `kibotos.IsResourceInUse` while the policy of a workspace names the egress.
 
-## DNS resolvers
+## Resolvers
 
 A resolver is a DNS server that workspaces in the same zone can use instead of the default one.
 

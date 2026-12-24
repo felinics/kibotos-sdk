@@ -11,7 +11,7 @@ description: Tell errors of the Kibotos Go SDK apart, and understand retries, ti
 | `*kibotos.ConnectionError` | A request got no answer. Whether it was carried out is unknown. |
 | `*kibotos.WaitTimeoutError` | A workspace, volume or build did not reach a status in time. |
 | `*kibotos.ExitError` | A [command](./exec-files-and-tunnels#exit-codes) did not end with exit code 0. |
-| `*kibotos.BuildError` | A [build](./templates-and-zones#build-from-a-containerfile) failed or was canceled. |
+| `*kibotos.BuildError` | A [build](./templates-and-packs#build-a-template) failed or was canceled. |
 
 Most of the time a helper is enough:
 

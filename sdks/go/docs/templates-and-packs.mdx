@@ -1,11 +1,13 @@
 ---
-title: Templates, Builds & Zones
-description: Find Kibotos templates, build your own templates and Packs from a Containerfile or an image, and list zones in Go.
+title: Templates & Packs
+description: Find Kibotos templates and Packs, build your own from a Containerfile or an image, and manage their revisions and tags in Go.
 ---
+
+A template is the root file system that workspaces start from. A Pack is read-only software that can be mounted into any workspace, such as a language runtime or a desktop. Use those of Kibotos, or [build your own](#build-a-template).
 
 ## Templates
 
-A template is the root file system that workspaces start from. It has immutable revisions, and tags such as `latest` point at them.
+A template has immutable revisions, and tags such as `latest` point at them.
 
 ```go
 for template, err := range client.Templates.Iter(ctx, kibotos.ListTemplatesRequest{
@@ -29,7 +31,40 @@ for revision, err := range client.Templates.IterRevisions(ctx, template.ID, kibo
 }
 ```
 
-## Build from a Containerfile
+## Packs
+
+```go
+for pack, err := range client.Packs.Iter(ctx, kibotos.ListPacksRequest{Zone: "nrt-1"}) {
+	if err != nil {
+		return err
+	}
+	fmt.Println(pack.ID, pack.Version, pack.ProvidedCapabilities)
+}
+```
+
+### Use Packs in a workspace
+
+A workspace has up to four Packs:
+
+```go
+ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
+	Template: kibotos.TemplateRef{ID: "kibotos-coding"},
+	Packs: []kibotos.PackRef{
+		{ID: "node-22"},
+		{ID: "compiler", Tag: "stable"},
+	},
+})
+if err != nil {
+	return err
+}
+
+// Replaces the list. It takes effect on the next start.
+err = ws.SetPacks(ctx, []kibotos.PackRef{{ID: "node-22"}})
+```
+
+A `PackRef` can name a `Tag` or a `Revision`. The default is the tag `latest`. `ws.Packs` tells which revision each one stands for.
+
+## Build a template
 
 `Build` sends a directory, builds it on Kibotos and registers the result. You do not need a local container engine.
 
@@ -148,6 +183,27 @@ fmt.Println(build.Result.ID, build.Result.Revision)
 
 The methods are `Create`, `Upload`, `Start`, `Cancel`, `Get`, `List`, `Iter`, `Wait`, `Logs` and `FollowLogs`. Without a deadline in the context, `Wait` waits as long as the build takes. `kibotos.ArchiveDir` writes the tar file that `Build` would send.
 
+## Revisions and tags
+
+| Method | What it does |
+| --- | --- |
+| `Create`, `CreateRevision` | Register [an image you pushed](#push-an-image-yourself) as a new template, or as a new revision of one. |
+| `SetTag`, `DeleteTag` | Move or delete a tag, but only if it still points where you think it does. |
+| `DeleteRevision` | Delete a revision that no tag and no workspace uses. |
+| `Delete` | Delete a template without revisions. |
+
+`client.Packs` has the same methods for Packs.
+
+```go
+_, err := client.Templates.SetTag(ctx, "tpl_01j9...", "stable", kibotos.SetTemplateTagRequest{
+	Revision:         "rev_02",
+	ExpectedRevision: "rev_01", // or ExpectAbsent: true for a new tag
+})
+if kibotos.IsConflict(err) {
+	fmt.Println("somebody else moved the tag")
+}
+```
+
 ## Push an image yourself
 
 If you build images elsewhere, push them to the registry of a zone and register them:
@@ -177,35 +233,3 @@ fmt.Println(template.ID, template.Revision.ID)
 ```
 
 The credential allows pushing to this one repository, for at most an hour. The password is returned only once.
-
-| Method | What it does |
-| --- | --- |
-| `Create`, `CreateRevision` | Register an image as a new template, or as a new revision of one. |
-| `SetTag`, `DeleteTag` | Move or delete a tag, but only if it still points where you think it does. |
-| `DeleteRevision` | Delete a revision that no tag and no workspace uses. |
-| `Delete` | Delete a template without revisions. |
-
-`client.Packs` has the same methods for Packs.
-
-```go
-_, err := client.Templates.SetTag(ctx, "tpl_01j9...", "stable", kibotos.SetTemplateTagRequest{
-	Revision:         "rev_02",
-	ExpectedRevision: "rev_01", // or ExpectAbsent: true for a new tag
-})
-if kibotos.IsConflict(err) {
-	fmt.Println("somebody else moved the tag")
-}
-```
-
-## Zones
-
-```go
-for zone, err := range client.Zones.Iter(ctx, kibotos.ListZonesRequest{}) {
-	if err != nil {
-		return err
-	}
-	fmt.Println(zone.ID, zone.DisplayName, zone.Region, zone.Status, zone.Default)
-}
-```
-
-A zone with the status `ZoneStatusDraining` does not accept new workspaces.

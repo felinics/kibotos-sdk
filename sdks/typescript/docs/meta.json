@@ -7,8 +7,8 @@
     "exposures",
     "exec-files-and-tunnels",
     "sessions",
-    "packs-and-networking",
-    "templates-and-zones",
+    "templates-and-packs",
+    "networking",
     "errors-and-retries"
   ]
 }

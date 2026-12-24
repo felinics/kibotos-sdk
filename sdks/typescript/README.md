@@ -106,8 +106,8 @@ Broken connections are resumed, failed requests are repeated where that is safe,
 - [Workspaces](./docs/workspaces.mdx), [volumes](./docs/volumes.mdx) and [exposures](./docs/exposures.mdx)
 - [Commands, files, ports and the desktop](./docs/exec-files-and-tunnels.mdx)
 - [Sessions and direct access](./docs/sessions.mdx)
-- [Packs and networking](./docs/packs-and-networking.mdx)
-- [Templates, builds and zones](./docs/templates-and-zones.mdx)
+- [Templates and Packs](./docs/templates-and-packs.mdx)
+- [Networking](./docs/networking.mdx)
 - [Errors and retries](./docs/errors-and-retries.mdx)
 
 The same pages are at [docs.kibo.to](https://docs.kibo.to/en/docs/sdk/typescript). [What replaces what since 0.2](./CHANGELOG.md) is in the changelog.
