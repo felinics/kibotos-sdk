@@ -6,6 +6,7 @@
     "volumes",
     "exposures",
     "exec-files-and-tunnels",
+    "sessions",
     "packs-and-networking",
     "templates-and-zones",
     "errors-and-retries"

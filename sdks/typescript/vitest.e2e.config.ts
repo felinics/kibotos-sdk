@@ -2,11 +2,15 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 /** `KIBOTOS_E2E_BUILD=1` tests what `pnpm build` made instead of the source. */
-const entry = process.env['KIBOTOS_E2E_BUILD'] ? 'dist/index.js' : 'src/index.ts';
+const file = process.env['KIBOTOS_E2E_BUILD'] ? 'dist/$1.js' : 'src/$1.ts';
+const directory = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
   resolve: {
-    alias: { '@kibotos/sdk': fileURLToPath(new URL(entry, import.meta.url)) },
+    alias: [
+      { find: /^@kibotos\/sdk$/, replacement: directory + file.replace('$1', 'index') },
+      { find: /^@kibotos\/sdk\/(\w+)$/, replacement: directory + file },
+    ],
   },
   test: {
     environment: 'node',

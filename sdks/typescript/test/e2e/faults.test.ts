@@ -153,6 +153,56 @@ describe.skipIf(!controlUrl)('with faults', () => {
     });
   });
 
+  describe('sessions that were opened', () => {
+    it('are renewed when they have expired or were revoked', async () => {
+      const session = await ws.openSession();
+      await session.files.write('opened.txt', 'content');
+      for (const end of ['expire', 'revoke']) {
+        const before = await session.credential();
+        await control('POST', `/sessions/${end}`, { workspace_id: ws.id });
+        const response = await session.fetch('/v1/files?path=opened.txt');
+        expect([response.status, await response.text()]).toEqual([200, 'content']);
+        expect((await session.credential()).id).not.toBe(before.id);
+
+        await control('POST', `/sessions/${end}`, { workspace_id: ws.id });
+        expect((await session.rpc.filesystem.stat({ path: 'opened.txt' })).entry?.sizeBytes).toBe(7n);
+
+        await control('POST', `/sessions/${end}`, { workspace_id: ws.id });
+        for await (const { event } of session.rpc.filesystem.watchDir({ path: '.' })) {
+          expect(event.case).toBe('started');
+          break;
+        }
+      }
+    });
+
+    it('go on while a command runs for longer than a credential lives', async () => {
+      await control('PATCH', '/settings', { session_ttl_seconds: 1 });
+      try {
+        const session = await ws.openSession();
+        const { id } = await session.credential();
+        const { stdout } = await session.exec(['lines', '30', '0.1']);
+        expect(stdout.trimEnd().split('\n')).toHaveLength(30);
+        expect((await session.exec(['echo', 'after'])).stdout).toBe('after\n');
+        expect((await session.credential()).id).not.toBe(id);
+      } finally {
+        await control('PATCH', '/settings', { session_ttl_seconds: 600 });
+      }
+    });
+
+    it('end with the execution, while the one of the workspace goes on', async () => {
+      const session = await ws.openSession();
+      const process = await session.spawn(['sleep', '100']);
+      await control('POST', `/workspaces/${ws.id}/restart`);
+      const ended = { name: 'ConflictError', code: 'workspace_restarted' };
+      await expect(process.wait()).rejects.toMatchObject(ended);
+      await expect(session.exec(['echo', 'again'])).rejects.toMatchObject(ended);
+      await expect(session.fetch('/v1/files?path=opened.txt')).rejects.toMatchObject(ended);
+      await expect(session.connect(7)).rejects.toMatchObject(ended);
+      expect((await ws.exec(['echo', 'again'])).stdout).toBe('again\n');
+      expect((await (await ws.openSession()).exec(['echo', 'again'])).stdout).toBe('again\n');
+    });
+  });
+
   describe('processes', () => {
     it('lose no output when the stream breaks again and again', async () => {
       await fault('ProcessService/Start', { break_after_messages: 7 });

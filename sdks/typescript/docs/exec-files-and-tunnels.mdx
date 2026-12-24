@@ -3,7 +3,7 @@ title: Exec, Files & Tunnels
 description: Run commands and terminals, read, write and watch files, forward ports, and control the desktop of Kibotos workspaces with @kibotos/sdk.
 ---
 
-These methods are on a `Workspace`, which has to be `available`. The SDK gets the access they need by itself and renews it.
+These methods are on a `Workspace`, which has to be `available`. They use `ws.session`, which gets the access they need and renews it. A [session that you open](./sessions) has the same methods.
 
 ## Run a Command
 

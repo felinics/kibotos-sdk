@@ -1,152 +1,175 @@
-import { abortable } from './abort';
-import { KibotosAPIError, KibotosError, isConflict } from './errors';
-import { createWorkspaceSession } from './gen/v1/sdk.gen';
+import { sleep, throwIfAborted } from './abort';
+import { openConnection, type Connection } from './connection';
+import { isSessionRefusal } from './credentials';
+import { isUnavailable, type DataPlane, type RpcClients } from './dataplane';
+import { WorkspaceDesktop } from './desktop';
+import { KibotosError } from './errors';
+import { WorkspaceFiles } from './files';
+import type { ServiceTargetQuery } from './gen/service';
 import type { ServiceTarget, WorkspaceSession } from './gen/v1/types.gen';
-import type { HttpClient } from './http';
+import { USER_AGENT, backoffMs, connectionError } from './http';
+import type { CallOptions } from './options';
+import { forwardPort, type PortForward, type PortForwardOptions } from './port-forward';
+import { attach, exec, spawn } from './process';
+import type { AttachOptions, ExecOptions, ExecResult, Process, SpawnOptions } from './process';
+import { toError } from './transfer';
 
-/** Access to the data plane of one execution of a workspace. Never shown to the user. */
-export interface Session {
-  /** The only origin the credential may be sent to. */
-  readonly origin: string;
-  readonly credential: string;
-  /** Counts the executions of the workspace: a restart makes a new one. */
-  readonly generation: number;
-  /** The largest request body the origin takes, 0 for no limit. */
-  readonly maxRequestBodyBytes: number;
-  /** From when on a new session is requested, on the clock of this machine. */
-  renewAt: number;
-  readonly expiresAt: number;
+export interface ConnectPortOptions extends CallOptions {
+  /** Which loopback address the service listens on: `ipv4` (127.0.0.1, the default) or `ipv6` (::1). */
+  family?: 'ipv4' | 'ipv6';
 }
 
-/** The part of the lifetime that is left when a session is renewed. */
-const RENEWAL_MARGIN = 0.2;
-/** How long to go on with a session whose renewal failed before trying again. */
-const RENEWAL_RETRY_MS = 5_000;
-/** For a session that seems to have expired already: then a clock is wrong, not the session. */
-const ASSUMED_LIFETIME_MS = 60_000;
+/**
+ * Access to the inside of a workspace. It keeps a credential that works for a few minutes, and
+ * renews it for as long as the session is used.
+ *
+ * `workspace.session` is the one that the methods of the workspace use. It goes on after a restart
+ * of the workspace. One from `workspace.openSession()` is for the current execution only: after a
+ * restart its methods throw a {@link ConflictError} with the code `workspace_restarted`.
+ */
+export class Session {
+  readonly workspaceId: string;
 
-interface Slot {
-  readonly targets: ServiceTarget[];
-  session?: Session;
-  pending?: Promise<Session>;
-}
+  /** The files of the workspace. */
+  readonly files: WorkspaceFiles;
 
-/** The origin of an endpoint, which has to be HTTPS except on this machine. */
-export function endpointOrigin(endpoint: string): string {
-  let url: URL | undefined;
-  try {
-    url = new URL(endpoint);
-  } catch {
-    // Reported below.
-  }
-  const loopback = url !== undefined && /^(localhost|127(\.\d+){3}|\[::1\])$/.test(url.hostname);
-  if (!url || (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))) {
-    throw new KibotosError('The API returned an endpoint that is not an HTTPS origin');
-  }
-  return url.origin;
-}
+  /** The desktop of the workspace, if it has a Pack with one. */
+  readonly desktop: WorkspaceDesktop;
 
-function toSession(data: WorkspaceSession, date: string | null): Session {
-  const now = Date.now();
-  // Measured on the clock of the API, so that a wrong clock here does not matter.
-  const issuedAt = Date.parse(date ?? '');
-  const left = Date.parse(data.expires_at) - (Number.isFinite(issuedAt) ? issuedAt : now);
-  const lifetime = left > 0 ? left : ASSUMED_LIFETIME_MS;
-  return {
-    origin: endpointOrigin(data.endpoint),
-    credential: data.credential,
-    generation: data.generation,
-    maxRequestBodyBytes: data.max_request_body_bytes,
-    renewAt: now + lifetime * (1 - RENEWAL_MARGIN),
-    expiresAt: now + lifetime,
-  };
-}
+  /**
+   * The services inside the workspace as the platform defines them, for what has no method here.
+   * They use the credential of this session, and nothing is repeated after a broken connection.
+   * The types of the messages are in `@kibotos/sdk/rpc`.
+   */
+  readonly rpc: RpcClients;
 
-/** Whether the data plane refused the credential, which happens before anything else. */
-export function isSessionRefusal(error: unknown): boolean {
-  if (!(error instanceof KibotosAPIError)) return false;
-  // The answer to a HEAD request has no body, and so no reason.
-  if (error.reason === undefined) return error.status === 401 || error.status === 403;
-  return ['session_expired', 'session_revoked', 'unauthenticated'].includes(error.reason);
-}
+  readonly #dataPlane: DataPlane;
 
-/** The sessions of one workspace handle: one, and one more for each service that is connected to. */
-export class Sessions {
-  readonly #http: HttpClient;
-  readonly #workspaceId: string;
-  readonly #slots = new Map<string, Slot>();
-
-  constructor(http: HttpClient, workspaceId: string) {
-    this.#http = http;
-    this.#workspaceId = workspaceId;
+  /** @internal */
+  constructor(dataPlane: DataPlane, workspaceId: string) {
+    this.#dataPlane = dataPlane;
+    this.workspaceId = workspaceId;
+    this.files = new WorkspaceFiles(dataPlane);
+    this.desktop = new WorkspaceDesktop(dataPlane);
+    this.rpc = dataPlane.rpc();
   }
 
-  /** The current session. Calls that come at the same time share one request. */
-  async get(target?: ServiceTarget, signal?: AbortSignal): Promise<Session> {
-    const slot = this.#slot(target);
-    if (slot.session && Date.now() < slot.session.renewAt) return slot.session;
-    if (!slot.pending) {
-      const pending = this.#renew(slot).finally(() => {
-        if (slot.pending === pending) slot.pending = undefined;
-      });
-      slot.pending = pending;
-    }
-    return abortable(slot.pending, signal);
+  // --- The credential ---
+
+  /**
+   * The current credential with its endpoint, expiry and generation, renewed first if it is about to
+   * expire. `credential` itself is left out when the object is printed or turned into JSON.
+   *
+   * To connect to a port or socket by other means than {@link connect}, name it as `service`: that
+   * takes a credential of its own.
+   */
+  async credential(service?: ServiceTarget, opts: Pick<CallOptions, 'signal'> = {}): Promise<Readonly<WorkspaceSession>> {
+    return (await this.#dataPlane.credentials.get(service, opts.signal)).data;
   }
 
-  /** A session other than `refused`, which the data plane does not accept any more. */
-  replace(refused: Session, target?: ServiceTarget, signal?: AbortSignal): Promise<Session> {
-    const slot = this.#slot(target);
-    if (slot.session === refused) slot.session = undefined;
-    return this.get(target, signal);
+  /** Replaces the credential now, and returns the new one. The old one works until it expires. */
+  async renew(service?: ServiceTarget, opts: Pick<CallOptions, 'signal'> = {}): Promise<Readonly<WorkspaceSession>> {
+    return (await this.#dataPlane.credentials.renew(service, opts.signal)).data;
   }
 
-  /** Forgets all sessions, after something that ends the execution they are for. */
-  clear(): void {
-    this.#slots.clear();
-  }
-
-  #slot(target: ServiceTarget | undefined): Slot {
-    const key = target ? JSON.stringify(target) : '';
-    let slot = this.#slots.get(key);
-    if (!slot) {
-      slot = { targets: target ? [target] : [] };
-      this.#slots.set(key, slot);
-    }
-    return slot;
-  }
-
-  async #renew(slot: Slot): Promise<Session> {
-    const previous = slot.session;
-    try {
-      slot.session = await this.#request(slot.targets, previous?.generation);
-      return slot.session;
-    } catch (error) {
-      if (previous && isConflict(error)) {
-        // The workspace has a new execution, so the old session is of no use.
-        slot.session = undefined;
-        slot.session = await this.#request(slot.targets);
-        return slot.session;
+  /**
+   * Sends a request of your own with the credential, for what has no method here. Like the global
+   * `fetch`, it returns every answer, whatever its status, and has no time limit.
+   *
+   * `path` is on the endpoint of the session. The credential is never sent elsewhere, so a URL of
+   * another origin is an error and redirects are not followed.
+   */
+  async fetch(path: string | URL, init: RequestInit = {}): Promise<Response> {
+    const signal = init.signal ?? undefined;
+    // A stream cannot be sent a second time.
+    const repeatable = !(init.body instanceof ReadableStream);
+    let first = true;
+    return this.#dataPlane.run(async (access) => {
+      const url = new URL(path, access.origin);
+      if (url.origin !== access.origin) throw new KibotosError('A session only sends requests to its own endpoint');
+      const headers = new Headers(init.headers);
+      headers.set('Authorization', `Bearer ${access.credential}`);
+      if (!headers.has('User-Agent')) headers.set('User-Agent', USER_AGENT);
+      let response: Response;
+      try {
+        response = await this.#dataPlane.http.fetch(url, { ...init, headers, redirect: 'manual' });
+      } catch (cause) {
+        throwIfAborted(signal);
+        throw connectionError(cause);
       }
-      if (previous && slot.session === previous && Date.now() < previous.expiresAt) {
-        previous.renewAt = Date.now() + RENEWAL_RETRY_MS;
-        return previous;
+      if (first && (response.status === 401 || response.status === 403)) {
+        first = false;
+        const error = await toError(response.clone());
+        if (isSessionRefusal(error)) {
+          if (repeatable) throw error;
+          await this.#dataPlane.credentials.replace(access, undefined, signal);
+        }
       }
-      throw error;
-    }
+      return response;
+    }, signal);
   }
 
-  async #request(targets: ServiceTarget[], generation?: number): Promise<Session> {
-    const { data, response } = await this.#http.callWithResponse((base) =>
-      createWorkspaceSession({
-        ...base,
-        path: { id: this.#workspaceId },
-        body: {
-          ...(generation === undefined ? {} : { expected_generation: generation }),
-          ...(targets.length === 0 ? {} : { service_targets: targets }),
-        },
-      }),
-    );
-    return toSession(data, response.headers.get('Date'));
+  // --- Processes ---
+
+  /** Runs a command and returns its output when it has ended. */
+  exec(argv: readonly string[], options?: ExecOptions): Promise<ExecResult> {
+    return exec(this.#dataPlane, argv, options);
+  }
+
+  /** Starts a process and returns while it runs. */
+  spawn(argv: readonly string[], options?: SpawnOptions): Promise<Process> {
+    return spawn(this.#dataPlane, argv, options);
+  }
+
+  /**
+   * Connects to a process that was started before, by its ID or its PID, while it runs and for a
+   * few minutes after. Whoever was connected to it is disconnected.
+   */
+  attach(process: string | number, options?: AttachOptions): Promise<Process> {
+    return attach(this.#dataPlane, process, options);
+  }
+
+  // --- Ports and sockets ---
+
+  /**
+   * Listens on a local port and forwards every connection to a port of the workspace, until
+   * `close()`. Needs Node.js, Bun or Deno.
+   */
+  forwardPort(port: number, options: PortForwardOptions = {}): Promise<PortForward> {
+    return forwardPort((signal) => this.connect(port, { signal }), options);
+  }
+
+  /** Connects to a TCP port of the workspace. Needs Node.js, Bun or Deno. */
+  connect(port: number, opts: ConnectPortOptions = {}): Promise<Connection> {
+    return this.#connect({ tcp_family: opts.family ?? 'ipv4', tcp_port: port }, opts);
+  }
+
+  /**
+   * Connects to a Unix socket in the workspace. Needs Node.js, Bun or Deno.
+   *
+   * Only sockets below `/run/kibotos/services` that belong to `root:root` and have the mode `0600`
+   * can be reached; for others this throws a {@link PermissionDeniedError}. Programs of your own
+   * listen on a TCP port instead, for {@link connect}.
+   */
+  connectSocket(path: string, opts: CallOptions = {}): Promise<Connection> {
+    return this.#connect({ unix_path: path }, opts);
+  }
+
+  async #connect(target: ServiceTargetQuery, opts: CallOptions): Promise<Connection> {
+    const { http } = this.#dataPlane;
+    const { signal, timeoutMs = http.timeoutMs } = opts;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.#dataPlane.run(
+          (access) => openConnection(access, target, { signal, timeoutMs }),
+          signal,
+          target,
+        );
+      } catch (error) {
+        // Nothing was sent yet, so it can be tried again.
+        if (!isUnavailable(error) || attempt >= http.maxRetries) throw error;
+        await sleep(backoffMs(attempt), signal);
+      }
+    }
   }
 }

@@ -95,6 +95,19 @@ const kibotos = new Kibotos({
 
 Where there are no environment variables, pass `apiKey` yourself.
 
+### Base URL
+
+To use another address of the API, set `baseUrl`, or `KIBOTOS_API_URL` in the environment. The option wins over the variable:
+
+```ts
+import { Kibotos } from '@kibotos/sdk';
+
+const kibotos = new Kibotos({ baseUrl: 'https://api.example.com' });
+console.log(kibotos.baseUrl); // https://api.example.com/v1
+```
+
+It applies to everything the client sends to the API, [`kibotos.call`](./sessions#call-the-api-directly) included. The address for the inside of a workspace comes from the API with each session.
+
 ### Options of a Call
 
 Every method takes these options in its last argument:
@@ -121,6 +134,7 @@ Requests and objects of the API keep the names of the API, such as `memory_mib` 
 | `kibotos.exposures` | [Exposures](./exposures) |
 | `kibotos.packs`, `kibotos.egresses`, `kibotos.resolvers` | [Packs & Networking](./packs-and-networking) |
 | `kibotos.templates`, `kibotos.builds`, `kibotos.registry`, `kibotos.zones` | [Templates & Zones](./templates-and-zones) |
+| `kibotos.call` | [Call the API directly](./sessions#call-the-api-directly) |
 
 | On a workspace | Page |
 | --- | --- |
@@ -129,6 +143,7 @@ Requests and objects of the API keep the names of the API, such as `memory_mib` 
 | `ws.expose` | [Exposures](./exposures) |
 | `ws.forwardPort`, `ws.connect`, `ws.connectSocket` | [Ports and sockets](./exec-files-and-tunnels#ports-and-sockets) |
 | `ws.desktop` | [Desktop](./exec-files-and-tunnels#desktop) |
+| `ws.session`, `ws.openSession` | [Sessions](./sessions) |
 
 ## Lists
 

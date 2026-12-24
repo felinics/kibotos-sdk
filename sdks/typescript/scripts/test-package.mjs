@@ -71,7 +71,11 @@ async function main() {
   const ws = kibotos.workspaces.ref('wks_1')
   const entry = await ws.files.makeDir('/a')
   await ws.files.write('/a/b', 'text')
-  const text = await ws.files.readText('/a/b')
+  const session = await ws.openSession()
+  const text = await (await session.fetch('/v1/files?path=/a/b')).text()
+  const made = await session.rpc.filesystem.makeDir({ path: '/a' })
+  const page = await kibotos.call(listZones, {})
+  if (made.entry.type !== EntryType.UNSPECIFIED || page.data.length !== 1) throw new Error('unexpected answers')
   const tunnel = await ws.forwardPort(80)
   const received = await new Promise((resolve, reject) => {
     let data = ''
@@ -86,14 +90,20 @@ main().catch((error) => { console.error(error); process.exit(1) })
 `;
 
 const esm = `import { Kibotos } from '@kibotos/sdk'
+import { listZones } from '@kibotos/sdk/api'
+import { EntryType } from '@kibotos/sdk/rpc'
 import * as NODE_NET from 'node:net'
 import process from 'node:process'
 ${PROGRAM}`;
 const cjs = `const { Kibotos } = require('@kibotos/sdk')
+const { listZones } = require('@kibotos/sdk/api')
+const { EntryType } = require('@kibotos/sdk/rpc')
 const NODE_NET = require('node:net')
 ${PROGRAM}`;
 
-const typed = `import { Kibotos, NotFoundError, type CreateWorkspaceRequest, type ExecResult, type FileStream } from '@kibotos/sdk'
+const typed = `import { Kibotos, NotFoundError, type CreateWorkspaceRequest, type ExecResult, type FileStream, type Session } from '@kibotos/sdk'
+import { getVolume, type Volume } from '@kibotos/sdk/api'
+import { EntryType, type StatResponse } from '@kibotos/sdk/rpc'
 
 export async function main(): Promise<void> {
   const kibotos = new Kibotos({ apiKey: 'kb_test' })
@@ -103,6 +113,17 @@ export async function main(): Promise<void> {
   const code: number = result.exitCode
   const file: FileStream = await ws.files.stream('a')
   const { url }: { url: string } = await ws.expose(8080)
+  const session: Session = await ws.openSession()
+  const { credential }: { credential: string } = await session.credential({ tcp_family: 'ipv4', tcp_port: 8080 })
+  const stat: StatResponse = await session.rpc.filesystem.stat({ path: '/a' })
+  const directory: boolean = stat.entry?.type === EntryType.DIRECTORY
+  const volume: Volume = await kibotos.call(getVolume, { path: { id: 'vol_1' } })
+  // @ts-expect-error The ID is missing.
+  await kibotos.call(getVolume, {})
+  // @ts-expect-error A path is not a number.
+  await session.rpc.filesystem.stat({ path: 1 })
+  // @ts-expect-error There is no such field.
+  console.log(stat.nothing, credential, directory, volume.id)
   // @ts-expect-error A template is not a number. This fails if the types have become \`any\`.
   await kibotos.workspaces.create({ template: 1 })
   // @ts-expect-error There is no such field.

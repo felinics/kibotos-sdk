@@ -1,5 +1,6 @@
 import { sleep } from '../abort';
 import { archiveDirectory } from '../build-context';
+import { endpointOrigin, isSessionRefusal } from '../credentials';
 import { KibotosError, WaitTimeoutError, unexpectedStatusError, type UnexpectedStatusError } from '../errors';
 import { toPartReader, type UploadSource } from '../files';
 import {
@@ -16,7 +17,6 @@ import type { BuildUpload } from '../gen/v1/types.gen';
 import type { HttpClient } from '../http';
 import type { RequestOptions } from '../options';
 import { PageIterator } from '../pagination';
-import { endpointOrigin, isSessionRefusal } from '../session';
 import { PartReader, uploadParts, type FileAccess, type WithAccess } from '../transfer';
 import type {
   Build,

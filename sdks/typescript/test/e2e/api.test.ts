@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import {
   CommandError,
   ConflictError,
+  KibotosError,
   NotFoundError,
   PermissionDeniedError,
   UnexpectedStatusError,
@@ -17,6 +18,8 @@ import {
   type OutputChunk,
   type Process,
 } from '@kibotos/sdk';
+import { getWorkspace, listWorkspaces } from '@kibotos/sdk/api';
+import { EntryType } from '@kibotos/sdk/rpc';
 import { afterAll, beforeAll, describe, expect, it, type TestContext } from 'vitest';
 import {
   atTheEnd,
@@ -260,6 +263,61 @@ describe.concurrent('files', () => {
   });
 });
 
+describe.concurrent('sessions', () => {
+  it('can be opened next to the one of the workspace', async () => {
+    const session = await ws.openSession();
+    const own = await ws.session.credential();
+    const opened = await session.credential();
+    expect(opened).toMatchObject({ workspace_id: ws.id, generation: own.generation });
+    expect(opened.id).not.toBe(own.id);
+    expect(new Date(opened.expires_at).getTime()).toBeGreaterThan(Date.now());
+
+    expect((await session.exec(['echo', 'hello'])).stdout).toBe('hello\n');
+    await session.files.write('session/a.txt', 'from a session');
+    expect(await ws.files.readText('session/a.txt')).toBe('from a session');
+
+    const renewed = await session.renew();
+    expect(renewed.id).not.toBe(opened.id);
+    expect(await session.credential()).toBe(renewed);
+    expect(await ws.session.credential()).toBe(own);
+  });
+
+  it('send requests of the caller', async () => {
+    await ws.files.write('/tmp/session-fetch/a.txt', 'content');
+    const path = `/v1/files?${new URLSearchParams({ path: '/tmp/session-fetch/a.txt' })}`;
+    const response = await ws.session.fetch(path, { headers: { Range: 'bytes=0-2' } });
+    expect([response.status, await response.text()]).toEqual([206, 'con']);
+    expect((await ws.session.fetch(`${path}.missing`)).status).toBe(404);
+  });
+
+  it('call the services of the platform', async () => {
+    const session = await ws.openSession();
+    await ws.files.write('/tmp/session-rpc/a.txt', 'content');
+    const { entries } = await session.rpc.filesystem.listDir({ path: '/tmp/session-rpc', depth: 1 });
+    expect(entries.map(({ name, type }) => [name, type])).toEqual([['a.txt', EntryType.FILE]]);
+    const output: Uint8Array[] = [];
+    for await (const { event } of session.rpc.processes.start({ argv: ['echo', 'hello'], mode: { case: 'pipe', value: {} } })) {
+      if (event.case === 'output') output.push(event.value.data);
+    }
+    expect(Buffer.concat(output).toString()).toBe('hello\n');
+  });
+
+  it('have a credential for each service', async () => {
+    const target = { tcp_family: 'ipv4', tcp_port: 8080 } as const;
+    const forPort = await ws.session.credential(target);
+    expect(forPort.scopes).toContain('services:connect');
+    expect(forPort.credential).not.toBe((await ws.session.credential()).credential);
+  });
+});
+
+it('operations of the API can be called directly', async () => {
+  const workspace = await kibotos.call(getWorkspace, { path: { id: ws.id } });
+  expect(workspace.id).toBe(ws.id);
+  const page = await kibotos.call(listWorkspaces, { query: { limit: 1 } });
+  expect(page.data).toHaveLength(1);
+  await expect(kibotos.call(getWorkspace, { path: { id: `${ws.id}x` } })).rejects.toBeInstanceOf(KibotosError);
+});
+
 describe.concurrent('services', () => {
   const needServices = (context: TestContext, methods: string[]): Services =>
     services ?? skip(context, 'nothing listens in the workspace, and it has no python3 to start something', methods);
@@ -426,12 +484,15 @@ describe.concurrent('workspaces', () => {
     expect(metrics).toBeTypeOf('object');
 
     await created.files.write('kept.txt', 'kept');
+    const opened = await created.openSession();
     await created.stop();
+    await expect(opened.files.readText('kept.txt')).rejects.toBeInstanceOf(ConflictError);
     expect(created.status).toBe('stopped');
     await created.start({ timeout: { seconds: 1800 } });
     expect(created.status).toBe('available');
-    // The sessions of the last run are gone, but nobody has to know.
+    // The session of the workspace goes on with the new execution. The other one was for the last.
     expect(await created.files.readText('kept.txt')).toBe('kept');
+    await expect(opened.exec(['true'])).rejects.toMatchObject({ code: 'workspace_restarted' });
 
     await created.delete();
     await expect.poll(() => kibotos.workspaces.get(created.id).then(({ status }) => status, (error: unknown) => isNotFound(error) && 'deleted'), {

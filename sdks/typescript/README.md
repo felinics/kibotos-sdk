@@ -82,6 +82,22 @@ const template = await kibotos.templates.build(
 );
 ```
 
+**Sessions**, the access behind all of this. `ws.exec`, `ws.files` and the others use `ws.session`, which renews itself. One that you open is independent of it and ends when the workspace restarts:
+
+```ts
+const session = await ws.openSession();
+await session.exec(['python3', 'job.py']); // Uses this session. ws.exec still uses ws.session.
+const { endpoint, credential, expires_at } = await session.credential();
+```
+
+**The API itself**, for what has no method yet, with the key, retries and errors of the client:
+
+```ts
+import { listVolumes } from '@kibotos/sdk/api';
+
+const page = await kibotos.call(listVolumes, { query: { limit: 10 } });
+```
+
 Broken connections are resumed, failed requests are repeated where that is safe, and every failure is a typed error.
 
 ## Documentation
@@ -89,6 +105,7 @@ Broken connections are resumed, failed requests are repeated where that is safe,
 - [Getting started and configuration](./docs/index.mdx)
 - [Workspaces](./docs/workspaces.mdx), [volumes](./docs/volumes.mdx) and [exposures](./docs/exposures.mdx)
 - [Commands, files, ports and the desktop](./docs/exec-files-and-tunnels.mdx)
+- [Sessions and direct access](./docs/sessions.mdx)
 - [Packs and networking](./docs/packs-and-networking.mdx)
 - [Templates, builds and zones](./docs/templates-and-zones.mdx)
 - [Errors and retries](./docs/errors-and-retries.mdx)

@@ -39,8 +39,10 @@ export {
 export type { KibotosAPIErrorInit, ResourceKind, ResourceSnapshot, WaitTimeoutErrorInit } from './errors';
 
 export { Workspace } from './workspace';
+export { Session } from './session';
+export type { ConnectPortOptions } from './session';
+export type { RpcClient, RpcClients } from './dataplane';
 export type {
-  ConnectPortOptions,
   ExposeOptions,
   SetDirectoriesOptions,
   WaitWorkspaceParams,
@@ -171,6 +173,7 @@ export type {
   ResolverProtocol,
   RevisionDeliveryState,
   RevisionSelectionState,
+  ServiceTarget,
   SetPackTagRequest,
   SetTemplateTagRequest,
   ShadowsocksMethod,
@@ -203,6 +206,8 @@ export type {
   WorkspacePackSelectorInput,
   WorkspaceResources,
   WorkspaceResourcesInput,
+  WorkspaceSession,
+  WorkspaceSessionScope,
   WorkspaceStatus,
   WorkspaceStop,
   WorkspaceStopCause,
