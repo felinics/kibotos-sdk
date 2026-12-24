@@ -9,7 +9,7 @@ A Pack is read-only software that can be mounted into any workspace, such as a l
 
 ```go
 ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
-	Template: kibotos.TemplateRef{ID: "python-3.12"},
+	Template: kibotos.TemplateRef{ID: "kibotos-coding"},
 	Packs: []kibotos.PackRef{
 		{ID: "node-22"},
 		{ID: "compiler", Tag: "stable"},
@@ -26,7 +26,7 @@ err = ws.SetPacks(ctx, []kibotos.PackRef{{ID: "node-22"}})
 A `PackRef` can name a `Tag` or a `Revision`. The default is the tag `latest`. `ws.Packs` tells which revision each one stands for.
 
 ```go
-for pack, err := range client.Packs.Iter(ctx, kibotos.ListPacksRequest{Zone: "global-1"}) {
+for pack, err := range client.Packs.Iter(ctx, kibotos.ListPacksRequest{Zone: "nrt-1"}) {
 	if err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ An egress is a proxy or tunnel that workspaces in the same zone can send traffic
 ```go
 egress, err := client.Egresses.Create(ctx, kibotos.CreateEgressRequest{
 	Name:     "office",
-	Zone:     "global-1",
+	Zone:     "nrt-1",
 	Protocol: kibotos.EgressProtocolSocks5,
 	Socks5: kibotos.EgressSocks5Input{
 		Address:  "proxy.example.com:1080",

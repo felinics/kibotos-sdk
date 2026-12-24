@@ -8,7 +8,7 @@ description: Add Packs to Kibotos workspaces, and control what they can reach wi
 A Pack adds something to a workspace, such as a language runtime or a desktop, whatever its template. `kibotos.packs` has those of the platform and of your organization.
 
 ```ts
-for await (const pack of kibotos.packs.iterate({ zone: 'global-1' })) {
+for await (const pack of kibotos.packs.iterate({ zone: 'nrt-1' })) {
   console.log(pack.id, pack.display_name, pack.version, pack.provided_capabilities);
 }
 
@@ -25,7 +25,7 @@ A workspace has up to four different Packs. A string is the ID of a Pack and fol
 
 ```ts
 const ws = await kibotos.workspaces.create({
-  template: 'python-3.12',
+  template: 'kibotos-coding',
   packs: ['node-22', { id: 'compiler', tag: 'stable' }],
 });
 for (const pack of ws.packs) console.log(pack.id, pack.revision);

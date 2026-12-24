@@ -17,10 +17,10 @@ for template in client.templates.iterate():
 A template has revisions, and tags that point to them. A workspace created with only the ID uses the tag `latest`. To choose another:
 
 ```python
-client.workspaces.create({"id": "python-3.12", "tag": "stable"})
-client.workspaces.create({"id": "python-3.12", "revision": "r1"})
+client.workspaces.create({"id": "kibotos-coding", "tag": "latest"})
+client.workspaces.create({"id": "kibotos-coding", "revision": "r1"})
 
-for revision in client.templates.iterate_revisions("python-3.12"):
+for revision in client.templates.iterate_revisions("kibotos-coding"):
     print(revision.id, revision.selection_state, revision.zones)
 ```
 
@@ -92,7 +92,7 @@ LABEL app.kibotos.pack.mount=my-tools
 
 ```python
 revision = client.packs.build("./pack", display_name="My tools", description="Our tools")
-workspace = client.workspaces.create("python-3.12", packs=[revision.pack_id])
+workspace = client.workspaces.create("kibotos-coding", packs=[revision.pack_id])
 result = workspace.exec(["/opt/kibotos/packs/my-tools/bin/hello"])
 print(result.stdout)
 ```
@@ -166,7 +166,7 @@ A zone is where workspaces, volumes, egresses and resolvers are. They work toget
 for zone in client.zones.iterate():
     print(zone.id, zone.display_name, zone.region, zone.status, zone.default)
 
-workspace = client.workspaces.create("python-3.12", zone="global-1")
+workspace = client.workspaces.create("kibotos-coding", zone="nrt-1")
 ```
 
 What you create without a zone goes to the default zone of your organization.

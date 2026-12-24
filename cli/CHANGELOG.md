@@ -2,6 +2,12 @@
 
 All notable changes to the `kibo` CLI are documented in this file.
 
+## [0.3.1] - 2026-12-24
+
+### Fixed
+
+- The example in the help of `kibo registry credential` uses a zone that exists on Kibotos.
+
 ## [0.3.0] - 2026-12-24
 
 Commands, files, tunnels and the desktop use the direct connection to a workspace. Building `kibo` from source needs Go 1.26 or later.

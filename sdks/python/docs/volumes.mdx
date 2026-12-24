@@ -12,7 +12,7 @@ volume = client.volumes.create(50, name="datasets", labels={"team": "ml"})
 client.volumes.wait(volume.id)
 
 workspace = client.workspaces.create(
-    "python-3.12",
+    "kibotos-coding",
     volumes=[{"id": volume.id, "mount_path": "/data"}],
 )
 ```

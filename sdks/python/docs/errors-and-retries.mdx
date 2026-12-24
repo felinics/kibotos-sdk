@@ -62,7 +62,7 @@ The message of an `UnexpectedStatusError` says what went wrong, for example that
 from kibotos import UnexpectedStatusError, WaitTimeoutError
 
 try:
-    workspace = client.workspaces.create("python-3.12", wait_timeout=120)
+    workspace = client.workspaces.create("kibotos-coding", wait_timeout=120)
 except UnexpectedStatusError as error:
     if error.resource is not None and error.resource.failure is not None:
         print(error.resource.id, error.resource.failure.code, error.resource.failure.message)
@@ -100,7 +100,7 @@ What could have an effect twice is not repeated when it is unknown whether it ha
 A request to the API that creates or changes something has a key, which stays the same for all of its attempts. The server does the work once. Pass your own to be safe when your program itself starts again:
 
 ```python
-workspace = client.workspaces.create("python-3.12", idempotency_key="job-42")
+workspace = client.workspaces.create("kibotos-coding", idempotency_key="job-42")
 ```
 
 ## Time limits

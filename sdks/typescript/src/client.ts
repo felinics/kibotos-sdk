@@ -29,7 +29,7 @@ export type OperationOutput<T extends Operation> = Exclude<Awaited<ReturnType<T>
  * import { Kibotos } from '@kibotos/sdk'
  *
  * const kibotos = new Kibotos() // reads KIBOTOS_API_KEY
- * const workspace = await kibotos.workspaces.create({ template: 'python-3.12' })
+ * const workspace = await kibotos.workspaces.create({ template: 'kibotos-coding' })
  * const { stdout } = await workspace.exec(['python3', '--version'])
  * await workspace.delete()
  * ```
