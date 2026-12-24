@@ -200,7 +200,7 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
   - Status values: `creating`, `available`, `stopping`, `stopped`, `starting`, `deleting`, `failed`, `unknown`.
 - `kibo workspace get [id-or-name]` shows Pack tags and resolved revisions, plus `last_stop`, `storage_observations` and `guest_observation` when reported.
 - `kibo workspace create [-t|--template <id>] [flags]`
-  - `-t, --template <id>` *(prompted in TTY; required non-interactively)*: Template ID (supports `template@revision`). The prompt lists templates with a usable revision in the effective zone, then asks for the size unless `--vcpus`, `--memory` or `--disk` is set
+  - `-t, --template <id>` *(prompted in TTY; required non-interactively)*: Template ID (supports `template@revision`). The prompt lists templates with a usable revision in the effective zone, then asks for vCPUs, memory and root disk unless `--vcpus`, `--memory` or `--disk` is set
   - `--revision <rev>` pins a revision. Alternatively, use `--template-tag <tag>` to select the revision bound to a tag.
   - `-n, --name <name>`: Human-readable workspace name
   - `-z, --zone <zone>`: Target zone ID (defaults to org default zone)

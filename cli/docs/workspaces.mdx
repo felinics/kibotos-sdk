@@ -7,7 +7,7 @@ Manage microVM workspaces using `kibo workspace` (aliases: `ws`, `workspaces`).
 
 ## Create a Workspace
 
-Run `kibo ws create` with no flags in an interactive terminal to choose a template (filtered by the effective zone), pick the size of the workspace, and optionally name it. The size covers vCPUs, memory and root disk: choose a preset, or `Custom` to enter each value. The question is skipped when you pass `--vcpus`, `--memory`, or `--disk`. Other settings are flags. Async lifecycle commands (`create`, `start`, `stop`, `restart`, `delete`, `network`) **wait until completion by default** (pass `--no-wait` to return immediately):
+Run `kibo ws create` with no flags in an interactive terminal to choose a template (filtered by the effective zone), pick the vCPUs and memory, enter the size of the root disk (`10Gi` by default), and optionally name the workspace. Choose `Custom` to enter vCPUs and memory yourself. The questions about resources are skipped when you pass `--vcpus`, `--memory`, or `--disk`. Other settings are flags. Async lifecycle commands (`create`, `start`, `stop`, `restart`, `delete`, `network`) **wait until completion by default** (pass `--no-wait` to return immediately):
 
 ```bash
 kibo workspace create \

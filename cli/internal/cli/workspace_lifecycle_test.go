@@ -385,10 +385,10 @@ func TestWorkspaceCreateGuidedTemplateAndName(t *testing.T) {
 			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"python-3.12"},"name":"quickbox",` + defaultSize + `}`, creating},
 			wait,
 		)
-		_, stderr := guidedResult(t, h, "1\n\nquickbox\n", ExitOK, "ws", "create")
+		_, stderr := guidedResult(t, h, "1\n\n\nquickbox\n", ExitOK, "ws", "create")
 		requireText(t, stderr, "Select a template for zone global-1:", "Python 3.12 (python-3.12)", "default r42 · platform",
-			"Select resources:", "1 vCPU, 1Gi memory, 10Gi root disk", "Custom", "Name (optional):")
-		rejectText(t, stderr, "EU Only", "Draft", "Root disk [")
+			"Select vCPUs and memory:", "1 vCPU, 1Gi memory", "Custom", "Root disk [10Gi]:", "Name (optional):")
+		rejectText(t, stderr, "EU Only", "Draft", "vCPUs [")
 	})
 	t.Run("custom size", func(t *testing.T) {
 		h := wave3Harness(t,
@@ -408,7 +408,7 @@ func TestWorkspaceCreateGuidedTemplateAndName(t *testing.T) {
 			wait,
 		)
 		_, stderr := guidedResult(t, h, "1\n\n", ExitOK, "ws", "create", "--disk", "20Gi")
-		rejectText(t, stderr, "Select resources")
+		rejectText(t, stderr, "Select vCPUs and memory", "Root disk [")
 	})
 	t.Run("template tag", func(t *testing.T) {
 		h := wave3Harness(t,
@@ -417,7 +417,7 @@ func TestWorkspaceCreateGuidedTemplateAndName(t *testing.T) {
 			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"org-tool","tag":"stable"},` + defaultSize + `}`, creating},
 			wait,
 		)
-		_, stderr := guidedResult(t, h, "1\n\n\n", ExitOK, "ws", "create", "--template-tag", "stable")
+		_, stderr := guidedResult(t, h, "1\n\n\n\n", ExitOK, "ws", "create", "--template-tag", "stable")
 		requireText(t, stderr, "Org Tool (org-tool)", "stable → r7 · organization")
 		rejectText(t, stderr, "python-3.12", "Draft")
 	})
@@ -427,7 +427,7 @@ func TestWorkspaceCreateGuidedTemplateAndName(t *testing.T) {
 			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"python-3.12"},"zone":"eu-1",` + defaultSize + `}`, creating},
 			wait,
 		)
-		_, stderr := guidedResult(t, h, "1\n\n\n", ExitOK, "ws", "create", "-z", "eu-1")
+		_, stderr := guidedResult(t, h, "1\n\n\n\n", ExitOK, "ws", "create", "-z", "eu-1")
 		requireText(t, stderr, "Select a template for zone eu-1:", "Python 3.12 (python-3.12)", "EU Only (eu-only)")
 	})
 	t.Run("no usable template", func(t *testing.T) {

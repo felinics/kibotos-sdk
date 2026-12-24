@@ -308,8 +308,8 @@ func TestInteractiveGuidedFlowsAndConfirmations(t *testing.T) {
 	h.env["KIBOTOS_API_KEY"] = "kb_test_interactive_1234"
 	h.env["KIBOTOS_API_URL"] = srv.URL
 
-	// 1. Interactive `kibo ws create`: template, size and optional name.
-	code, stdout, stderr := h.runInteractive("1\n3\nquickbox\n", "ws", "create")
+	// 1. Interactive `kibo ws create`: template, vCPUs and memory, root disk and optional name.
+	code, stdout, stderr := h.runInteractive("1\n3\n\nquickbox\n", "ws", "create")
 	if code != ExitOK {
 		t.Fatalf("interactive ws create failed: code=%d stderr=%s", code, stderr)
 	}

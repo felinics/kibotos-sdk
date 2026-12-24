@@ -1168,47 +1168,47 @@ func defaultZoneID(ctx context.Context, client *kibotos.Client) (string, error) 
 	return "", nil
 }
 
-// createSizes are the sizes that a guided create offers. The first one is what a
-// workspace gets without --vcpus, --memory and --disk.
+// createSizes are the vCPUs and memory that a guided create offers. The first one
+// is what a workspace gets without --vcpus and --memory.
 var createSizes = []kibotos.Resources{
-	{Vcpus: 1, MemoryMib: 1024, DiskMib: 10240},
-	{Vcpus: 2, MemoryMib: 2048, DiskMib: 10240},
-	{Vcpus: 2, MemoryMib: 4096, DiskMib: 10240},
-	{Vcpus: 4, MemoryMib: 8192, DiskMib: 10240},
-	{Vcpus: 8, MemoryMib: 16384, DiskMib: 10240},
+	{Vcpus: 1, MemoryMib: 1024},
+	{Vcpus: 2, MemoryMib: 2048},
+	{Vcpus: 2, MemoryMib: 4096},
+	{Vcpus: 4, MemoryMib: 8192},
+	{Vcpus: 8, MemoryMib: 16384},
 }
 
-// promptCreateResources asks for the size of a new workspace.
+// defaultDiskMiB is the root disk of a workspace created without --disk.
+const defaultDiskMiB = 10240
+
+// promptCreateResources asks for the vCPUs and memory of a new workspace, then for its root disk.
 func (a *App) promptCreateResources() (kibotos.Resources, error) {
 	options := make([]prompt.Option, 0, len(createSizes)+1)
 	for i, size := range createSizes {
-		option := prompt.Option{
-			Value: strconv.Itoa(i),
-			Label: fmt.Sprintf("%d vCPU, %s memory, %s root disk", size.Vcpus, formatMiB(size.MemoryMib), formatMiB(size.DiskMib)),
-		}
+		option := prompt.Option{Value: strconv.Itoa(i), Label: fmt.Sprintf("%d vCPU, %s memory", size.Vcpus, formatMiB(size.MemoryMib))}
 		if i == 0 {
 			option.Description = "default"
 		}
 		options = append(options, option)
 	}
-	options = append(options, prompt.Option{Value: "custom", Label: "Custom", Description: "enter vCPUs, memory and root disk"})
-	choice, err := a.prompter().Select("Select resources:", "Resources", options, 0)
+	options = append(options, prompt.Option{Value: "custom", Label: "Custom", Description: "enter vCPUs and memory"})
+	choice, err := a.prompter().Select("Select vCPUs and memory:", "Resources", options, 0)
 	if err != nil {
 		return kibotos.Resources{}, err
 	}
+	size := createSizes[0]
 	if i, err := strconv.Atoi(choice.Value); err == nil {
-		return createSizes[i], nil
+		size = createSizes[i]
+	} else {
+		if size.Vcpus, err = a.promptVCPUs(size.Vcpus); err != nil {
+			return size, err
+		}
+		if size.MemoryMib, err = a.promptSize("Memory", size.MemoryMib, parseWorkspaceMemoryMiB); err != nil {
+			return size, err
+		}
 	}
-
-	var custom kibotos.Resources
-	if custom.Vcpus, err = a.promptVCPUs(createSizes[0].Vcpus); err != nil {
-		return custom, err
-	}
-	if custom.MemoryMib, err = a.promptSize("Memory", createSizes[0].MemoryMib, parseWorkspaceMemoryMiB); err != nil {
-		return custom, err
-	}
-	custom.DiskMib, err = a.promptSize("Root disk", createSizes[0].DiskMib, parseWorkspaceDiskMiB)
-	return custom, err
+	size.DiskMib, err = a.promptSize("Root disk", defaultDiskMiB, parseWorkspaceDiskMiB)
+	return size, err
 }
 
 // pickCreateTemplate asks for a template that can be created in the effective zone

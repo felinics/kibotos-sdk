@@ -6,7 +6,7 @@ All notable changes to the `kibo` CLI are documented in this file.
 
 ### Changed
 
-- `kibo ws create` without `--template` asks for the size of the workspace again: vCPUs, memory and root disk, as a preset or value by value.
+- `kibo ws create` without `--template` asks for the resources of the workspace again: vCPUs and memory from a list, then the size of the root disk.
 - The root disk of a workspace created without `--disk` is 10 GiB.
 
 ### Fixed
