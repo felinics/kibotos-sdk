@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="VolumePage")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class VolumePage:
     """One page of volumes, ordered by zone and then from oldest to newest.
 
@@ -26,8 +26,8 @@ class VolumePage:
     """
 
     data: list[Volume]
-    next_page_token: None | str
     unavailable_zones: list[str]
+    next_page_token: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -46,10 +46,11 @@ class VolumePage:
         field_dict.update(
             {
                 "data": data,
-                "next_page_token": next_page_token,
                 "unavailable_zones": unavailable_zones,
             }
         )
+        if next_page_token is not None:
+            field_dict["next_page_token"] = next_page_token
 
         return field_dict
 
@@ -70,7 +71,7 @@ class VolumePage:
                 return data
             return cast(None | str, data)
 
-        next_page_token = _parse_next_page_token(d.pop("next_page_token"))
+        next_page_token = _parse_next_page_token(d.pop("next_page_token", None))
 
         unavailable_zones = cast(list[str], d.pop("unavailable_zones"))
 

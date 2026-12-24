@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
-
-from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.workspace_timeout_input import WorkspaceTimeoutInput
@@ -15,41 +13,59 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="StartWorkspaceRequest")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class StartWorkspaceRequest:
     """Options for a start.
 
     Attributes:
-        timeout (WorkspaceTimeoutInput | Unset): Sets when a workspace expires, counted from now.
+        timeout (None | WorkspaceTimeoutInput): When the workspace expires. Defaults to stopping it after one hour, or
+            after the limit of the organization if that is shorter.
     """
 
-    timeout: WorkspaceTimeoutInput | Unset = UNSET
+    timeout: None | WorkspaceTimeoutInput = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        timeout: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.timeout, Unset):
+        from ..models.workspace_timeout_input import (
+            WorkspaceTimeoutInput,  # noqa: PLC0415
+        )
+
+        timeout: dict[str, Any] | None
+        if isinstance(self.timeout, WorkspaceTimeoutInput):
             timeout = self.timeout.to_dict()
+        else:
+            timeout = self.timeout
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
-        if timeout is not UNSET:
+        if timeout is not None:
             field_dict["timeout"] = timeout
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.workspace_timeout_input import WorkspaceTimeoutInput  # noqa: PLC0415
+        from ..models.workspace_timeout_input import (
+            WorkspaceTimeoutInput,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
-        _timeout = d.pop("timeout", UNSET)
-        timeout: WorkspaceTimeoutInput | Unset
-        if isinstance(_timeout, Unset):
-            timeout = UNSET
-        else:
-            timeout = WorkspaceTimeoutInput.from_dict(_timeout)
+
+        def _parse_timeout(data: object) -> None | WorkspaceTimeoutInput:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                timeout_type_0 = WorkspaceTimeoutInput.from_dict(data)
+
+                return timeout_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | WorkspaceTimeoutInput, data)
+
+        timeout = _parse_timeout(d.pop("timeout", None))
 
         start_workspace_request = cls(
             timeout=timeout,

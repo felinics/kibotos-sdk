@@ -11,4 +11,6 @@ TIMEOUT_ACTION_VALUES: set[TimeoutAction] = {
 def check_timeout_action(value: str) -> TimeoutAction:
     if value in TIMEOUT_ACTION_VALUES:
         return value
-    raise TypeError(f"Unexpected value {value!r}. Expected one of {TIMEOUT_ACTION_VALUES!r}")
+    raise TypeError(
+        f"Unexpected value {value!r}. Expected one of {TIMEOUT_ACTION_VALUES!r}"
+    )

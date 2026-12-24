@@ -11,4 +11,6 @@ GUEST_CONDITION_VALUES: set[GuestCondition] = {
 def check_guest_condition(value: str) -> GuestCondition:
     if value in GUEST_CONDITION_VALUES:
         return value
-    raise TypeError(f"Unexpected value {value!r}. Expected one of {GUEST_CONDITION_VALUES!r}")
+    raise TypeError(
+        f"Unexpected value {value!r}. Expected one of {GUEST_CONDITION_VALUES!r}"
+    )

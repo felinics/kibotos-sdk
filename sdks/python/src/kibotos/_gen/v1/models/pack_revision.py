@@ -7,13 +7,19 @@ from typing import Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..models.revision_delivery_state import RevisionDeliveryState, check_revision_delivery_state
-from ..models.revision_selection_state import RevisionSelectionState, check_revision_selection_state
+from ..models.revision_delivery_state import (
+    RevisionDeliveryState,
+    check_revision_delivery_state,
+)
+from ..models.revision_selection_state import (
+    RevisionSelectionState,
+    check_revision_selection_state,
+)
 
 T = TypeVar("T", bound="PackRevision")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class PackRevision:
     """One immutable version of a Pack.
 
@@ -40,17 +46,17 @@ class PackRevision:
 
     architecture: str
     architectures: list[str]
-    delivery_reason: None | str
     delivery_state: RevisionDeliveryState | str
     guest_requirements: list[str]
     id: str
     pack_id: str
     provided_capabilities: list[str]
     published_at: datetime.datetime
-    selection_reason: None | str
     selection_state: RevisionSelectionState | str
     version: str
     zones: list[str]
+    delivery_reason: None | str = None
+    selection_reason: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -96,19 +102,21 @@ class PackRevision:
             {
                 "architecture": architecture,
                 "architectures": architectures,
-                "delivery_reason": delivery_reason,
                 "delivery_state": delivery_state,
                 "guest_requirements": guest_requirements,
                 "id": id,
                 "pack_id": pack_id,
                 "provided_capabilities": provided_capabilities,
                 "published_at": published_at,
-                "selection_reason": selection_reason,
                 "selection_state": selection_state,
                 "version": version,
                 "zones": zones,
             }
         )
+        if delivery_reason is not None:
+            field_dict["delivery_reason"] = delivery_reason
+        if selection_reason is not None:
+            field_dict["selection_reason"] = selection_reason
 
         return field_dict
 
@@ -124,7 +132,7 @@ class PackRevision:
                 return data
             return cast(None | str, data)
 
-        delivery_reason = _parse_delivery_reason(d.pop("delivery_reason"))
+        delivery_reason = _parse_delivery_reason(d.pop("delivery_reason", None))
 
         def _parse_delivery_state(data: object) -> RevisionDeliveryState | str:
             try:
@@ -154,7 +162,7 @@ class PackRevision:
                 return data
             return cast(None | str, data)
 
-        selection_reason = _parse_selection_reason(d.pop("selection_reason"))
+        selection_reason = _parse_selection_reason(d.pop("selection_reason", None))
 
         def _parse_selection_state(data: object) -> RevisionSelectionState | str:
             try:

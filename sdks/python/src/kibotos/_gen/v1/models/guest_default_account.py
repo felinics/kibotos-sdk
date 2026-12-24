@@ -14,7 +14,7 @@ from ..models.guest_account_unavailable_reason import (
 T = TypeVar("T", bound="GuestDefaultAccount")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class GuestDefaultAccount:
     """The account that processes, file operations and the desktop use when a request names none.
 
@@ -28,7 +28,7 @@ class GuestDefaultAccount:
 
     available: bool
     name: str
-    unavailable_reason: GuestAccountUnavailableReason | None | str
+    unavailable_reason: GuestAccountUnavailableReason | None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -48,9 +48,10 @@ class GuestDefaultAccount:
             {
                 "available": available,
                 "name": name,
-                "unavailable_reason": unavailable_reason,
             }
         )
+        if unavailable_reason is not None:
+            field_dict["unavailable_reason"] = unavailable_reason
 
         return field_dict
 
@@ -61,20 +62,26 @@ class GuestDefaultAccount:
 
         name = d.pop("name")
 
-        def _parse_unavailable_reason(data: object) -> GuestAccountUnavailableReason | None | str:
+        def _parse_unavailable_reason(
+            data: object,
+        ) -> GuestAccountUnavailableReason | None | str:
             if data is None:
                 return data
             try:
                 if not isinstance(data, str):
                     raise TypeError()
-                unavailable_reason_type_0_type_0 = check_guest_account_unavailable_reason(data)
+                unavailable_reason_type_0_type_0 = (
+                    check_guest_account_unavailable_reason(data)
+                )
 
                 return unavailable_reason_type_0_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
             return cast(GuestAccountUnavailableReason | None | str, data)
 
-        unavailable_reason = _parse_unavailable_reason(d.pop("unavailable_reason"))
+        unavailable_reason = _parse_unavailable_reason(
+            d.pop("unavailable_reason", None)
+        )
 
         guest_default_account = cls(
             available=available,

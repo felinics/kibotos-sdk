@@ -26,4 +26,6 @@ WORKSPACE_STOP_CAUSE_VALUES: set[WorkspaceStopCause] = {
 def check_workspace_stop_cause(value: str) -> WorkspaceStopCause:
     if value in WORKSPACE_STOP_CAUSE_VALUES:
         return value
-    raise TypeError(f"Unexpected value {value!r}. Expected one of {WORKSPACE_STOP_CAUSE_VALUES!r}")
+    raise TypeError(
+        f"Unexpected value {value!r}. Expected one of {WORKSPACE_STOP_CAUSE_VALUES!r}"
+    )

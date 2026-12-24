@@ -1,266 +1,135 @@
 ---
 title: Workspaces
-description: Create, list, update with UNSET/None PATCH semantics, resize, start, stop, configure timeouts, networking, volumes, and Packs, and wait for Kibotos workspaces in Python.
+description: Create, find, change, start, stop and delete Kibotos workspaces in Python.
 ---
 
-Manage microVM workspaces via `client.workspaces` (`WorkspacesResource` on `Kibotos`, `AsyncWorkspacesResource` on `AsyncKibotos`). Every method below exists on both clients with the same arguments. Await the call on `AsyncKibotos`. Running commands, transferring files, and opening tunnels are covered in [Exec, Files & Tunnels](./exec-files-and-tunnels).
+`client.workspaces` creates and finds workspaces. Everything else is a method of the workspace.
 
-## Create a Workspace
-
-`create()` sends `POST /v1/workspaces` (HTTP `202 Accepted`) and returns a `Workspace` model. Only `template` is required. It accepts a template ID string, a `WorkspaceTemplateRef`, or a mapping.
+## Create
 
 ```python
-from kibotos import (
-    Kibotos,
-    WorkspaceNetworkInput,
-    WorkspaceResources,
-    WorkspaceTemplateRef,
-    WorkspaceTimeoutSpec,
-    WorkspaceVolumeInput,
-)
-
-with Kibotos() as client:
-    ws = client.workspaces.create(
-        template=WorkspaceTemplateRef(id="python-3.12", revision="rev_20260101"),
-        name="ml-sandbox",
-        zone="global-1",
-        resources=WorkspaceResources(vcpus=4, memory_mib=8192, disk_mib=20480),
-        network=WorkspaceNetworkInput(mode="public_internet", deny=["10.0.0.0/8"]),
-        volumes=[
-            WorkspaceVolumeInput(id="vol_data", mount_path="/data"),
-            WorkspaceVolumeInput(id="vol_cache", mount_path="/cache", delete_with_workspace=True),
-        ],
-        packs=["node-22"],
-        timeout=WorkspaceTimeoutSpec(seconds=3600, action="stop"),
-        labels={"team": "ml", "env": "staging"},
-        idempotency_key="ml-sandbox-create-1",
-    )
-```
-
-| Argument | Type | Description |
-| --- | --- | --- |
-| `template` | `str \| WorkspaceTemplateRef \| Mapping` | Use `WorkspaceTemplateInput(id=..., tag=...)` to select a tag, or supply a revision. `template="python-3.12"` is shorthand for `{"id": "python-3.12"}`. |
-| `name` | `str \| None` | Human-readable workspace name. |
-| `zone` | `str \| None` | Target zone ID (defaults to the organization's default zone). |
-| `resources` | `WorkspaceResources \| Mapping \| None` | `vcpus`, `memory_mib`, `disk_mib` overrides. |
-| `network` | `WorkspaceNetworkInput \| Mapping \| None` | Outbound policy: `mode` plus optional `allow`, `deny`, `egresses`, `resolvers`. See [Packs & Networking](./packs-and-networking#outbound-network-policy). |
-| `volumes` | `Sequence[WorkspaceVolumeInput \| Mapping] \| None` | Volumes to attach at creation. Each must be in the workspace's zone. |
-| `volume` | `WorkspaceVolumeInput \| Mapping \| None` | Legacy single-volume form of `volumes`. |
-| `packs` | `Sequence[str \| WorkspacePackSelectorInput \| Mapping] \| None` | Up to four unique Pack selections. |
-| `timeout` | `WorkspaceTimeoutSpec \| Mapping \| None` | Auto-timeout: `seconds` and optional `action` (`"stop"` or `"delete"`). |
-| `no_timeout` | `bool` | Disable automatic expiration (sends `timeout: {"seconds": 0}`). Cannot be combined with `timeout`. |
-| `labels` | `Mapping[str, str] \| None` | Key-value metadata labels. |
-| `idempotency_key` | `str \| None` | Explicit `Idempotency-Key`. Generated when omitted. |
-
-The returned `Workspace` reports attachments in `volumes` (and the legacy `volume` field), bound Packs in `packs` (`WorkspacePack` with `id`, `tag`, `revision`, `provided_capabilities`), and the active policy in `network`.
-
-## Wait for a Target Status
-
-`client.workspaces.wait(workspace_id, *, status, timeout=30.0) -> Workspace`
-
-Long-polls `GET /v1/workspaces/{id}/wait` until the workspace reaches one of the target statuses. Timeouts longer than `60` seconds loop across `<= 60s` server wait windows.
-
-```python
-# Synchronous
-ws = client.workspaces.wait(created.id, status=["available", "failed"], timeout=180.0)
-
-# Asynchronous
-ws = await async_client.workspaces.wait(created.id, status="available", timeout=180.0)
-```
-
-- `status`: A single status string or a sequence of strings (`"creating"`, `"available"`, `"stopping"`, `"stopped"`, `"starting"`, `"deleting"`, `"failed"`, `"unknown"`).
-- `timeout`: Total wait budget in seconds (`float`, default `30.0`). Raises `ValueError` if non-positive.
-- Raises `WaitTimeoutError` (`408`) if the budget expires, or `UnexpectedStatusError` (`409`) if the workspace reaches a terminal or unexpected status.
-
-## List and Iterate Workspaces
-
-Pass `guest_condition` to filter by `responding` or `unresponsive`. The filter applies to single-page and paginated requests.
-
-### Single Page (`list`)
-
-Returns a `WorkspacePage` (`data: list[Workspace]`, `unavailable_zones: list[str]`, `next_page_token: str | None`):
-
-```python
-page = client.workspaces.list(
-    status="available",
-    guest_condition="responding",
-    zone="global-1",
+workspace = client.workspaces.create(
+    template="python-3.12",
+    name="agent-runner",
+    resources={"vcpus": 2, "memory_mib": 4096, "disk_mib": 20480},
+    timeout={"seconds": 3600, "action": "stop"},
     labels={"team": "ml"},
-    limit=20,
 )
-for ws in page.data:
-    print(ws.id, ws.name, ws.status)
+print(workspace.id, workspace.status, workspace.zone)
 ```
 
-### Auto-Pagination (`iterate`)
+Only `template` is required.
 
-Yields every matching `Workspace` across all pages:
-
-```python
-# Sync
-for ws in client.workspaces.iterate(status="available", labels={"team": "ml"}, limit=50):
-    print(ws.id, ws.name)
-
-# Async
-async for ws in async_client.workspaces.iterate(status="available"):
-    print(ws.id, ws.name)
-```
-
-### Stop and guest observations
-
-| Workspace field | What it reports |
+| Argument | Meaning |
 | --- | --- |
-| `last_stop` | Nullable stop record with a cause, nullable durability (`confirmed` or `unconfirmed`), and an optional message. |
-| `storage_observations` | Timestamped observations of the writable layer or a volume. Each includes `target`, nullable `volume_id`, and `observed_at`. |
-| `guest_observation` | Nullable snapshot with `observed_at`, responsiveness, `unresponsive_since`, and a nullable error. Memory fields include `memory_condition`, `memory_saturated_since`, `memory_kill_count`, and nullable `latest_memory_kill`. |
+| `template` | ID of a template, or `{"id": ..., "tag": ...}` or `{"id": ..., "revision": ...}` |
+| `name` | Name to show. It does not have to be unique |
+| `zone` | Where to create it. Defaults to the default zone of the organization |
+| `resources` | `vcpus`, `memory_mib` and `disk_mib`. What you omit has a default |
+| `timeout` | When it expires: `seconds` from now, and `action` `stop` or `delete`. Without it a workspace stops after an hour |
+| `volumes` | Up to four [volumes](./volumes), as IDs or `{"id": ..., "mount_path": ...}` |
+| `packs` | Up to four [Packs](./packs-and-networking) |
+| `network` | [Rules for outbound traffic](./packs-and-networking) |
+| `directories` | Paths to mount from the writable layer, as `VOLUME` does in an image |
+| `labels` | Your own keys and values, for filtering |
+| `wait`, `wait_timeout` | See below |
+| `idempotency_key` | See [Errors and retries](./errors-and-retries) |
 
-The latest memory kill includes the command, PID, memory and process counts, and the two durations `window_ms` and `saturated_for_ms` in milliseconds. A guest snapshot also reports nullable `process_limits`, per-mount `tmpfs` usage in bytes, and nullable `default_account` availability.
+### Waiting
 
-## Get, Update (`UNSET` PATCH Semantics), and Delete
+`create`, `start` and `stop` return when the workspace has reached the status, and wait for up to `wait_timeout` seconds, 300 by default. When it fails instead, they raise `UnexpectedStatusError`, whose message says why.
 
-`update()` defaults `name` to an internal `UNSET` sentinel, so the SDK can tell **omitting** `name` (leave unchanged) from passing **`name=None`** (clear the name with JSON `null`):
-
-```python
-# Fetch by ID
-ws = client.workspaces.get("wks_01j9...")
-
-# Update labels only (name is omitted, so it is not sent in the PATCH body)
-ws = client.workspaces.update(
-    ws.id,
-    labels={
-        "owner": "platform",
-        "old_tag": None,  # None removes that label key
-    },
-)
-
-# Rename the workspace
-ws = client.workspaces.update(ws.id, name="renamed-sandbox")
-
-# Clear the workspace name (sends {"name": null})
-ws = client.workspaces.update(ws.id, name=None)
-
-# Delete asynchronously (HTTP 202)
-deleting = client.workspaces.delete(ws.id)
-print(deleting.status)  # "deleting"
-```
-
-## Resize a Workspace
-
-`update()` also accepts `resources`. A workspace must be `"stopped"` or `"failed"` to change vCPUs or memory or to grow the root disk. The root disk cannot shrink.
+With `wait=False` they return at once. You can wait later, for one status or several, and 300 seconds unless you pass a `timeout`:
 
 ```python
-client.workspaces.stop(ws.id)
-client.workspaces.wait(ws.id, status="stopped", timeout=120)
-
-ws = client.workspaces.update(
-    ws.id,
-    resources={"vcpus": 4, "memory_mib": 8192, "disk_mib": 40960},
-)
-print(ws.resources)
-
-client.workspaces.start(ws.id)
+workspace = client.workspaces.create("python-3.12", wait=False)
+workspace.wait("available", timeout=120)
 ```
 
-## Start and Stop
+## Find
 
 ```python
-# Graceful stop
-client.workspaces.stop(ws.id)
-client.workspaces.wait(ws.id, status="stopped", timeout=60)
+workspace = client.workspaces.get("wks_01j9...")
 
-# Force immediate power-off
-client.workspaces.stop(ws.id, force=True, idempotency_key="force-stop-1")
+page = client.workspaces.list(status="available", labels={"team": "ml"}, limit=50)
+for item in page:
+    print(item.id, item.name)
 
-# Start a stopped or failed workspace with an optional timeout policy
-client.workspaces.start(
-    ws.id,
-    timeout=WorkspaceTimeoutSpec(seconds=7200, action="stop"),
-)
-client.workspaces.wait(ws.id, status="available", timeout=120)
+for item in client.workspaces.iterate(zone="global-1"):
+    print(item.id, item.status)
 ```
 
-## Update Timeout Policy
-
-Resets or disables the expiration policy on an available workspace:
+If you know the ID and need no data, `ref` gives you the workspace without a request:
 
 ```python
-ws = client.workspaces.set_timeout(
-    ws.id,
-    seconds=7200,
-    action="stop",  # "stop" or "delete"
-)
-print(ws.timeout.expires_at if ws.timeout else None)
-
-# Disable automatic expiration (sends seconds=0)
-ws = client.workspaces.clear_timeout(ws.id)
+result = client.workspaces.ref("wks_01j9...").exec(["uptime"])
 ```
 
-You can also pass `no_timeout=True` to `client.workspaces.create(...)` or `client.workspaces.start(...)` so the workspace does not expire automatically.
-
-## Configure Outbound Network
-
-`client.workspaces.set_network(workspace_id, *, mode, allow=None, deny=None, egresses=None, resolvers=None, drain_seconds=None) -> Workspace`
-
-Replaces the whole outbound policy (`PUT /v1/workspaces/{id}/network`). `network.applied` is `None` while the workspace is not running and becomes `True` once a running workspace has confirmed the policy.
+Attributes hold what the API said last. `refresh` asks again, and methods that change the workspace update them, too. After `ref` there are none until you call `refresh`.
 
 ```python
-ws = client.workspaces.set_network(ws.id, mode="deny_all")
-print(ws.network.mode, ws.network.applied)
+workspace.refresh()
+print(workspace.status, workspace.last_stop, workspace.failure)
 ```
 
-Allow and deny lists, egresses, resolvers, and `drain_seconds` are covered in [Packs & Networking](./packs-and-networking#outbound-network-policy).
+## Change
 
-## Attach and Detach Volumes
-
-`client.workspaces.set_volumes(workspace_id, *, volumes) -> Workspace`
-
-Replaces all volume bindings on a `"stopped"` or `"failed"` workspace (`PUT /v1/workspaces/{id}/volumes`). Send every binding you want to keep. An empty list detaches all volumes.
+Arguments you leave out do not change anything. `None` removes a name or a label.
 
 ```python
-ws = client.workspaces.set_volumes(
-    ws.id,
-    volumes=[
-        {"id": "vol_data", "mount_path": "/data"},
-        {"id": "vol_cache", "mount_path": "/cache", "delete_with_workspace": True},
-    ],
-)
-print([(v.id, v.mount_path) for v in ws.volumes])
-
-# Detach everything
-client.workspaces.set_volumes(ws.id, volumes=[])
+workspace.update(name="agent-2", labels={"team": "infra", "old": None})
+workspace.update(name=None)
+workspace.set_timeout(1800, "delete")
+workspace.set_timeout(0)
 ```
 
-The single-volume methods remain available. `attach_volume` leaves the workspace with only the given volume and `detach_volume` removes every attachment, so use `set_volumes` when a workspace has more than one volume.
+`set_timeout` counts from now, and `0` turns the expiration off.
+
+Resources and volumes can only be changed while the workspace is stopped:
 
 ```python
-ws = client.workspaces.attach_volume(
-    ws.id,
-    volume_id="vol_01j9...",
-    mount_path="/data",
-    delete_with_workspace=False,
-)
-ws = client.workspaces.detach_volume(ws.id)
+workspace.stop()
+workspace.update(resources={"vcpus": 4, "memory_mib": 8192})
+workspace.set_volumes([{"id": "vol_01j9...", "mount_path": "/data"}])
+workspace.start()
 ```
 
-## Set Packs
+`set_volumes` replaces the whole list. `attach_volume` and `detach_volume` change one volume and [keep the others](./volumes).
 
-`client.workspaces.set_packs(workspace_id, *, packs) -> Workspace`
-
-Replaces the Pack list with up to four unique Pack selections (`PUT /v1/workspaces/{id}/packs`). The change takes effect on the next start. An empty list clears it.
+[Packs](./packs-and-networking) and directories can be changed at any time, and the next start uses them:
 
 ```python
-ws = client.workspaces.set_packs(ws.id, packs=["node-22"])
-print([(p.id, p.revision) for p in ws.packs])
+workspace.set_directories(["/var/lib/postgresql"])
 ```
 
-Pass a sequence of strings, `WorkspacePackSelectorInput` models, or dictionaries to `create` and `set_packs`. A string follows the latest revision.
+`set_directories` replaces the whole list, too. It raises `ConflictError` when the list has changed since you read it.
+
+## Start and stop
 
 ```python
-client.workspaces.set_packs(
-    workspace_id, packs=["desktop", {"id": "compiler", "tag": "stable"}, {"id": "node", "revision": "r2"}]
-)
+workspace.stop()
+workspace.start(timeout={"seconds": 3600, "action": "stop"})
 ```
 
-The response includes the resolved revision and a nullable tag for each Pack. A template or Pack selector can specify one of tag and revision.
+Files and volumes are kept when a workspace stops. Processes and memory are not. `stop(force=True)` does not let programs finish, and what they wrote last may be lost.
 
-Browse available Packs with `client.packs`. See [Packs & Networking](./packs-and-networking#packs).
+## Delete
+
+```python
+workspace.delete()
+```
+
+`delete` does not wait. The workspace is `deleting` for a while and then not found any more. A volume stays, unless it was bound with `delete_with_workspace`.
+
+## Metrics
+
+```python
+from datetime import UTC, datetime, timedelta
+
+now = datetime.now(UTC)
+metrics = workspace.metrics(start=now - timedelta(hours=1), end=now)
+for point in metrics.guest:
+    print(point.time, point.cpu_used_percent, point.memory_used_bytes)
+```
+
+`guest` was measured in the workspace. `host` was measured from outside, so that nothing in the workspace can change it, and also has network traffic. A step without measurements is missing.

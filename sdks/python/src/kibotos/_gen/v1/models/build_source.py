@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="BuildSource")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class BuildSource:
     """Where the content of a build comes from.
 
@@ -31,11 +31,11 @@ class BuildSource:
     """
 
     build_args: BuildSourceBuildArgs
-    containerfile: None | str
-    image: None | str
     no_cache: bool
-    target: None | str
     type_: BuildSourceType | str
+    containerfile: None | str = None
+    image: None | str = None
+    target: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -63,19 +63,24 @@ class BuildSource:
         field_dict.update(
             {
                 "build_args": build_args,
-                "containerfile": containerfile,
-                "image": image,
                 "no_cache": no_cache,
-                "target": target,
                 "type": type_,
             }
         )
+        if containerfile is not None:
+            field_dict["containerfile"] = containerfile
+        if image is not None:
+            field_dict["image"] = image
+        if target is not None:
+            field_dict["target"] = target
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.build_source_build_args import BuildSourceBuildArgs  # noqa: PLC0415
+        from ..models.build_source_build_args import (
+            BuildSourceBuildArgs,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
         build_args = BuildSourceBuildArgs.from_dict(d.pop("build_args"))
@@ -85,14 +90,14 @@ class BuildSource:
                 return data
             return cast(None | str, data)
 
-        containerfile = _parse_containerfile(d.pop("containerfile"))
+        containerfile = _parse_containerfile(d.pop("containerfile", None))
 
         def _parse_image(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        image = _parse_image(d.pop("image"))
+        image = _parse_image(d.pop("image", None))
 
         no_cache = d.pop("no_cache")
 
@@ -101,7 +106,7 @@ class BuildSource:
                 return data
             return cast(None | str, data)
 
-        target = _parse_target(d.pop("target"))
+        target = _parse_target(d.pop("target", None))
 
         def _parse_type_(data: object) -> BuildSourceType | str:
             try:

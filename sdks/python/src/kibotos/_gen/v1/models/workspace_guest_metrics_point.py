@@ -10,7 +10,7 @@ from attrs import field as _attrs_field
 T = TypeVar("T", bound="WorkspaceGuestMetricsPoint")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceGuestMetricsPoint:
     """Usage in one step, measured inside the workspace. Each value is the highest one of the step.
 

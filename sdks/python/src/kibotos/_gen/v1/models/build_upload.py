@@ -10,7 +10,7 @@ from attrs import field as _attrs_field
 T = TypeVar("T", bound="BuildUpload")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class BuildUpload:
     """Where to upload the archive of a build. Send it as the body of a PUT request to `url`, with the header
     `Authorization: Bearer <credential>`. Any HTTP client can do that, for example `curl -T`.
@@ -25,7 +25,7 @@ class BuildUpload:
             url (str): URL to send the archive to. For a resumable upload, create it with a POST to the same URL.
     """
 
-    credential: str
+    credential: str = _attrs_field(repr=False)
     expires_at: datetime.datetime
     max_request_body_bytes: int
     url: str

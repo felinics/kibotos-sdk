@@ -11,7 +11,7 @@ from ..models.shadowsocks_method import ShadowsocksMethod, check_shadowsocks_met
 T = TypeVar("T", bound="EgressShadowsocks")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class EgressShadowsocks:
     """A Shadowsocks 2022 (SIP022) server. The password is never returned.
 

@@ -9,7 +9,7 @@ from attrs import field as _attrs_field
 T = TypeVar("T", bound="BuildRegistryLoginInput")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class BuildRegistryLoginInput:
     """An account of a registry that images are pulled from.
 
@@ -19,7 +19,7 @@ class BuildRegistryLoginInput:
         username (str): Username of the account. Example: octocat.
     """
 
-    password: str
+    password: str = _attrs_field(repr=False)
     registry: str
     username: str
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)

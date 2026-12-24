@@ -6,12 +6,15 @@ from typing import Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..models.template_revision_status import TemplateRevisionStatus, check_template_revision_status
+from ..models.template_revision_status import (
+    TemplateRevisionStatus,
+    check_template_revision_status,
+)
 
 T = TypeVar("T", bound="LatestTemplateRevision")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class LatestTemplateRevision:
     """The most recent revision of a template.
 

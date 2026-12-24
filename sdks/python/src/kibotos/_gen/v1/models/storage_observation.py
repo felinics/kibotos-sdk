@@ -15,7 +15,7 @@ from ..models.storage_observation_target import (
 T = TypeVar("T", bound="StorageObservation")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class StorageObservation:
     """A disk of a workspace that failed a read or write.
 
@@ -27,7 +27,7 @@ class StorageObservation:
 
     observed_at: datetime.datetime
     target: StorageObservationTarget | str
-    volume_id: None | str
+    volume_id: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -48,9 +48,10 @@ class StorageObservation:
             {
                 "observed_at": observed_at,
                 "target": target,
-                "volume_id": volume_id,
             }
         )
+        if volume_id is not None:
+            field_dict["volume_id"] = volume_id
 
         return field_dict
 
@@ -77,7 +78,7 @@ class StorageObservation:
                 return data
             return cast(None | str, data)
 
-        volume_id = _parse_volume_id(d.pop("volume_id"))
+        volume_id = _parse_volume_id(d.pop("volume_id", None))
 
         storage_observation = cls(
             observed_at=observed_at,

@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="NetworkResolverRule")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class NetworkResolverRule:
     """Sends the DNS queries of a workspace to a resolver. When it does not answer, queries fail; the default DNS is not
     used.

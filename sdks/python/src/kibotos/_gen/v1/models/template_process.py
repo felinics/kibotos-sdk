@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="TemplateProcess")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class TemplateProcess:
     """Settings for processes started from a revision. Not reported at present: `env` is empty, `shell` is an empty string,
     and `user` and `working_dir` are null.
@@ -27,8 +27,8 @@ class TemplateProcess:
 
     env: TemplateProcessEnv
     shell: str
-    user: None | str
-    working_dir: None | str
+    user: None | str = None
+    working_dir: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -48,10 +48,12 @@ class TemplateProcess:
             {
                 "env": env,
                 "shell": shell,
-                "user": user,
-                "working_dir": working_dir,
             }
         )
+        if user is not None:
+            field_dict["user"] = user
+        if working_dir is not None:
+            field_dict["working_dir"] = working_dir
 
         return field_dict
 
@@ -69,14 +71,14 @@ class TemplateProcess:
                 return data
             return cast(None | str, data)
 
-        user = _parse_user(d.pop("user"))
+        user = _parse_user(d.pop("user", None))
 
         def _parse_working_dir(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        working_dir = _parse_working_dir(d.pop("working_dir"))
+        working_dir = _parse_working_dir(d.pop("working_dir", None))
 
         template_process = cls(
             env=env,

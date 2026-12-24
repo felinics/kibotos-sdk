@@ -11,7 +11,7 @@ from ..models.zone_status import ZoneStatus, check_zone_status
 T = TypeVar("T", bound="Zone")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class Zone:
     """An availability zone. Resources are created in one zone and stay there.
 
@@ -28,13 +28,13 @@ class Zone:
         status (str | ZoneStatus):
     """
 
-    country: None | str
     default: bool
-    description: None | str
     display_name: str
     id: str
     region: str
     status: str | ZoneStatus
+    country: None | str = None
+    description: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -62,15 +62,17 @@ class Zone:
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
-                "country": country,
                 "default": default,
-                "description": description,
                 "display_name": display_name,
                 "id": id,
                 "region": region,
                 "status": status,
             }
         )
+        if country is not None:
+            field_dict["country"] = country
+        if description is not None:
+            field_dict["description"] = description
 
         return field_dict
 
@@ -83,7 +85,7 @@ class Zone:
                 return data
             return cast(None | str, data)
 
-        country = _parse_country(d.pop("country"))
+        country = _parse_country(d.pop("country", None))
 
         default = d.pop("default")
 
@@ -92,7 +94,7 @@ class Zone:
                 return data
             return cast(None | str, data)
 
-        description = _parse_description(d.pop("description"))
+        description = _parse_description(d.pop("description", None))
 
         display_name = d.pop("display_name")
 

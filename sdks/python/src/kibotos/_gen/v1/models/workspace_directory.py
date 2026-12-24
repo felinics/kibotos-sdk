@@ -10,12 +10,11 @@ from ..models.directory_unmounted_reason import (
     DirectoryUnmountedReason,
     check_directory_unmounted_reason,
 )
-from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="WorkspaceDirectory")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceDirectory:
     """What the latest start of a workspace did with one directory.
 
@@ -24,13 +23,13 @@ class WorkspaceDirectory:
         path (str): Absolute path of the directory.
         retains_data (bool): Whether the directory is not mounted but its contents still take up space in the writable
             layer.
-        unmounted_reason (DirectoryUnmountedReason | str | Unset):
+        unmounted_reason (DirectoryUnmountedReason | None | str):
     """
 
     mounted: bool
     path: str
     retains_data: bool
-    unmounted_reason: DirectoryUnmountedReason | str | Unset = UNSET
+    unmounted_reason: DirectoryUnmountedReason | None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -40,10 +39,8 @@ class WorkspaceDirectory:
 
         retains_data = self.retains_data
 
-        unmounted_reason: str | Unset
-        if isinstance(self.unmounted_reason, Unset):
-            unmounted_reason = UNSET
-        elif isinstance(self.unmounted_reason, str):
+        unmounted_reason: None | str
+        if isinstance(self.unmounted_reason, str):
             unmounted_reason = self.unmounted_reason
         else:
             unmounted_reason = self.unmounted_reason
@@ -57,7 +54,7 @@ class WorkspaceDirectory:
                 "retains_data": retains_data,
             }
         )
-        if unmounted_reason is not UNSET:
+        if unmounted_reason is not None:
             field_dict["unmounted_reason"] = unmounted_reason
 
         return field_dict
@@ -71,8 +68,10 @@ class WorkspaceDirectory:
 
         retains_data = d.pop("retains_data")
 
-        def _parse_unmounted_reason(data: object) -> DirectoryUnmountedReason | str | Unset:
-            if isinstance(data, Unset):
+        def _parse_unmounted_reason(
+            data: object,
+        ) -> DirectoryUnmountedReason | None | str:
+            if data is None:
                 return data
             try:
                 if not isinstance(data, str):
@@ -82,9 +81,9 @@ class WorkspaceDirectory:
                 return unmounted_reason_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
-            return cast(DirectoryUnmountedReason | str | Unset, data)
+            return cast(DirectoryUnmountedReason | None | str, data)
 
-        unmounted_reason = _parse_unmounted_reason(d.pop("unmounted_reason", UNSET))
+        unmounted_reason = _parse_unmounted_reason(d.pop("unmounted_reason", None))
 
         workspace_directory = cls(
             mounted=mounted,
