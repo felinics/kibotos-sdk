@@ -1,5 +1,5 @@
 import { abortable } from './abort';
-import { ConflictError, KibotosAPIError, KibotosError, hasErrorCode, isConflict } from './errors';
+import { ConflictError, KibotosAPIError, KibotosError, isConflict } from './errors';
 import { createWorkspaceSession } from './gen/v1/sdk.gen';
 import type { ServiceTarget, WorkspaceSession } from './gen/v1/types.gen';
 import type { HttpClient } from './http';
@@ -73,6 +73,14 @@ export function isSessionRefusal(error: unknown): boolean {
   // The answer to a HEAD request has no body, and so no reason.
   if (error.reason === undefined) return error.status === 401 || error.status === 403;
   return ['session_expired', 'session_revoked', 'unauthenticated'].includes(error.reason);
+}
+
+/**
+ * Whether a renewal was refused because the workspace does not run, and not because it was
+ * restarted: the API answers both with `invalid_state`, and says in which state the workspace is.
+ */
+function isNotRunning(error: unknown): boolean {
+  return error instanceof KibotosAPIError && error.code === 'invalid_state' && error.details?.['current_status'] !== 'available';
 }
 
 /** What something fails with that belonged to an execution of the workspace that is over. */
@@ -158,8 +166,7 @@ export class Credentials {
       // The execution is over, and with it the old credential.
       slot.access = undefined;
       if (this.#pinned) {
-        // Without an execution there was no restart, and the error says what the workspace does.
-        throw hasErrorCode(error, 'invalid_state') ? error : restarted('this session. Open a new one with openSession()');
+        throw isNotRunning(error) ? error : restarted('this session. Open a new one with openSession()');
       }
       slot.access = await this.#request(slot.targets);
     }
