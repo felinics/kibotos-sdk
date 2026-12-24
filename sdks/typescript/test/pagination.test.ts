@@ -75,23 +75,22 @@ describe('AsyncIterable auto-pagination (iterate)', () => {
     expect(requests).toHaveLength(2);
   });
 
-  it('guards against repeated next_page_token cycles', async () => {
-    const { fetch, requests } = createMockFetch(() =>
-      jsonResponse({
-        data: [sampleTemplate],
-        unavailable_zones: [],
-        next_page_token: 'stuck_token',
-      }),
+  it.each([
+    ['at once', ['a', 'a'], undefined, 2],
+    ['after another one', ['a', 'b', 'a'], undefined, 3],
+    ['that the caller began with', ['b', 'a'], 'a', 2],
+  ])('fails when a page token comes again %s', async (_, tokens, page_token, pages) => {
+    const { fetch, requests } = createMockFetch((_, index) =>
+      jsonResponse({ data: [sampleTemplate], unavailable_zones: [], next_page_token: tokens[index] ?? 'later' }),
     );
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
-
-    const items = [];
-    for await (const tpl of client.templates.iterate()) {
-      items.push(tpl.id);
-    }
-
-    expect(items).toEqual(['python-3.12', 'python-3.12']);
-    expect(requests).toHaveLength(2);
+    const items: string[] = [];
+    const reading = (async () => {
+      for await (const { id } of client.templates.iterate({ page_token })) items.push(id);
+    })();
+    await expect(reading).rejects.toThrow('page token twice');
+    expect(items).toHaveLength(pages);
+    expect(requests).toHaveLength(pages);
   });
 
   it('supports iterate() on volumes and exposures', async () => {

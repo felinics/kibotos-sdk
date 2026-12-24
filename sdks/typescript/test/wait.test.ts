@@ -55,11 +55,11 @@ afterEach(() => {
 });
 
 describe('workspaces.wait() and volumes.wait()', () => {
-  it('sends repeatable status query params and default 30s timeout', async () => {
+  it('sends repeatable status query params, and waits for up to 60 seconds at once', async () => {
     const { fetch, requests } = createMockFetch(() => jsonResponse(sampleWorkspace));
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
 
-    const ws = await client.workspaces.wait('wks_123', {
+    const ws = await client.workspaces.ref('wks_123').wait({
       status: ['available', 'failed'],
     });
 
@@ -68,7 +68,7 @@ describe('workspaces.wait() and volumes.wait()', () => {
     expect(requests[0]?.method).toBe('GET');
     expect(requests[0]?.parsedUrl.pathname).toBe('/v1/workspaces/wks_123/wait');
     expect(requests[0]?.parsedUrl.searchParams.getAll('status')).toEqual(['available', 'failed']);
-    expect(requests[0]?.parsedUrl.searchParams.get('timeout')).toBe('30');
+    expect(requests[0]?.parsedUrl.searchParams.get('timeout')).toBe('60');
   });
 
   it('automatically loops in <=60s chunks when timeoutSeconds > 60 until target status is reached', async () => {
@@ -86,7 +86,7 @@ describe('workspaces.wait() and volumes.wait()', () => {
 
     const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
 
-    const ws = await client.workspaces.wait('wks_123', {
+    const ws = await client.workspaces.ref('wks_123').wait({
       status: ['available', 'failed'],
       timeoutSeconds: 150,
     });
@@ -139,9 +139,62 @@ describe('workspaces.wait() and volumes.wait()', () => {
     const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
 
     await expect(
-      client.workspaces.wait('wks_123', { status: 'available', timeoutSeconds: 180 }),
+      client.workspaces.ref('wks_123').wait({ status: 'available', timeoutSeconds: 180 }),
     ).rejects.toBeInstanceOf(UnexpectedStatusError);
     expect(requests).toHaveLength(1);
+  });
+
+  it('waits for five minutes unless told otherwise', async () => {
+    useWallClock();
+    const { fetch, requests } = createMockFetch((req) => {
+      advanceClock(chunkSeconds(req));
+      return errorResponse(408, 'wait_timeout', 'Still creating', { retryable: true });
+    });
+    const client = new Kibotos({ apiKey: 'kb_test', fetch });
+    const waits = [
+      () => client.workspaces.ref('wks_123').wait({ status: 'available' }),
+      () => client.volumes.wait('vol_123', { status: 'available' }),
+      () => client.builds.wait('bld_123', { status: 'succeeded' }),
+    ];
+    for (const wait of waits) {
+      requests.length = 0;
+      await expect(wait()).rejects.toMatchObject({ timeoutSeconds: 300 });
+      expect(requests.map((r) => r.parsedUrl.searchParams.get('timeout'))).toEqual(['60', '60', '60', '60', '60']);
+    }
+  });
+
+  describe('says what became of', () => {
+    const failure = { code: 'capacity_unavailable', message: 'The zone has no capacity', retryable: true };
+    const refusal = (details?: Record<string, unknown>) =>
+      new Kibotos({
+        apiKey: 'kb_test',
+        fetch: createMockFetch(() => errorResponse(409, 'unexpected_status', 'It reached another status', { details })).fetch,
+      });
+
+    it.each([
+      ['a workspace', { workspace: { ...sampleWorkspace, status: 'failed', failure } }, 'Workspace wks_123 failed (capacity_unavailable): The zone has no capacity'],
+      ['a volume', { volume: { ...sampleVolume, status: 'failed', failure } }, 'Volume vol_123 failed (capacity_unavailable): The zone has no capacity'],
+      ['a volume without a failure', { volume: { ...sampleVolume, status: 'lost', failure: null } }, 'Volume vol_123 is lost'],
+      ['a build', { build: { id: 'bld_1', status: 'failed', failure } }, 'Build bld_1 failed (capacity_unavailable): The zone has no capacity'],
+      ['something the error does not describe', undefined, 'It reached another status'],
+    ])('%s', async (_, details, message) => {
+      const error = await refusal(details)
+        .volumes.wait('vol_123', { status: 'available' })
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(UnexpectedStatusError);
+      expect((error as UnexpectedStatusError).message).toBe(message);
+      expect((error as UnexpectedStatusError).code).toBe('unexpected_status');
+    });
+
+    it.each(['create', 'start'] as const)('a workspace that %s waits for', async (method) => {
+      const { fetch } = createMockFetch(({ method }) =>
+        jsonResponse({ ...sampleWorkspace, ...(method === 'GET' ? { status: 'failed', failure } : { status: 'creating' }) }),
+      );
+      const { workspaces } = new Kibotos({ apiKey: 'kb_test', fetch });
+      await expect(
+        method === 'create' ? workspaces.create({ template: 'python-3.12' }) : workspaces.ref('wks_123').start(),
+      ).rejects.toThrow('Workspace wks_123 failed (capacity_unavailable): The zone has no capacity');
+    });
   });
 
   it('supports volume lost status in wait()', async () => {
@@ -169,8 +222,7 @@ describe('workspaces.wait() and volumes.wait()', () => {
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
 
     await expect(
-      client.workspaces.wait(
-        'wks_123',
+      client.workspaces.ref('wks_123').wait(
         { status: 'available', timeoutSeconds: 120 },
         { signal: controller.signal },
       ),
@@ -184,11 +236,11 @@ describe('workspaces.wait() and volumes.wait()', () => {
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
 
     await expect(
-      client.workspaces.wait('wks_123', { status: [] }),
+      client.workspaces.ref('wks_123').wait({ status: [] }),
     ).rejects.toBeInstanceOf(KibotosError);
 
     await expect(
-      client.workspaces.wait('wks_123', { status: 'available', timeoutSeconds: 0 }),
+      client.workspaces.ref('wks_123').wait({ status: 'available', timeoutSeconds: 0 }),
     ).rejects.toBeInstanceOf(KibotosError);
   });
 });
@@ -221,7 +273,8 @@ describe('wait() timeout typing', () => {
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
 
     const err = (await client.workspaces
-      .wait('wks_123', { status: ['available'], timeoutSeconds: 5 })
+      .ref('wks_123')
+      .wait({ status: ['available'], timeoutSeconds: 5 })
       .catch((e: unknown) => e)) as WaitTimeoutError;
 
     expect(err).toBeInstanceOf(WaitTimeoutError);
@@ -279,7 +332,8 @@ describe('wait() timeout typing', () => {
     const { fetch } = neverReturningFetch();
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
     const err = (await client.workspaces
-      .wait('wks_123', { status: 'available', timeoutSeconds: 30 }, { signal: AbortSignal.timeout(30) })
+      .ref('wks_123')
+      .wait({ status: 'available', timeoutSeconds: 30 }, { signal: AbortSignal.timeout(30) })
       .catch((e: unknown) => e)) as WaitTimeoutError;
     expect(err).toBeInstanceOf(WaitTimeoutError);
     expect(err.resourceId).toBe('wks_123');
@@ -292,7 +346,8 @@ describe('wait() timeout typing', () => {
     const controller = new AbortController();
     setTimeout(() => controller.abort(), 20);
     const err = (await client.workspaces
-      .wait('wks_123', { status: 'available', timeoutSeconds: 30 }, { signal: controller.signal })
+      .ref('wks_123')
+      .wait({ status: 'available', timeoutSeconds: 30 }, { signal: controller.signal })
       .catch((e: unknown) => e)) as Error;
     expect(err).not.toBeInstanceOf(WaitTimeoutError);
     expect(err.name).toBe('AbortError');
@@ -306,9 +361,9 @@ describe('wait() timeout typing', () => {
       // A user signal keeps the per-request limit on the (faked) setTimeout path.
       const controller = new AbortController();
       const p = client.workspaces
+        .ref('wks_123')
         .wait(
-          'wks_123',
-          { status: 'available', timeoutSeconds: 3 },
+{ status: 'available', timeoutSeconds: 3 },
           { signal: controller.signal, timeoutMs: 1000 },
         )
         .catch((e: unknown) => e);
@@ -338,7 +393,8 @@ describe('wait() timeout typing', () => {
       // A user signal keeps the per-request limit on the (faked) setTimeout path.
       const controller = new AbortController();
       const p = client.workspaces
-        .wait('wks_123', { status: 'available', timeoutSeconds }, { signal: controller.signal })
+      .ref('wks_123')
+      .wait({ status: 'available', timeoutSeconds }, { signal: controller.signal })
         .catch((e: unknown) => e);
 
       await vi.advanceTimersByTimeAsync(limitMs - 100);
@@ -356,7 +412,7 @@ describe('wait() timeout typing', () => {
   });
 });
 
-describe('wait() budget parity with the Go SDK', () => {
+describe('wait() budget', () => {
   it('keeps waiting the full wall-clock budget when the server 408s early', async () => {
     useWallClock();
     // The server answers every 60s chunk with a 408 after only 5s.
@@ -367,7 +423,8 @@ describe('wait() budget parity with the Go SDK', () => {
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
 
     const err = await client.workspaces
-      .wait('wks_123', { status: 'available', timeoutSeconds: 30 })
+      .ref('wks_123')
+      .wait({ status: 'available', timeoutSeconds: 30 })
       .catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(WaitTimeoutError);
@@ -393,12 +450,14 @@ describe('wait() budget parity with the Go SDK', () => {
     let failedAt = Infinity;
     const realSetTimeout = globalThis.setTimeout;
     const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
-      sleeps.push(ms ?? 0);
+      // Longer ones are the time limits of the attempts.
+      if ((ms ?? 0) <= 8_000) sleeps.push(ms ?? 0);
       return realSetTimeout(fn, ms);
     }) as typeof setTimeout);
 
     const p = client.workspaces
-      .wait('wks_123', { status: 'available', timeoutSeconds: 2 })
+      .ref('wks_123')
+      .wait({ status: 'available', timeoutSeconds: 2 })
       .catch((e: unknown) => {
         failedAt = Date.now();
         return e;
@@ -429,7 +488,7 @@ describe('wait() budget parity with the Go SDK', () => {
     );
     const client = new Kibotos({ apiKey: 'kb_test', fetch, maxRetries: 3 });
 
-    const p = client.workspaces.wait('wks_123', { status: 'available', timeoutSeconds: 300 });
+    const p = client.workspaces.ref('wks_123').wait({ status: 'available', timeoutSeconds: 300 });
     await vi.advanceTimersByTimeAsync(100_000);
     const ws = await p;
 
@@ -463,7 +522,8 @@ describe('wait() budget parity with the Go SDK', () => {
     const controller = new AbortController();
     let failedAt = Infinity;
     const p = client.workspaces
-      .wait('wks_123', { status: 'available', timeoutSeconds: 30 }, { signal: controller.signal })
+      .ref('wks_123')
+      .wait({ status: 'available', timeoutSeconds: 30 }, { signal: controller.signal })
       .catch((e: unknown) => {
         failedAt = Date.now() - startedAt;
         return e;
@@ -495,7 +555,8 @@ describe('wait() budget parity with the Go SDK', () => {
     const controller = new AbortController();
     let failedAt = Infinity;
     const p = client.workspaces
-      .wait('wks_123', { status: 'available', timeoutSeconds: 30 }, { signal: controller.signal })
+      .ref('wks_123')
+      .wait({ status: 'available', timeoutSeconds: 30 }, { signal: controller.signal })
       .catch((e: unknown) => {
         failedAt = Date.now() - startedAt;
         return e;
@@ -556,7 +617,8 @@ describe('resourceFromError', () => {
     );
     const client = new Kibotos({ apiKey: 'kb_test', fetch });
     const err = (await client.workspaces
-      .wait('wks_123', { status: 'available' })
+      .ref('wks_123')
+      .wait({ status: 'available' })
       .catch((e: unknown) => e)) as UnexpectedStatusError;
 
     const snap = resourceFromError(new Error('wrap', { cause: err }));

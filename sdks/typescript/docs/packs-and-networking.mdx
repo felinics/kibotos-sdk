@@ -1,254 +1,190 @@
 ---
 title: Packs & Networking
-description: Browse Kibotos Packs, bind Packs and multiple volumes to workspaces, and configure outbound network policies, egresses, and DNS resolvers with @kibotos/sdk.
+description: Add Packs to Kibotos workspaces, and control what they can reach with network policies, egresses, and DNS resolvers, with @kibotos/sdk.
 ---
-
-Covers the Pack catalog (`client.packs`), workspace Pack and volume bindings, the outbound network policy, and the zoned network resources it references: egresses (`client.egresses`) and DNS resolvers (`client.resolvers`).
 
 ## Packs
 
-A Pack adds a capability, such as a language runtime or the remote desktop, to a workspace. `client.packs` (`PacksResource`) reads the platform catalog.
+A Pack adds something to a workspace, such as a language runtime or a desktop, whatever its template. `kibotos.packs` has those of the platform and of your organization.
 
 ```ts
-import { Kibotos } from '@kibotos/sdk';
-
-const client = new Kibotos();
-
-// List Packs, optionally filtered by zone
-const page = await client.packs.list({ zone: 'global-1', limit: 20 });
-for (const pack of page.data) {
-  console.log(pack.id, pack.version, pack.provided_capabilities, pack.zones);
+for await (const pack of kibotos.packs.iterate({ zone: 'global-1' })) {
+  console.log(pack.id, pack.display_name, pack.version, pack.provided_capabilities);
 }
 
-// Inspect one Pack and an exact revision
-const pack = await client.packs.get('node-22');
-const revision = await client.packs.getRevision('node-22', pack.default_revision);
-console.log(revision.pack_id, revision.id, revision.architecture);
-```
-
-| Method | Returns |
-| --- | --- |
-| `list(params?: ListPacksParams, opts?)` | `Promise<MultiZonePage<Pack>>`. `params` accepts `zone`, `limit`, `page_token`. |
-| `get(id, opts?)` | `Promise<Pack>` |
-| `getRevision(id, revisionId, opts?)` | `Promise<PackRevision>` |
-
-The Pack catalog includes the default revision, named tag bindings, the primary architecture, and all supported architectures. A Pack revision reports selection and delivery states with nullable reasons.
-
-There is no `iterate` helper. Pass `page.next_page_token` as `page_token` to fetch the next page.
-
-### Bind Packs to a Workspace
-
-A workspace binds up to four unique Pack IDs. Set them at creation with `packs`, or replace the list later with `setPacks`. A new list takes effect on the next start, and an empty array clears it.
-
-```ts
-const created = await client.workspaces.create({
-  template: { id: 'debian' },
-  packs: ['node-22', 'kibotos-desktop-env'],
-});
-
-const updated = await client.workspaces.setPacks(created.id, { packs: ['node-22'] });
-for (const bound of updated.packs ?? []) {
-  console.log(bound.id, bound.revision, bound.provided_capabilities);
+const pack = await kibotos.packs.get('node-22');
+if (pack.tags.latest) {
+  const revision = await kibotos.packs.getRevision(pack.id, pack.tags.latest);
+  console.log(revision.version, revision.architectures);
 }
 ```
 
-A Pack that provides `desktop.v1` enables the [remote desktop stream](./exec-files-and-tunnels#remote-desktop).
+### Use Packs in a Workspace
 
-## Multiple Volumes
-
-Attach several volumes at creation with `volumes`, or replace the full binding list on a `'stopped'` or `'failed'` workspace with `setVolumes`. Each volume must be in the workspace's zone.
+A workspace has up to four different Packs. A string is the ID of a Pack and follows its tag `latest`. Name a tag or an exact revision with an object:
 
 ```ts
-const ws = await client.workspaces.create({
-  template: { id: 'python-3.12' },
-  volumes: [
-    { id: 'vol_data', mount_path: '/data' },
-    { id: 'vol_cache', mount_path: '/cache', delete_with_workspace: true },
-  ],
+const ws = await kibotos.workspaces.create({
+  template: 'python-3.12',
+  packs: ['node-22', { id: 'compiler', tag: 'stable' }],
 });
-
-// Later, with the workspace stopped: keep /data, drop /cache, add /models
-await client.workspaces.setVolumes(ws.id, {
-  volumes: [
-    { id: 'vol_data', mount_path: '/data' },
-    { id: 'vol_models', mount_path: '/models' },
-  ],
-});
+for (const pack of ws.packs) console.log(pack.id, pack.revision);
 ```
 
-`setVolumes` replaces the list, so include every binding you want to keep. An empty array detaches all volumes. See [Volumes](./volumes) for the volume lifecycle.
+`ws.setPacks` replaces the list. The change takes effect on the next start, and an empty list removes all Packs.
 
-## Outbound Network Policy
+```ts
+await ws.setPacks([{ id: 'compiler', revision: 'rev_01j9...' }]);
+await ws.stop();
+await ws.start();
+```
 
-`WorkspaceNetworkInput` is accepted as `network` on `create` and as the body of `setNetwork`:
+A Pack with `desktop.v1` in `provided_capabilities` adds a [desktop](./exec-files-and-tunnels#desktop).
+
+### Build a Pack
+
+`kibotos.packs.build(params: BuildParams, opts?: BuildOptions): Promise<PackWithRevision>`
+
+Builds a Pack of your organization from a local directory with a Containerfile. The image needs two labels: `app.kibotos.pack.schema=v1`, and `app.kibotos.pack.mount` with a name of up to 63 lowercase letters, digits and hyphens.
+
+```dockerfile
+FROM scratch
+LABEL app.kibotos.pack.schema=v1
+LABEL app.kibotos.pack.mount=my-tools
+COPY bin/ /bin/
+```
+
+```ts
+const pack = await kibotos.packs.build({
+  directory: './my-tools',
+  display_name: 'My tools',
+  description: 'What our jobs need',
+});
+await ws.setPacks([pack.id]);
+await ws.stop();
+await ws.start();
+await ws.exec(['/opt/kibotos/packs/my-tools/bin/hello']);
+```
+
+A workspace has the content of the image, read-only, in `/opt/kibotos/packs/` and the name from the label. Without the labels the build fails with `image_invalid`.
+
+The API key needs the scopes `packs:write` and `packs:read`, because waiting for a build and following its log read it.
+
+Otherwise it works the same as [for a template](./templates-and-zones#build-a-template), except that a Pack has no `user`, `shell` or `add_user`. The other methods, from `create` for an image that you pushed to `deleteTag`, are also [those of templates](./templates-and-zones#manage-templates). Only the revisions of a Pack cannot be listed: its `tags` name them.
+
+## Network Policy
+
+The policy says what a workspace can reach. Set it when you create the workspace, or replace it later with `ws.setNetwork`, also while the workspace runs.
+
+```ts
+await ws.setNetwork({
+  mode: 'public_internet',
+  deny: ['198.51.100.0/24'],
+  allow: ['198.51.100.7'],
+});
+```
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `mode` | `'public_internet' \| 'deny_all'` | Base outbound mode. |
-| `allow` | `string[]` | IP addresses or CIDRs admitted even when `deny` also covers them. |
-| `deny` | `string[]` | IP addresses or CIDRs refused for outbound traffic. |
-| `egresses` | `NetworkEgressRule[]` | At most one rule sending `destinations` through an egress: `{ egress_id, destinations }`. |
-| `resolvers` | `NetworkResolverRule[]` | At most one rule replacing the default DNS upstream: `{ resolver_id, path }`. |
-| `drain_seconds` | `number` | `setNetwork` only. Seconds (`0`–`3600`, default `600`) that connections moved by the change keep their old path. |
+| `mode` | `'public_internet' \| 'deny_all'` | Required. With `'deny_all'` the lists must be empty. |
+| `allow` | `string[]` | IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. |
+| `deny` | `string[]` | IP addresses or CIDR ranges that are refused. |
+| `egresses` | `{ egress_id, destinations }[]` | At most one rule: these destinations go through an [egress](#egresses). |
+| `resolvers` | `{ resolver_id, path }[]` | At most one rule: use a [resolver](#resolvers) instead of the default DNS. |
+| `expected_revision` | `number` | Fail with a `ConflictError` if the policy is no longer the one with this revision. Only for `setNetwork`. |
+
+Private and local ranges are never reachable directly.
+
+Connections whose route changes are cut at once.
+
+`setNetwork` replaces the whole policy. To change a part of it, start from the current one:
 
 ```ts
-const ws = await client.workspaces.setNetwork('wks_01j9...', {
-  mode: 'public_internet',
-  deny: ['10.0.0.0/8', '192.168.0.0/16'],
-  allow: ['10.1.2.3'],
-  drain_seconds: 60,
-});
-console.log(ws.network.mode, ws.network.deny, ws.network.applied);
-```
-
-`setNetwork` replaces the whole policy. To change one list, read the current policy, drop the read-only `applied` and `revision` fields, and send the merged result:
-
-```ts
-const current = await client.workspaces.get('wks_01j9...');
-const { applied, revision, ...policy } = current.network;
-
-await client.workspaces.setNetwork(current.id, {
+await ws.refresh();
+const { applied, revision, ...policy } = ws.network;
+await ws.setNetwork({
   ...policy,
-  deny: [...(policy.deny ?? []), '198.51.100.0/24'],
-  // Optional: fail with 409 `conflict` if someone changed the policy since you read it.
+  deny: [...(policy.deny ?? []), '203.0.113.0/24'],
   expected_revision: revision ?? undefined,
 });
 ```
 
-`network.applied` is `null` while the workspace is not running. On a running workspace, poll `get` until it is `true` to confirm the policy is in effect.
+`ws.network.applied` says whether a running workspace has the policy already. It is `null` while the workspace does not run.
 
-## SOCKS5 Egresses
+## Egresses
 
-An egress routes selected outbound traffic through a SOCKS5, WireGuard, or Shadowsocks endpoint in a zone. Workspaces in the same zone can send selected destinations through it. Manage egresses with `client.egresses` (`EgressesResource`).
+An egress sends traffic through a server of yours, by SOCKS5, WireGuard or Shadowsocks. The server needs a public address. An egress belongs to a zone.
 
 ```ts
-// Create
-const egress = await client.egresses.create({
-  name: 'corp-proxy',
-  zone: 'global-1',
+const egress = await kibotos.egresses.create({
+  name: 'office',
   protocol: 'socks5',
   socks5: {
     address: 'proxy.example.com:1080',
     username: 'app',
     password: process.env.PROXY_PASSWORD,
-    tls: { server_name: 'proxy.example.com' },
   },
-  udp_enabled: true,
-  labels: { team: 'platform' },
 });
 
-// List and get
-const page = await client.egresses.list({ zone: 'global-1', labels: { team: 'platform' } });
-const fetched = await client.egresses.get(egress.id);
-if (fetched.protocol === 'socks5') console.log(fetched.socks5.address, fetched.udp_enabled, fetched.revision);
-
-// Rename or relabel (null clears the name or deletes a label)
-await client.egresses.update(egress.id, { name: 'corp-proxy-east', labels: { team: null } });
-
-// Replace the endpoint configuration
-await client.egresses.replace(egress.id, {
-  protocol: 'socks5',
-  socks5: {
-    address: 'proxy-east.example.com:1080',
-    username: 'app',
-    password: process.env.PROXY_PASSWORD,
-  },
-  udp_enabled: true,
-  drain_seconds: 60,
-});
-
-// Delete
-await client.egresses.delete(egress.id);
-```
-
-| Method | Returns | Notes |
-| --- | --- | --- |
-| `create(body: CreateEgressRequest, opts?)` | `Promise<Egress>` | `name`, `zone`, and `labels` are optional. |
-| `list(params?: ListEgressesParams, opts?)` | `Promise<MultiZonePage<Egress>>` | Filters: `zone`, `labels`. Pagination: `limit`, `page_token`. |
-| `get(id, opts?)` | `Promise<Egress>` | |
-| `replace(id, body: ReplaceEgressRequest, opts?)` | `Promise<Egress>` | Replaces protocol, endpoint, credentials, and `udp_enabled`. Increments `revision`. |
-| `update(id, body: UpdateEgressRequest, opts?)` | `Promise<Egress>` | Changes `name` and merge-patches `labels`. |
-| `delete(id, opts?)` | `Promise<void>` | Throws `ConflictError` (`resource_in_use`) while a workspace policy references it. |
-
-- `socks5.address` is `host:port`.
-- `socks5.password` is write-only. It is never returned, so send it again on every `replace`.
-- Setting `socks5.tls` connects to the endpoint over TLS. `server_name` overrides the SNI and verified name (defaults to the endpoint host), and `ca_cert` supplies PEM trust roots that replace the system roots.
-- `udp_enabled` forwards UDP to policy destinations, including resolver queries. SOCKS5 uses an unencrypted UDP relay even when TLS is enabled.
-- `drain_seconds` on `replace` keeps established connections on the previous configuration (default `600`).
-
-### WireGuard and Shadowsocks 2022
-
-Set `protocol: 'wireguard'` with a `wireguard` configuration or `protocol: 'shadowsocks'` with a `shadowsocks` configuration. Narrow the returned `Egress` by its `protocol` field to read the corresponding configuration.
-
-| Protocol | Fields on create and replace | Fields returned on create, get, and replace |
-| --- | --- | --- |
-| WireGuard | `endpoint`, `peer_public_key`, `private_key`, and `addresses` (one client IP per address family). Optional `preshared_key` and `mtu` (1280–1420, default 1420). | `endpoint`, `peer_public_key`, derived `public_key`, `addresses`, and effective `mtu`. |
-| Shadowsocks | `address`, `method`, and write-only `password`. Supported methods are `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm`, and `2022-blake3-chacha20-poly1305`. | `address` and `method`. |
-
-Enable `icmp_enabled` for ICMP and ICMPv6 echo over WireGuard. When replacing a WireGuard egress, omit `drain_seconds` or set it to zero. For SOCKS5 and Shadowsocks the default drain is 600 seconds. Supply the protocol's write-only credentials again on replacement.
-
-## DNS Resolvers
-
-A resolver is a custom DNS upstream in a zone. Manage resolvers with `client.resolvers` (`ResolversResource`). `protocol` selects the upstream type, and exactly the matching branch must be set:
-
-| `protocol` | Branch | Value |
-| --- | --- | --- |
-| `'udp'` | `udp: { address }` | IP or `IP:port` (default port `53`). |
-| `'tcp'` | `tcp: { address }` | IP or `IP:port` (default port `53`). |
-| `'tls'` | `tls: { address }` | DNS over TLS. IP or hostname, with optional port (default `853`). |
-| `'https'` | `https: { url }` | DNS over HTTPS endpoint, `https://host[:port]/path`. |
-
-```ts
-// Create
-const resolver = await client.resolvers.create({
-  name: 'internal-dns',
-  zone: 'global-1',
-  protocol: 'udp',
-  udp: { address: '10.0.0.53' },
-});
-
-const doh = await client.resolvers.create({
-  protocol: 'https',
-  https: { url: 'https://dns.example/dns-query' },
-});
-
-// List and get
-const page = await client.resolvers.list({ zone: 'global-1' });
-const fetched = await client.resolvers.get(resolver.id);
-console.log(fetched.protocol, fetched.udp?.address, fetched.revision);
-
-// Rename or relabel
-await client.resolvers.update(resolver.id, { name: 'internal-dns-east' });
-
-// Replace the upstream
-await client.resolvers.replace(resolver.id, {
-  protocol: 'tls',
-  tls: { address: 'dns.example:853' },
-});
-
-// Delete
-await client.resolvers.delete(doh.id);
-```
-
-`client.resolvers` has the same six methods as `client.egresses`, typed with `CreateResolverRequest`, `ListResolversParams`, `ReplaceResolverRequest`, `UpdateResolverRequest`, and `Resolver`. `delete` throws `ConflictError` (`resource_in_use`) while a workspace policy references the resolver.
-
-## Attach Egresses and Resolvers to a Workspace
-
-Reference network resources by ID from the workspace policy. Both must be in the same zone and organization as the workspace.
-
-```ts
-const ws = await client.workspaces.setNetwork('wks_01j9...', {
+await ws.setNetwork({
   mode: 'public_internet',
-  // Send these destinations through the egress
-  egresses: [{ egress_id: egress.id, destinations: ['10.0.0.0/8', '203.0.113.7'] }],
-  // Replace the default DNS upstream, reaching it through the same egress
-  resolvers: [{ resolver_id: resolver.id, path: { type: 'egress', egress_id: egress.id } }],
+  egresses: [{ egress_id: egress.id, destinations: ['198.51.100.0/24'] }],
 });
-console.log(ws.network.egresses, ws.network.resolvers);
 ```
 
-- `destinations` are IP addresses or CIDRs.
-- A resolver `path` is `{ type: 'direct' }` or `{ type: 'egress', egress_id }`. The egress must be the one listed in the same policy's `egresses`, and a `udp` resolver needs an egress with `udp_enabled`.
-- The same fields work in `network` on `workspaces.create`.
+| Protocol | Settings |
+| --- | --- |
+| `'socks5'` | `address`, `username`, `password`, and `tls` for a connection over TLS (`{}`, or with `server_name` and `ca_cert`). |
+| `'wireguard'` | `endpoint`, `peer_public_key`, `private_key`, `addresses`, `preshared_key` and `mtu`. |
+| `'shadowsocks'` | `address`, `method` and `password`. |
 
-Remove a reference by sending a policy without it. Egresses and resolvers can be deleted once no workspace policy references them.
+- `udp_enabled` also sends UDP through the egress. With SOCKS5 it travels unencrypted, even with `tls`.
+- `icmp_enabled` also sends pings through it, with WireGuard only.
+- Secrets are never returned.
+
+`replace` changes the settings and needs all of them, secrets included. Existing connections through the egress are cut. `update` changes the name and labels only.
+
+```ts
+const [egress] = (await kibotos.egresses.list({ labels: { team: 'ml' } })).data;
+if (!egress) throw new Error('There is no egress of this team');
+
+await kibotos.egresses.replace(egress.id, {
+  protocol: 'shadowsocks',
+  shadowsocks: {
+    address: 'proxy.example.com:8388',
+    method: '2022-blake3-aes-256-gcm',
+    password: process.env.PROXY_KEY ?? '',
+  },
+  udp_enabled: true,
+});
+await kibotos.egresses.update(egress.id, { name: 'office-2', labels: { team: null } });
+await kibotos.egresses.delete(egress.id);
+```
+
+`get`, `list` and `iterate` find egresses. An egress that the policy of a workspace uses cannot be deleted: this throws a `ConflictError`.
+
+## Resolvers
+
+A resolver is a DNS server that workspaces use instead of the default. It belongs to a zone.
+
+```ts
+const resolver = await kibotos.resolvers.create({
+  name: 'internal',
+  protocol: 'https',
+  https: { url: 'https://dns.example.com/dns-query' },
+});
+await ws.setNetwork({
+  mode: 'public_internet',
+  resolvers: [{ resolver_id: resolver.id, path: { type: 'direct' } }],
+});
+```
+
+| Protocol | Setting |
+| --- | --- |
+| `'udp'`, `'tcp'` | `{ address }`: an IP address, with port 53 by default. |
+| `'tls'` | `{ address }`: a host name or IP address, with port 853 by default. |
+| `'https'` | `{ url }` |
+
+The path `{ type: 'egress', egress_id }` sends the queries through the egress of the same policy. For a `'udp'` resolver it needs `udp_enabled`.
+
+The methods of `kibotos.resolvers` are those of `kibotos.egresses`.

@@ -1,96 +1,57 @@
 ---
 title: Exposures
-description: Create, list, inspect, and revoke temporary public HTTPS port exposures for Kibotos workspaces with @kibotos/sdk.
+description: Give a port of a Kibotos workspace a temporary public HTTPS address with @kibotos/sdk.
 ---
 
-Expose a TCP port of an `'available'` workspace on a temporary public HTTPS URL (`*.kibo.run`) through `client.exposures` (`ExposuresResource`). To reach a workspace service with your API key and no public URL, use the [authenticated proxy](./exec-files-and-tunnels#proxy-to-a-workspace-service) instead.
+An exposure is a temporary public HTTPS address of a port in a workspace. Everybody who knows the address can use it. To reach a port only from your own machine, [forward it](./exec-files-and-tunnels#forward-a-port).
 
-## Create an Exposure
+## Expose a Port
 
-`client.exposures.create(workspaceId: string, body: CreateExposureRequest, opts?: RequestOptions): Promise<Exposure>`
-
-Creates an active exposure (`POST /v1/workspaces/{id}/exposures`, HTTP `201 Created`).
+`ws.expose(port: number, opts?: ExposeOptions): Promise<Exposure>`
 
 ```ts
-import { Kibotos } from '@kibotos/sdk';
-
-const client = new Kibotos();
-
-const exposure = await client.exposures.create('wks_01j9...', {
-  port: 8080,
-  ttl_seconds: 3600,
-});
-
-console.log('Exposure ID:', exposure.id);
-console.log('Public URL:', exposure.url);
-console.log('Expires at:', exposure.expires_at);
+const server = await ws.spawn(['python3', '-m', 'http.server', '8080']);
+const { url, expires_at } = await ws.expose(8080, { ttlSeconds: 3600 });
+console.log(url, expires_at);
 ```
 
-### `CreateExposureRequest` Fields
+`ttlSeconds` is how long the address works: one hour by default, and one day at most. Your organization can have a lower limit. The time cannot be extended, so expose the port again instead.
 
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `port` | `number` | Yes | TCP port inside the workspace (`1`–`65535`). |
-| `ttl_seconds` | `number` | No | Lifetime in seconds (API default: `3600`). |
-
-### `Exposure` Fields
-
-| Field | Type | Description |
+| Field of `Exposure` | Type | Description |
 | --- | --- | --- |
-| `id` | `string` | Unique exposure identifier (`exp_...`). |
-| `workspace_id` | `string` | Owning workspace ID. |
-| `port` | `number` | Exposed workspace port. |
-| `url` | `string` | Public HTTPS URL routing traffic to the workspace port. |
-| `status` | `'active' \| 'revoked'` | Current exposure status. |
-| `expires_at` | `string` | RFC 3339 expiration timestamp. |
-| `revoked_at` | `string \| null` | RFC 3339 revocation timestamp, or `null` if not revoked. |
-| `created_at` | `string` | RFC 3339 creation timestamp. |
+| `id` | `string` | |
+| `workspace_id` | `string` | |
+| `port` | `number` | |
+| `url` | `string` | The public HTTPS address. |
+| `status` | `'active' \| 'revoked'` | |
+| `created_at`, `expires_at` | `string` | |
+| `revoked_at` | `string \| null` | When it was revoked or expired. |
 
-## List and Iterate Exposures
+## List Exposures
 
-### Single Page (`list`)
-
-`client.exposures.list(workspaceId: string, params?: ListExposuresParams, opts?: RequestOptions): Promise<Page<Exposure>>`
-
-By default only active exposures are returned. Pass `include_revoked: true` to include revoked entries.
+`ws.exposures()` returns all addresses of a workspace that work:
 
 ```ts
-const page = await client.exposures.list('wks_01j9...', {
-  include_revoked: true,
-  limit: 20,
-});
-
-for (const exp of page.data) {
-  console.log(exp.id, exp.port, exp.status, exp.url);
+for (const exposure of await ws.exposures()) {
+  console.log(exposure.port, exposure.url);
 }
 ```
 
-### Auto-Pagination (`iterate`)
-
-`client.exposures.iterate(workspaceId: string, params?: ListExposuresParams, opts?: RequestOptions): AsyncIterable<Exposure>`
+`kibotos.exposures` has `list`, `iterate` and `get` with the ID of a workspace, also for exposures that have ended:
 
 ```ts
-for await (const exp of client.exposures.iterate('wks_01j9...')) {
-  console.log(`${exp.port} -> ${exp.url} (${exp.status})`);
+for await (const exposure of kibotos.exposures.iterate('wks_01j9...', { include_revoked: true })) {
+  console.log(exposure.id, exposure.status, exposure.revoked_at);
 }
-```
-
-## Get an Exposure
-
-`client.exposures.get(workspaceId: string, exposureId: string, opts?: RequestOptions): Promise<Exposure>`
-
-```ts
-const exp = await client.exposures.get('wks_01j9...', 'exp_01j9...');
-console.log(exp.status, exp.expires_at);
 ```
 
 ## Revoke an Exposure
 
-`client.exposures.revoke(workspaceId: string, exposureId: string, opts?: RequestOptions): Promise<Exposure>`
-
-Immediately revokes an exposure (`DELETE /v1/workspaces/{id}/exposures/{exposure_id}`). Revoking an already revoked exposure succeeds:
+`kibotos.exposures.revoke(workspaceId: string, exposureId: string, opts?: RequestOptions): Promise<Exposure>`
 
 ```ts
-const revoked = await client.exposures.revoke('wks_01j9...', 'exp_01j9...');
-console.log(revoked.status, revoked.revoked_at); // 'revoked'
+const { id } = await ws.expose(8080);
+await kibotos.exposures.revoke(ws.id, id);
 ```
+
+The address stops working at once. Revoking it again does nothing.

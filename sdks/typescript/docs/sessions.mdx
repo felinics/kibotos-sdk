@@ -1,0 +1,119 @@
+---
+title: Sessions & Direct Access
+description: See and control the session behind commands, files and ports in a Kibotos workspace, and call the API or a workspace directly with @kibotos/sdk.
+---
+
+Whatever happens inside a workspace needs a session: a credential that works for a few minutes, at one address, for one execution of the workspace. An execution lasts from one start of the workspace to its next stop or restart.
+
+A `Session` keeps this credential and renews it for as long as you use it. A command, a transfer or a connection that has begun goes on when the credential is renewed.
+
+## Which Session a Call Uses
+
+The object you call supplies the session:
+
+| Call | Session |
+| --- | --- |
+| `ws.exec`, `ws.spawn`, `ws.attach`, `ws.files`, `ws.desktop`, `ws.connect`, `ws.connectSocket`, `ws.forwardPort` | `ws.session`, the one of the workspace object |
+| The same methods on a `session` | That session |
+
+```ts
+await ws.exec(['echo', 'a']); // Uses ws.session.
+await ws.session.exec(['echo', 'a']); // The same call.
+
+const session = await ws.openSession();
+await session.exec(['echo', 'b']); // Uses the session you opened.
+await ws.exec(['echo', 'c']); // Still uses ws.session.
+```
+
+Opening a session never changes what the methods of `ws` use.
+
+| | `ws.session` | `await ws.openSession()` |
+| --- | --- | --- |
+| Which one | Always the same one of this `ws` | A new one with each call |
+| Opened | When it is needed first | At once |
+| When the workspace restarts | Goes on with the new execution | Ends |
+
+Most programs need `ws.exec` and `ws.files` only. Open a session when a job must not go on after a restart without your notice. Processes and what was in memory are gone then, and all methods of the session throw a `ConflictError` with the code `workspace_restarted`:
+
+```ts
+import { hasErrorCode } from '@kibotos/sdk';
+
+let session = await ws.openSession();
+try {
+  await session.exec(['./next-step']);
+} catch (error) {
+  if (!hasErrorCode(error, 'workspace_restarted')) throw error;
+  session = await ws.openSession();
+  await session.exec(['./prepare']);
+}
+```
+
+While the workspace is stopped, they throw a `ConflictError` with the code `invalid_state`.
+
+## The Credential
+
+```ts
+const { endpoint, credential, expires_at, generation } = await ws.session.credential();
+```
+
+| Method | Description |
+| --- | --- |
+| `credential()` | The current credential, renewed first if it is about to expire. |
+| `renew()` | Replaces the credential now and returns the new one. You do not need it to keep a session alive. |
+
+Both return the object of the API: `id`, `workspace_id`, `endpoint`, `credential`, `expires_at`, `generation`, `scopes` and `max_request_body_bytes`. `generation` counts the executions of the workspace.
+
+- Keep `credential` secret, and send it to `endpoint` only. Whoever has it can do in the workspace what `scopes` allow, until it expires.
+- `credential` is left out when the object is printed or turned into JSON. Read it by its name.
+- To connect to a port with a client of your own, name the port: `credential({ tcp_family: 'ipv4', tcp_port: 8080 })`. That is a credential of its own.
+
+## Send Your Own Requests
+
+`session.fetch(path, init?)` works like the global `fetch` and adds the credential:
+
+```ts
+const response = await ws.session.fetch('/v1/files?path=/etc/hostname');
+console.log(response.status, await response.text());
+```
+
+- It returns every answer, whatever its status. If the credential is refused, it is renewed and the request is sent once more, unless its body is a stream.
+- `path` is on the `endpoint` of the session. For a URL elsewhere it throws, and it does not follow redirects.
+- It has no time limit. Pass a `signal` to set one.
+
+## Call the Services of a Workspace
+
+`session.rpc` has the services behind `exec`, `files` and `desktop` as the platform defines them, for an option that the methods above do not have. The types and values are in `@kibotos/sdk/rpc`:
+
+```ts
+import { EntryType } from '@kibotos/sdk/rpc';
+
+const { rpc } = ws.session;
+const { entries } = await rpc.filesystem.listDir({ path: '/tmp', depth: 1 });
+for (const entry of entries) {
+  if (entry.type === EntryType.FILE) console.log(entry.path, entry.sizeBytes);
+}
+
+for await (const { event } of rpc.processes.start({ argv: ['ls'], mode: { case: 'pipe', value: {} } })) {
+  if (event.case === 'exited') console.log(event.value.exitCode);
+}
+```
+
+The services are `rpc.processes`, `rpc.filesystem` and `rpc.desktop`. Every method takes `signal` and `timeoutMs`, and throws the [same errors](./errors-and-retries). After a broken connection nothing is repeated or resumed.
+
+## Call the API Directly
+
+`kibotos.call` sends any operation of the v1 API, for one that has no method or an option that a method does not have. The operations and their types are in `@kibotos/sdk/api`:
+
+```ts
+import { createVolume, listVolumes } from '@kibotos/sdk/api';
+
+const volume = await kibotos.call(createVolume, { body: { size_gib: 10, zone: 'nrt-1' } });
+const page = await kibotos.call(listVolumes, { query: { limit: 10 } }, { timeoutMs: 5_000 });
+console.log(volume.id, page.data.length);
+```
+
+- The second argument has the `path`, `query` and `body` that the operation takes. The third one has the [options of a call](./index#options-of-a-call).
+- The base URL, the API key, retries, time limits and errors are those of the client. Without `kibotos.call`, the operations have no API key.
+- You get the plain object of the API, not a `Workspace`. `kibotos.workspaces.ref(id)` makes one from an ID.
+
+What is in `@kibotos/sdk/rpc` and `@kibotos/sdk/api` is generated from the definitions of the platform and has their names. It can change more often than the rest of the SDK.

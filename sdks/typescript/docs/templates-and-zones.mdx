@@ -1,127 +1,183 @@
 ---
 title: Templates & Zones
-description: Discover available Kibotos compute zones, workspace templates, and immutable template revisions with @kibotos/sdk.
+description: Find Kibotos templates and zones, build your own templates from a Containerfile or an image, and push images to the registry, with @kibotos/sdk.
 ---
-
-Inspect available compute zones through `client.zones` (`ZonesResource`) and workspace templates/revisions through `client.templates` (`TemplatesResource`). The Pack catalog is covered in [Packs & Networking](./packs-and-networking#packs).
-
-## Zones
-
-### List Zones
-
-`client.zones.list(params?: ListZonesParams, opts?: RequestOptions): Promise<Page<Zone>>`
-
-Returns compute zones accessible to your organization (`GET /v1/zones`).
-
-```ts
-import { Kibotos } from '@kibotos/sdk';
-
-const client = new Kibotos();
-
-const page = await client.zones.list({ limit: 50 });
-for (const zone of page.data) {
-  console.log(zone.id, zone.display_name, zone.region, zone.country ?? '-', zone.status, zone.default);
-}
-```
-
-### Iterate All Zones
-
-`client.zones.iterate(params?: ListZonesParams, opts?: RequestOptions): AsyncIterable<Zone>`
-
-```ts
-for await (const zone of client.zones.iterate()) {
-  if (zone.default) {
-    console.log('Default zone:', zone.id);
-  }
-}
-```
-
-### `Zone` Fields
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `id` | `string` | Zone identifier (e.g. `'global-1'`). |
-| `display_name` | `string` | Human-readable zone name. |
-| `description` | `string \| null` | Optional human-readable description (up to 200 characters), or `null` when unspecified. |
-| `region` | `string` | Geographic region label. |
-| `country` | `string \| null` | ISO 3166-1 alpha-2 uppercase country/region code (e.g. `'JP'`, `'US'`), or `null` when unspecified. |
-| `status` | `'available' \| 'draining'` | Operational availability of the zone. |
-| `default` | `boolean` | Whether this is your organization's default zone. |
 
 ## Templates
 
-### List and Iterate Templates
-
-- `client.templates.list(params?: ListTemplatesParams, opts?: RequestOptions): Promise<MultiZonePage<Template>>`
-- `client.templates.iterate(params?: ListTemplatesParams, opts?: RequestOptions): AsyncIterable<Template>`
-
-Filter by `owner` (`'platform'` or `'organization'`) and/or `zone`:
+A template is what a workspace starts from. `kibotos.templates` has those of the platform and of your organization.
 
 ```ts
-const page = await client.templates.list({
-  owner: 'platform',
-  zone: 'global-1',
-  limit: 20,
-});
-
-for (const tpl of page.data) {
-  console.log(tpl.id, tpl.display_name, tpl.default_revision, tpl.zones);
+for await (const template of kibotos.templates.iterate({ owner: 'platform' })) {
+  console.log(template.id, template.display_name, template.tags);
 }
+
+const template = await kibotos.templates.get('python-3.12');
+console.log(template.description, template.zones);
 ```
 
-Or iterate across all pages:
+`list` and `iterate` filter by `owner` (`'platform'` or `'organization'`) and `zone`.
+
+A template has revisions, and tags that point to them. A workspace uses the tag `latest` unless you name another tag or a revision:
 
 ```ts
-for await (const tpl of client.templates.iterate({ owner: 'organization' })) {
-  console.log(tpl.id, tpl.latest_revision?.status);
-}
+await kibotos.workspaces.create({ template: 'python-3.12' });
+await kibotos.workspaces.create({ template: { id: 'python-3.12', tag: 'stable' } });
+await kibotos.workspaces.create({ template: { id: 'python-3.12', revision: 'rev_01j9...' } });
 ```
 
-### Get a Template
+## Build a Template
 
-`client.templates.get(id: string, opts?: RequestOptions): Promise<Template>`
+`kibotos.templates.build(params: BuildParams, opts?: BuildOptions): Promise<TemplateWithRevision>`
+
+Builds a template from a local directory with a `Containerfile` or `Dockerfile`, and returns when workspaces can use it:
 
 ```ts
-const tpl = await client.templates.get('python-3.12');
-console.log(tpl.display_name, 'default revision:', tpl.default_revision);
+const template = await kibotos.templates.build(
+  {
+    directory: './my-template',
+    display_name: 'My template',
+    description: 'Python with our packages',
+    add_user: true,
+  },
+  { onLog: (text) => process.stdout.write(text) },
+);
+const ws = await kibotos.workspaces.create({ template: template.id });
 ```
 
-### List Template Revisions
+The API key needs the scopes `templates:write` and `templates:read`, because waiting for a build and following its log read it.
 
-`client.templates.listRevisions(id: string, params?: ListTemplateRevisionsParams, opts?: RequestOptions): Promise<Page<TemplateRevision>>`
+The build runs on Kibotos, so you need no container tools. Files that `.dockerignore` names are not sent. A directory needs Node.js, Bun or Deno.
 
-```ts
-const revisions = await client.templates.listRevisions('python-3.12', { limit: 10 });
-for (const rev of revisions.data) {
-  console.log(rev.id, rev.status, rev.size_mib, rev.ready_at);
-}
-```
+Instead of `directory`, pass one of these:
 
-### Get a Specific Revision
+- `image`, an image in a registry, such as `'docker.io/library/node:24'`
+- `archive`, the directory as a tar file, plain or compressed with gzip, xz or zstd: a local path, a `Blob` or a stream
 
-`client.templates.getRevision(id: string, revisionId: string, opts?: RequestOptions): Promise<TemplateRevision>`
-
-```ts
-const rev = await client.templates.getRevision('python-3.12', 'rev_20260101');
-console.log(rev.id, rev.status, rev.zones);
-if (rev.failure) {
-  console.error('Build failed:', rev.failure.code, rev.failure.message);
-}
-```
-
-## Managed OCI registry and organization templates
-
-Call `await client.registry.createCredential({ zone: 'global-1', lifetime_seconds: 600 })` with a key that has `templates:write`. Both arguments in the request body are optional. The credential lasts 60–3600 seconds and defaults to 3600. Use its `registry`, `username`, and one-time `password` to push an OCI image under `repository_prefix` before `expires_at`.
-
-Register the pushed image by repository and immutable digest (`sha256:` followed by 64 lowercase hex digits). All template writes accept an explicit idempotency key through `{ idempotencyKey: key }`.
-
-| Operation on `client.templates` | Inputs and result |
+| Parameter | Description |
 | --- | --- |
-| `create(body, opts?)` | Supply `display_name`, `description`, `repository`, and `digest`. Optional fields are `zone`, `tags`, `user`, and `shell`. Returns the template fields and the initial `revision` together in `CreateTemplateResponse`. |
-| `createRevision(id, body, opts?)` | Register another image by `repository` and `digest` in the template's zone. Optional `display_name`, `description`, `user`, `shell`, and `tags` apply to this registration. Returns `TemplateRevision`. |
-| `setTag(id, tag, body, opts?)` | Bind the tag to `revision`. Supply `expect_absent=true` for a new binding or `expected_revision` for a move. Returns the bound tag and revision. |
-| `deleteTag(id, tag, expectedRevision, opts?)` | Remove the tag only if it still points to the expected revision. A stale binding returns HTTP 409. |
-| `deleteRevision(id, revisionId, opts?)` | Delete a revision after removing referencing tags and workspaces. |
-| `delete(id, opts?)` | Delete the template after deleting all revisions. |
+| `display_name`, `description` | Required for a new template. |
+| `revision_of` | The ID of a template of your organization that gets a new revision, instead of a new template. |
+| `tags` | Tags that move to the new revision. |
+| `user` | The account that processes run as, which the image must have. Defaults to the one that `USER` names. |
+| `add_user` | Processes of a template cannot run as root. If the image would run as root, `true` adds an account with the name `user` for them. Such an image needs this even if you set `user`. |
+| `shell` | Defaults to `/bin/sh`. |
+| `containerfile`, `target`, `build_args`, `no_cache` | The path of the Containerfile, the stage to build, values for `ARG`, and whether to run every step again. Not for an `image`. |
+| `secrets` | Values for `RUN --mount=type=secret,id=NAME`, by name. They do not end up in the image or the log. |
+| `registry_logins` | Accounts of private registries that images are pulled from. |
+| `builder_resources` | The CPUs, memory and disk of the build. A large image needs more disk than the default of 16 GiB. |
+| `zone` | Defaults to the default zone of the organization. |
 
-Template creation binds `latest`. The template's `tags` map resolves names to revision IDs, and `zone` is nullable. Revision registration moves the supplied tags. Inspect `selection_state` for selectability and `delivery_state` for readiness. Both have nullable reason fields. A revision can have `status="disabled"`, and `source` and `published_at` can be null.
+| Option | Description |
+| --- | --- |
+| `onLog` | Called with the log as it grows. |
+| `onBuild` | Called once with the new build, whose `id` is needed to follow or cancel it from elsewhere. |
+| `signal` | Cancels the build. |
+
+To update the template, build it again with `revision_of`:
+
+```ts
+await kibotos.templates.build({
+  directory: './my-template',
+  revision_of: 'tpl_01j9...',
+  tags: ['latest', 'v2'],
+});
+```
+
+If the build fails, `build` throws an `UnexpectedStatusError` that says why:
+
+```ts
+import { UnexpectedStatusError, resourceFromError } from '@kibotos/sdk';
+
+try {
+  await kibotos.templates.build({ directory: '.', revision_of: 'tpl_01j9...' });
+} catch (error) {
+  if (!(error instanceof UnexpectedStatusError)) throw error;
+  const build = resourceFromError(error)?.build;
+  console.error(error.message, build?.id, build?.failure?.code);
+}
+```
+
+### Builds Step by Step
+
+`kibotos.builds` has the single steps, for a build that one program starts and another follows:
+
+```ts
+const { id } = await kibotos.builds.create({
+  kind: 'template',
+  display_name: 'My template',
+  description: 'Python with our packages',
+  source: { type: 'archive' },
+});
+await kibotos.builds.upload(id, './my-template.tar.gz');
+await kibotos.builds.start(id);
+
+for await (const text of kibotos.builds.followLogs(id)) process.stdout.write(text);
+const build = await kibotos.builds.get(id);
+console.log(build.status, build.result?.id, build.result?.revision);
+```
+
+| Method | Description |
+| --- | --- |
+| `create(body)` | Creates a build. One from an image (`source: { type: 'image', image }`) starts by itself. |
+| `upload(id, archive)` | Sends the archive: a local path, a `Blob` or a stream. |
+| `start(id)` | Starts a build whose archive was uploaded. |
+| `get(id)`, `list(params?)`, `iterate(params?)` | Find builds, the newest first. Filters are `kind`, `status` and `zone`. |
+| `logs(id, { offset?, timeoutSeconds? })` | A part of the log. Continue at its `next_offset`. |
+| `followLogs(id, { offset? })` | The log piece by piece, until the build has ended. |
+| `wait(id, { status, timeoutSeconds? })` | Waits for one of the statuses. |
+| `cancel(id)` | |
+
+A build is `'preparing'`, `'awaiting_source'`, `'building'`, `'publishing'` and `'registering'`, and ends as `'succeeded'`, `'failed'` or `'canceled'`. If the zone has no room for it, it stays `'preparing'` for up to five minutes and then fails with `capacity_unavailable`. The log is kept for 7 days.
+
+## Manage Templates
+
+```ts
+const { data: revisions } = await kibotos.templates.listRevisions('tpl_01j9...');
+for (const revision of revisions) console.log(revision.id, revision.status, revision.size_mib);
+
+// Move a tag, unless somebody else moved it before.
+await kibotos.templates.setTag('tpl_01j9...', 'stable', {
+  revision: 'rev_new',
+  expected_revision: 'rev_old',
+});
+```
+
+| Method | Description |
+| --- | --- |
+| `listRevisions(id)`, `iterateRevisions(id)`, `getRevision(id, revisionId)` | |
+| `setTag(id, tag, { revision, expected_revision })` | Moves a tag. For a new one, pass `expect_absent: true` instead of `expected_revision`. |
+| `deleteTag(id, tag, expectedRevision)` | Deletes a tag, if it still points to that revision. |
+| `deleteRevision(id, revisionId)` | Deletes a revision that no tag and no workspace uses. |
+| `delete(id)` | Deletes a template that has no revisions any more. |
+| `create(body)`, `createRevision(id, body)` | Register an image that you pushed to the [registry](#registry). |
+
+## Registry
+
+If you build images yourself, push them to the registry of a zone and register them. `kibotos.registry.createCredential` gives access for a while:
+
+```ts
+const login = await kibotos.registry.createCredential({ repository: 'my-image', lifetime_seconds: 600 });
+console.log(`${login.registry}/${login.repository_prefix}/${login.repository}`);
+// Log in with login.username and login.password, and push. The password is returned only once.
+
+const template = await kibotos.templates.create({
+  display_name: 'My image',
+  description: 'Built in our pipeline',
+  repository: `${login.repository_prefix}/${login.repository}`,
+  digest: 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+});
+console.log(template.id, template.revision.id);
+```
+
+## Zones
+
+A zone is a place where workspaces run. Workspaces, volumes, egresses and resolvers belong to one, and only those of the same zone work together.
+
+```ts
+for await (const zone of kibotos.zones.iterate()) {
+  console.log(zone.id, zone.display_name, zone.region, zone.country, zone.status, zone.default);
+}
+```
+
+Nothing new can be created in a zone whose `status` is `'draining'`. The zone with `default: true` is used when you name none.

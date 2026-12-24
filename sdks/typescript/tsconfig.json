@@ -16,7 +16,11 @@
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@kibotos/sdk": ["./src/index.ts"],
+      "@kibotos/sdk/*": ["./src/*.ts"]
+    }
   },
-  "include": ["src", "test", "tsup.config.ts", "vitest.config.ts"]
+  "include": ["src", "test", "*.config.ts", "../../examples/typescript"]
 }

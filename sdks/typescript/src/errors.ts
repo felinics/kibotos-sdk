@@ -1,9 +1,12 @@
-import type { ErrorEnvelope, Failure, Volume, Workspace } from './types';
+import type { ExecResult } from './process';
+import type { Build, BuildFailure, ErrorResponse, Failure, Volume, WorkspaceData } from './types';
 
 export interface KibotosAPIErrorInit {
   status: number;
   code: string;
   message: string;
+  /** Why a call to a workspace failed, such as `session_revoked`. */
+  reason?: string;
   requestId?: string;
   retryable: boolean;
   details?: Record<string, unknown>;
@@ -23,7 +26,7 @@ export class KibotosError extends Error {
 }
 
 /**
- * Thrown when a request fails to reach the Kibotos API due to network errors or timeouts.
+ * Thrown when the API or a workspace cannot be reached, or does not answer in time.
  */
 export class APIConnectionError extends KibotosError {
   /** True when the failure was the per-request client-side timeout elapsing. */
@@ -38,7 +41,7 @@ export class APIConnectionError extends KibotosError {
   }
 }
 
-export type ResourceKind = 'workspace' | 'volume';
+export type ResourceKind = 'workspace' | 'volume' | 'build';
 
 /**
  * Resource state embedded in an error's `details` (for example a 409 `unexpected_status`
@@ -49,9 +52,10 @@ export interface ResourceSnapshot {
   id: string;
   status: string;
   zone: string;
-  failure: Failure | null;
-  workspace?: Workspace;
+  failure: Failure | BuildFailure | null;
+  workspace?: WorkspaceData;
   volume?: Volume;
+  build?: Build;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -64,7 +68,7 @@ function snapshotFromDetails(details: Record<string, unknown> | undefined): Reso
   }
   const ws = details['workspace'];
   if (isRecord(ws)) {
-    const workspace = ws as unknown as Workspace;
+    const workspace = ws as unknown as WorkspaceData;
     return {
       kind: 'workspace',
       id: workspace.id ?? '',
@@ -86,15 +90,33 @@ function snapshotFromDetails(details: Record<string, unknown> | undefined): Reso
       volume,
     };
   }
+  const bld = details['build'];
+  if (isRecord(bld)) {
+    const build = bld as unknown as Build;
+    return {
+      kind: 'build',
+      id: build.id ?? '',
+      status: build.status ?? '',
+      zone: build.zone ?? '',
+      failure: build.failure ?? null,
+      build,
+    };
+  }
   return undefined;
 }
 
 /**
- * Thrown when the Kibotos API returns a non-2xx HTTP response.
+ * Thrown when the API or a workspace refuses or fails a request.
  */
 export class KibotosAPIError extends KibotosError {
+  /** HTTP status. For a failure inside a workspace, the one that corresponds to `code`. */
   readonly status: number;
   readonly code: string;
+  /**
+   * What went wrong inside a workspace, more precisely than `code`: for example `storage_full`,
+   * `session_revoked` or `capability_unavailable`. Undefined for errors of the API.
+   */
+  readonly reason: string | undefined;
   readonly requestId: string | undefined;
   readonly retryable: boolean;
   readonly details: Record<string, unknown> | undefined;
@@ -104,6 +126,7 @@ export class KibotosAPIError extends KibotosError {
     super(init.message, init.cause !== undefined ? { cause: init.cause } : undefined);
     this.status = init.status;
     this.code = init.code;
+    this.reason = init.reason;
     this.requestId = init.requestId;
     this.retryable = init.retryable;
     this.details = init.details;
@@ -166,7 +189,8 @@ export class WaitTimeoutError extends KibotosAPIError {
 export class ConflictError extends KibotosAPIError {}
 
 /**
- * Thrown on HTTP 409 responses with error code `unexpected_status` during `wait()` calls.
+ * Thrown when a workspace, volume or build did not reach the status that was waited for, and no
+ * longer can. The message says why, if the resource has a `failure`.
  */
 export class UnexpectedStatusError extends ConflictError {
   /** The resource snapshot carried in `details`, if any. */
@@ -176,7 +200,8 @@ export class UnexpectedStatusError extends ConflictError {
 }
 
 /**
- * Thrown on HTTP 429 responses (`rate_limited`).
+ * Thrown on HTTP 429 responses (`rate_limited`), and when a workspace is at one of its limits, such
+ * as the number of processes or transfers at once.
  */
 export class RateLimitError extends KibotosAPIError {
   /** Parsed `Retry-After` delay in milliseconds, if provided by the server. */
@@ -188,9 +213,54 @@ export class RateLimitError extends KibotosAPIError {
   }
 }
 
+/** Thrown by `exec` with `check: true` when the command did not exit with 0. */
+export class CommandError extends KibotosError {
+  /** The result `exec` would have returned. */
+  readonly result: ExecResult;
+
+  constructor(command: string, result: ExecResult) {
+    const outcome =
+      result.terminationReason === 'exited'
+        ? `exited with ${result.exitCode}`
+        : `was ended: ${result.terminationReason.replaceAll('_', ' ')}`;
+    const stderr = result.stderr.trimEnd();
+    super(`${command} ${outcome}${stderr ? `\n${stderr.slice(-2000)}` : ''}`);
+    this.result = result;
+  }
+}
+
+/** Thrown when there is no storage left for the request, in the zone or in the workspace. */
 export class StorageFullError extends KibotosAPIError {}
 
+/** Thrown when the zone or the workspace does not support what the request needs. */
 export class CapabilityUnavailableError extends KibotosAPIError {}
+
+/** What became of a resource: `Workspace wks_1 failed (capacity_unavailable): No capacity`. */
+function describeOutcome({ kind, id, status, failure }: ResourceSnapshot): string {
+  const name = `${kind[0]!.toUpperCase()}${kind.slice(1)} ${id}`;
+  if (!failure) return status === 'failed' ? `${name} failed` : `${name} is ${status}`;
+  const outcome = status === 'failed' ? 'failed' : `is ${status}`;
+  return `${name} ${outcome} (${failure.code})${failure.message ? `: ${failure.message}` : ''}`;
+}
+
+/**
+ * The error for a resource that can no longer reach a status. The API only says that this happened;
+ * the resource in the details says what and why, so the message is made from it.
+ */
+export function unexpectedStatusError(
+  details: Record<string, unknown> | undefined,
+  init: Partial<KibotosAPIErrorInit> = {},
+): UnexpectedStatusError {
+  const resource = snapshotFromDetails(details);
+  return new UnexpectedStatusError({
+    status: 409,
+    code: 'unexpected_status',
+    retryable: false,
+    ...init,
+    message: resource?.id && resource.status ? describeOutcome(resource) : (init.message ?? 'Unexpected status'),
+    details,
+  });
+}
 
 const DEFAULT_RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 
@@ -222,7 +292,7 @@ export function parseRetryAfterMs(headerValue: string | null | undefined, nowMs 
   return undefined;
 }
 
-function isErrorEnvelope(value: unknown): value is ErrorEnvelope {
+function isErrorEnvelope(value: unknown): value is ErrorResponse {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
@@ -295,7 +365,7 @@ export function createAPIError(
   }
   if (status === 409) {
     if (code === 'unexpected_status') {
-      return new UnexpectedStatusError(init);
+      return unexpectedStatusError(details, init);
     }
     if (['template_unavailable', 'pack_unavailable', 'resource_exhausted'].includes(code)) {
       return new ConflictError({ ...init, retryable: false });
@@ -308,6 +378,95 @@ export function createAPIError(
   }
 
   return new KibotosAPIError(init);
+}
+
+/** A failure a workspace reported, whichever protocol it came by. */
+export interface WorkspaceFailure {
+  /** Name of the Connect error code. */
+  code: string;
+  /** Name of the FailureReason, with or without its prefix. */
+  reason?: string;
+  /** Name of the FailureStage, with or without its prefix. */
+  stage?: string;
+  message?: string;
+  retryable?: boolean;
+  /** HTTP status; by default the one of `code`. */
+  status?: number;
+  details?: Record<string, unknown>;
+  retryAfterMs?: number;
+  headers?: Headers;
+  cause?: unknown;
+}
+
+type APIErrorClass = new (init: KibotosAPIErrorInit & { retryAfterMs?: number }) => KibotosAPIError;
+
+const CLASS_BY_REASON: Record<string, APIErrorClass> = {
+  not_found: NotFoundError,
+  conflict: ConflictError,
+  resource_exhausted: RateLimitError,
+  capability_unavailable: CapabilityUnavailableError,
+  unsupported: CapabilityUnavailableError,
+  unauthenticated: AuthenticationError,
+  session_expired: AuthenticationError,
+  permission_denied: PermissionDeniedError,
+  session_revoked: PermissionDeniedError,
+  storage_full: StorageFullError,
+};
+
+const STATUS_BY_CODE: Record<string, number> = {
+  invalid_argument: 400,
+  unauthenticated: 401,
+  permission_denied: 403,
+  not_found: 404,
+  already_exists: 409,
+  failed_precondition: 409,
+  aborted: 409,
+  resource_exhausted: 429,
+  canceled: 499,
+  unknown: 500,
+  out_of_range: 400,
+  internal: 500,
+  data_loss: 500,
+  unimplemented: 501,
+  unavailable: 503,
+  deadline_exceeded: 504,
+};
+
+const CLASS_BY_CODE: Record<string, APIErrorClass> = {
+  not_found: NotFoundError,
+  already_exists: ConflictError,
+  failed_precondition: ConflictError,
+  aborted: ConflictError,
+  resource_exhausted: RateLimitError,
+  unimplemented: CapabilityUnavailableError,
+  unauthenticated: AuthenticationError,
+  permission_denied: PermissionDeniedError,
+};
+
+/** `FAILURE_REASON_NOT_FOUND` is `not_found`. */
+function shortName(name: string | undefined, prefix: string): string | undefined {
+  const short = name?.replace(prefix, '').toLowerCase();
+  return short && short !== 'unspecified' ? short : undefined;
+}
+
+/** The error for a failure a workspace reported: chosen by its reason, else by its code. */
+export function createWorkspaceError(failure: WorkspaceFailure): KibotosAPIError {
+  const { code } = failure;
+  const reason = shortName(failure.reason, 'FAILURE_REASON_');
+  const stage = shortName(failure.stage, 'FAILURE_STAGE_');
+  const ErrorClass = (reason && CLASS_BY_REASON[reason]) || CLASS_BY_CODE[code] || KibotosAPIError;
+  return new ErrorClass({
+    status: failure.status ?? STATUS_BY_CODE[code] ?? 500,
+    code,
+    reason,
+    message: failure.message || `The workspace refused the request: ${(reason ?? code).replaceAll('_', ' ')}`,
+    retryable: failure.retryable ?? (reason === undefined && code === 'unavailable'),
+    details: { ...failure.details, ...(stage ? { stage } : {}) },
+    retryAfterMs: failure.retryAfterMs,
+    requestId: failure.headers?.get('Request-Id') ?? undefined,
+    headers: failure.headers,
+    cause: failure.cause,
+  });
 }
 
 const MAX_CAUSE_DEPTH = 32;
@@ -336,10 +495,13 @@ export function resourceFromError(err: unknown): ResourceSnapshot | undefined {
   return snapshotFromDetails(findAPIError(err)?.details);
 }
 
-/** Reports whether `err` (or an error in its `cause` chain) is an API error with one of `codes`. */
+/**
+ * Reports whether `err` (or an error in its `cause` chain) is an API error whose code or reason is
+ * one of `codes`.
+ */
 export function hasErrorCode(err: unknown, ...codes: string[]): boolean {
   const api = findAPIError(err);
-  return api !== undefined && codes.includes(api.code);
+  return api !== undefined && (codes.includes(api.code) || (api.reason !== undefined && codes.includes(api.reason)));
 }
 
 const NOT_FOUND_CODES = [
@@ -355,6 +517,7 @@ const NOT_FOUND_CODES = [
   'file_not_found',
 ];
 
+/** Reports whether something does not exist: a resource of the API, or a file or process. */
 export function isNotFound(err: unknown): boolean {
   const api = findAPIError(err);
   return api !== undefined && (api.status === 404 || NOT_FOUND_CODES.includes(api.code));
@@ -388,12 +551,12 @@ export function isUnexpectedStatus(err: unknown): boolean {
 
 export function isStorageFull(err: unknown): boolean {
   const api = findAPIError(err);
-  return api !== undefined && (api.status === 507 || api.code === 'storage_full');
+  return api !== undefined && (api.status === 507 || hasErrorCode(err, 'storage_full'));
 }
 
 export function isCapabilityUnavailable(err: unknown): boolean {
   const api = findAPIError(err);
-  return api !== undefined && (api.status === 501 || api.code === 'capability_unavailable');
+  return api !== undefined && (api.status === 501 || hasErrorCode(err, 'capability_unavailable', 'unsupported', 'unimplemented'));
 }
 
 export function isTemplateUnavailable(err: unknown): boolean {
