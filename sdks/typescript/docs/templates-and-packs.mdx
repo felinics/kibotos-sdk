@@ -51,7 +51,7 @@ A workspace has up to four different Packs. A string is the ID of a Pack and fol
 ```ts
 const ws = await kibotos.workspaces.create({
   template: 'kibotos-coding',
-  packs: ['node-22', { id: 'compiler', tag: 'stable' }],
+  packs: [{ id: 'node-22', tag: 'latest' }],
 });
 for (const pack of ws.packs) console.log(pack.id, pack.revision);
 ```
@@ -59,12 +59,15 @@ for (const pack of ws.packs) console.log(pack.id, pack.revision);
 `ws.setPacks` replaces the list. The change takes effect on the next start, and an empty list removes all Packs.
 
 ```ts
-await ws.setPacks([{ id: 'compiler', revision: 'rev_01j9...' }]);
+// Pin the revisions the workspace received at creation.
+await ws.setPacks(ws.packs.map(({ id, revision }) => ({ id, revision })));
 await ws.stop();
 await ws.start();
 ```
 
 A Pack with `desktop.v1` in `provided_capabilities` adds a [desktop](./exec-files-and-tunnels#desktop).
+
+Pack directories come after the template’s tools on the default `PATH`. On `kibotos-coding`, `node` can still run the template’s version. Run `/opt/kibotos/packs/node-22/bin/node --version` to check the Pack’s version directly.
 
 ## Build a Template
 

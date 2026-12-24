@@ -44,25 +44,27 @@ for pack, err := range client.Packs.Iter(ctx, kibotos.ListPacksRequest{Zone: "nr
 
 ### Use Packs in a workspace
 
-A workspace has up to four Packs:
+A workspace can use up to four Packs. Choose IDs from the list for your zone. This example follows the `latest` tag of the `node-22` Pack, then pins the revision selected at creation.
 
 ```go
 ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
 	Template: kibotos.TemplateRef{ID: "kibotos-coding"},
-	Packs: []kibotos.PackRef{
-		{ID: "node-22"},
-		{ID: "compiler", Tag: "stable"},
-	},
+	Packs:    []kibotos.PackRef{{ID: "node-22"}},
 })
 if err != nil {
 	return err
 }
 
-// Replaces the list. It takes effect on the next start.
-err = ws.SetPacks(ctx, []kibotos.PackRef{{ID: "node-22"}})
+// Pin the selected revision for the next start.
+pack := ws.Packs[0]
+if err := ws.SetPacks(ctx, []kibotos.PackRef{{ID: pack.ID, Revision: pack.Revision}}); err != nil {
+	return err
+}
 ```
 
 A `PackRef` can name a `Tag` or a `Revision`. The default is the tag `latest`. `ws.Packs` tells which revision each one stands for.
+
+Pack directories come after the template’s tools on the default `PATH`. On `kibotos-coding`, `node` can still run the template’s version. Run `/opt/kibotos/packs/node-22/bin/node --version` to check the Pack’s version directly.
 
 ## Build a template
 

@@ -37,15 +37,19 @@ for pack in client.packs.iterate():
 workspace = client.workspaces.create("kibotos-coding", packs=["node-22"])
 ```
 
-A workspace has up to four Packs. An ID follows the tag `latest`; `{"id": "node-22", "tag": "stable"}` follows another one, and `{"id": "node-22", "revision": "r1"}` never changes.
+A workspace can use up to four Packs. A bare ID follows the `latest` tag. Use `{"id": "node-22", "tag": "latest"}` to specify a tag explicitly, or pin the revision the workspace received at creation.
 
 `set_packs` replaces the list. The next start mounts it:
 
 ```python
-workspace.set_packs(["node-22", {"id": "code-editor", "tag": "stable"}])
+workspace.set_packs([
+    {"id": pack.id, "revision": pack.revision} for pack in workspace.packs
+])
 workspace.stop()
 workspace.start()
 ```
+
+Pack directories come after the template’s tools on the default `PATH`. On `kibotos-coding`, `node` can still run the template’s version. Run `/opt/kibotos/packs/node-22/bin/node --version` to check the Pack’s version directly.
 
 ## Build a template
 
