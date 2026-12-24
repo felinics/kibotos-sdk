@@ -344,15 +344,13 @@ jobs:
             - **Go**: `go get github.com/felinics/kibotos-sdk/sdks/go@v${{ needs.validate.outputs.version }}`
 
   notify-docs:
-    name: Notify Docs Sync (${{ matrix.sdk }})
+    name: Notify Docs Sync
     needs: [validate, github-release]
-    strategy:
-      fail-fast: false
-      matrix:
-        sdk: [typescript, python, go, cli]
+    # The docs show the newest version that is not a pre-release.
+    if: needs.validate.outputs.prerelease == 'false'
     uses: ./.github/workflows/_notify-docs.yml
     with:
-      sdk: ${{ matrix.sdk }}
       version: ${{ needs.validate.outputs.version }}
       tag: ${{ needs.validate.outputs.tag }}
-    secrets: inherit
+    secrets:
+      CONTRACTS_APP_PRIVATE_KEY: ${{ secrets.CONTRACTS_APP_PRIVATE_KEY }}

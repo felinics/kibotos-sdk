@@ -2,9 +2,11 @@
 
 All notable changes to the `kibo` CLI are documented in this file.
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-24
 
 Commands, files, tunnels and the desktop use the direct connection to a workspace. Building `kibo` from source needs Go 1.26 or later.
+
+The platform does not build templates and Packs yet: the build commands fail with a 404 error until a later release of it, and may still change.
 
 ### Added
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Final
 from urllib.parse import urlsplit
 
-__version__: Final = "0.2.0"
+__version__: Final = "0.3.0"
 
 USER_AGENT: Final = f"kibotos-python/{__version__}"
 DEFAULT_BASE_URL: Final = "https://api.kibo.to/v1"

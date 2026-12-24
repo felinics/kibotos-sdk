@@ -3,6 +3,8 @@ title: Build Templates and Packs
 description: Build templates and Packs from a Containerfile or an existing image on Kibotos, without Docker or Linux, and follow or cancel builds.
 ---
 
+> Building on Kibotos is not available yet. It comes with a later release of the platform; until then these commands fail with a 404 error.
+
 Kibotos builds and converts images for you. You need a directory with a Containerfile or the name of an image, and a key with `templates:write` and `templates:read` for templates, or `packs:write` and `packs:read` for Packs. The read scope is for the log and for waiting. Docker, Linux and KVM are not needed on your machine.
 
 ## Build a directory
@@ -20,7 +22,7 @@ The path is a directory with a `Containerfile` or `Dockerfile`, a tar file, or `
 ```text
 Template:  tpl_01j9...
 Revision:  r1
-Zone:      global-1
+Zone:      nrt-1
 Build:     bld_01j9...
 ```
 

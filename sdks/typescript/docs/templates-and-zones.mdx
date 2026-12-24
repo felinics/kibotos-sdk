@@ -28,6 +28,8 @@ await kibotos.workspaces.create({ template: { id: 'python-3.12', revision: 'rev_
 
 ## Build a Template
 
+> Building on Kibotos is not available yet. It comes with a later release of the platform; until then these calls fail with a 404 error.
+
 `kibotos.templates.build(params: BuildParams, opts?: BuildOptions): Promise<TemplateWithRevision>`
 
 Builds a template from a local directory with a `Containerfile` or `Dockerfile`, and returns when workspaces can use it:

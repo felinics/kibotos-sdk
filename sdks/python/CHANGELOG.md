@@ -2,9 +2,11 @@
 
 All notable changes to the `kibotos` Python SDK are documented in this file.
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-24
 
 A new SDK on top of generated code. A workspace is now an object with methods, commands and files go straight to the workspace over connections the SDK looks after, and port forwarding, the desktop and image builds are part of it. **Most calls have changed since 0.2**, and those of 0.2 for commands, files, tunnels and the desktop use endpoints the API no longer has. The table below says what replaces what.
+
+The platform does not build templates and Packs yet: the calls for builds fail with a 404 error until a later release of it, and may still change.
 
 ### Added
 

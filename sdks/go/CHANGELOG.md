@@ -2,7 +2,7 @@
 
 All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks/go`) are documented in this file.
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-24
 
 The SDK was rewritten. Requests and answers are generated from the API contracts, and commands, files and connections use the direct connection to a workspace.
 
@@ -44,6 +44,8 @@ A workspace is now a handle with methods. `client.Workspaces.Get(ctx, id)` retur
 | `Resolver` fields such as `UDP: &ResolverAddress{...}` in requests | the same without a pointer |
 | `TemplateOwnerPlatform` | `CatalogOwnerPlatform` |
 | `FailureInfo` | `Failure` |
+
+The platform does not build templates and Packs yet: the calls for builds fail with a 404 error until a later release of it, and may still change.
 
 ### Added
 

@@ -416,7 +416,7 @@ func newApp(opts Options) *App {
 	}
 	build := opts.Build
 	if build.Version == "" {
-		build.Version = "0.2.0"
+		build.Version = "0.3.0"
 	}
 	return &App{
 		stdin:                stdin,

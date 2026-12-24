@@ -26,7 +26,7 @@ func main() {
 		log.Fatal(err)
 	}
 	ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
-		Template: kibotos.TemplateRef{ID: "python-3.12"},
+		Template: kibotos.TemplateRef{ID: "kibotos-coding"},
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -75,7 +75,7 @@ session, err := ws.OpenSession(ctx)
 out, err := session.Command("hostname").Output(ctx)
 credential, err := session.Credential(ctx) // renewed when it is due
 
-// Your own templates, built on Kibotos
+// Your own templates, built on Kibotos (not available on the platform yet)
 result, err := client.Templates.Build(ctx, kibotos.BuildRequest{
 	Dir: "./image", DisplayName: "Training", Description: "Python with our libraries", Log: os.Stderr,
 })

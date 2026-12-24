@@ -16,7 +16,7 @@ By default, `kibo` is installed to `~/.local/bin` (or `/usr/local/bin` when run 
 
 ```bash
 # Pin a specific version
-curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.2.0
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.3.0
 
 # Install to a custom directory
 curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --dir /usr/local/bin
@@ -92,7 +92,7 @@ kibo ws create
 kibo exec
 
 # Or create directly with human-friendly flags (waits until available by default!)
-kibo ws create -t python-3.12 -n devbox --memory 4Gi --timeout 1h
+kibo ws create -t kibotos-coding -n devbox --memory 4Gi --timeout 1h
 
 # Expose port 8080 over a temporary HTTPS URL (supports workspace names as well as IDs)
 kibo open devbox 8080 --ttl 1h
@@ -140,6 +140,8 @@ kibo desktop press wks_123 ctrl+s --no-input
 
 ## Build templates and Packs
 
+> Building on Kibotos is not available yet. It comes with a later release of the platform; until then these commands fail with a 404 error.
+
 Kibotos builds a Containerfile or converts an existing image. You need neither Docker nor Linux.
 
 ```bash
@@ -160,8 +162,8 @@ The log goes to stderr and the new template or Pack to stdout. Ctrl-C leaves a s
 If you build images yourself and they are already in the format of Kibotos, push and register them. Run `kibo registry credential <repository>` to issue a short-lived credential for one repository. Its JSON contains the registry, repository prefix, repository, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image as `repository@sha256:digest` (`--image`). [Registry login and template lifecycle](docs/templates-and-zones.mdx)
 
 ```bash
-credential=$(kibo registry credential tools --zone global-1 --lifetime 10m --no-input --json)
-TEMPLATE_ID=$(kibo template register --zone global-1 \
+credential=$(kibo registry credential tools --zone nrt-1 --lifetime 10m --no-input --json)
+TEMPLATE_ID=$(kibo template register --zone nrt-1 \
   --image "$REPOSITORY@$DIGEST" --tag stable --no-input -q)
 REVISION=$(kibo template revision register "$TEMPLATE_ID" --image "$REPOSITORY@$NEXT_DIGEST" --no-input -q)
 kibo template revision get "$TEMPLATE_ID" "$REVISION" --no-input --json
@@ -227,10 +229,10 @@ Paths in a workspace start at the home directory of the user unless they begin w
 `exec` prints output as it arrives, runs without a time limit unless you pass `--timeout`, and forwards the remote exit status. Use `--stream --json` for one JSON event per line. Download to a local file with `files get --json` to receive metadata, or omit JSON and the destination to stream raw bytes. A single integer argument to `open`, `tunnel`, or `exp create` is the port. A tunnel with `--listen` fails with `listen_failed` when the address is busy. A tunnel prints its local address at startup and stays open until cancelled. [Exec, files, and tunnels](docs/exec-files-and-tunnels.mdx)
 
 ```bash
-kibo pack list --zone global-1 --no-input --json
+kibo pack list --zone nrt-1 --no-input --json
 kibo pack revision get node-22 r42 --no-input --json
 kibo workspace create --template "$TEMPLATE_ID" --template-tag stable \
-  --pack node-22:lts --pack python-3.12@r2 --no-input --json
+  --pack node-22:latest --pack kibotos-desktop-env --no-input --json
 kibo workspace list --guest-condition unresponsive --no-input --json
 kibo ws resize wks_123 --vcpus 4 --memory 8Gi --disk 40Gi --restart --no-input --json
 kibo ws restart wks_123 --timeout 1h --wait-timeout 3m --no-input --json
@@ -239,7 +241,7 @@ kibo ws volume attach wks_123 vol_1 --mount /data --no-input --json
 kibo ws volume detach wks_123 vol_1 --no-input --json
 kibo ws volume set wks_123 vol_1:/data vol_2:/cache --no-input --json
 kibo ws packs set wks_123 node-22 kibotos-desktop-env --no-input --json
-kibo ws pack add wks_123 python-3.12 --restart --no-input --json
+kibo ws pack add wks_123 node-22 --restart --no-input --json
 kibo ws pack remove wks_123 node-22 --no-input --json
 kibo ws packs set wks_123 --clear --no-input --json
 ```
@@ -284,7 +286,7 @@ Both networking resources support `list`, `get`, `create`, `update`, and `delete
   - Omitting required flags or resource IDs opens minimal inline arrow-key pickers (`↑`/`↓` + `Enter`, e.g., `kibo ws create`, `kibo ws stop`, `kibo exp create`) — no heavy full-screen TUI.
   - Async mutations (`workspace create/start/stop/delete/network`, `volume create/resize/delete`) **wait by default** with a live stderr spinner; pass `--no-wait` to return immediately.
   - Destructive commands (`delete`, `revoke`, `stop --force`, and clearing Packs, volumes, or network rules) ask `[y/N]` confirmation in interactive terminals (skip with `-y` / `--yes`, which never starts or restarts a workspace).
-  - Supports human-friendly units (`--memory 4Gi`, `--disk 20Gi`, `--size 50Gi`, `--timeout 1h30m`, `--template python-3.12@r42`) and unique workspace, volume, egress, and resolver names in place of IDs.
+  - Supports human-friendly units (`--memory 4Gi`, `--disk 20Gi`, `--size 50Gi`, `--timeout 1h30m`, `--template kibotos-coding@r42`) and unique workspace, volume, egress, and resolver names in place of IDs.
   - Colored status output via ANSI (automatically disabled on non-TTY or when `NO_COLOR` / `--no-color` is set).
 - **Scripting & AI Agents (Non-Interactive)**:
   - Automatically enters non-interactive mode when stdin or stderr is a pipe, `TERM=dumb`, or prompts are disabled by `--json`, `-q`, `--no-input`, `CI=true`, or `KIBO_NO_INPUT=1`. Explicit stdin transfers still read their input.
