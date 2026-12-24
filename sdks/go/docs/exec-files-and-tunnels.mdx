@@ -3,7 +3,7 @@ title: Commands, Files & Connections
 description: Run commands and interactive shells, read and write files, connect to services and control the desktop of a Kibotos workspace in Go.
 ---
 
-Everything on this page needs a running workspace. The SDK connects to it directly and renews the credential for that by itself.
+Everything on this page needs a running workspace. The methods and fields of `ws` use `ws.Session`, which gets the access they need and renews it. A [session that you open](./sessions) has the same ones.
 
 Commands and files use the account of the template unless you choose `root`. A relative path starts at the home directory of that account, where it may create files. Most other directories belong to `root`.
 

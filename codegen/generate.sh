@@ -12,18 +12,25 @@ out=
 # A failed run puts back what was there, so that nobody commits half of it.
 finish() {
   status=$?
-  if [ "$status" -ne 0 ] && [ -n "$out" ] && [ -d "$work/previous" ]; then
-    rm -rf "$out"
-    mv "$work/previous" "$out"
+  if [ "$status" -ne 0 ] && [ -d "$work/previous" ]; then
+    (cd "$work/previous" && find . -name .replaced) | while read -r mark; do
+      dir=${mark%/.replaced}
+      rm -rf "$dir" "$work/previous/$mark"
+      mv "$work/previous/$dir" "$dir"
+    done
   fi
   rm -rf "$work"
 }
 trap finish EXIT
 
-# replace DIR moves the generated directory out of the way.
+# replace DIR moves a generated directory out of the way.
 replace() {
   out=$1
-  if [ -d "$out" ]; then mv "$out" "$work/previous"; fi
+  if [ -d "$out" ]; then
+    mkdir -p "$work/previous/$(dirname "$out")"
+    mv "$out" "$work/previous/$out"
+    touch "$work/previous/$out/.replaced"
+  fi
   mkdir -p "$out"
 }
 
@@ -32,8 +39,9 @@ script() { uv run --quiet --script "$@"; }
 
 case "${1:?usage: codegen/generate.sh go|typescript|python|conformance}" in
 go)
+  replace sdks/go/rpc
   replace sdks/go/internal/gen
-  mkdir -p "$out"/{v1,files,rpc,service}
+  mkdir -p "$out"/{v1,files,service}
   generator=github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
   script codegen/spec.py contracts/v1.yaml "$work/v1.json" --skip-tag OpenAPI --plain-requests
   script codegen/spec.py contracts/dataplane/openapi.yaml "$work/files.json"
@@ -41,7 +49,7 @@ go)
   go run "$generator" -config codegen/oapi-codegen-files.yaml "$work/files.json"
   buf generate contracts/dataplane/descriptor.binpb --template codegen/buf.gen.go.yaml --exclude-path google
   script codegen/service.py contracts/dataplane/asyncapi.yaml --go "$out/service/service.gen.go"
-  gofmt -w "$out"
+  gofmt -w "$out" sdks/go/rpc
   ;;
 typescript)
   replace sdks/typescript/src/gen

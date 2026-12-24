@@ -161,6 +161,42 @@ func do[T any](ctx context.Context, c *Client, options requestOptions, req *http
 	return out, nil
 }
 
+// Do sends a request to the API, for operations and parameters that this
+// package does not have yet. It has the credential, the retries and the errors
+// of all other calls. The path is that of the API reference, such as
+// "/v1/volumes?limit=10". The body is encoded as JSON and the answer decoded
+// into result; both can be nil.
+func (c *Client) Do(ctx context.Context, method, path string, body, result any, opts ...RequestOption) error {
+	options, err := collect(opts)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(path, "/v1/") {
+		return fmt.Errorf("kibotos: the path must begin with /v1/: %q", path)
+	}
+	var content io.Reader
+	if body != nil {
+		if content, err = jsonBody(body); err != nil {
+			return err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.server+path[1:], content)
+	if err != nil {
+		return fmt.Errorf("kibotos: build request: %w", err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", jsonType)
+	}
+	response, err := c.roundTrip(ctx, options, req)
+	if err != nil || result == nil || len(response.body) == 0 {
+		return err
+	}
+	if err := json.Unmarshal(response.body, result); err != nil {
+		return fmt.Errorf("kibotos: decode response: %w", err)
+	}
+	return nil
+}
+
 type apiResponse struct {
 	header http.Header
 	body   []byte

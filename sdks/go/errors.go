@@ -60,8 +60,8 @@ func (e *APIError) Error() string {
 	return b.String()
 }
 
-// Is makes [errors.Is] work with the errors of package fs: [fs.ErrNotExist],
-// [fs.ErrExist] and [fs.ErrPermission].
+// Is makes [errors.Is] work with [ErrWorkspaceRestarted] and with the errors of
+// package fs: [fs.ErrNotExist], [fs.ErrExist] and [fs.ErrPermission].
 func (e *APIError) Is(target error) bool {
 	switch target {
 	case fs.ErrNotExist:
@@ -70,6 +70,8 @@ func (e *APIError) Is(target error) bool {
 		return e.Code == codeAlreadyExists
 	case fs.ErrPermission:
 		return IsPermissionDenied(e)
+	case ErrWorkspaceRestarted:
+		return e.Code == codeWorkspaceRestarted
 	}
 	return false
 }
@@ -104,10 +106,12 @@ const (
 	codeCapabilityUnavailable = "capability_unavailable"
 	codeConflict              = "conflict"
 	codeHTTPError             = "http_error"
+	codeInvalidState          = "invalid_state"
 	codeStorageFull           = "storage_full"
 	codeUnauthenticated       = "unauthenticated"
 	codeUnexpectedStatus      = "unexpected_status"
 	codeWaitTimeout           = "wait_timeout"
+	codeWorkspaceRestarted    = "workspace_restarted"
 )
 
 func parseAPIError(status int, header http.Header, body []byte) *APIError {
@@ -285,7 +289,7 @@ func IsPackUnavailable(err error) bool { return HasCode(err, "pack_unavailable")
 func IsResourceInUse(err error) bool { return HasCode(err, "resource_in_use") }
 
 // IsInvalidState reports whether the resource is in the wrong status.
-func IsInvalidState(err error) bool { return HasCode(err, "invalid_state") }
+func IsInvalidState(err error) bool { return HasCode(err, codeInvalidState) }
 
 // IsResourceExhausted reports whether a limit is reached.
 func IsResourceExhausted(err error) bool { return HasCode(err, "resource_exhausted") }

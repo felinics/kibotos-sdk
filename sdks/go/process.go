@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1"
 	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
+	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1"
 )
 
 // Stream is an output of a process.
@@ -75,7 +75,8 @@ const (
 )
 
 // ErrWorkspaceRestarted is the error of a process whose workspace was stopped
-// or started again. The process is gone.
+// or started again: the process is gone. The error of a session that
+// [Workspace.OpenSession] opened before a restart matches it, too.
 var ErrWorkspaceRestarted = errors.New("kibotos: the workspace was restarted, the process is gone")
 
 // Output is a piece of the output of a process.
@@ -108,7 +109,7 @@ type ProcessState struct {
 	// TerminationReason tells how the process ended.
 	TerminationReason TerminationReason
 	// Duration is the time between the start and the end as seen from here. It
-	// is zero for a process that [Workspace.Attach] found.
+	// is zero for a process that [Session.Attach] found.
 	Duration time.Duration
 	// LostOutput is the number of bytes of output that nobody received,
 	// because the connection was broken for too long.
@@ -131,7 +132,7 @@ func (s *ProcessState) String() string {
 	return fmt.Sprintf("exit status %d", s.ExitCode)
 }
 
-// Process is a process in a workspace. [Command.Spawn] and [Workspace.Attach]
+// Process is a process in a workspace. [Command.Spawn] and [Session.Attach]
 // return one, and [Command.Start] sets [Command.Process].
 //
 // A connection that breaks is restored without losing output, as long as the
@@ -139,12 +140,12 @@ func (s *ProcessState) String() string {
 // [Process.Output] or [Process.Wait]: a process that writes much more stops
 // until it is read. End with [Process.Wait] or [Process.Detach].
 type Process struct {
-	// ID names the process. Pass it to [Workspace.Attach].
+	// ID names the process. Pass it to [Session.Attach].
 	ID string
 	// PID is the process ID inside the workspace.
 	PID int
 
-	ws         *Workspace
+	session    *Session
 	generation int       // the run of the workspace the process belongs to
 	started    time.Time // zero for a process found by Attach
 
@@ -197,18 +198,18 @@ type processStream struct {
 
 // openProcess opens a stream of a process and waits for its first event. The
 // stream lives until life ends or it is closed; ctx limits only the opening.
-func (w *Workspace) openProcess(ctx, life context.Context, open func(context.Context, *session) (processStream, error)) (processStream, *ctrlv1.ProcessAttachedEvent, error) {
+func (s *Session) openProcess(ctx, life context.Context, open func(context.Context, *grant) (processStream, error)) (processStream, *ctrlv1.ProcessAttachedEvent, error) {
 	var stream processStream
 	var attached *ctrlv1.ProcessAttachedEvent
-	err := w.withSession(ctx, v1.ServiceTarget{}, func(s *session) error {
+	err := s.withGrant(ctx, v1.ServiceTarget{}, func(g *grant) error {
 		streamCtx, cancel := context.WithCancelCause(life)
 		stop := context.AfterFunc(ctx, func() { cancel(ctx.Err()) })
 		var timer *time.Timer
-		if w.client.timeout > 0 {
-			timer = time.AfterFunc(w.client.timeout, func() { cancel(context.DeadlineExceeded) })
+		if s.client.timeout > 0 {
+			timer = time.AfterFunc(s.client.timeout, func() { cancel(context.DeadlineExceeded) })
 		}
 		err := func() (err error) {
-			if stream, err = open(streamCtx, s); err != nil {
+			if stream, err = open(streamCtx, g); err != nil {
 				return err
 			}
 			for attached == nil {
@@ -249,16 +250,16 @@ func (w *Workspace) openProcess(ctx, life context.Context, open func(context.Con
 	return stream, attached, err
 }
 
-func (w *Workspace) startProcess(ctx context.Context, req *ctrlv1.StartRequest) (*Process, error) {
-	p := w.newProcess(ctx)
+func (s *Session) startProcess(ctx context.Context, req *ctrlv1.StartRequest) (*Process, error) {
+	p := s.newProcess(ctx)
 	p.started = time.Now()
 	var stream processStream
 	var attached *ctrlv1.ProcessAttachedEvent
-	err := w.client.retry(ctx, func() error {
+	err := s.client.retry(ctx, func() error {
 		var err error
-		stream, attached, err = w.openProcess(ctx, p.life, func(ctx context.Context, s *session) (processStream, error) {
-			p.generation = s.generation
-			started, err := s.processes.Start(ctx, req)
+		stream, attached, err = s.openProcess(ctx, p.life, func(ctx context.Context, g *grant) (processStream, error) {
+			p.generation = g.Generation
+			started, err := g.processes.Start(ctx, req)
 			if err != nil {
 				return processStream{}, err
 			}
@@ -295,7 +296,7 @@ func (p *Process) abandon(id string) {
 // returns them; streams that are not in it begin with what the process writes
 // from now on. A process has one reader: whoever was attached before gets an
 // error.
-func (w *Workspace) Attach(ctx context.Context, processID string, from map[Stream]int64) (*Process, error) {
+func (s *Session) Attach(ctx context.Context, processID string, from map[Stream]int64) (*Process, error) {
 	if processID == "" {
 		return nil, errors.New("kibotos: the process ID is empty")
 	}
@@ -304,11 +305,11 @@ func (w *Workspace) Attach(ctx context.Context, processID string, from map[Strea
 			return nil, fmt.Errorf("kibotos: invalid offset %d of stream %q", offset, stream)
 		}
 	}
-	p := w.newProcess(ctx)
+	p := s.newProcess(ctx)
 	p.ID, p.position = processID, maps.Clone(from)
 	var stream processStream
 	var attached *ctrlv1.ProcessAttachedEvent
-	err := w.client.retry(ctx, func() error {
+	err := s.client.retry(ctx, func() error {
 		var err error
 		stream, attached, err = p.open(ctx)
 		return err
@@ -324,18 +325,18 @@ func (w *Workspace) Attach(ctx context.Context, processID string, from map[Strea
 
 // open attaches to the process at the current position.
 func (p *Process) open(ctx context.Context) (processStream, *ctrlv1.ProcessAttachedEvent, error) {
-	return p.ws.openProcess(ctx, p.life, func(ctx context.Context, s *session) (processStream, error) {
+	return p.session.openProcess(ctx, p.life, func(ctx context.Context, g *grant) (processStream, error) {
 		if p.generation == 0 {
-			p.generation = s.generation
+			p.generation = g.Generation
 		}
-		if p.generation != s.generation {
+		if p.generation != g.Generation {
 			return processStream{}, ErrWorkspaceRestarted
 		}
 		req := &ctrlv1.AttachRequest{ExecId: p.ID}
 		for stream, offset := range p.position {
 			req.ResumeFrom = append(req.ResumeFrom, &ctrlv1.ProcessChannelOffset{Channel: channelOf(stream), Offset: uint64(offset)})
 		}
-		attached, err := s.processes.Attach(ctx, req)
+		attached, err := g.processes.Attach(ctx, req)
 		if err != nil {
 			return processStream{}, err
 		}
@@ -343,9 +344,9 @@ func (p *Process) open(ctx context.Context) (processStream, *ctrlv1.ProcessAttac
 	})
 }
 
-func (w *Workspace) newProcess(ctx context.Context) *Process {
+func (s *Session) newProcess(ctx context.Context) *Process {
 	p := &Process{
-		ws: w, done: make(chan struct{}),
+		session: s, done: make(chan struct{}),
 		outputs: make(chan Output), reading: make(chan struct{}, 1),
 		input: processInput{turn: make(chan struct{}, 1)},
 	}
@@ -481,7 +482,7 @@ func (p *Process) resume(broken *brokenConnection, err error) (processStream, er
 	} else {
 		err = rpcError(p.life, err)
 	}
-	c := p.ws.client
+	c := p.session.client
 	if broken.since.IsZero() {
 		broken.since = time.Now()
 	}
@@ -521,12 +522,12 @@ func resumable(err error) bool {
 	return sessionRejected(err) || retryable(err)
 }
 
-// LookupProcess returns the ID of a process that [Command] started, given its
+// LookupProcess returns the ID of a process that a [Command] started, given its
 // process ID inside the workspace.
-func (w *Workspace) LookupProcess(ctx context.Context, pid int) (string, error) {
+func (s *Session) LookupProcess(ctx context.Context, pid int) (string, error) {
 	var id string
-	err := w.call(ctx, true, func(ctx context.Context, s *session) error {
-		response, err := s.processes.Lookup(ctx, &ctrlv1.LookupRequest{Pid: int32(pid)})
+	err := s.call(ctx, true, func(ctx context.Context, g *grant) error {
+		response, err := g.processes.Lookup(ctx, &ctrlv1.LookupRequest{Pid: int32(pid)})
 		id = response.GetExecId()
 		return err
 	})
@@ -637,10 +638,10 @@ func (p *Process) sendChunk(ctx context.Context, data []byte) error {
 	}
 	repeatable := in.offset != nil
 	var response *ctrlv1.SendInputResponse
-	err := p.ws.client.retry(ctx, func() error {
+	err := p.session.client.retry(ctx, func() error {
 		// No timeout: the process may take its time to read.
-		return p.control(ctx, func(s *session) (err error) {
-			response, err = s.processes.SendInput(ctx, req)
+		return p.control(ctx, func(g *grant) (err error) {
+			response, err = g.processes.SendInput(ctx, req)
 			return err
 		})
 	}, func(err error) bool {
@@ -680,32 +681,32 @@ func (p *Process) whileRunning(ctx context.Context) (context.Context, func()) {
 }
 
 // control calls the workspace the process runs in.
-func (p *Process) control(ctx context.Context, call func(*session) error) error {
-	return p.ws.withSession(ctx, v1.ServiceTarget{}, func(s *session) error {
-		if p.generation != 0 && p.generation != s.generation {
+func (p *Process) control(ctx context.Context, call func(*grant) error) error {
+	return p.session.withGrant(ctx, v1.ServiceTarget{}, func(g *grant) error {
+		if p.generation != 0 && p.generation != g.Generation {
 			return ErrWorkspaceRestarted
 		}
-		return rpcError(ctx, call(s))
+		return rpcError(ctx, call(g))
 	})
 }
 
 // request is control for a call that answers at once.
-func (p *Process) request(ctx context.Context, repeatable bool, call func(context.Context, *session) error) error {
+func (p *Process) request(ctx context.Context, repeatable bool, call func(context.Context, *grant) error) error {
 	if p.ended.Err() != nil {
 		return os.ErrProcessDone
 	}
-	return p.ws.call(ctx, repeatable, func(ctx context.Context, s *session) error {
-		if p.generation != 0 && p.generation != s.generation {
+	return p.session.call(ctx, repeatable, func(ctx context.Context, g *grant) error {
+		if p.generation != 0 && p.generation != g.Generation {
 			return ErrWorkspaceRestarted
 		}
-		return call(ctx, s)
+		return call(ctx, g)
 	})
 }
 
 // CloseStdin ends the standard input. In a terminal send "\x04" instead.
 func (p *Process) CloseStdin(ctx context.Context) error {
-	return p.request(ctx, true, func(ctx context.Context, s *session) error {
-		_, err := s.processes.CloseStdin(ctx, &ctrlv1.CloseStdinRequest{ExecId: p.ID})
+	return p.request(ctx, true, func(ctx context.Context, g *grant) error {
+		_, err := g.processes.CloseStdin(ctx, &ctrlv1.CloseStdinRequest{ExecId: p.ID})
 		return err
 	})
 }
@@ -715,8 +716,8 @@ func (p *Process) Resize(ctx context.Context, size TerminalSize) error {
 	if size.Rows <= 0 || size.Columns <= 0 {
 		return errors.New("kibotos: the size of a terminal must be positive")
 	}
-	return p.request(ctx, true, func(ctx context.Context, s *session) error {
-		_, err := s.processes.Resize(ctx, &ctrlv1.ResizeRequest{ExecId: p.ID, Rows: uint32(size.Rows), Columns: uint32(size.Columns)})
+	return p.request(ctx, true, func(ctx context.Context, g *grant) error {
+		_, err := g.processes.Resize(ctx, &ctrlv1.ResizeRequest{ExecId: p.ID, Rows: uint32(size.Rows), Columns: uint32(size.Columns)})
 		return err
 	})
 }
@@ -734,8 +735,8 @@ func (p *Process) Signal(ctx context.Context, signal Signal) error {
 		return fmt.Errorf("kibotos: cannot send %s, only SIGTERM and SIGKILL", signal)
 	}
 	// Some programs give up their work at the second SIGTERM.
-	return p.request(ctx, signal == SIGKILL, func(ctx context.Context, s *session) error {
-		_, err := s.processes.SendSignal(ctx, req)
+	return p.request(ctx, signal == SIGKILL, func(ctx context.Context, g *grant) error {
+		_, err := g.processes.SendSignal(ctx, req)
 		return err
 	})
 }
@@ -743,7 +744,7 @@ func (p *Process) Signal(ctx context.Context, signal Signal) error {
 // Kill sends [SIGKILL].
 func (p *Process) Kill(ctx context.Context) error { return p.Signal(ctx, SIGKILL) }
 
-// Offsets returns how much of every stream was read. [Workspace.Attach]
+// Offsets returns how much of every stream was read. [Session.Attach]
 // continues from there.
 func (p *Process) Offsets() map[Stream]int64 {
 	p.mu.Lock()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"slices"
 	"sync"
@@ -22,15 +23,18 @@ import (
 type Workspace struct {
 	WorkspaceData
 
-	// Files works with the files of the workspace.
+	// Session is the access to the inside of the workspace that the methods
+	// and fields of the handle use. It follows the workspace: after a restart
+	// it goes on with the new run. [Workspace.OpenSession] opens others.
+	Session *Session `json:"-"`
+	// Files is the same as Session.Files.
 	Files *Files `json:"-"`
-	// Desktop controls the desktop of a workspace with a desktop Pack.
+	// Desktop is the same as Session.Desktop.
 	Desktop *Desktop `json:"-"`
 
-	client   *Client
-	id       string
-	mu       sync.Mutex // guards WorkspaceData
-	sessions sessions
+	client *Client
+	id     string
+	mu     sync.Mutex // guards WorkspaceData
 }
 
 // UpdateWorkspaceRequest changes a workspace. Fields that are not set stay as
@@ -52,6 +56,32 @@ type MetricsRequest struct {
 	Start time.Time
 	// End is the end of the range.
 	End time.Time
+}
+
+// Command prepares a command that runs in w.Session, see [Session.Command].
+func (w *Workspace) Command(name string, args ...string) *Command {
+	return w.Session.Command(name, args...)
+}
+
+// Attach is [Session.Attach] of w.Session.
+func (w *Workspace) Attach(ctx context.Context, processID string, from map[Stream]int64) (*Process, error) {
+	return w.Session.Attach(ctx, processID, from)
+}
+
+// LookupProcess is [Session.LookupProcess] of w.Session.
+func (w *Workspace) LookupProcess(ctx context.Context, pid int) (string, error) {
+	return w.Session.LookupProcess(ctx, pid)
+}
+
+// DialContext connects to a service inside the workspace with w.Session, see
+// [Session.DialContext].
+func (w *Workspace) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	return w.Session.DialContext(ctx, network, address)
+}
+
+// ForwardPort is [Session.ForwardPort] of w.Session.
+func (w *Workspace) ForwardPort(ctx context.Context, port int, localAddress string) (*PortForward, error) {
+	return w.Session.ForwardPort(ctx, port, localAddress)
 }
 
 // Refresh loads the current data of the workspace.
@@ -127,7 +157,7 @@ func (w *Workspace) Stop(ctx context.Context, opts ...RequestOption) error {
 // Delete deletes the workspace and its files. It returns before that is done;
 // [Workspace.Wait] cannot see the end, because the workspace is gone then.
 func (w *Workspace) Delete(ctx context.Context, opts ...RequestOption) error {
-	defer w.sessions.reset()
+	defer w.Session.reset()
 	return w.change(ctx, opts, func(server string) (*http.Request, error) {
 		return v1.NewDeleteWorkspaceRequest(server, w.id)
 	})
@@ -304,8 +334,8 @@ func (w *Workspace) changeWith(ctx context.Context, options requestOptions, requ
 
 // move starts or stops the workspace.
 func (w *Workspace) move(ctx context.Context, options requestOptions, status WorkspaceStatus, request func(server string) (*http.Request, error)) error {
-	// Sessions belong to one run of the workspace.
-	defer w.sessions.reset()
+	// A credential belongs to one run of the workspace.
+	defer w.Session.reset()
 	if err := w.changeWith(ctx, options, request); err != nil {
 		return err
 	}

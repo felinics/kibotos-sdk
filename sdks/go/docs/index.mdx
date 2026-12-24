@@ -88,7 +88,7 @@ client, err := kibotos.NewClient("kb_...",
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `WithBaseURL(url)` | `https://api.kibo.to/v1` | Address of the API. `/v1` is added when it is missing. |
+| `WithBaseURL(url)` | `https://api.kibo.to/v1` | Address of the API, see [below](#address-of-the-api). |
 | `WithTimeout(d)` | 30 seconds | Limit for one attempt of a request. File transfers and the output of processes are not limited. |
 | `WithMaxRetries(n)` | 3 | How often a request is repeated. Zero turns retries off. |
 | `WithRetryBackoff(min, max)` | 500 ms, 8 s | Shortest and longest pause between attempts. |
@@ -99,12 +99,27 @@ client, err := kibotos.NewClient("kb_...",
 
 A client can be used by many goroutines at the same time. Create one and share it.
 
+### Address of the API
+
+`WithBaseURL` sets the address of the API, with or without `/v1` at the end. `NewClientFromEnv` also reads the environment variable `KIBOTOS_API_URL`; the option wins over it, and `NewClient` ignores it.
+
+```go
+client, err := kibotos.NewClientFromEnv(kibotos.WithBaseURL("https://api.example.com"))
+if err != nil {
+	return err
+}
+fmt.Println(client.BaseURL()) // https://api.example.com/v1
+```
+
+The address of a [session](./sessions) is not an option. The API names it for every workspace.
+
 ## Where to find what
 
 | | |
 | --- | --- |
 | [Workspaces](./workspaces) | Create, find, change, start, stop and delete workspaces |
 | [Commands, Files & Connections](./exec-files-and-tunnels) | Everything inside a running workspace, the desktop included |
+| [Sessions & Direct Access](./sessions) | The session behind these calls, and calls of your own to the API or a workspace |
 | [Volumes](./volumes) | Storage that outlives a workspace |
 | [Exposures](./exposures) | Public HTTPS addresses for ports |
 | [Packs & Networking](./packs-and-networking) | Additional software, outbound traffic, egresses, resolvers |

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1"
+	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1"
 )
 
 // Command is a command that runs in a workspace. It works like
@@ -46,8 +46,8 @@ type Command struct {
 	// State describes the end of the process once the command was waited for.
 	State *ProcessState
 
-	ws     *Workspace
-	copied chan struct{} // closed when all output was written
+	session *Session
+	copied  chan struct{} // closed when all output was written
 
 	mu       sync.Mutex
 	inputErr error // of reading or sending Stdin
@@ -73,8 +73,8 @@ func (e *ExitError) Error() string { return e.ProcessState.String() }
 
 // Command prepares a command. Nothing happens until one of its methods is
 // called.
-func (w *Workspace) Command(name string, args ...string) *Command {
-	return &Command{ws: w, Args: append([]string{name}, args...)}
+func (s *Session) Command(name string, args ...string) *Command {
+	return &Command{session: s, Args: append([]string{name}, args...)}
 }
 
 // Run starts the command and waits for its end. It returns an [*ExitError] if
@@ -164,7 +164,7 @@ func (c *Command) start(ctx context.Context, stdin bool) error {
 		}
 		req.Mode = &ctrlv1.StartRequest_Pty{Pty: &ctrlv1.ProcessPtyMode{Rows: uint32(c.Terminal.Rows), Columns: uint32(c.Terminal.Columns)}}
 	}
-	process, err := c.ws.startProcess(ctx, req)
+	process, err := c.session.startProcess(ctx, req)
 	if err != nil {
 		return err
 	}

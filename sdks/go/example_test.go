@@ -130,6 +130,22 @@ func ExampleWorkspace_Wait() {
 	}
 }
 
+// The two sessions do not depend on each other.
+func ExampleWorkspace_OpenSession() {
+	session, err := ws.OpenSession(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	err = session.Command("true").Run(ctx) // uses session
+	if errors.Is(err, kibotos.ErrWorkspaceRestarted) {
+		fmt.Println("open a new session")
+	}
+	err = ws.Command("true").Run(ctx) // uses ws.Session, which follows the workspace
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
 func ExampleDesktop_Perform() {
 	_, err := ws.Desktop.Perform(ctx,
 		kibotos.MouseClick{At: &kibotos.Point{X: 320, Y: 180}},

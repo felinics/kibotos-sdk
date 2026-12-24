@@ -52,7 +52,7 @@ if errors.As(err, &apiErr) {
 }
 ```
 
-Include the `RequestID` when you ask for support. Errors of files also match `fs.ErrNotExist`, `fs.ErrExist` and `fs.ErrPermission`.
+Include the `RequestID` when you ask for support. Errors of files also match `fs.ErrNotExist`, `fs.ErrExist` and `fs.ErrPermission`. `kibotos.ErrWorkspaceRestarted` matches when a restart ended a process or an [opened session](./sessions).
 
 ## Why a workspace failed
 

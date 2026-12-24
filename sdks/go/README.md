@@ -70,11 +70,18 @@ for volume, err := range client.Volumes.Iter(ctx, kibotos.ListVolumesRequest{}) 
 // The desktop
 err = ws.Desktop.Click(ctx, 320, 180)
 
+// A session of its own. ws.Command and the like always use ws.Session.
+session, err := ws.OpenSession(ctx)
+out, err := session.Command("hostname").Output(ctx)
+credential, err := session.Credential(ctx) // renewed when it is due
+
 // Your own templates, built on Kibotos
 result, err := client.Templates.Build(ctx, kibotos.BuildRequest{
 	Dir: "./image", DisplayName: "Training", Description: "Python with our libraries", Log: os.Stderr,
 })
 ```
+
+`NewClientFromEnv` reads the address of the API from `KIBOTOS_API_URL`, and `WithBaseURL` sets it in the program. The default is `https://api.kibo.to/v1`.
 
 ## Documentation
 
@@ -85,7 +92,7 @@ result, err := client.Templates.Build(ctx, kibotos.BuildRequest{
 
 ## Development
 
-The types and clients in `internal/gen` are generated from the [contracts](../../contracts). See [codegen](../../codegen/README.md).
+The types and clients in `internal/gen` and `rpc` are generated from the [contracts](../../contracts). See [codegen](../../codegen/README.md).
 
 ```bash
 mise x -- go test -race ./...  # unit tests

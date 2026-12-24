@@ -17,7 +17,7 @@ import (
 
 	connect "connectrpc.com/connect/v2"
 
-	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1"
+	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1"
 )
 
 func randomBytes(n int) []byte {
@@ -296,7 +296,7 @@ func TestUploadWithoutPartsSupport(t *testing.T) {
 		// The first call may still use the limit of the old session.
 		t.Logf("Upload = %v", err)
 	}
-	f.ws.sessions.reset()
+	f.ws.Session.reset()
 	if err := f.ws.Files.Upload(t.Context(), "/g", bytes.NewReader(content)); !IsCapabilityUnavailable(err) && !isUploadUnsupported(err) {
 		t.Errorf("Upload = %v", err)
 	}

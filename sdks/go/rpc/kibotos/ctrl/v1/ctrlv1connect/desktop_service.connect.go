@@ -7,7 +7,7 @@ package ctrlv1connect
 import (
 	connect "connectrpc.com/connect/v2"
 	context "context"
-	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1"
+	v1 "github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1"
 	sync "sync"
 )
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -12,8 +13,102 @@ import (
 	connect "connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connectproto"
 
-	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1"
+	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
+	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1"
+	"github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1/ctrlv1connect"
 )
+
+// RPCClients are the clients that are generated from the contracts of the
+// services inside a workspace. The packages below
+// github.com/felinics/kibotos-sdk/sdks/go/rpc hold the messages.
+//
+// Their calls use the credential of the session and get a new one when they
+// need it, but beyond that nothing is repeated. Errors are the same as those of
+// the rest of this package.
+type RPCClients struct {
+	// Processes runs and controls processes.
+	Processes ctrlv1connect.ProcessServiceClient
+	// Filesystem works with directories; the content of files goes over HTTP.
+	Filesystem ctrlv1connect.FilesystemServiceClient
+	// Desktop controls the desktop.
+	Desktop ctrlv1connect.DesktopServiceClient
+}
+
+func newRPCClients(client *connect.Client) RPCClients {
+	return RPCClients{
+		Processes:  ctrlv1connect.NewProcessServiceClient(client),
+		Filesystem: ctrlv1connect.NewFilesystemServiceClient(client),
+		Desktop:    ctrlv1connect.NewDesktopServiceClient(client),
+	}
+}
+
+// rpcTransport carries the calls of [Session.RPC].
+type rpcTransport struct{ session *Session }
+
+func (t rpcTransport) NewClientStream(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	return &rpcCall{session: t.session, ctx: ctx, cancel: cancel, spec: spec}, nil
+}
+
+// rpcCall is a call with one request, which all methods have. It is sent again
+// with a new credential when the workspace refuses the first one.
+type rpcCall struct {
+	connect.ClientStream // of the last attempt
+
+	session  *Session
+	ctx      context.Context
+	cancel   context.CancelFunc
+	spec     connect.Spec
+	request  any
+	grant    *grant
+	answered bool
+}
+
+// Send implements [connect.ClientStream].
+func (c *rpcCall) Send(request any) error {
+	c.request = request
+	return nil
+}
+
+// CloseSend implements [connect.ClientStream]. The request is complete, so this
+// sends it.
+func (c *rpcCall) CloseSend() (err error) {
+	if c.grant, err = c.session.grant(c.ctx, v1.ServiceTarget{}, false); err != nil {
+		return err
+	}
+	if c.ClientStream, err = c.grant.transport.NewClientStream(c.ctx, c.spec); err != nil {
+		return rpcError(c.ctx, err)
+	}
+	if err = c.ClientStream.Send(c.request); err != nil && !errors.Is(err, io.EOF) { // Receive knows why it ended
+		return rpcError(c.ctx, err)
+	}
+	return rpcError(c.ctx, c.ClientStream.CloseSend())
+}
+
+// Receive implements [connect.ClientStream].
+func (c *rpcCall) Receive(answer any) error {
+	err := rpcError(c.ctx, c.ClientStream.Receive(answer))
+	first := !c.answered
+	c.answered = true
+	if !sessionRejected(err) {
+		return err
+	}
+	c.session.drop(v1.ServiceTarget{}, c.grant)
+	if !first || c.spec.Procedure == ctrlv1connect.DesktopServicePerformActionsProcedure && !IsUnauthenticated(err) {
+		return err // see Desktop.send for the exception
+	}
+	c.ClientStream.Close()
+	if err := c.CloseSend(); err != nil {
+		return err
+	}
+	return rpcError(c.ctx, c.ClientStream.Receive(answer))
+}
+
+// Close implements [connect.ClientStream]. It may interrupt Receive.
+func (c *rpcCall) Close() error {
+	c.cancel()
+	return nil
+}
 
 const (
 	reasonPrefix         = "FAILURE_REASON_"

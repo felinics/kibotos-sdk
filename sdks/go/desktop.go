@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1"
 	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
+	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1"
 )
 
 // What a workspace accepts in one request.
@@ -36,7 +36,7 @@ const maxCharacters = int(maxTime / typingPerCharacter)
 
 // Desktop controls the graphical desktop of a workspace. It needs a Pack that
 // provides one. Positions are pixels from the upper left corner.
-type Desktop struct{ ws *Workspace }
+type Desktop struct{ session *Session }
 
 // Point is a position on the screen.
 type Point struct {
@@ -302,8 +302,8 @@ func pointerButton(b MouseButton) (ctrlv1.PointerButton, error) {
 // Screenshot takes a picture of the screen.
 func (d *Desktop) Screenshot(ctx context.Context) (*Screenshot, error) {
 	var response *ctrlv1.ScreenshotResponse
-	err := d.ws.call(ctx, true, func(ctx context.Context, s *session) (err error) {
-		response, err = s.desktop.Screenshot(ctx, &ctrlv1.ScreenshotRequest{})
+	err := d.session.call(ctx, true, func(ctx context.Context, g *grant) (err error) {
+		response, err = g.desktop.Screenshot(ctx, &ctrlv1.ScreenshotRequest{})
 		return err
 	})
 	if err != nil {
@@ -366,24 +366,24 @@ func (d *Desktop) Perform(ctx context.Context, actions ...DesktopAction) (Point,
 func (d *Desktop) send(ctx context.Context, takes time.Duration, request *ctrlv1.PerformActionsRequest) (Point, error) {
 	target := v1.ServiceTarget{}
 	for first := true; ; first = false {
-		s, err := d.ws.session(ctx, target)
+		g, err := d.session.grant(ctx, target, false)
 		if err != nil {
 			return Point{}, err
 		}
 		attempt, cancel := ctx, context.CancelFunc(func() {})
 		// How long it takes is an estimate, so a later deadline of the caller
 		// is better than that.
-		if _, limited := ctx.Deadline(); d.ws.client.timeout > 0 && (takes == 0 || !limited) {
-			attempt, cancel = context.WithTimeout(ctx, d.ws.client.timeout+takes)
+		if _, limited := ctx.Deadline(); d.session.client.timeout > 0 && (takes == 0 || !limited) {
+			attempt, cancel = context.WithTimeout(ctx, d.session.client.timeout+takes)
 		}
-		response, err := s.desktop.PerformActions(attempt, request)
+		response, err := g.desktop.PerformActions(attempt, request)
 		cancel()
 		if err == nil {
 			return Point{X: int(response.GetPointer().GetX()), Y: int(response.GetPointer().GetY())}, nil
 		}
 		err = rpcError(ctx, err)
 		if sessionRejected(err) {
-			d.ws.sessions.drop(target, s)
+			d.session.drop(target, g)
 		}
 		if !first || !matches(err, func(e *APIError) bool { return e.sessionCall && e.Status == http.StatusUnauthorized }) {
 			return Point{}, err

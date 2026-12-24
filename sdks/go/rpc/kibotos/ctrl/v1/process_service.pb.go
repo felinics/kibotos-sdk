@@ -1812,8 +1812,8 @@ const file_kibotos_ctrl_v1_process_service_proto_rawDesc = "" +
 	"CloseStdin\x12\".kibotos.ctrl.v1.CloseStdinRequest\x1a#.kibotos.ctrl.v1.CloseStdinResponse\x12U\n" +
 	"\n" +
 	"SendSignal\x12\".kibotos.ctrl.v1.SendSignalRequest\x1a#.kibotos.ctrl.v1.SendSignalResponse\x12I\n" +
-	"\x06Resize\x12\x1e.kibotos.ctrl.v1.ResizeRequest\x1a\x1f.kibotos.ctrl.v1.ResizeResponseB\xd9\x01\n" +
-	"\x13com.kibotos.ctrl.v1B\x13ProcessServiceProtoP\x01ZOgithub.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1;ctrlv1\xa2\x02\x03KCX\xaa\x02\x0fKibotos.Ctrl.V1\xca\x02\x0fKibotos\\Ctrl\\V1\xe2\x02\x1bKibotos\\Ctrl\\V1\\GPBMetadata\xea\x02\x11Kibotos::Ctrl::V1b\x06proto3"
+	"\x06Resize\x12\x1e.kibotos.ctrl.v1.ResizeRequest\x1a\x1f.kibotos.ctrl.v1.ResizeResponseB\xcc\x01\n" +
+	"\x13com.kibotos.ctrl.v1B\x13ProcessServiceProtoP\x01ZBgithub.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1;ctrlv1\xa2\x02\x03KCX\xaa\x02\x0fKibotos.Ctrl.V1\xca\x02\x0fKibotos\\Ctrl\\V1\xe2\x02\x1bKibotos\\Ctrl\\V1\\GPBMetadata\xea\x02\x11Kibotos::Ctrl::V1b\x06proto3"
 
 var (
 	file_kibotos_ctrl_v1_process_service_proto_rawDescOnce sync.Once

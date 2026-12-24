@@ -15,7 +15,7 @@ import (
 
 	connect "connectrpc.com/connect/v2"
 
-	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1"
+	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1"
 )
 
 // runs makes every start return the process.

@@ -105,7 +105,7 @@ func TestUnknownOptionsAreErrors(t *testing.T) {
 	}
 	ws := client.Workspaces.Ref("ws")
 	ws.DirectoriesRevision = 1
-	targets := []any{ws}
+	targets := []any{client, ws}
 	services := reflect.ValueOf(client).Elem()
 	for i := range services.NumField() {
 		if field := services.Type().Field(i); field.IsExported() {

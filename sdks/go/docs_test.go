@@ -23,7 +23,7 @@ const docsImports = `context crypto/tls encoding/json errors fmt io io/fs log ne
 // A block without a package clause can use these variables. The blank lines
 // keep the inner scope apart, so that the block can declare them again.
 const docsPrelude = `
-func _(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, data []byte, err error) error {
+func _(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, request *http.Request, data []byte, err error) error {
 	{
 %s
 	}
@@ -71,7 +71,7 @@ func TestDocsCompile(t *testing.T) {
 			at := fmt.Sprintf("%s:%d", name, bytes.Count(text[:match[2]], []byte("\n"))+1)
 			if !strings.HasPrefix(code, "package ") {
 				var header strings.Builder
-				header.WriteString("package docs\nimport kibotos \"" + module + "\"\n")
+				header.WriteString("package docs\nimport kibotos \"" + module + "\"\nimport ctrlv1 \"" + module + "/rpc/kibotos/ctrl/v1\"\n")
 				for _, name := range strings.Fields(docsImports) {
 					fmt.Fprintf(&header, "import %q\n", name)
 				}

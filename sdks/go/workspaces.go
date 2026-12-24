@@ -103,8 +103,8 @@ func (s *WorkspacesService) Iter(ctx context.Context, req ListWorkspacesRequest,
 }
 
 func (s *WorkspacesService) handle(data WorkspaceData) *Workspace {
-	ws := &Workspace{WorkspaceData: data, client: s.client, id: data.ID}
-	ws.Files = &Files{ws: ws}
-	ws.Desktop = &Desktop{ws: ws}
-	return ws
+	session := newSession(s.client, data.ID)
+	return &Workspace{
+		WorkspaceData: data, Session: session, Files: session.Files, Desktop: session.Desktop, client: s.client, id: data.ID,
+	}
 }

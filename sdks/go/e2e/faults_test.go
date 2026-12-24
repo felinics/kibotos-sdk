@@ -16,6 +16,7 @@ import (
 	"time"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
+	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1"
 )
 
 // The tests in this file inject faults through the control API of the
@@ -125,9 +126,36 @@ func TestFaultSessions(t *testing.T) {
 		need(t, err)
 		conn.Close()
 	}
+	// Refusals of an opened session, also by the generated clients.
+	session, err := ws.OpenSession(ctx)
+	need(t, err)
+	for _, end := range []string{"expire", "revoke"} {
+		control(t, "POST", "/sessions/"+end, map[string]string{"workspace_id": ws.ID}, nil)
+		_, err = session.RPC.Filesystem.Stat(ctx, &ctrlv1.StatRequest{Path: "/tmp"})
+		need(t, err)
+		control(t, "POST", "/sessions/"+end, map[string]string{"workspace_id": ws.ID}, nil)
+		stream, err := session.RPC.Filesystem.WatchDir(ctx, &ctrlv1.WatchDirRequest{Path: "/tmp"})
+		need(t, err)
+		_, err = stream.Receive()
+		check(t, err == nil, "WatchDir after %s: %v", end, err)
+		stream.Close()
+		control(t, "POST", "/sessions/"+end, map[string]string{"workspace_id": ws.ID}, nil)
+		req, err := http.NewRequest("GET", "/v1/files?path=/tmp/f", nil)
+		need(t, err)
+		response, err := session.Do(req)
+		need(t, err)
+		response.Body.Close()
+		check(t, response.StatusCode == http.StatusOK, "Do after %s: %s", end, response.Status)
+	}
+	// Somebody else restarts the workspace.
 	control(t, "POST", "/workspaces/"+ws.ID+"/restart", nil, nil)
 	_, err = process.Wait(ctx)
 	check(t, errors.Is(err, kibotos.ErrWorkspaceRestarted), "a process after a restart: %v", err)
+	eventually(t, "the end of the session", func() bool {
+		_, err := session.Files.Stat(ctx, "/tmp")
+		check(t, kibotos.IsConflict(err), "an opened session after a restart: %v", err)
+		return errors.Is(err, kibotos.ErrWorkspaceRestarted)
+	})
 	eventually(t, "the restart", func() bool {
 		out, err := ws.Command("echo", "again").Output(ctx)
 		return err == nil && string(out) == "again\n"

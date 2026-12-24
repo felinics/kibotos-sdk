@@ -23,7 +23,7 @@ type PortForward struct {
 // every connection to a TCP port of the workspace. An empty address picks a
 // free port on 127.0.0.1. The forwarding ends with ctx or
 // [PortForward.Close].
-func (w *Workspace) ForwardPort(ctx context.Context, port int, localAddress string) (*PortForward, error) {
+func (s *Session) ForwardPort(ctx context.Context, port int, localAddress string) (*PortForward, error) {
 	target := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	if _, _, _, err := parseTarget("tcp", target); err != nil || port == 0 {
 		return nil, errors.New("kibotos: the port must be between 1 and 65535")
@@ -49,7 +49,7 @@ func (w *Workspace) ForwardPort(ctx context.Context, port int, localAddress stri
 			}
 			f.running.Go(func() {
 				defer local.Close()
-				remote, err := w.DialContext(ctx, "tcp", target)
+				remote, err := s.DialContext(ctx, "tcp", target)
 				if err != nil {
 					if ctx.Err() == nil {
 						f.setErr(err)

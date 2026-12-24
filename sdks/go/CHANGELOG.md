@@ -51,6 +51,8 @@ A workspace is now a handle with methods. `client.Workspaces.Get(ctx, id)` retur
 - Files of any size, which continue after a broken connection, and `Files.Watch`.
 - `ws.DialContext`, a `net.Conn` to TCP services and to the Unix sockets of the platform, and `ws.ForwardPort`.
 - `ws.Desktop`: screenshots, mouse, keyboard and clipboard.
+- `ws.Session` and `ws.OpenSession`: the session behind these calls, with its credential, requests of your own and the generated clients.
+- `client.Do`: operations and parameters that the SDK has no method for.
 - `Templates.Build`, `Packs.Build` and `client.Builds`: build a Containerfile or convert an image on Kibotos.
 - All operations for Packs of your organization.
 - `WithOrganization` and `WithDefaultHeader`.

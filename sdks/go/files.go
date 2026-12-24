@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/felinics/kibotos-sdk/sdks/go/internal/gen/files"
-	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1"
 	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
+	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1"
 )
 
 // Files works with the files of a workspace. A path is absolute, or relative to
@@ -24,8 +24,8 @@ import (
 // to [Files.As]. Errors match [fs.ErrNotExist], [fs.ErrExist] and
 // [fs.ErrPermission].
 type Files struct {
-	ws   *Workspace
-	user string
+	session *Session
+	user    string
 }
 
 // FileType is the type of a file.
@@ -102,7 +102,7 @@ type FileEvent struct {
 
 // As returns the same files as seen by another account: "root" or the account
 // of the template, which is the default. New files belong to it.
-func (f *Files) As(user string) *Files { return &Files{ws: f.ws, user: user} }
+func (f *Files) As(user string) *Files { return &Files{session: f.session, user: user} }
 
 // ReadFile returns the content of a file.
 func (f *Files) ReadFile(ctx context.Context, path string) ([]byte, error) {
@@ -180,7 +180,7 @@ type File struct {
 
 // request asks for the file from the position on.
 func (f *File) request(length int64) (*http.Response, error) {
-	w := f.files.ws
+	s := f.files.session
 	params := &files.ReadFileParams{Path: f.path, User: optional(f.files.user)}
 	switch {
 	case length > 0:
@@ -190,9 +190,9 @@ func (f *File) request(length int64) (*http.Response, error) {
 	}
 	params.IfRange = optional(f.ETag)
 	var response *http.Response
-	err := w.client.retry(f.ctx, func() error {
-		return w.withSession(f.ctx, v1.ServiceTarget{}, func(s *session) error {
-			req, err := files.NewReadFileRequest(s.server, params)
+	err := s.client.retry(f.ctx, func() error {
+		return s.withGrant(f.ctx, v1.ServiceTarget{}, func(g *grant) error {
+			req, err := files.NewReadFileRequest(g.server, params)
 			if err != nil {
 				return fmt.Errorf("kibotos: build request: %w", err)
 			}
@@ -200,10 +200,10 @@ func (f *File) request(length int64) (*http.Response, error) {
 			// long as it takes.
 			ctx, cancel := context.WithCancelCause(f.ctx)
 			var timer *time.Timer
-			if w.client.timeout > 0 {
-				timer = time.AfterFunc(w.client.timeout, func() { cancel(context.DeadlineExceeded) })
+			if s.client.timeout > 0 {
+				timer = time.AfterFunc(s.client.timeout, func() { cancel(context.DeadlineExceeded) })
 			}
-			answer, err := w.client.exchange(req.WithContext(ctx), s.credential)
+			answer, err := s.client.exchange(req.WithContext(ctx), g.Credential)
 			if timer != nil && !timer.Stop() && f.ctx.Err() == nil {
 				if err == nil {
 					answer.Body.Close()
@@ -252,7 +252,7 @@ func (f *File) Read(p []byte) (int, error) {
 
 // resume asks for the rest after the connection broke with cause.
 func (f *File) resume(cause error) error {
-	client := f.files.ws.client
+	client := f.files.session.client
 	if f.ctx.Err() != nil {
 		return f.ctx.Err()
 	}
@@ -306,15 +306,15 @@ func (f *Files) Upload(ctx context.Context, path string, r io.Reader, opts ...Fi
 		params.CreateOnly = Ptr(files.WriteFileParamsCreateOnly("true"))
 	}
 	u := &upload{
-		client:     f.ws.client,
+		client:     f.session.client,
 		repeatable: !options.createOnly,
 		with: func(ctx context.Context, call func(uploadTarget) error) error {
-			return f.ws.withSession(ctx, v1.ServiceTarget{}, func(s *session) error {
-				req, err := files.NewWriteFileRequestWithBody(s.server, params, "", nil)
+			return f.session.withGrant(ctx, v1.ServiceTarget{}, func(g *grant) error {
+				req, err := files.NewWriteFileRequestWithBody(g.server, params, "", nil)
 				if err != nil {
 					return fmt.Errorf("kibotos: build request: %w", err)
 				}
-				return call(uploadTarget{url: req.URL, credential: s.credential, maxBody: s.maxBody})
+				return call(uploadTarget{url: req.URL, credential: g.Credential, maxBody: int64(g.MaxRequestBodyBytes)})
 			})
 		},
 	}
@@ -325,8 +325,8 @@ func (f *Files) Upload(ctx context.Context, path string, r io.Reader, opts ...Fi
 // path.
 func (f *Files) Stat(ctx context.Context, path string) (*FileInfo, error) {
 	var response *ctrlv1.StatResponse
-	err := f.ws.call(ctx, true, func(ctx context.Context, s *session) (err error) {
-		response, err = s.files.Stat(ctx, &ctrlv1.StatRequest{Path: path, User: f.user})
+	err := f.session.call(ctx, true, func(ctx context.Context, g *grant) (err error) {
+		response, err = g.files.Stat(ctx, &ctrlv1.StatRequest{Path: path, User: f.user})
 		return err
 	})
 	if err != nil {
@@ -350,8 +350,8 @@ func (f *Files) ReadTree(ctx context.Context, path string, depth int) ([]FileInf
 		return nil, fmt.Errorf("kibotos: the depth must be between 1 and %d", maxDepth)
 	}
 	var response *ctrlv1.ListDirResponse
-	err := f.ws.call(ctx, true, func(ctx context.Context, s *session) (err error) {
-		response, err = s.files.ListDir(ctx, &ctrlv1.ListDirRequest{Path: path, Depth: uint32(depth), User: f.user})
+	err := f.session.call(ctx, true, func(ctx context.Context, g *grant) (err error) {
+		response, err = g.files.ListDir(ctx, &ctrlv1.ListDirRequest{Path: path, Depth: uint32(depth), User: f.user})
 		return err
 	})
 	if err != nil {
@@ -367,8 +367,8 @@ func (f *Files) ReadTree(ctx context.Context, path string, depth int) ([]FileInf
 // MkdirAll creates a directory and its missing parents. It is no error if the
 // directory exists.
 func (f *Files) MkdirAll(ctx context.Context, path string, mode fs.FileMode) error {
-	err := f.ws.call(ctx, true, func(ctx context.Context, s *session) error {
-		_, err := s.files.MakeDir(ctx, &ctrlv1.MakeDirRequest{Path: path, Mode: unixMode(mode), User: f.user})
+	err := f.session.call(ctx, true, func(ctx context.Context, g *grant) error {
+		_, err := g.files.MakeDir(ctx, &ctrlv1.MakeDirRequest{Path: path, Mode: unixMode(mode), User: f.user})
 		return err
 	})
 	if errors.Is(err, fs.ErrExist) {
@@ -381,16 +381,16 @@ func (f *Files) MkdirAll(ctx context.Context, path string, mode fs.FileMode) err
 
 // Rename moves a file or directory. A file at the new path is replaced.
 func (f *Files) Rename(ctx context.Context, oldPath, newPath string) error {
-	return f.ws.call(ctx, false, func(ctx context.Context, s *session) error {
-		_, err := s.files.Move(ctx, &ctrlv1.MoveRequest{Source: oldPath, Destination: newPath, User: f.user})
+	return f.session.call(ctx, false, func(ctx context.Context, g *grant) error {
+		_, err := g.files.Move(ctx, &ctrlv1.MoveRequest{Source: oldPath, Destination: newPath, User: f.user})
 		return err
 	})
 }
 
 // Remove removes a file, or a directory with everything in it.
 func (f *Files) Remove(ctx context.Context, path string) error {
-	return f.ws.call(ctx, false, func(ctx context.Context, s *session) error {
-		_, err := s.files.Remove(ctx, &ctrlv1.RemoveRequest{Path: path, User: f.user})
+	return f.session.call(ctx, false, func(ctx context.Context, g *grant) error {
+		_, err := g.files.Remove(ctx, &ctrlv1.RemoveRequest{Path: path, User: f.user})
 		return err
 	})
 }
@@ -436,15 +436,15 @@ func (f *Files) Watch(ctx context.Context, path string) iter.Seq2[FileEvent, err
 }
 
 func (f *Files) watch(ctx context.Context, path string) (receive func() (*ctrlv1.WatchDirResponse, error), stop func(), err error) {
-	w := f.ws
-	err = w.client.retry(ctx, func() error {
-		return w.withSession(ctx, v1.ServiceTarget{}, func(s *session) error {
+	s := f.session
+	err = s.client.retry(ctx, func() error {
+		return s.withGrant(ctx, v1.ServiceTarget{}, func(g *grant) error {
 			life, cancel := context.WithCancelCause(ctx)
 			var timer *time.Timer
-			if w.client.timeout > 0 {
-				timer = time.AfterFunc(w.client.timeout, func() { cancel(context.DeadlineExceeded) })
+			if s.client.timeout > 0 {
+				timer = time.AfterFunc(s.client.timeout, func() { cancel(context.DeadlineExceeded) })
 			}
-			stream, err := s.files.WatchDir(life, &ctrlv1.WatchDirRequest{Path: path, User: f.user, IncludeEntry: true})
+			stream, err := g.files.WatchDir(life, &ctrlv1.WatchDirRequest{Path: path, User: f.user, IncludeEntry: true})
 			if err == nil {
 				_, err = stream.Receive() // the first event says that the watch exists
 			}
@@ -516,9 +516,8 @@ func fileMode(mode uint32) fs.FileMode {
 	return out
 }
 
-// exchange sends one request with the credential of a session. An answer that
-// is not a success becomes an error.
-func (c *Client) exchange(req *http.Request, credential string) (*http.Response, error) {
+// sendWith sends one request with the credential of a session.
+func (c *Client) sendWith(req *http.Request, credential string) (*http.Response, error) {
 	req.Header.Set("Authorization", "Bearer "+credential)
 	req.Header.Set("User-Agent", c.userAgent)
 	response, err := c.stream.Do(req)
@@ -528,6 +527,16 @@ func (c *Client) exchange(req *http.Request, credential string) (*http.Response,
 			err = urlErr.Err // the address says nothing to the reader
 		}
 		return nil, connectionError(req.Context(), err)
+	}
+	return response, nil
+}
+
+// exchange is sendWith for a request that has to succeed. Any other answer
+// becomes an error.
+func (c *Client) exchange(req *http.Request, credential string) (*http.Response, error) {
+	response, err := c.sendWith(req, credential)
+	if err != nil {
+		return nil, err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		defer response.Body.Close()

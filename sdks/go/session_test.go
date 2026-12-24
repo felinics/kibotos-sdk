@@ -52,9 +52,7 @@ func TestSessionIsRenewedBeforeItExpires(t *testing.T) {
 func TestSessionRenewalAfterRestart(t *testing.T) {
 	f := newFake(t)
 	lookup(t, f)
-	f.mu.Lock()
-	f.generation = 2
-	f.mu.Unlock()
+	f.restart()
 	f.age()
 	lookup(t, f)
 	if got := len(f.requests); got != 3 {
@@ -143,7 +141,7 @@ func TestSessionPerServiceTarget(t *testing.T) {
 	target := v1.ServiceTarget{TCPFamily: v1.LoopbackAddressFamilyIpv4, TCPPort: 5432}
 	for range 2 {
 		for _, key := range []v1.ServiceTarget{{}, target} {
-			if _, err := f.ws.session(t.Context(), key); err != nil {
+			if _, err := f.ws.Session.grant(t.Context(), key, false); err != nil {
 				t.Fatal(err)
 			}
 		}

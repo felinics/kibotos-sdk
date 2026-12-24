@@ -1150,8 +1150,8 @@ const file_kibotos_ctrl_v1_desktop_service_proto_rawDesc = "" +
 	"\x0eDesktopService\x12U\n" +
 	"\n" +
 	"Screenshot\x12\".kibotos.ctrl.v1.ScreenshotRequest\x1a#.kibotos.ctrl.v1.ScreenshotResponse\x12a\n" +
-	"\x0ePerformActions\x12&.kibotos.ctrl.v1.PerformActionsRequest\x1a'.kibotos.ctrl.v1.PerformActionsResponseB\xd9\x01\n" +
-	"\x13com.kibotos.ctrl.v1B\x13DesktopServiceProtoP\x01ZOgithub.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1;ctrlv1\xa2\x02\x03KCX\xaa\x02\x0fKibotos.Ctrl.V1\xca\x02\x0fKibotos\\Ctrl\\V1\xe2\x02\x1bKibotos\\Ctrl\\V1\\GPBMetadata\xea\x02\x11Kibotos::Ctrl::V1b\x06proto3"
+	"\x0ePerformActions\x12&.kibotos.ctrl.v1.PerformActionsRequest\x1a'.kibotos.ctrl.v1.PerformActionsResponseB\xcc\x01\n" +
+	"\x13com.kibotos.ctrl.v1B\x13DesktopServiceProtoP\x01ZBgithub.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1;ctrlv1\xa2\x02\x03KCX\xaa\x02\x0fKibotos.Ctrl.V1\xca\x02\x0fKibotos\\Ctrl\\V1\xe2\x02\x1bKibotos\\Ctrl\\V1\\GPBMetadata\xea\x02\x11Kibotos::Ctrl::V1b\x06proto3"
 
 var (
 	file_kibotos_ctrl_v1_desktop_service_proto_rawDescOnce sync.Once

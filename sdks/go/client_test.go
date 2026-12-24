@@ -250,3 +250,43 @@ func TestLabelFilter(t *testing.T) {
 		t.Errorf("query %v", query)
 	}
 }
+
+func TestClientDo(t *testing.T) {
+	reply := func(status int, body any) func(http.ResponseWriter) {
+		return func(w http.ResponseWriter) { writeJSON(w, status, body) }
+	}
+	r, client := newRecorder(t, []func(http.ResponseWriter){
+		func(w http.ResponseWriter) { w.WriteHeader(503) },
+		reply(200, map[string]string{"id": "vol_1", "future": "yes"}),
+		func(w http.ResponseWriter) { w.WriteHeader(204) },
+		func(w http.ResponseWriter) { writeError(w, 404, "volume_not_found", "no such volume") },
+	})
+	var answer struct{ ID, Future string }
+	err := client.Do(t.Context(), "POST", "/v1/volumes?future=1", map[string]any{"size_gib": 1}, &answer, WithIdempotencyKey("mine"))
+	if err != nil || answer.ID != "vol_1" || answer.Future != "yes" {
+		t.Errorf("answer %+v, %v", answer, err)
+	}
+	for i, req := range r.requests {
+		if req.Method != "POST" || req.URL.String() != "/v1/volumes?future=1" || r.bodies[i] != `{"size_gib":1}` ||
+			req.Header.Get("Content-Type") != "application/json" || req.Header.Get("Authorization") != "Bearer key" || req.Header.Get("Idempotency-Key") != "mine" {
+			t.Errorf("request %d: %s %s %q %v", i, req.Method, req.URL, r.bodies[i], req.Header)
+		}
+	}
+	if err := client.Do(t.Context(), "DELETE", "/v1/volumes/vol_1", nil, &answer); err != nil || r.bodies[2] != "" || r.requests[2].Header.Get("Content-Type") != "" {
+		t.Errorf("Do without a body: %v", err)
+	}
+	if err := client.Do(t.Context(), "GET", "/v1/volumes/vol_1", nil, &answer); !IsNotFound(err) || !HasCode(err, "volume_not_found") {
+		t.Errorf("error is %v", err)
+	}
+	for _, path := range []string{"volumes", "/volumes", "https://example.com/v1/volumes", "//example.com/v1/", ""} {
+		if err := client.Do(t.Context(), "GET", path, nil, nil); err == nil || !strings.Contains(err.Error(), "must begin with /v1/") {
+			t.Errorf("%q: %v", path, err)
+		}
+	}
+	if err := client.Do(t.Context(), "POST", "/v1/x", func() {}, nil); err == nil {
+		t.Error("a body that is not JSON is no error")
+	}
+	if len(r.requests) != 4 {
+		t.Errorf("%d requests, want 4", len(r.requests))
+	}
+}

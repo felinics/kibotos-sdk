@@ -17,9 +17,9 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	"connectrpc.com/connect/v2/connectproto"
 
-	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1"
-	"github.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1/ctrlv1connect"
 	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
+	ctrlv1 "github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1"
+	"github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1/ctrlv1connect"
 )
 
 // fake is the least that the runtime of the SDK needs to talk to: the API
@@ -117,7 +117,11 @@ func (f *fake) createSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.ExpectedGeneration != 0 && req.ExpectedGeneration != f.generation {
-		writeError(w, 409, "conflict", "workspace was restarted")
+		// The API does not have a code of its own for this.
+		writeJSON(w, 409, map[string]any{"error": map[string]any{
+			"code": "invalid_state", "message": "The workspace state does not allow this operation.", "status": 409,
+			"request_id": "req_1", "retryable": false, "details": map[string]any{"current_status": "available"},
+		}})
 		return
 	}
 	f.issued++
@@ -147,11 +151,22 @@ func (f *fake) revoke() {
 
 // age makes the cached sessions due for renewal.
 func (f *fake) age() {
-	f.ws.sessions.mu.Lock()
-	defer f.ws.sessions.mu.Unlock()
-	for _, entry := range f.ws.sessions.entries {
+	ageSession(f.ws.Session)
+}
+
+func ageSession(s *Session) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, entry := range s.entries {
 		entry.current.renewAt = time.Now()
 	}
+}
+
+// restart ends the present run of the workspace and begins another one.
+func (f *fake) restart() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.generation++
 }
 
 func (f *fake) issuedSessions() int {

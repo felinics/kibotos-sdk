@@ -1148,8 +1148,8 @@ const file_kibotos_ctrl_v1_filesystem_service_proto_rawDesc = "" +
 	"\aMakeDir\x12\x1f.kibotos.ctrl.v1.MakeDirRequest\x1a .kibotos.ctrl.v1.MakeDirResponse\x12C\n" +
 	"\x04Move\x12\x1c.kibotos.ctrl.v1.MoveRequest\x1a\x1d.kibotos.ctrl.v1.MoveResponse\x12I\n" +
 	"\x06Remove\x12\x1e.kibotos.ctrl.v1.RemoveRequest\x1a\x1f.kibotos.ctrl.v1.RemoveResponse\x12Q\n" +
-	"\bWatchDir\x12 .kibotos.ctrl.v1.WatchDirRequest\x1a!.kibotos.ctrl.v1.WatchDirResponse0\x01B\xdc\x01\n" +
-	"\x13com.kibotos.ctrl.v1B\x16FilesystemServiceProtoP\x01ZOgithub.com/felinics/kibotos-sdk/sdks/go/internal/gen/rpc/kibotos/ctrl/v1;ctrlv1\xa2\x02\x03KCX\xaa\x02\x0fKibotos.Ctrl.V1\xca\x02\x0fKibotos\\Ctrl\\V1\xe2\x02\x1bKibotos\\Ctrl\\V1\\GPBMetadata\xea\x02\x11Kibotos::Ctrl::V1b\x06proto3"
+	"\bWatchDir\x12 .kibotos.ctrl.v1.WatchDirRequest\x1a!.kibotos.ctrl.v1.WatchDirResponse0\x01B\xcf\x01\n" +
+	"\x13com.kibotos.ctrl.v1B\x16FilesystemServiceProtoP\x01ZBgithub.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1;ctrlv1\xa2\x02\x03KCX\xaa\x02\x0fKibotos.Ctrl.V1\xca\x02\x0fKibotos\\Ctrl\\V1\xe2\x02\x1bKibotos\\Ctrl\\V1\\GPBMetadata\xea\x02\x11Kibotos::Ctrl::V1b\x06proto3"
 
 var (
 	file_kibotos_ctrl_v1_filesystem_service_proto_rawDescOnce sync.Once

@@ -46,20 +46,20 @@ const (
 //
 // The connection has a CloseWrite method like [net.TCPConn]. ctx limits only
 // the connecting.
-func (w *Workspace) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+func (s *Session) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	target, local, remote, err := parseTarget(network, address)
 	if err != nil {
 		return nil, &net.OpError{Op: "dial", Net: network, Err: err}
 	}
 	var conn *serviceConn
-	err = w.client.retry(ctx, func() error {
-		return w.withSession(ctx, target, func(s *session) error {
+	err = s.client.retry(ctx, func() error {
+		return s.withGrant(ctx, target, func(g *grant) error {
 			attempt, cancel := ctx, context.CancelFunc(func() {})
-			if w.client.timeout > 0 {
-				attempt, cancel = context.WithTimeout(ctx, w.client.timeout)
+			if s.client.timeout > 0 {
+				attempt, cancel = context.WithTimeout(ctx, s.client.timeout)
 			}
 			defer cancel()
-			socket, err := w.client.openService(attempt, s, target)
+			socket, err := s.client.openService(attempt, g, target)
 			if err != nil {
 				return err
 			}
@@ -114,7 +114,7 @@ func parseTarget(network, address string) (target v1.ServiceTarget, local, remot
 }
 
 // openService opens the WebSocket that carries a connection.
-func (c *Client) openService(ctx context.Context, s *session, target v1.ServiceTarget) (*websocket.Conn, error) {
+func (c *Client) openService(ctx context.Context, g *grant, target v1.ServiceTarget) (*websocket.Conn, error) {
 	query := url.Values{}
 	if target.UnixPath != "" {
 		query.Set(service.ParameterUnixPath, target.UnixPath)
@@ -122,10 +122,10 @@ func (c *Client) openService(ctx context.Context, s *session, target v1.ServiceT
 		query.Set(service.ParameterTCPFamily, string(target.TCPFamily))
 		query.Set(service.ParameterTCPPort, strconv.Itoa(target.TCPPort))
 	}
-	address := strings.TrimSuffix(s.server, "/") + service.Path + "?" + query.Encode()
+	address := strings.TrimSuffix(g.server, "/") + service.Path + "?" + query.Encode()
 	socket, response, err := websocket.Dial(ctx, address, &websocket.DialOptions{
 		HTTPClient: c.stream,
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + s.credential}, "User-Agent": {c.userAgent}},
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + g.Credential}, "User-Agent": {c.userAgent}},
 	})
 	if err == nil {
 		socket.SetReadLimit(1 + service.MaxDataPayloadBytes)
