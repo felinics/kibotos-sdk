@@ -1,4 +1,4 @@
-"""The messages and clients of what runs in a workspace: ``session.process_service`` and others.
+"""The messages and clients of what runs in a workspace: ``session.rpc``.
 
 A message is the JSON object that travels: a dict with names in lowerCamelCase, 64-bit integers as
 strings and bytes as base64.

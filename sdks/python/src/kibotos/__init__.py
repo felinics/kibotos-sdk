@@ -95,6 +95,7 @@ from ._gen.v1.models.resolver_path_type import ResolverPathType
 from ._gen.v1.models.resolver_protocol import ResolverProtocol
 from ._gen.v1.models.revision_delivery_state import RevisionDeliveryState
 from ._gen.v1.models.revision_selection_state import RevisionSelectionState
+from ._gen.v1.models.service_target import ServiceTarget
 from ._gen.v1.models.shadowsocks_method import ShadowsocksMethod
 from ._gen.v1.models.storage_observation import StorageObservation
 from ._gen.v1.models.storage_observation_target import StorageObservationTarget
@@ -124,6 +125,8 @@ from ._gen.v1.models.workspace_pack import WorkspacePack
 from ._gen.v1.models.workspace_pack_selector_input import WorkspacePackSelectorInput
 from ._gen.v1.models.workspace_resources import WorkspaceResources
 from ._gen.v1.models.workspace_resources_input import WorkspaceResourcesInput
+from ._gen.v1.models.workspace_session import WorkspaceSession
+from ._gen.v1.models.workspace_session_scope import WorkspaceSessionScope
 from ._gen.v1.models.workspace_status import WorkspaceStatus
 from ._gen.v1.models.workspace_stop import WorkspaceStop
 from ._gen.v1.models.workspace_stop_cause import WorkspaceStopCause
@@ -139,7 +142,6 @@ from ._gen.v1.models.zone_status import ZoneStatus
 from ._pages import Page
 from ._process import OutputChunk, OutputStream, ProcessResult, PtySize, TerminationReason
 from ._service import AsyncConnection, AsyncTunnel
-from ._session import SessionCredential
 from ._sync.client import Kibotos
 from ._sync.desktop import Desktop
 from ._sync.files import FileReader, Files, FileWatch
@@ -213,7 +215,9 @@ __all__ = [
     "AsyncTunnel",
     "Workspace",
     "Session",
-    "SessionCredential",
+    "WorkspaceSession",
+    "WorkspaceSessionScope",
+    "ServiceTarget",
     "Process",
     "Files",
     "FileReader",

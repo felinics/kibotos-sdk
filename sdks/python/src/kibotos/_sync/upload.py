@@ -24,7 +24,7 @@ from .._files import (
     upload_path,
 )
 from .._retry import Retries
-from .._session import SessionCredential
+from .._session import Access
 from ..errors import APIConnectionError, APIError, KibotosError
 from ._io import blocking, chunks_of, sleep
 from .plane import Plane
@@ -97,7 +97,7 @@ class Upload:
     # The whole file in one request
 
     def _put(self, data: bytes) -> FileWriteResult:
-        def send(access: SessionCredential) -> FileWriteResult:
+        def send(access: Access) -> FileWriteResult:
             digest = Digest()
             digest.update(data)
             return digest.check(self._request("PUT", access, data))
@@ -105,7 +105,7 @@ class Upload:
         return self._plane.attempt(send, repeat=not self._create_only)
 
     def _put_file(self, path: str | os.PathLike[str], size: int) -> FileWriteResult:
-        def send(access: SessionCredential) -> FileWriteResult:
+        def send(access: Access) -> FileWriteResult:
             digest = Digest()
             with blocking(open, path, "rb") as file:
                 content = _digested(chunks_of(file, CHUNK_BYTES), digest)
@@ -151,7 +151,7 @@ class Upload:
                 self._request("DELETE", self._plane.credential(), None, at=location, timeout=5)
             raise
 
-    def _create(self, access: SessionCredential, size: int | None) -> str:
+    def _create(self, access: Access, size: int | None) -> str:
         """Creates an empty upload and returns its path."""
         headers: dict[str, str] = {}
         self._request(
@@ -169,7 +169,7 @@ class Upload:
         sent = 0
         while True:
 
-            def send(access: SessionCredential, start: int = sent) -> bytes:
+            def send(access: Access, start: int = sent) -> bytes:
                 return self._request(
                     "PATCH",
                     access,
@@ -203,7 +203,7 @@ class Upload:
                 raise KibotosError("The upload was completed by someone else") from failure
             # A complete upload answers the empty rest with its result once more.
 
-    def _state(self, access: SessionCredential, location: str) -> tuple[int, bool]:
+    def _state(self, access: Access, location: str) -> tuple[int, bool]:
         """How much of the upload has arrived, and whether it is complete."""
         headers: dict[str, str] = {}
         self._request(
@@ -219,13 +219,13 @@ class Upload:
         except (KeyError, ValueError) as error:
             raise protocol_error("an upload without its offset") from error
 
-    def _url(self, access: SessionCredential) -> str:
-        return access._url or access.endpoint + self._path
+    def _url(self, access: Access) -> str:
+        return access.url or access.endpoint + self._path
 
     def _request(
         self,
         method: str,
-        access: SessionCredential,
+        access: Access,
         content: bytes | Iterable[bytes] | None,
         *,
         at: str | None = None,

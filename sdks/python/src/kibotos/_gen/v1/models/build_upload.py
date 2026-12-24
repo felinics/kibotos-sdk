@@ -25,7 +25,7 @@ class BuildUpload:
             url (str): URL to send the archive to. For a resumable upload, create it with a POST to the same URL.
     """
 
-    credential: str
+    credential: str = _attrs_field(repr=False)
     expires_at: datetime.datetime
     max_request_body_bytes: int
     url: str

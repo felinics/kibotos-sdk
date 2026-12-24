@@ -27,7 +27,7 @@ class EgressSocks5Input:
     """
 
     address: str
-    password: None | str = None
+    password: None | str = _attrs_field(default=None, repr=False)
     tls: EgressTLSInput | None = None
     username: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)

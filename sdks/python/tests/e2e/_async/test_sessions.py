@@ -28,7 +28,7 @@ async def test_a_session_of_ones_own(shared: Deployment) -> None:
         assert renewed.id != mine.id
         assert await session.credential() == renewed
         assert await workspace.session.credential() == theirs
-        connecting = await session.credential(port=8080)
+        connecting = await session.credential({"tcp_port": 8080})
         assert set(connecting.scopes) > set(renewed.scopes)
 
 
@@ -41,9 +41,9 @@ async def test_below_the_methods_of_a_session(shared: Deployment) -> None:
         assert (response.status_code, response.content) == (200, b"content")
         missing = await session.request("GET", "/v1/files", params={"path": f"{path}-not"})
         assert missing.status_code == 404
-        answer = await session.filesystem_service.stat({"path": path})
+        answer = await session.rpc.filesystem.stat({"path": path})
         assert answer.get("entry", {}).get("sizeBytes") == "7"
-        process = session.process_service.start({"argv": ["sh", "-c", "exit 3"], "pipe": {}})
+        process = session.rpc.processes.start({"argv": ["sh", "-c", "exit 3"], "pipe": {}})
         exits = [event["exited"] async for event in process if "exited" in event]
         assert [exited.get("exitCode") for exited in exits] == [3]
 

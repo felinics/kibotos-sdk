@@ -10,8 +10,10 @@ import httpx2
 
 from .._failures import file_error, rpc_error_response
 from .._gen import rpc
+from .._gen.v1.models.service_target import ServiceTarget
+from .._gen.v1.models.workspace_session import WorkspaceSession
 from .._process import DEFAULT_MAX_OUTPUT, Argv, ProcessResult, PtySize, start_request, to_bytes
-from .._session import SessionCredential, port_target, refused, socket_target
+from .._session import Access, port_target, refused, service_target, socket_target
 from ..errors import CommandError
 from . import process as processes
 from ._io import Opening
@@ -139,6 +141,19 @@ class AsyncSessionMethods:
         return connect(self._plane, socket_target(path))
 
 
+class AsyncServices:
+    """The generated clients of the services in a workspace, with the credential of a session.
+
+    Requests and answers are the messages in ``kibotos.rpc``. A call that broke off is not repeated.
+    """
+
+    def __init__(self, plane: AsyncDataPlane) -> None:
+        carrier = AsyncRPC(plane, repeat=False)
+        self.processes = rpc.AsyncProcessServiceClient(carrier)
+        self.filesystem = rpc.AsyncFilesystemServiceClient(carrier)
+        self.desktop = rpc.AsyncDesktopServiceClient(carrier)
+
+
 class AsyncSession(AsyncSessionMethods):
     """Access to a workspace that is running.
 
@@ -154,13 +169,8 @@ class AsyncSession(AsyncSessionMethods):
         self._plane = plane
         self.files = AsyncFiles(plane)
         self.desktop = AsyncDesktop(plane)
-        carrier = AsyncRPC(plane, repeat=False)
-        self.process_service = rpc.AsyncProcessServiceClient(carrier)
-        """The generated client behind ``exec``, ``spawn`` and ``attach``. See ``kibotos.rpc``."""
-        self.filesystem_service = rpc.AsyncFilesystemServiceClient(carrier)
-        """The generated client behind ``files``."""
-        self.desktop_service = rpc.AsyncDesktopServiceClient(carrier)
-        """The generated client behind ``desktop``."""
+        self.rpc = AsyncServices(plane)
+        """What the methods are built on, for what they cannot do."""
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} workspace_id={self.workspace_id!r}>"
@@ -170,25 +180,20 @@ class AsyncSession(AsyncSessionMethods):
         return self._plane.workspace_id
 
     async def credential(
-        self,
-        *,
-        port: int | None = None,
-        family: Literal["ipv4", "ipv6"] = "ipv4",
-        socket: str | None = None,
-    ) -> SessionCredential:
-        """The current credential, after a renewal if it is due.
+        self, service: ServiceTarget | Mapping[str, Any] | None = None
+    ) -> WorkspaceSession:
+        """The current credential and its endpoint, after a renewal if it is due.
 
-        To connect to a port or socket yourself, name it: only that credential allows it.
+        To connect to a port or socket yourself, name it, as in ``{"tcp_port": 8080}``: there is a
+        credential of its own for each.
         """
-        if port is not None and socket is not None:
-            raise ValueError("pass a port or a socket, not both")
-        if port is not None:
-            return await self._plane.credential(port_target(port, family))
-        return await self._plane.credential(socket_target(socket) if socket is not None else None)
+        return _issued(await self._plane.credential(service_target(service)))
 
-    async def renew(self) -> SessionCredential:
+    async def renew(
+        self, service: ServiceTarget | Mapping[str, Any] | None = None
+    ) -> WorkspaceSession:
         """Replaces the credential now. The old one stays valid until it expires."""
-        return await self._plane.renew()
+        return _issued(await self._plane.renew(service_target(service)))
 
     async def request(
         self,
@@ -210,7 +215,7 @@ class AsyncSession(AsyncSessionMethods):
             raise ValueError(f"path must begin with /, got {path!r}")
         http = self._plane.http
 
-        async def send(access: SessionCredential) -> httpx2.Response:
+        async def send(access: Access) -> httpx2.Response:
             response = await http.open(
                 method,
                 access.endpoint + path,
@@ -231,3 +236,8 @@ class AsyncSession(AsyncSessionMethods):
             return response
 
         return await self._plane.attempt(send, repeat=method.upper() in ("GET", "HEAD"))
+
+
+def _issued(access: Access) -> WorkspaceSession:
+    assert access.session is not None
+    return access.session

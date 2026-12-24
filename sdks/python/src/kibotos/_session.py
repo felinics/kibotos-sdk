@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import datetime
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Final
+from typing import Any, Final
 from urllib.parse import urlsplit
 
+from ._convert import model
 from ._failures import can_retry
 from ._gen.v1.models.build_upload import BuildUpload
 from ._gen.v1.models.create_workspace_session_request import CreateWorkspaceSessionRequest
@@ -47,32 +49,42 @@ def socket_target(path: str) -> Target:
     return Target(path=path)
 
 
+def service_target(service: ServiceTarget | Mapping[str, Any] | None) -> Target | None:
+    """What a caller names. The family is IPv4 unless it is given."""
+    if service is None:
+        return None
+    service = model(ServiceTarget, service)
+    if service.unix_path is None:
+        return port_target(service.tcp_port or 0, service.tcp_family or "ipv4")
+    if service.tcp_port is not None or service.tcp_family is not None:
+        raise ValueError("a service has a port or a unix_path, not both")
+    return socket_target(service.unix_path)
+
+
 @dataclass(frozen=True)
-class SessionCredential:
-    """Access to one execution of a workspace, for requests of your own."""
+class Access:
+    """A credential, and what it is good for."""
 
-    id: str
-    """Names the session when you report a problem. It is not secret."""
     endpoint: str
-    """The origin of the workspace, the only one the credential may be sent to."""
+    """The only origin the credential may be sent to."""
     credential: str = field(repr=False)
-    """The bearer token. Keep it secret."""
-    generation: int
-    """Counts the executions of the workspace: every start begins another one."""
-    expires_at: datetime.datetime
     max_request_body_bytes: int
-    """The largest body of a request, or 0 when there is no limit."""
-    scopes: tuple[str, ...]
-    """What the credential allows, such as ``files:read``."""
-
-    _renew_at: float = field(repr=False)
+    """0 when there is no limit."""
+    renew_at: float
     """When to get another one, on the monotonic clock."""
-    _url: str | None = field(default=None, repr=False)
+    session: WorkspaceSession | None = None
+    """What the API returned, unless this is for the upload of a build."""
+    url: str | None = field(default=None, repr=False)
     """The only URL the credential is for. None when it is good for the whole workspace."""
 
     @property
-    def _fresh(self) -> bool:
-        return time.monotonic() < self._renew_at
+    def fresh(self) -> bool:
+        return time.monotonic() < self.renew_at
+
+    @property
+    def generation(self) -> int:
+        """Counts the executions of the workspace: every start begins another one."""
+        return self.session.generation if self.session is not None else 0
 
 
 def session_request(target: Target | None, generation: int | None) -> CreateWorkspaceSessionRequest:
@@ -84,30 +96,23 @@ def session_request(target: Target | None, generation: int | None) -> CreateWork
     )
 
 
-def session_credential(raw: WorkspaceSession, *, insecure: bool) -> SessionCredential:
-    return SessionCredential(
-        id=raw.id,
+def session_access(raw: WorkspaceSession, *, insecure: bool) -> Access:
+    return Access(
         endpoint=origin_of(raw.endpoint, insecure=insecure),
         credential=raw.credential,
-        generation=raw.generation,
-        expires_at=raw.expires_at,
         max_request_body_bytes=raw.max_request_body_bytes,
-        scopes=tuple(raw.scopes),
-        _renew_at=renewal(raw.expires_at),
+        renew_at=renewal(raw.expires_at),
+        session=raw,
     )
 
 
-def upload_credential(raw: BuildUpload, *, insecure: bool) -> SessionCredential:
-    return SessionCredential(
-        id="",
+def upload_access(raw: BuildUpload, *, insecure: bool) -> Access:
+    return Access(
         endpoint=origin_of(raw.url, insecure=insecure),
         credential=raw.credential,
-        generation=0,
-        expires_at=raw.expires_at,
         max_request_body_bytes=raw.max_request_body_bytes,
-        scopes=(),
-        _renew_at=renewal(raw.expires_at),
-        _url=raw.url,
+        renew_at=renewal(raw.expires_at),
+        url=raw.url,
     )
 
 

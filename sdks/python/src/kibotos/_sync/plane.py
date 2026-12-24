@@ -24,12 +24,12 @@ from .._gen.v1.api.workspaces import create_workspace_session
 from .._gen.v1.models.workspace_session import WorkspaceSession
 from .._retry import Retries
 from .._session import (
-    SessionCredential,
+    Access,
     Target,
     certainly_not_done,
     refused,
     restarted,
-    session_credential,
+    session_access,
     session_request,
 )
 from ..errors import APIConnectionError, APIError, ConflictError
@@ -45,12 +45,10 @@ class Plane:
     def __init__(self, http: HTTP) -> None:
         self.http = http
         self.insecure = http.config.root.startswith("http://")
-        self._known: dict[Target | None, SessionCredential] = {}
+        self._known: dict[Target | None, Access] = {}
         self._locks: dict[Target | None, Lock] = {}
 
-    def _create(
-        self, target: Target | None, renewed: SessionCredential | None
-    ) -> SessionCredential:
+    def _create(self, target: Target | None, renewed: Access | None) -> Access:
         raise NotImplementedError
 
     def forget(self) -> None:
@@ -58,30 +56,30 @@ class Plane:
         self._known.clear()
 
     def credential(
-        self, target: Target | None = None, *, instead_of: SessionCredential | None = None
-    ) -> SessionCredential:
+        self, target: Target | None = None, *, instead_of: Access | None = None
+    ) -> Access:
         """The credential for calls, or for connections to one target.
 
         ``instead_of`` is one that is not wanted any more, because the workspace refused it.
         """
         known = self._known.get(target)
-        if known is not None and known._fresh and known is not instead_of:
+        if known is not None and known.fresh and known is not instead_of:
             return known
         # Concurrent calls wait for one request instead of each sending their own.
         with self._locks.setdefault(target, Lock()):
             known = self._known.get(target)
             if known is not None and known is instead_of:
                 known = None
-            if known is None or not known._fresh:
+            if known is None or not known.fresh:
                 known = self._known[target] = self._create(target, known)
             return known
 
-    def renew(self) -> SessionCredential:
-        return self.credential(instead_of=self._known.get(None))
+    def renew(self, target: Target | None = None) -> Access:
+        return self.credential(target, instead_of=self._known.get(target))
 
     def attempt(
         self,
-        send: Callable[[SessionCredential], T],
+        send: Callable[[Access], T],
         *,
         repeat: bool,
         target: Target | None = None,
@@ -116,9 +114,7 @@ class DataPlane(Plane):
         self._pinned = pinned
         self._generation: int | None = None
 
-    def _create(
-        self, target: Target | None, renewed: SessionCredential | None
-    ) -> SessionCredential:
+    def _create(self, target: Target | None, renewed: Access | None) -> Access:
         expected = renewed.generation if renewed is not None else self._generation
         try:
             raw = self._request(target, expected)
@@ -134,7 +130,7 @@ class DataPlane(Plane):
             raw = self._request(target, None)
         if self._pinned:
             self._generation = raw.generation
-        return session_credential(raw, insecure=self.insecure)
+        return session_access(raw, insecure=self.insecure)
 
     def _request(self, target: Target | None, generation: int | None) -> WorkspaceSession:
         return self.http.call(
@@ -171,7 +167,7 @@ class RPC:
         body = encode(request)
         limit = self._timeout if self._timeout is not None else http.config.timeout
 
-        def send(access: SessionCredential) -> dict[str, Any]:
+        def send(access: Access) -> dict[str, Any]:
             self.generation = access.generation
             response = http.open(
                 "POST",
@@ -193,7 +189,7 @@ class RPC:
         http = self._plane.http
         body = encode_frame(request)
 
-        def send(access: SessionCredential) -> tuple[Messages, dict[str, Any] | None]:
+        def send(access: Access) -> tuple[Messages, dict[str, Any] | None]:
             self.generation = access.generation
             response = http.open(
                 "POST",

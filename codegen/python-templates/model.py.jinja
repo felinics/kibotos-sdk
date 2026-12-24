@@ -6,6 +6,7 @@ model.py.jinja of openapi-python-client 0.30.0 with these changes, marked "Kibot
   type has an attribute that may hold the generator's UNSET.
 - An object without properties of its own, such as labels, is a dict.
 - A constructor takes keywords only: the order of the fields is not a promise.
+- A secret does not show up when the object is printed.
 
 Copy the template again when the generator is upgraded and apply them.
 #}
@@ -83,6 +84,9 @@ T = TypeVar("T", bound="{{ class_name }}")
 {%- endif -%}
 {% endmacro %}
 
+{# Kibotos: the properties with the format password, which the generator does not pass on. #}
+{% set secrets = ["credential", "password", "preshared_key", "private_key"] %}
+
 {# Kibotos: a map is a dict. #}
 {% set is_map = model.additional_properties and not model.required_properties and not model.optional_properties
     and (model.additional_properties == True or not model.additional_properties.get_lazy_imports(prefix="..")) %}
@@ -104,12 +108,13 @@ class {{ class_name }}:
 
     {% for property in model.required_properties + model.optional_properties %}
     {% if property.default is none and property.required and not absent_is_none(property) %}
-    {{ declare_property(property) | indent(4) }}
+    {{ declare_property(property) | indent(4) }}{% if property.name in secrets %} = _attrs_field(repr=False){% endif %}
+
     {% endif %}
     {% endfor %}
     {% for property in model.required_properties + model.optional_properties %}
     {% if absent_is_none(property) %}
-    {{ declare_property(property) | indent(4) }} = None
+    {{ declare_property(property) | indent(4) }} = {{ "_attrs_field(default=None, repr=False)" if property.name in secrets else "None" }}
     {% endif %}
     {% endfor %}
     {% for property in model.required_properties + model.optional_properties %}

@@ -34,7 +34,7 @@ class WorkspaceSession:
             workspace_id (str): Workspace the session is for.
     """
 
-    credential: str
+    credential: str = _attrs_field(repr=False)
     endpoint: str
     expires_at: datetime.datetime
     generation: int

@@ -26,7 +26,7 @@ class RegistryCredential:
     """
 
     expires_at: datetime.datetime
-    password: str
+    password: str = _attrs_field(repr=False)
     registry: str
     repository: str
     repository_prefix: str

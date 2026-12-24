@@ -278,3 +278,16 @@ def test_no_internals_in_the_models() -> None:
             assert "unset" not in str(inspect.signature(value)).lower(), name
         assert not isinstance(value, type) or not issubclass(value, enum.Enum), name
         assert value is not collections.abc.Mapping
+
+
+def test_no_model_shows_a_secret() -> None:
+    contract = yaml.safe_load((ROOT / "contracts/v1.yaml").read_text("utf-8"))
+    secrets = [
+        (schema, name)
+        for schema, content in contract["components"]["schemas"].items()
+        for name, value in content.get("properties", {}).items()
+        if value.get("format") == "password"
+    ]
+    assert ("WorkspaceSession", "credential") in secrets
+    for schema, name in secrets:
+        assert not getattr(attrs.fields(getattr(models, schema)), name).repr, f"{schema}.{name}"

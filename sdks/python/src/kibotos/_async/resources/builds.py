@@ -31,7 +31,7 @@ from ..._gen.v1.models.create_build_request_secrets_type_0 import CreateBuildReq
 from ..._gen.v1.models.workspace_resources_input import WorkspaceResourcesInput
 from ..._pages import Page
 from ..._retry import Deadline
-from ..._session import SessionCredential, Target, upload_credential
+from ..._session import Access, Target, upload_access
 from ..._wait import EXTRA_SECONDS, Wait, ended_badly
 from ...errors import KibotosError, WaitTimeoutError
 from .._io import blocking, sleep
@@ -275,9 +275,7 @@ class _AsyncBuildPlane(AsyncPlane):
         self._id = id
         self._timeout = timeout
 
-    async def _create(
-        self, target: Target | None, renewed: SessionCredential | None
-    ) -> SessionCredential:
+    async def _create(self, target: Target | None, renewed: Access | None) -> Access:
         deadline = Deadline(self._timeout)
         while True:
             try:
@@ -292,4 +290,4 @@ class _AsyncBuildPlane(AsyncPlane):
                     raise
                 await sleep(0.5)
             else:
-                return upload_credential(upload, insecure=self.insecure)
+                return upload_access(upload, insecure=self.insecure)

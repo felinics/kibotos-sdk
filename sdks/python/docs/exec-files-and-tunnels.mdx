@@ -243,7 +243,7 @@ session.renew()
 | `max_request_body_bytes` | Largest body of a request, or 0 for no limit |
 | `scopes` | What it allows |
 
-To connect to a port or socket yourself, get a credential that names it: `session.credential(port=8080)` or `session.credential(socket=path)`.
+To connect to a port or socket yourself, name it: `session.credential({"tcp_port": 8080})`. Each has a credential of its own.
 
 ### Requests of your own
 
@@ -256,13 +256,13 @@ print(response.status_code, response.text)
 
 It returns the `httpx2.Response` whatever the status is, and only sends to the endpoint of the session.
 
-The generated clients of the services in a workspace are `session.process_service`, `session.filesystem_service` and `session.desktop_service`. Their messages are dictionaries, whose types are in `kibotos.rpc`:
+The generated clients of the services in a workspace are `session.rpc.processes`, `session.rpc.filesystem` and `session.rpc.desktop`. Their messages are dictionaries, whose types are in `kibotos.rpc`:
 
 ```python
 from kibotos.rpc import ListDirRequest
 
 request: ListDirRequest = {"path": "/etc", "depth": 1}
-for entry in session.filesystem_service.list_dir(request).get("entries", []):
+for entry in session.rpc.filesystem.list_dir(request).get("entries", []):
     print(entry.get("path"), entry.get("sizeBytes", "0"))
 ```
 

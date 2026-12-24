@@ -23,12 +23,12 @@ from .._gen.v1.api.workspaces import create_workspace_session
 from .._gen.v1.models.workspace_session import WorkspaceSession
 from .._retry import Retries
 from .._session import (
-    SessionCredential,
+    Access,
     Target,
     certainly_not_done,
     refused,
     restarted,
-    session_credential,
+    session_access,
     session_request,
 )
 from ..errors import APIConnectionError, APIError, ConflictError
@@ -44,12 +44,10 @@ class AsyncPlane:
     def __init__(self, http: AsyncHTTP) -> None:
         self.http = http
         self.insecure = http.config.root.startswith("http://")
-        self._known: dict[Target | None, SessionCredential] = {}
+        self._known: dict[Target | None, Access] = {}
         self._locks: dict[Target | None, Lock] = {}
 
-    async def _create(
-        self, target: Target | None, renewed: SessionCredential | None
-    ) -> SessionCredential:
+    async def _create(self, target: Target | None, renewed: Access | None) -> Access:
         raise NotImplementedError
 
     def forget(self) -> None:
@@ -57,30 +55,30 @@ class AsyncPlane:
         self._known.clear()
 
     async def credential(
-        self, target: Target | None = None, *, instead_of: SessionCredential | None = None
-    ) -> SessionCredential:
+        self, target: Target | None = None, *, instead_of: Access | None = None
+    ) -> Access:
         """The credential for calls, or for connections to one target.
 
         ``instead_of`` is one that is not wanted any more, because the workspace refused it.
         """
         known = self._known.get(target)
-        if known is not None and known._fresh and known is not instead_of:
+        if known is not None and known.fresh and known is not instead_of:
             return known
         # Concurrent calls wait for one request instead of each sending their own.
         async with self._locks.setdefault(target, Lock()):
             known = self._known.get(target)
             if known is not None and known is instead_of:
                 known = None
-            if known is None or not known._fresh:
+            if known is None or not known.fresh:
                 known = self._known[target] = await self._create(target, known)
             return known
 
-    async def renew(self) -> SessionCredential:
-        return await self.credential(instead_of=self._known.get(None))
+    async def renew(self, target: Target | None = None) -> Access:
+        return await self.credential(target, instead_of=self._known.get(target))
 
     async def attempt(
         self,
-        send: Callable[[SessionCredential], Awaitable[T]],
+        send: Callable[[Access], Awaitable[T]],
         *,
         repeat: bool,
         target: Target | None = None,
@@ -115,9 +113,7 @@ class AsyncDataPlane(AsyncPlane):
         self._pinned = pinned
         self._generation: int | None = None
 
-    async def _create(
-        self, target: Target | None, renewed: SessionCredential | None
-    ) -> SessionCredential:
+    async def _create(self, target: Target | None, renewed: Access | None) -> Access:
         expected = renewed.generation if renewed is not None else self._generation
         try:
             raw = await self._request(target, expected)
@@ -133,7 +129,7 @@ class AsyncDataPlane(AsyncPlane):
             raw = await self._request(target, None)
         if self._pinned:
             self._generation = raw.generation
-        return session_credential(raw, insecure=self.insecure)
+        return session_access(raw, insecure=self.insecure)
 
     async def _request(self, target: Target | None, generation: int | None) -> WorkspaceSession:
         return await self.http.call(
@@ -170,7 +166,7 @@ class AsyncRPC:
         body = encode(request)
         limit = self._timeout if self._timeout is not None else http.config.timeout
 
-        async def send(access: SessionCredential) -> dict[str, Any]:
+        async def send(access: Access) -> dict[str, Any]:
             self.generation = access.generation
             response = await http.open(
                 "POST",
@@ -194,7 +190,7 @@ class AsyncRPC:
         http = self._plane.http
         body = encode_frame(request)
 
-        async def send(access: SessionCredential) -> tuple[Messages, dict[str, Any] | None]:
+        async def send(access: Access) -> tuple[Messages, dict[str, Any] | None]:
             self.generation = access.generation
             response = await http.open(
                 "POST",

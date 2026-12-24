@@ -28,9 +28,9 @@ class EgressWireGuardInput:
     addresses: list[str]
     endpoint: str
     peer_public_key: str
-    private_key: str
+    private_key: str = _attrs_field(repr=False)
     mtu: int | None = None
-    preshared_key: None | str = None
+    preshared_key: None | str = _attrs_field(default=None, repr=False)
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:

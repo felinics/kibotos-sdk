@@ -34,7 +34,7 @@ from .._files import (
 from .._gen import rpc
 from .._gen.files.api.files import read_file, write_file
 from .._retry import Retries
-from .._session import SessionCredential
+from .._session import Access
 from ..errors import APIConnectionError, APIError, NotFoundError
 from ._io import blocking, sleep
 from .plane import RPC, DataPlane
@@ -249,7 +249,7 @@ class FileReader:
         self._plane.attempt(self._request, repeat=True)
         return self
 
-    def _request(self, access: SessionCredential) -> None:
+    def _request(self, access: Access) -> None:
         http = self._plane.http
         limit = max(http.config.timeout, CONTENT_TIMEOUT)
         response = http.open(

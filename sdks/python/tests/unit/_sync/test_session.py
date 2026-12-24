@@ -5,7 +5,13 @@ import datetime
 
 import pytest
 
-from kibotos import APIConnectionError, AuthenticationError, ConflictError, KibotosError
+from kibotos import (
+    APIConnectionError,
+    AuthenticationError,
+    ConflictError,
+    KibotosError,
+    ServiceTarget,
+)
 
 from ..fake import (
     DESKTOP,
@@ -231,7 +237,7 @@ def test_a_restart_ends_an_opened_session_only(fake: Fake, answer: Reply) -> Non
     # The one for a port belongs to the same execution.
     fake.on("POST", SESSIONS, answer)
     with pytest.raises(ConflictError) as error:
-        session.credential(port=80)
+        session.credential({"tcp_port": 80})
     assert error.value.code == "workspace_restarted"
 
 
@@ -272,29 +278,32 @@ def test_renew(fake: Fake) -> None:
 
 
 def test_what_a_credential_says(fake: Fake) -> None:
-    fake.max_request_body_bytes = 1000
     session = workspace_for(fake).open_session()
     credential = session.credential()
-    assert (credential.id, credential.credential) == ("ses_1", "secret-1")
-    assert (credential.endpoint, credential.generation) == (fake.url, 1)
-    assert (credential.max_request_body_bytes, credential.scopes) == (1000, ("files:read",))
+    assert (credential.id, credential.workspace_id) == ("ses_1", "wks_1")
+    assert (credential.endpoint, credential.credential) == (fake.url, "secret-1")
+    assert (credential.generation, credential.scopes) == (1, ["files:read"])
     assert credential.expires_at == datetime.datetime(2099, 1, 1, tzinfo=datetime.UTC)
     assert session.workspace_id == "wks_1"
 
 
-def test_a_credential_for_connections_names_the_target(fake: Fake) -> None:
+def test_a_credential_for_connections_names_the_service(fake: Fake) -> None:
     session = workspace_for(fake).session
-    first = session.credential(port=80)
-    assert session.credential(port=80) is first
-    session.credential(port=80, family="ipv6")
-    session.credential(socket="/run/kibotos/services/a.sock")
+    first = session.credential({"tcp_port": 80})
+    assert session.credential(ServiceTarget(tcp_port=80, tcp_family="ipv4")) is first
+    assert session.renew({"tcp_port": 80}) is not first
+    session.credential({"tcp_port": 80, "tcp_family": "ipv6"})
+    session.credential({"unix_path": "/run/kibotos/services/a.sock"})
+    ipv4 = {"service_targets": [{"tcp_family": "ipv4", "tcp_port": 80}]}
     assert [request.json for request in fake.received(SESSIONS)] == [
-        {"service_targets": [{"tcp_family": "ipv4", "tcp_port": 80}]},
+        ipv4,
+        ipv4,
         {"service_targets": [{"tcp_family": "ipv6", "tcp_port": 80}]},
         {"service_targets": [{"unix_path": "/run/kibotos/services/a.sock"}]},
     ]
-    with pytest.raises(ValueError):
-        session.credential(port=80, socket="/a")
+    for wrong in ({}, {"tcp_port": 0}, {"tcp_port": 80, "unix_path": "/a"}, {"unix_path": "a"}):
+        with pytest.raises(ValueError):
+            session.credential(wrong)
 
 
 def test_the_generated_clients(fake: Fake) -> None:
@@ -302,11 +311,11 @@ def test_the_generated_clients(fake: Fake) -> None:
     fake.rpc(f"{DESKTOP}/Screenshot", Reply(200, {"width": 3}))
     fake.rpc(f"{PROCESS}/Start", Stream([attached(), exited(4)]))
     session = workspace_for(fake).open_session()
-    answer = session.filesystem_service.stat({"path": "/a"})
+    answer = session.rpc.filesystem.stat({"path": "/a"})
     assert answer.get("entry", {}).get("path") == "/a"
     assert fake.sessions == 2
-    assert (session.desktop_service.screenshot({})).get("width") == 3
-    events = [e for e in session.process_service.start({"argv": ["false"], "pipe": {}})]
+    assert (session.rpc.desktop.screenshot({})).get("width") == 3
+    events = [e for e in session.rpc.processes.start({"argv": ["false"], "pipe": {}})]
     assert events[-1].get("exited", {}).get("exitCode") == 4
 
 

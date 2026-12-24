@@ -19,7 +19,7 @@ class BuildRegistryLoginInput:
         username (str): Username of the account. Example: octocat.
     """
 
-    password: str
+    password: str = _attrs_field(repr=False)
     registry: str
     username: str
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)

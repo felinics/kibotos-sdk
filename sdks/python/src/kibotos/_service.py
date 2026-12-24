@@ -30,7 +30,7 @@ from ._config import USER_AGENT
 from ._failures import closed_error, file_error
 from ._gen import service
 from ._process import to_bytes
-from ._session import SessionCredential, Target
+from ._session import Access, Target
 from .errors import APIConnectionError, APIError, KibotosError
 
 T = TypeVar("T")
@@ -63,7 +63,7 @@ def _tls() -> ssl.SSLContext:
     return _ssl_context
 
 
-async def open_connection(access: SessionCredential, target: Target) -> AsyncConnection:
+async def open_connection(access: Access, target: Target) -> AsyncConnection:
     """Connects once. The server answers when the port or socket has accepted."""
     secure = access.endpoint.startswith("https://")
     url = f"ws{access.endpoint.removeprefix('http')}{service.PATH}?{urlencode(target.query())}"
