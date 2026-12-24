@@ -10,6 +10,11 @@ All notable changes to `@kibotos/sdk` are documented in this file.
 
 - A build of a directory leaves out what the first that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore` names, as in the other SDKs. `<containerfile>.dockerignore` is new.
 - Calls into a workspace follow `Retry-After` after every status, not only 429.
+- `templates.build` and `packs.build` from an image pass `containerfile`, `target` and `build_args` on, so that the API refuses them. They were ignored before.
+
+### Removed
+
+- The option `idempotencyKey` in the types of `builds.start` and `builds.cancel`. It has had no effect since 0.3.2.
 
 ## [0.3.2] - 2026-12-24
 

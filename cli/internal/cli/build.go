@@ -298,7 +298,7 @@ func buildFailureHint(build *kibotos.Build) string {
 		}
 		return fmt.Sprintf("Zone %s is out of capacity. Build again later, or in another zone with `--zone` (see `kibo zone list`).", build.Zone)
 	case kibotos.BuildFailureCodePlatformError:
-		return "Kibotos failed, not your build. Build again in a few minutes."
+		return "Kibotos failed, or the workspace of the build was stopped or deleted. Build again in a few minutes."
 	}
 	if build.Failure.Retryable {
 		return retryableHint
@@ -479,7 +479,7 @@ func (a *App) newBuildGetCmd() *cobra.Command {
 }
 
 func (a *App) newBuildCancelCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "cancel [build]", Short: "Cancel a build that has not ended", Args: cobra.MaximumNArgs(1),
+	return &cobra.Command{Use: "cancel [build]", Short: "Cancel a build that has not ended", Args: cobra.MaximumNArgs(1),
 		Example: "  kibo build cancel bld_123 --json",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, id, err := a.resolveBuild(cmd, args, "Select a build to cancel:", func(b *kibotos.Build) bool {
@@ -488,15 +488,13 @@ func (a *App) newBuildCancelCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			build, err := client.Builds.Cancel(cmd.Context(), id, templateWriteOptions(cmd)...)
+			build, err := client.Builds.Cancel(cmd.Context(), id)
 			if err != nil {
 				return err
 			}
 			return a.renderBuild(build)
 		},
 	}
-	addTemplateWriteFlags(cmd)
-	return cmd
 }
 
 func (a *App) newBuildLogsCmd() *cobra.Command {

@@ -45,6 +45,9 @@ export interface BuildLogsParams {
   timeoutSeconds?: number;
 }
 
+/** Starting or canceling a build twice does the same as once, so these need no key. */
+type RepeatableOptions = Omit<RequestOptions, 'idempotencyKey'>;
+
 /** What to build, one of the three. */
 export type BuildInput =
   | {
@@ -63,7 +66,7 @@ export type BuildInput =
       image?: undefined;
     }
   | {
-      /** An image that exists, to be used as it is. */
+      /** An image that exists, to be converted. */
       image: string;
       directory?: undefined;
       archive?: undefined;
@@ -142,11 +145,11 @@ export class BuildsResource {
    * and the log has a `*` for every character of such lines. A build that was started before is
    * returned as it is, with the secrets it has.
    */
-  start(id: string, body: StartBuildRequest = {}, opts?: RequestOptions): Promise<Build> {
+  start(id: string, body: StartBuildRequest = {}, opts?: RepeatableOptions): Promise<Build> {
     return this.#whenPrepared((base) => startBuild({ ...base, path: { id }, body }), opts);
   }
 
-  cancel(id: string, opts?: RequestOptions): Promise<Build> {
+  cancel(id: string, opts?: RepeatableOptions): Promise<Build> {
     return this.#http.call((base) => cancelBuild({ ...base, path: { id } }), opts);
   }
 
@@ -190,7 +193,8 @@ export class BuildsResource {
         source:
           image === undefined
             ? { type: 'archive', build_args, containerfile, target }
-            : { type: 'image', image },
+            : // The API refuses the others for an image, which is better than ignoring them.
+              { type: 'image', image, build_args, containerfile, target },
       },
       { signal },
     );

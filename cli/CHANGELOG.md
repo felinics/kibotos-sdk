@@ -9,6 +9,16 @@ All notable changes to the `kibo` CLI are documented in this file.
 ### Changed
 
 - A build of a directory leaves out what the first that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore` names, as in the SDKs. `.containerignore` is new.
+- The pause before a retry is what the server asks for with `Retry-After` after every status, not only 429.
+
+### Removed
+
+- `--idempotency-key` of `kibo build cancel`. It has had no effect since 0.3.2.
+
+### Fixed
+
+- The help says that a workspace stops one hour after it was created or started without `--timeout` or `--no-timeout`, and what `--vcpus`, `--memory` and `--disk` default to.
+- The hint for a build that failed with `platform_error` says that its workspace may have been stopped or deleted.
 
 ## [0.3.2] - 2026-12-24
 

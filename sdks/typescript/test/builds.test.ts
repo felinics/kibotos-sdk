@@ -251,6 +251,13 @@ describe('builds', () => {
     ]);
   });
 
+  it('from an image leave it to the API to refuse what is for a Containerfile', async () => {
+    const { kibotos, requests } = fake();
+    const source = { image: 'alpine:3', containerfile: 'a', target: 'b', build_args: { C: 'd' } };
+    await kibotos.packs.build({ ...source, name: 'tools' } as never);
+    expect(requests[0]!.body).toEqual({ kind: 'pack', name: 'tools', source: { type: 'image', ...source } });
+  });
+
   it('wait until they are ready for the archive and the start', async () => {
     vi.useFakeTimers();
     try {
