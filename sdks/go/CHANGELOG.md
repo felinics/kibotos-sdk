@@ -20,6 +20,8 @@ All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks
 - `Build.WorkspaceID` is always set.
 - `Builds.List` and `Builds.Iter` go zone by zone, the oldest build first.
 - An image that would run as root gets the account `user` when it becomes a template.
+- After a build has ended, only the last 100 KiB of its log are left. Before, the newest 8 MiB were kept for 7 days.
+- Each secret and registry password of a build needs a line of at least four characters, and a display name or description is a single line.
 
 ### Added
 
@@ -27,7 +29,8 @@ All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks
 
 ### Removed
 
-- `AddUser` and `NoCache`, `BuildResult.BaseImages`, and `BuildFailureCodeQuotaExceeded`. A build has no cache, and the number of builds at the same time has no limit of its own.
+- `AddUser` and `NoCache`, `BuildResult.BaseImages` with the type `BuildBaseImage`, and `BuildFailureCodeQuotaExceeded`. A build has no cache, and the number of builds at the same time has no limit of its own.
+- The API ignores the `Idempotency-Key` of `Builds.Start` and `Builds.Cancel`. Repeating these calls is safe without it.
 
 ## [0.3.1] - 2026-12-24
 
