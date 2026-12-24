@@ -4,6 +4,8 @@ All notable changes to `@kibotos/sdk` are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-24
+
 ### Changed
 
 - `builds.start(id, { secrets, registry_logins })` takes the secrets and the registry logins, which `builds.create` no longer has. The request options are the third argument now. It also starts builds from an image, and waits until the build is ready. `templates.build` and `packs.build` work as before.
