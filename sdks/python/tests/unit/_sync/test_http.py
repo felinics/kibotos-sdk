@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from typing import Any
 
 import httpx2
 import pytest
@@ -18,6 +19,8 @@ from kibotos import (
     RateLimitError,
     StorageFullError,
 )
+from kibotos.api import volumes, zones
+from kibotos.models import CreateVolumeRequest
 
 from ..fake import FILESYSTEM, Fake, NoAnswer, Reply, Request, failure, workspace
 from .tools import client_for
@@ -49,6 +52,55 @@ def test_settings_from_the_environment(fake: Fake, monkeypatch: pytest.MonkeyPat
     monkeypatch.delenv("KIBOTOS_API_KEY")
     with pytest.raises(ValueError, match="KIBOTOS_API_KEY"):
         Kibotos()
+
+
+def test_the_argument_wins_over_the_environment(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KIBOTOS_API_KEY", "kb_env")
+    monkeypatch.setenv("KIBOTOS_API_URL", "https://variable.example/v1")
+    assert Kibotos().base_url == "https://variable.example/v1"
+    fake.on("GET", "/v1/zones", ZONES, ZONES)
+    client = Kibotos(base_url=fake.url)
+    assert client.base_url == f"{fake.url}/v1"
+    client.zones.list()
+    # The operations of kibotos.api go to the same address.
+    client.call(zones.list_zones)
+    monkeypatch.delenv("KIBOTOS_API_URL")
+    assert Kibotos().base_url == "https://api.kibo.to/v1"
+
+
+def test_calling_an_operation(fake: Fake) -> None:
+    volume: dict[str, Any] = {
+        "id": "vol_1",
+        "name": None,
+        "zone": "nrt-1",
+        "status": "creating",
+        "size_gib": 10,
+        "labels": {},
+        "attached_workspace_id": None,
+        "failure": None,
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+    }
+    busy = Reply(503, failure("unavailable", retryable=True))
+    fake.on("POST", "/v1/volumes", busy, Reply(202, volume), Reply(202, volume))
+    fake.on("GET", "/v1/volumes/vol_1", Reply(404, failure("volume_not_found")))
+    fake.on("DELETE", "/v1/volumes/vol_1", Reply(202, volume))
+    client = client_for(fake, headers={"X-Extra": "1"})
+    body = CreateVolumeRequest(size_gib=10, zone="nrt-1")
+    created = client.call(volumes.create_volume, body=body)
+    assert (created.id, created.zone) == ("vol_1", "nrt-1")
+    client.call(volumes.create_volume, body=body, idempotency_key="mine")
+    keys = [request.headers["idempotency-key"] for request in fake.requests]
+    assert keys[0] == keys[1] != keys[2] == "mine"
+    assert fake.requests[0].headers["x-extra"] == "1"
+    assert fake.requests[0].json == {"size_gib": 10, "zone": "nrt-1"}
+    with pytest.raises(NotFoundError) as error:
+        client.call(volumes.get_volume, "vol_1")
+    assert error.value.code == "volume_not_found"
+    client.call(volumes.delete_volume, "vol_1")
+    assert "idempotency-key" not in fake.requests[-1].headers
 
 
 def test_headers(fake: Fake) -> None:

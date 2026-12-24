@@ -5,9 +5,26 @@ import datetime
 
 import pytest
 
-from kibotos import AuthenticationError, ConflictError, KibotosError
+from kibotos import APIConnectionError, AuthenticationError, ConflictError, KibotosError
 
-from ..fake import FILESYSTEM, SESSIONS, Fake, Reply, Request, failure, file_failure, rpc_failure
+from ..fake import (
+    DESKTOP,
+    FILESYSTEM,
+    PROCESS,
+    SESSIONS,
+    Fake,
+    NoAnswer,
+    Reply,
+    Request,
+    Stream,
+    attached,
+    exited,
+    failure,
+    file_failure,
+    output,
+    rpc_failure,
+)
+from ..fake import workspace as data
 from .tools import client_for, together, workspace_for
 
 STAT = f"{FILESYSTEM}/Stat"
@@ -110,10 +127,10 @@ def test_the_credential_does_not_show_up_in_errors(fake: Fake) -> None:
     workspace = workspace_for(fake, max_retries=0)
     with pytest.raises(KibotosError) as error:
         workspace.files.stat("/a")
-    session = workspace._plane.session()
+    session = workspace.session.credential()
     assert session.credential == "secret-1"
-    for text in (str(error.value), repr(error.value), repr(session), repr(workspace)):
-        assert "secret" not in text
+    for value in (error.value, session, workspace, workspace.session, [session]):
+        assert "secret" not in f"{value} {value!r}"
 
 
 def test_the_credential_needs_tls(fake: Fake) -> None:
@@ -133,8 +150,6 @@ def test_a_redirect_is_not_followed(fake: Fake) -> None:
 
 
 def test_starting_and_stopping_ends_the_sessions(fake: Fake) -> None:
-    from ..fake import workspace as data
-
     fake.always("POST", STAT, ENTRY)
     fake.on("POST", "/v1/workspaces/wks_1/stop", Reply(202, data(status="stopping")))
     workspace = workspace_for(fake)
@@ -142,3 +157,212 @@ def test_starting_and_stopping_ends_the_sessions(fake: Fake) -> None:
     workspace.stop(wait=False)
     workspace.files.stat("/a")
     assert [request.json for request in fake.received(SESSIONS)] == [{}, {}]
+
+
+# Sessions the user sees
+
+RESTARTED = [
+    Reply(409, failure("conflict")),
+    # A workspace that is available could only refuse because of the generation.
+    Reply(409, failure("invalid_state", details={"current_status": "available"})),
+]
+
+
+def bearers(fake: Fake, path: str) -> list[str]:
+    return [r.headers["authorization"].removeprefix("Bearer ") for r in fake.received(path)]
+
+
+def test_the_workspace_uses_its_own_session(fake: Fake) -> None:
+    fake.always("POST", STAT, ENTRY)
+    workspace = workspace_for(fake)
+    assert workspace.session is workspace.session
+    assert workspace.files is workspace.session.files
+    assert workspace.desktop is workspace.session.desktop
+    assert fake.sessions == 0
+    workspace.files.stat("/a")
+    workspace.session.files.stat("/a")
+    assert (workspace.session.credential()).credential == "secret-1"
+    assert fake.sessions == 1
+
+
+def test_an_opened_session_is_independent(fake: Fake) -> None:
+    fake.always("POST", STAT, ENTRY)
+    fake.always("POST", f"{PROCESS}/Start", Stream([attached(), output("x", 0), exited()]))
+    workspace = workspace_for(fake)
+    session = workspace.open_session()
+    assert fake.sessions == 1
+    assert session is not workspace.session
+    assert (session.exec(["true"])).stdout == "x"
+    assert (workspace.exec(["true"])).stdout == "x"
+    workspace.session.files.stat("/a")
+    session.files.stat("/a")
+    (workspace.open_session()).files.stat("/a")
+    assert bearers(fake, f"{PROCESS}/Start") == ["secret-1", "secret-2"]
+    assert bearers(fake, STAT) == ["secret-2", "secret-1", "secret-3"]
+
+
+def test_opening_a_session_fails_at_once(fake: Fake) -> None:
+    fake.on("POST", SESSIONS, Reply(409, failure("invalid_state")))
+    with pytest.raises(ConflictError) as error:
+        workspace_for(fake).open_session()
+    assert error.value.code == "invalid_state"
+
+
+@pytest.mark.parametrize("answer", RESTARTED)
+def test_a_restart_ends_an_opened_session_only(fake: Fake, answer: Reply) -> None:
+    fake.always("POST", STAT, ENTRY)
+    workspace = workspace_for(fake)
+    session = workspace.open_session()
+    session.files.stat("/a")
+    workspace.files.stat("/a")
+
+    fake.generation = 2
+    fake.rpc(STAT, EXPIRED)
+    workspace.files.stat("/a")
+    assert (workspace.session.credential()).generation == 2
+
+    for _ in range(2):
+        fake.rpc(STAT, EXPIRED)
+        fake.on("POST", SESSIONS, answer)
+        with pytest.raises(ConflictError, match="open_session") as error:
+            session.files.stat("/a")
+        assert error.value.code == "workspace_restarted"
+        assert fake.received(SESSIONS)[-1].json == {"expected_generation": 1}
+    # The one for a port belongs to the same execution.
+    fake.on("POST", SESSIONS, answer)
+    with pytest.raises(ConflictError) as error:
+        session.credential(port=80)
+    assert error.value.code == "workspace_restarted"
+
+
+def test_an_opened_session_of_a_stopped_workspace(fake: Fake) -> None:
+    session = workspace_for(fake).open_session()
+    fake.rpc(STAT, EXPIRED)
+    stopped = failure("invalid_state", details={"current_status": "stopped"})
+    fake.on("POST", SESSIONS, Reply(409, stopped))
+    with pytest.raises(ConflictError) as error:
+        session.files.stat("/a")
+    assert error.value.code == "invalid_state"
+
+
+def test_an_opened_session_is_renewed(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("kibotos._session._SHORTEST_USE", 0.0)
+    fake.expires_at = expiry(0)
+    fake.always("POST", STAT, ENTRY)
+    session = workspace_for(fake).open_session()
+    fake.expires_at = expiry(3600)
+    session.files.stat("/a")
+    fake.rpc(STAT, EXPIRED)
+    session.files.stat("/a")
+    renewal = {"expected_generation": 1}
+    assert [request.json for request in fake.received(SESSIONS)] == [{}, renewal, renewal]
+    assert bearers(fake, STAT) == ["secret-2", "secret-2", "secret-3"]
+
+
+def test_renew(fake: Fake) -> None:
+    fake.always("POST", STAT, ENTRY)
+    workspace = workspace_for(fake)
+    for session in (workspace.session, workspace.open_session()):
+        before = session.credential()
+        after = session.renew()
+        assert after.credential != before.credential
+        assert session.credential() == after
+        session.files.stat("/a")
+        assert bearers(fake, STAT)[-1] == after.credential
+
+
+def test_what_a_credential_says(fake: Fake) -> None:
+    fake.max_request_body_bytes = 1000
+    session = workspace_for(fake).open_session()
+    credential = session.credential()
+    assert (credential.id, credential.credential) == ("ses_1", "secret-1")
+    assert (credential.endpoint, credential.generation) == (fake.url, 1)
+    assert (credential.max_request_body_bytes, credential.scopes) == (1000, ("files:read",))
+    assert credential.expires_at == datetime.datetime(2099, 1, 1, tzinfo=datetime.UTC)
+    assert session.workspace_id == "wks_1"
+
+
+def test_a_credential_for_connections_names_the_target(fake: Fake) -> None:
+    session = workspace_for(fake).session
+    first = session.credential(port=80)
+    assert session.credential(port=80) is first
+    session.credential(port=80, family="ipv6")
+    session.credential(socket="/run/kibotos/services/a.sock")
+    assert [request.json for request in fake.received(SESSIONS)] == [
+        {"service_targets": [{"tcp_family": "ipv4", "tcp_port": 80}]},
+        {"service_targets": [{"tcp_family": "ipv6", "tcp_port": 80}]},
+        {"service_targets": [{"unix_path": "/run/kibotos/services/a.sock"}]},
+    ]
+    with pytest.raises(ValueError):
+        session.credential(port=80, socket="/a")
+
+
+def test_the_generated_clients(fake: Fake) -> None:
+    fake.rpc(STAT, EXPIRED, ENTRY)
+    fake.rpc(f"{DESKTOP}/Screenshot", Reply(200, {"width": 3}))
+    fake.rpc(f"{PROCESS}/Start", Stream([attached(), exited(4)]))
+    session = workspace_for(fake).open_session()
+    answer = session.filesystem_service.stat({"path": "/a"})
+    assert answer.get("entry", {}).get("path") == "/a"
+    assert fake.sessions == 2
+    assert (session.desktop_service.screenshot({})).get("width") == 3
+    events = [e for e in session.process_service.start({"argv": ["false"], "pipe": {}})]
+    assert events[-1].get("exited", {}).get("exitCode") == 4
+
+
+# Requests of the user
+
+
+def test_an_own_request(fake: Fake) -> None:
+    fake.on("PUT", "/v1/new", Reply(418, b"teapot", {"x-answer": "1"}))
+    session = workspace_for(fake).session
+    response = session.request(
+        "PUT", "/v1/new", params={"a": "b"}, headers={"X-Extra": "1"}, json={"c": 1}
+    )
+    assert (response.status_code, response.content) == (418, b"teapot")
+    assert response.headers["x-answer"] == "1"
+    request = fake.received("/v1/new", "PUT")[0]
+    assert (request.query, request.json) == ({"a": ["b"]}, {"c": 1})
+    assert request.headers["authorization"] == "Bearer secret-1"
+    assert request.headers["x-extra"] == "1"
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        Reply(401),
+        Reply(403, file_failure("permission_denied", "session_revoked")),
+        Reply(403, rpc_failure("permission_denied", "session_revoked")),
+    ],
+)
+def test_an_own_request_that_is_refused(fake: Fake, refusal: Reply) -> None:
+    fake.on("POST", "/v1/new", refusal, Reply(200, b"yes"))
+    session = workspace_for(fake).session
+    assert (session.request("POST", "/v1/new", content=b"a")).content == b"yes"
+    assert [r.body for r in fake.received("/v1/new")] == [b"a", b"a"]
+    assert bearers(fake, "/v1/new") == ["secret-1", "secret-2"]
+
+
+def test_an_own_request_does_not_leave_the_workspace(fake: Fake) -> None:
+    session = workspace_for(fake).session
+    for path in ("http://elsewhere.example/", "elsewhere", "@elsewhere.example/", ""):
+        with pytest.raises(ValueError, match="path"):
+            session.request("GET", path)
+    # This one is a path. The server of the test drops the second slash.
+    fake.on("GET", "/elsewhere.example/a", Reply(200))
+    assert (session.request("GET", "//elsewhere.example/a")).status_code == 200
+    fake.on("GET", "/v1/moved", Reply(307, b"", {"location": f"{fake.url}/elsewhere"}))
+    assert (session.request("GET", "/v1/moved")).status_code == 307
+    assert not fake.received("/elsewhere", "GET")
+
+
+def test_an_own_request_is_only_repeated_when_that_is_harmless(fake: Fake) -> None:
+    def no_answer(_: Request) -> Reply:
+        raise NoAnswer
+
+    fake.on("GET", "/v1/new", no_answer, Reply(200, b"yes"))
+    fake.on("POST", "/v1/new", no_answer)
+    session = workspace_for(fake).session
+    assert (session.request("GET", "/v1/new")).content == b"yes"
+    with pytest.raises(APIConnectionError):
+        session.request("POST", "/v1/new")

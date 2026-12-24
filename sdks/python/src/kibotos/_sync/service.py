@@ -8,7 +8,7 @@ from typing import Self
 
 from .._service import AsyncConnection, AsyncTunnel, open_connection, portal
 from .._session import Target
-from .session import DataPlane
+from .plane import DataPlane
 
 
 class Connection:
@@ -71,7 +71,7 @@ class Tunnel:
 
 def _connect(plane: DataPlane, target: Target) -> AsyncConnection:
     return plane.attempt(
-        lambda session: portal.run(open_connection(session, target)), repeat=True, target=target
+        lambda access: portal.run(open_connection(access, target)), repeat=True, target=target
     )
 
 
@@ -81,7 +81,7 @@ def connect(plane: DataPlane, target: Target) -> Connection:
 
 def forward(plane: DataPlane, target: Target, host: str, port: int) -> Tunnel:
     # A workspace that cannot be reached should be an error here and not of the first connection.
-    plane.session(target)
+    plane.credential(target)
 
     async def dial() -> AsyncConnection:
         return await asyncio.to_thread(_connect, plane, target)

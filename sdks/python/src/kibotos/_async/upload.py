@@ -23,10 +23,10 @@ from .._files import (
     upload_path,
 )
 from .._retry import Retries
-from .._session import Session
+from .._session import SessionCredential
 from ..errors import APIConnectionError, APIError, KibotosError
 from ._io import blocking, chunks_of, sleep
-from .session import AsyncPlane
+from .plane import AsyncPlane
 
 
 class AsyncReader:
@@ -71,44 +71,44 @@ class AsyncUpload:
 
     async def send(self, source: AsyncSource) -> FileWriteResult:
         """Sends the file at a path, bytes, or a stream whose length is not known."""
-        session = await self._plane.session()
+        access = await self._plane.credential()
         if isinstance(source, (str, os.PathLike)):
             size = (await blocking(os.stat, source)).st_size
-            if fits(session, size):
+            if fits(access, size):
                 return await self._put_file(source, size)
             with await blocking(open, source, "rb") as file:
                 return await self._resumable(AsyncReader(file), size)
         if isinstance(source, (bytes, bytearray, memoryview)):
-            if fits(session, len(source)):
+            if fits(access, len(source)):
                 return await self._put(bytes(source))
             return await self._resumable(AsyncReader(source), len(source))
         reader = AsyncReader(source)
-        first, last = await reader.part(part_size(session))
+        first, last = await reader.part(part_size(access))
         if last:
             return await self._put(first)
         try:
             return await self._resumable(reader, None, first)
         except APIError as error:
-            if not no_resumable_uploads(error) or session.max_request_body_bytes:
+            if not no_resumable_uploads(error) or access.max_request_body_bytes:
                 raise
         return await self._put_stream(first, reader)
 
     # The whole file in one request
 
     async def _put(self, data: bytes) -> FileWriteResult:
-        async def send(session: Session) -> FileWriteResult:
+        async def send(access: SessionCredential) -> FileWriteResult:
             digest = Digest()
             digest.update(data)
-            return digest.check(await self._request("PUT", session, data))
+            return digest.check(await self._request("PUT", access, data))
 
         return await self._plane.attempt(send, repeat=not self._create_only)
 
     async def _put_file(self, path: str | os.PathLike[str], size: int) -> FileWriteResult:
-        async def send(session: Session) -> FileWriteResult:
+        async def send(access: SessionCredential) -> FileWriteResult:
             digest = Digest()
             with await blocking(open, path, "rb") as file:
                 content = _digested(chunks_of(file, CHUNK_BYTES), digest)
-                return digest.check(await self._request("PUT", session, content, size=size))
+                return digest.check(await self._request("PUT", access, content, size=size))
 
         return await self._plane.attempt(send, repeat=not self._create_only)
 
@@ -124,7 +124,9 @@ class AsyncUpload:
                 if part:
                     yield part
 
-        body = await self._request("PUT", await self._plane.session(), _digested(content(), digest))
+        body = await self._request(
+            "PUT", await self._plane.credential(), _digested(content(), digest)
+        )
         return digest.check(body)
 
     # The file in parts
@@ -132,10 +134,8 @@ class AsyncUpload:
     async def _resumable(
         self, reader: AsyncReader, size: int | None, first: bytes | None = None
     ) -> FileWriteResult:
-        limit = part_size(await self._plane.session())
-        location = await self._plane.attempt(
-            lambda session: self._create(session, size), repeat=True
-        )
+        limit = part_size(await self._plane.credential())
+        location = await self._plane.attempt(lambda access: self._create(access, size), repeat=True)
         digest = Digest()
         try:
             part, last = (first, False) if first is not None else await reader.part(limit)
@@ -150,21 +150,21 @@ class AsyncUpload:
             # Otherwise it stays for an hour, and a workspace holds a limited number.
             with contextlib.suppress(Exception):
                 await self._request(
-                    "DELETE", await self._plane.session(), None, at=location, timeout=5
+                    "DELETE", await self._plane.credential(), None, at=location, timeout=5
                 )
             raise
 
-    async def _create(self, session: Session, size: int | None) -> str:
+    async def _create(self, access: SessionCredential, size: int | None) -> str:
         """Creates an empty upload and returns its path."""
         headers: dict[str, str] = {}
         await self._request(
             "POST",
-            session,
+            access,
             b"",
             headers=upload_headers(complete=False, length=size),
             received=headers,
         )
-        return upload_path(session, self._url(session), headers.get("location"))
+        return upload_path(access, self._url(access), headers.get("location"))
 
     async def _append(self, location: str, part: bytes, offset: int, last: bool) -> bytes:
         """Sends one part, or what is missing of it after a failure."""
@@ -172,10 +172,10 @@ class AsyncUpload:
         sent = 0
         while True:
 
-            async def send(session: Session, start: int = sent) -> bytes:
+            async def send(access: SessionCredential, start: int = sent) -> bytes:
                 return await self._request(
                     "PATCH",
-                    session,
+                    access,
                     part[start:],
                     at=location,
                     headers=upload_headers(complete=last, length=None, offset=offset + start),
@@ -191,7 +191,7 @@ class AsyncUpload:
                 failure = error
             await sleep(delay)
             held, complete = await self._plane.attempt(
-                lambda session: self._state(session, location), repeat=True
+                lambda access: self._state(access, location), repeat=True
             )
             if held < offset + sent or held > offset + len(part):
                 raise KibotosError("The upload was changed by someone else") from failure
@@ -206,12 +206,12 @@ class AsyncUpload:
                 raise KibotosError("The upload was completed by someone else") from failure
             # A complete upload answers the empty rest with its result once more.
 
-    async def _state(self, session: Session, location: str) -> tuple[int, bool]:
+    async def _state(self, access: SessionCredential, location: str) -> tuple[int, bool]:
         """How much of the upload has arrived, and whether it is complete."""
         headers: dict[str, str] = {}
         await self._request(
             "HEAD",
-            session,
+            access,
             None,
             at=location,
             headers={"Upload-Draft-Interop-Version": "11"},
@@ -222,13 +222,13 @@ class AsyncUpload:
         except (KeyError, ValueError) as error:
             raise protocol_error("an upload without its offset") from error
 
-    def _url(self, session: Session) -> str:
-        return session.url or session.origin + self._path
+    def _url(self, access: SessionCredential) -> str:
+        return access._url or access.endpoint + self._path
 
     async def _request(
         self,
         method: str,
-        session: Session,
+        access: SessionCredential,
         content: bytes | AsyncIterable[bytes] | None,
         *,
         at: str | None = None,
@@ -246,8 +246,8 @@ class AsyncUpload:
             sent["Upload-Draft-Interop-Version"] = "11"
         response = await http.open(
             method,
-            session.origin + at if at is not None else self._url(session),
-            credential=session.credential,
+            access.endpoint + at if at is not None else self._url(access),
+            credential=access.credential,
             headers={**sent, **(headers or {})},
             params=self._params if at is None else None,
             content=content,

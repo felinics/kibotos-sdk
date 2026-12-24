@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from types import TracebackType
-from typing import Self
+from typing import ParamSpec, Self, TypeVar
 
 import httpx2
 
@@ -15,6 +15,7 @@ from .._config import (
     DEFAULT_TIMEOUT,
     make_config,
 )
+from .._convert import Operation, operation_request
 from .http import AsyncHTTP
 from .resources.builds import AsyncBuilds
 from .resources.egresses import AsyncEgresses
@@ -26,6 +27,9 @@ from .resources.templates import AsyncTemplates
 from .resources.volumes import AsyncVolumes
 from .resources.workspaces import AsyncWorkspaces
 from .resources.zones import AsyncZones
+
+P = ParamSpec("P")
+T = TypeVar("T")
 
 
 class AsyncKibotos:
@@ -89,6 +93,14 @@ class AsyncKibotos:
     @property
     def base_url(self) -> str:
         return self._http.config.base_url
+
+    async def call(self, operation: Operation[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+        """Calls an operation of ``kibotos.api``, for which the SDK has no method yet.
+
+        The settings of the client, retries and errors are those of all other methods.
+        """
+        request = operation_request(operation._get_kwargs, *args, **kwargs)
+        return await self._http.call(request, operation._parse_response)
 
     async def close(self) -> None:
         """Closes the connections."""

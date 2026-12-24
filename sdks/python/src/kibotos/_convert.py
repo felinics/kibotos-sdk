@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import inspect
 import uuid
-from collections.abc import Mapping
-from typing import Any, Final, Protocol, Self, TypeAlias, TypeVar
+from collections.abc import Callable, Mapping
+from typing import Any, Final, ParamSpec, Protocol, Self, TypeAlias, TypeVar
 
+from ._gen.v1.models.error_response import ErrorResponse
 from ._gen.v1.types import UNSET, Unset
 
 T = TypeVar("T")
+T_co = TypeVar("T_co", covariant=True)
+P = ParamSpec("P")
 
 JSONObject: TypeAlias = Mapping[str, Any]
 
@@ -58,6 +62,26 @@ def nullable(value: T | Omit | None) -> T | Unset | None:
 def request_key(idempotency_key: str | None) -> str:
     """Every attempt of a request has the same key, so that the server carries it out once."""
     return idempotency_key if idempotency_key is not None else str(uuid.uuid4())
+
+
+class Operation(Protocol[P, T_co]):
+    """A module of ``kibotos.api``."""
+
+    @property
+    def _get_kwargs(self) -> Callable[P, dict[str, Any]]: ...
+
+    @property
+    def _parse_response(self) -> Callable[..., T_co | ErrorResponse | None]: ...
+
+
+def operation_request(
+    build: Callable[P, dict[str, Any]], *args: P.args, **kwargs: P.kwargs
+) -> dict[str, Any]:
+    """The request of an operation, with a key of its own if it takes one and none was passed."""
+    request = build(*args, **kwargs)
+    if "idempotency_key" in inspect.signature(build).parameters:
+        request["headers"].setdefault("Idempotency-Key", request_key(None))
+    return request
 
 
 def protocol_of(protocol: str | None, **settings: object) -> str:

@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 import kibotos
+import kibotos.api
 from kibotos._gen.v1 import models
 
 ROOT = pathlib.Path(__file__).parents[4]
@@ -116,6 +117,30 @@ def test_every_operation_has_a_method() -> None:
         owner, name = method.split(".")
         holder = getattr(kibotos, owner) if owner[0].isupper() else getattr(client, owner)
         assert callable(getattr(holder, name)), method
+
+
+def test_every_operation_can_be_called_directly() -> None:
+    contract = yaml.safe_load((ROOT / "contracts/v1.yaml").read_text("utf-8"))
+    names = {
+        re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", operation["operationId"]).lower()
+        for path in contract["paths"].values()
+        for operation in path.values()
+        if isinstance(operation, dict) and operation.get("tags") != ["OpenAPI"]
+    }
+    offered = [name for tag in kibotos.api.__all__ for name in getattr(kibotos.api, tag).__all__]
+    assert sorted(offered) == sorted(names)
+    for tag in kibotos.api.__all__:
+        for name in getattr(kibotos.api, tag).__all__:
+            operation = getattr(getattr(kibotos.api, tag), name)
+            assert callable(operation._get_kwargs) and callable(operation._parse_response)
+
+
+def test_a_workspace_and_its_session_have_the_same_methods() -> None:
+    ours = {name for name in members(kibotos.Session) if not name.startswith("_")}
+    own = {"workspace_id", "credential", "renew", "request"}
+    for name in ours - own:
+        assert getattr(kibotos.Session, name) is getattr(kibotos.Workspace, name)
+    assert {"exec", "spawn", "attach", "forward_port", "connect", "connect_socket"} == ours - own
 
 
 def test_everything_is_exported_once() -> None:

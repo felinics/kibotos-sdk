@@ -33,10 +33,10 @@ from .._files import (
 from .._gen import rpc
 from .._gen.files.api.files import read_file, write_file
 from .._retry import Retries
-from .._session import Session
+from .._session import SessionCredential
 from ..errors import APIConnectionError, APIError, NotFoundError
 from ._io import Opening, blocking, sleep
-from .session import AsyncDataPlane, AsyncRPC
+from .plane import AsyncDataPlane, AsyncRPC
 from .upload import AsyncUpload
 
 
@@ -252,13 +252,13 @@ class AsyncFileReader:
         await self._plane.attempt(self._request, repeat=True)
         return self
 
-    async def _request(self, session: Session) -> None:
+    async def _request(self, access: SessionCredential) -> None:
         http = self._plane.http
         limit = max(http.config.timeout, CONTENT_TIMEOUT)
         response = await http.open(
             "GET",
-            session.origin + read_file._get_kwargs(path="")["url"],
-            credential=session.credential,
+            access.endpoint + read_file._get_kwargs(path="")["url"],
+            credential=access.credential,
             headers={"Accept-Encoding": "identity", **self._reading.headers()},
             params=self._params,
             timeout=limit,

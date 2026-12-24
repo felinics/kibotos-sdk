@@ -5,18 +5,18 @@ from __future__ import annotations
 from .._service import AsyncConnection, AsyncTunnel, open_connection
 from .._session import Target
 from ._io import Opening
-from .session import AsyncDataPlane
+from .plane import AsyncDataPlane
 
 
 async def _connect(plane: AsyncDataPlane, target: Target) -> AsyncConnection:
     return await plane.attempt(
-        lambda session: open_connection(session, target), repeat=True, target=target
+        lambda access: open_connection(access, target), repeat=True, target=target
     )
 
 
 async def _forward(plane: AsyncDataPlane, target: Target, host: str, port: int) -> AsyncTunnel:
     # A workspace that cannot be reached should be an error here and not of the first connection.
-    await plane.session(target)
+    await plane.credential(target)
     return await AsyncTunnel(lambda: _connect(plane, target))._open(host, port)
 
 

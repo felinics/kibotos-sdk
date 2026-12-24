@@ -1,4 +1,4 @@
-"""Credentials for one execution of a workspace. No I/O."""
+"""Access to one execution of a workspace. No I/O."""
 
 from __future__ import annotations
 
@@ -48,54 +48,66 @@ def socket_target(path: str) -> Target:
 
 
 @dataclass(frozen=True)
-class Session:
+class SessionCredential:
+    """Access to one execution of a workspace, for requests of your own."""
+
     id: str
-    origin: str
+    """Names the session when you report a problem. It is not secret."""
+    endpoint: str
+    """The origin of the workspace, the only one the credential may be sent to."""
     credential: str = field(repr=False)
+    """The bearer token. Keep it secret."""
     generation: int
+    """Counts the executions of the workspace: every start begins another one."""
+    expires_at: datetime.datetime
     max_request_body_bytes: int
-    """0 when there is no limit."""
-    renew_at: float
+    """The largest body of a request, or 0 when there is no limit."""
+    scopes: tuple[str, ...]
+    """What the credential allows, such as ``files:read``."""
+
+    _renew_at: float = field(repr=False)
     """When to get another one, on the monotonic clock."""
-    url: str | None = field(default=None, repr=False)
+    _url: str | None = field(default=None, repr=False)
     """The only URL the credential is for. None when it is good for the whole workspace."""
 
     @property
-    def fresh(self) -> bool:
-        return time.monotonic() < self.renew_at
+    def _fresh(self) -> bool:
+        return time.monotonic() < self._renew_at
 
 
-def session_request(
-    target: Target | None, renewed: Session | None
-) -> CreateWorkspaceSessionRequest:
+def session_request(target: Target | None, generation: int | None) -> CreateWorkspaceSessionRequest:
     return CreateWorkspaceSessionRequest(
-        expected_generation=renewed.generation if renewed is not None else None,
+        expected_generation=generation,
         service_targets=None
         if target is None
         else [ServiceTarget(tcp_family=target.family, tcp_port=target.port, unix_path=target.path)],
     )
 
 
-def make_session(raw: WorkspaceSession, *, insecure: bool) -> Session:
-    return Session(
+def session_credential(raw: WorkspaceSession, *, insecure: bool) -> SessionCredential:
+    return SessionCredential(
         id=raw.id,
-        origin=origin_of(raw.endpoint, insecure=insecure),
+        endpoint=origin_of(raw.endpoint, insecure=insecure),
         credential=raw.credential,
         generation=raw.generation,
+        expires_at=raw.expires_at,
         max_request_body_bytes=raw.max_request_body_bytes,
-        renew_at=renewal(raw.expires_at),
+        scopes=tuple(raw.scopes),
+        _renew_at=renewal(raw.expires_at),
     )
 
 
-def upload_session(raw: BuildUpload, *, insecure: bool) -> Session:
-    return Session(
+def upload_credential(raw: BuildUpload, *, insecure: bool) -> SessionCredential:
+    return SessionCredential(
         id="",
-        origin=origin_of(raw.url, insecure=insecure),
+        endpoint=origin_of(raw.url, insecure=insecure),
         credential=raw.credential,
         generation=0,
+        expires_at=raw.expires_at,
         max_request_body_bytes=raw.max_request_body_bytes,
-        renew_at=renewal(raw.expires_at),
-        url=raw.url,
+        scopes=(),
+        _renew_at=renewal(raw.expires_at),
+        _url=raw.url,
     )
 
 

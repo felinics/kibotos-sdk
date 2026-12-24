@@ -28,6 +28,7 @@ KNOWN = {
     "template": "template = client.templates.get('')",
     "egress": "egress = client.egresses.get('')",
     "files": "files = workspace.files",
+    "session": "session = workspace.session",
 }
 BLOCK = re.compile(r"^```python\n(.*?)^```$", re.DOTALL | re.MULTILINE)
 

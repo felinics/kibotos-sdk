@@ -167,7 +167,8 @@ class Generator:
                   "class AsyncTransport(Protocol):", '    """Carries the calls of an asynchronous client."""', "",
                   "    async def unary(self, procedure: str, request: Mapping[str, Any]) -> dict[str, Any]: ...", "",
                   "    def stream(self, procedure: str, request: Mapping[str, Any]) -> AsyncIterator[dict[str, Any]]: ...", "", ""]
-        return "\n".join([*header, *self.lines, *self.error_detail()]).rstrip() + "\n"
+        exports = ["__all__ = (", *(f"    {json.dumps(name)}," for name in sorted(self.exports)), ")"]
+        return "\n".join([*header, *self.lines, *self.error_detail(), *exports]) + "\n"
 
 
 def main() -> None:

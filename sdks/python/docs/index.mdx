@@ -96,11 +96,37 @@ Lists you walk through and events are read with `async for`, and what is closed 
 
 One client can be used by several threads. Create it once and close it with `with` or `close()`.
 
+To use another address of the API, pass `base_url` or set `KIBOTOS_API_URL`. The argument wins:
+
+```python
+client = Kibotos(base_url="https://api.example.com")
+print(client.base_url)  # https://api.example.com/v1
+```
+
+Commands, files and connections do not go through that address: the API names the one of the workspace in every [session](./exec-files-and-tunnels#sessions).
+
 ## Conventions
 
 - **Nested values** can be dictionaries or typed objects: `resources={"vcpus": 2}` is the same as `resources=WorkspaceResourcesInput(vcpus=2)`.
 - **`list`** returns one page, with `next_page_token`. **`iterate`** walks through all pages. When a zone does not answer, its items are missing and `unavailable_zones` names it.
 - **Newer servers** can send fields and statuses this version does not know. Fields are in `to_dict()`, and an unknown status is a plain string.
+
+## Call an operation directly
+
+The methods of the SDK are written by hand on top of code that is generated from the [API](https://docs.kibo.to/en/docs/api). When the API has an operation or a parameter that a method does not have yet, call the operation. `client.call` uses the address, API key, retries and errors of the client:
+
+```python
+from kibotos.api import volumes
+from kibotos.models import CreateVolumeRequest
+
+page = client.call(volumes.list_volumes, zone="nrt-1", limit=10)
+print([item.id for item in page.data])
+
+created = client.call(volumes.create_volume, body=CreateVolumeRequest(size_gib=10))
+print(created.id, created.status)
+```
+
+`kibotos.api` has all operations by their tag, and `kibotos.models` all types. The type checker knows the parameters and the result. An operation returns at once, also where a method waits until something is ready. Its name and parameters are those of the API and change with it, while the methods stay the same where they can.
 
 ## Pages
 

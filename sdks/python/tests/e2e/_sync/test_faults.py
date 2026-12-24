@@ -133,6 +133,36 @@ def test_a_session_that_ends(shared: Deployment, how: str) -> None:
         assert (workspace.exec(["echo", "x"])).stdout == "x\n"
 
 
+def test_an_opened_session_that_expires(shared: Deployment) -> None:
+    with new_client(initial_backoff=0.01) as client:
+        workspace = client.workspaces.ref(shared.workspace.id)
+        control("PATCH", "/settings", {"session_ttl_seconds": 1})
+        session = workspace.open_session()
+        first = session.credential()
+        # The credential expires while the process runs, and the connection breaks after that.
+        fault("ProcessService/Start", break_after_messages=3)
+        script = "echo 1; sleep 1.5; echo 2; sleep 0.5; echo 3"
+        assert (session.exec(["sh", "-c", script])).stdout == "1\n2\n3\n"
+        assert (session.exec(["echo", "x"])).stdout == "x\n"
+        assert (session.credential()).generation == first.generation
+        assert (session.credential()).id != first.id
+
+
+def test_a_restart_by_somebody_else(shared: Deployment) -> None:
+    with new_client(initial_backoff=0.01) as client:
+        workspace = client.workspaces.create(TEMPLATE, labels=LABELS)
+        session = workspace.open_session()
+        workspace.exec(["true"])
+        control("POST", f"/workspaces/{workspace.id}/restart")
+        workspace.wait("available")
+        assert (workspace.exec(["echo", "again"])).stdout == "again\n"
+        for _ in range(2):
+            with pytest.raises(ConflictError, match="open_session") as error:
+                session.files.stat("/")
+            assert error.value.code == "workspace_restarted"
+        workspace.delete()
+
+
 def test_a_process_that_outlives_its_session(shared: Deployment) -> None:
     with new_client(initial_backoff=0.01) as client:
         workspace = client.workspaces.ref(shared.workspace.id)

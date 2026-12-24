@@ -13,6 +13,8 @@ A new SDK on top of generated code. A workspace is now an object with methods, c
 - `workspace.files`: `read`, `read_text`, `open`, `download`, `write`, `upload`, `stat`, `exists`, `list`, `make_dir`, `move`, `remove` and `watch`. Large uploads and downloads go on where they stopped.
 - `workspace.forward_port`, `connect` and `connect_socket`.
 - `workspace.desktop`: screenshots, mouse, keyboard and clipboard.
+- `workspace.session` and `workspace.open_session()`: the access that commands, files, connections and the desktop use, with `credential()`, `renew()`, `request()` and the generated clients of the services in a workspace.
+- `client.call` with the operations in `kibotos.api`, for what has no method yet. `kibotos.models` and `kibotos.rpc` have the types.
 - `client.templates.build` and `client.packs.build` from a directory, a tar file or an image, and `client.builds` for the single steps.
 - `create`, `create_revision`, `delete`, `delete_revision`, `set_tag` and `delete_tag` for Packs, `iterate_revisions` for templates, `iterate` for Packs, egresses and resolvers, and `client.registry.create_credential`.
 - The option `organization`, for tokens that belong to a person.

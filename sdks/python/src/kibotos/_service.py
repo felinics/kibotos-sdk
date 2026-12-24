@@ -30,7 +30,7 @@ from ._config import USER_AGENT
 from ._failures import closed_error, file_error
 from ._gen import service
 from ._process import to_bytes
-from ._session import Session, Target
+from ._session import SessionCredential, Target
 from .errors import APIConnectionError, APIError, KibotosError
 
 T = TypeVar("T")
@@ -63,15 +63,15 @@ def _tls() -> ssl.SSLContext:
     return _ssl_context
 
 
-async def open_connection(session: Session, target: Target) -> AsyncConnection:
+async def open_connection(access: SessionCredential, target: Target) -> AsyncConnection:
     """Connects once. The server answers when the port or socket has accepted."""
-    secure = session.origin.startswith("https://")
-    url = f"ws{session.origin.removeprefix('http')}{service.PATH}?{urlencode(target.query())}"
+    secure = access.endpoint.startswith("https://")
+    url = f"ws{access.endpoint.removeprefix('http')}{service.PATH}?{urlencode(target.query())}"
     options: dict[str, Any] = {"ssl": _tls()} if secure else {}
     try:
         websocket = await _Connect(
             url,
-            additional_headers={"Authorization": f"Bearer {session.credential}"},
+            additional_headers={"Authorization": f"Bearer {access.credential}"},
             user_agent_header=USER_AGENT,
             compression=None,
             open_timeout=_OPEN_TIMEOUT,

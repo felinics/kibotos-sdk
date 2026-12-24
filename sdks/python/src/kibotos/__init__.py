@@ -1,6 +1,7 @@
 """The official Python SDK for Kibotos.
 
-``Kibotos`` is the client, and ``AsyncKibotos`` the same for asyncio.
+``Kibotos`` is the client, and ``AsyncKibotos`` the same for asyncio. The modules ``kibotos.api``,
+``kibotos.models`` and ``kibotos.rpc`` hold the generated layer below, for what has no method yet.
 """
 
 from ._async.client import AsyncKibotos
@@ -18,6 +19,7 @@ from ._async.resources.templates import AsyncTemplates
 from ._async.resources.volumes import AsyncVolumes
 from ._async.resources.workspaces import AsyncWorkspaces
 from ._async.resources.zones import AsyncZones
+from ._async.session import AsyncSession
 from ._async.workspace import AsyncWorkspace
 from ._config import __version__
 from ._convert import OMIT
@@ -137,6 +139,7 @@ from ._gen.v1.models.zone_status import ZoneStatus
 from ._pages import Page
 from ._process import OutputChunk, OutputStream, ProcessResult, PtySize, TerminationReason
 from ._service import AsyncConnection, AsyncTunnel
+from ._session import SessionCredential
 from ._sync.client import Kibotos
 from ._sync.desktop import Desktop
 from ._sync.files import FileReader, Files, FileWatch
@@ -153,6 +156,7 @@ from ._sync.resources.volumes import Volumes
 from ._sync.resources.workspaces import Workspaces
 from ._sync.resources.zones import Zones
 from ._sync.service import Connection, Tunnel
+from ._sync.session import Session
 from ._sync.workspace import Workspace
 from ._workspace import PackInput, TemplateInput, TimeoutInput, VolumeInput
 from .errors import (
@@ -199,6 +203,7 @@ __all__ = [
     "Kibotos",
     # Workspace
     "AsyncWorkspace",
+    "AsyncSession",
     "AsyncProcess",
     "AsyncFiles",
     "AsyncFileReader",
@@ -207,6 +212,8 @@ __all__ = [
     "AsyncConnection",
     "AsyncTunnel",
     "Workspace",
+    "Session",
+    "SessionCredential",
     "Process",
     "Files",
     "FileReader",

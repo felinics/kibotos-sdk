@@ -63,14 +63,19 @@ _excused: dict[str, str] = {}
 
 
 def _methods() -> Iterator[tuple[type, str, Any]]:
+    seen: set[tuple[type, str]] = set()
     for name in kibotos.__all__:
-        cls = getattr(kibotos, name)
         # Classes that do something, and not those that only hold data.
         if f"Async{name}" not in kibotos.__all__ and not name.startswith("Async"):
             continue
-        for method, value in vars(cls).items():
-            if not method.startswith("_") and inspect.isfunction(value):
-                yield cls, method, value
+        # What two classes inherit is one method, of the class that defines it.
+        for cls in getattr(kibotos, name).__mro__[:-1]:
+            for method, value in vars(cls).items():
+                if method.startswith("_") or not inspect.isfunction(value):
+                    continue
+                if (cls, method) not in seen:
+                    seen.add((cls, method))
+                    yield cls, method, value
 
 
 def watch_methods() -> None:

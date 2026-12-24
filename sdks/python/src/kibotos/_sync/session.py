@@ -1,232 +1,229 @@
 # Written by scripts/sync.py from _async/session.py. DO NOT EDIT.
-"""Calls to a workspace, which need a session."""
+"""What can be done in a workspace, and the session it is done with."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
-from typing import Any, TypeVar
+import os
+from collections.abc import Mapping
+from typing import Any, Literal
 
 import httpx2
 
-from .._connect import (
-    MAX_UNARY_BYTES,
-    STREAM_HEADERS,
-    STREAM_READ_TIMEOUT,
-    UNARY_HEADERS,
-    FrameDecoder,
-    decode,
-    encode,
-    encode_frame,
-)
-from .._convert import request_key
-from .._failures import can_retry, connection_error, rpc_error_response
-from .._gen.v1.api.workspaces import create_workspace_session
-from .._retry import Retries
-from .._session import (
-    Session,
-    Target,
-    certainly_not_done,
-    make_session,
-    refused,
-    session_request,
-)
-from ..errors import APIConnectionError, APIError, ConflictError
-from ._io import Lock, sleep
-from .http import HTTP
-
-T = TypeVar("T")
+from .._failures import file_error, rpc_error_response
+from .._gen import rpc
+from .._process import DEFAULT_MAX_OUTPUT, Argv, ProcessResult, PtySize, start_request, to_bytes
+from .._session import SessionCredential, port_target, refused, socket_target
+from ..errors import CommandError
+from . import process as processes
+from .desktop import Desktop
+from .files import Files
+from .plane import RPC, DataPlane
+from .process import Process
+from .service import Connection, Tunnel, connect, forward
 
 
-class Plane:
-    """Gets credentials when they are needed, keeps them, and repeats calls that failed."""
+class SessionMethods:
+    """What a session and its workspace have in common: these methods are the same for both."""
 
-    def __init__(self, http: HTTP) -> None:
-        self.http = http
-        self.insecure = http.config.root.startswith("http://")
-        self._sessions: dict[Target | None, Session] = {}
-        self._locks: dict[Target | None, Lock] = {}
+    _plane: DataPlane
 
-    def _create(self, target: Target | None, renewed: Session | None) -> Session:
-        raise NotImplementedError
+    files: Files
+    """Reads, writes, copies and watches files."""
+    desktop: Desktop
+    """Sees and controls the screen, in a workspace that has one."""
 
-    def forget(self) -> None:
-        """After a start or stop the sessions are of no use."""
-        self._sessions.clear()
+    # Processes
 
-    def session(
-        self, target: Target | None = None, *, instead_of: Session | None = None
-    ) -> Session:
-        """The session for calls, or for connections to one target.
-
-        ``instead_of`` is one the workspace refused.
-        """
-        known = self._sessions.get(target)
-        if known is not None and known.fresh and known is not instead_of:
-            return known
-        # Concurrent calls wait for one request instead of each sending their own.
-        with self._locks.setdefault(target, Lock()):
-            known = self._sessions.get(target)
-            if known is not None and known is instead_of:
-                known = None
-            if known is not None and known.fresh:
-                return known
-            try:
-                session = self._create(target, known)
-            except ConflictError:
-                if known is None:
-                    raise
-                # The workspace was restarted since.
-                session = self._create(target, None)
-            self._sessions[target] = session
-            return session
-
-    def attempt(
+    def exec(
         self,
-        send: Callable[[Session], T],
+        argv: Argv,
         *,
-        repeat: bool,
-        target: Target | None = None,
-    ) -> T:
-        """Runs ``send`` with a session, and again where that cannot do any harm.
-
-        ``repeat`` says that doing it twice is the same as doing it once.
-        """
-        retries = Retries(self.http.config, allowed=can_retry if repeat else certainly_not_done)
-        session = self.session(target)
-        replaced = False
-        while True:
-            try:
-                return send(session)
-            except (APIError, APIConnectionError) as error:
-                stale = refused(error) and not replaced
-                delay = 0.0 if stale else retries.delay(error)
-                if delay is None:
-                    raise
-            if delay:
-                sleep(delay)
-            session = self.session(target, instead_of=session if stale else None)
-            replaced = replaced or stale
-
-
-class DataPlane(Plane):
-    """The way to one workspace."""
-
-    def __init__(self, http: HTTP, workspace_id: str) -> None:
-        super().__init__(http)
-        self.workspace_id = workspace_id
-
-    def _create(self, target: Target | None, renewed: Session | None) -> Session:
-        raw = self.http.call(
-            create_workspace_session._get_kwargs(
-                self.workspace_id,
-                body=session_request(target, renewed),
-                idempotency_key=request_key(None),
-            ),
-            create_workspace_session._parse_response,
-        )
-        return make_session(raw, insecure=self.insecure)
-
-
-class RPC:
-    """Carries the calls of a generated client over the Connect protocol."""
-
-    def __init__(
-        self,
-        plane: DataPlane,
-        *,
-        repeat: bool,
+        cwd: str | os.PathLike[str] | None = None,
+        env: Mapping[str, str] | None = None,
+        user: str | None = None,
         timeout: float | None = None,
-        work: float = 0,
-    ) -> None:
-        """``work`` is how many seconds longer than usual the answer may take."""
+        stdin: bytes | str | None = None,
+        max_output: int = DEFAULT_MAX_OUTPUT,
+        check: bool = False,
+    ) -> ProcessResult:
+        """Runs a command to its end and returns its output.
+
+        ``argv`` is a list and not run by a shell; use ``["sh", "-c", "..."]`` for shell syntax. An
+        exit code other than 0 is not an error, except with ``check=True``, which raises
+        ``CommandError``. ``cwd`` may be relative to the home directory of the user. A command that runs for more than ``timeout`` seconds is ended, and the
+        result says ``timed_out``. Output beyond ``max_output`` bytes is dropped.
+        """
+        request = start_request(
+            argv,
+            cwd=cwd,
+            env=env,
+            user=user,
+            timeout=timeout,
+            pty=None,
+            stdin=stdin is not None,
+        )
+        result = processes.run(
+            self._plane,
+            request,
+            stdin=to_bytes(stdin) if stdin is not None else None,
+            max_output=max_output,
+        )
+        if check and result.exit_code != 0:
+            raise CommandError(list(argv), result)
+        return result
+
+    def spawn(
+        self,
+        argv: Argv,
+        *,
+        cwd: str | os.PathLike[str] | None = None,
+        env: Mapping[str, str] | None = None,
+        user: str | None = None,
+        timeout: float | None = None,
+        stdin: bool = False,
+        pty: PtySize | Mapping[str, int] | None = None,
+    ) -> Process:
+        """Starts a process and returns while it runs.
+
+        ``stdin=True`` lets you send input. ``pty={"rows": 24, "columns": 80}`` gives the process a
+        terminal, which has input, too.
+        """
+        request = start_request(
+            argv, cwd=cwd, env=env, user=user, timeout=timeout, pty=pty, stdin=stdin
+        )
+        return processes.spawn(self._plane, request)
+
+    def attach(self, process: str | int, *, resume: Mapping[str, int] | None = None) -> Process:
+        """Listens to a process that is already running, or has ended recently.
+
+        ``process`` is the ``id`` of a process, or its PID. The output begins with what comes next.
+        To continue where another listener stopped, pass its ``offsets`` as ``resume``;
+        ``{"stdout": 0, "stderr": 0}`` begins with the oldest output that is still kept.
+
+        A process has one listener. The one before gets a ``ConflictError``.
+        """
+        return processes.attach(self._plane, process, resume)
+
+    # Ports and sockets
+
+    def forward_port(
+        self,
+        port: int,
+        local_port: int = 0,
+        *,
+        host: str = "127.0.0.1",
+        family: Literal["ipv4", "ipv6"] = "ipv4",
+    ) -> Tunnel:
+        """Makes a port of the workspace reachable on this computer.
+
+        The local port is a free one unless you choose it; see ``local_port`` of the result.
+        ``family`` is the loopback address the service in the workspace listens on.
+        """
+        return forward(self._plane, port_target(port, family), host, local_port)
+
+    def connect(self, port: int, *, family: Literal["ipv4", "ipv6"] = "ipv4") -> Connection:
+        """Opens a connection to a TCP port of the workspace."""
+        return connect(self._plane, port_target(port, family))
+
+    def connect_socket(self, path: str) -> Connection:
+        """Opens a connection to a Unix socket of the workspace.
+
+        The platform only connects to sockets below ``/run/kibotos/services`` that belong to
+        ``root:root`` and have the mode ``0600``. Others are refused with a PermissionDeniedError.
+        Let programs of your own listen on a TCP port instead, and use ``connect``.
+        """
+        return connect(self._plane, socket_target(path))
+
+
+class Session(SessionMethods):
+    """Access to a workspace that is running.
+
+    ``workspace.session`` is the one the methods of the workspace use. It goes on with the next
+    execution when the workspace is restarted. ``workspace.open_session()`` returns another one,
+    which ends with the execution: after a restart its methods raise a ``ConflictError`` with the
+    code ``workspace_restarted``.
+
+    Both get a new credential before the old one expires, and when the workspace refuses it.
+    """
+
+    def __init__(self, plane: DataPlane) -> None:
         self._plane = plane
-        self._work = work
-        self._repeat = repeat
-        self._timeout = timeout
-        self.generation: int | None = None
-        """The execution of the workspace that was asked last."""
+        self.files = Files(plane)
+        self.desktop = Desktop(plane)
+        carrier = RPC(plane, repeat=False)
+        self.process_service = rpc.ProcessServiceClient(carrier)
+        """The generated client behind ``exec``, ``spawn`` and ``attach``. See ``kibotos.rpc``."""
+        self.filesystem_service = rpc.FilesystemServiceClient(carrier)
+        """The generated client behind ``files``."""
+        self.desktop_service = rpc.DesktopServiceClient(carrier)
+        """The generated client behind ``desktop``."""
 
-    def unary(self, procedure: str, request: Mapping[str, Any]) -> dict[str, Any]:
+    def __repr__(self) -> str:
+        return f"<{type(self).__name__} workspace_id={self.workspace_id!r}>"
+
+    @property
+    def workspace_id(self) -> str:
+        return self._plane.workspace_id
+
+    def credential(
+        self,
+        *,
+        port: int | None = None,
+        family: Literal["ipv4", "ipv6"] = "ipv4",
+        socket: str | None = None,
+    ) -> SessionCredential:
+        """The current credential, after a renewal if it is due.
+
+        To connect to a port or socket yourself, name it: only that credential allows it.
+        """
+        if port is not None and socket is not None:
+            raise ValueError("pass a port or a socket, not both")
+        if port is not None:
+            return self._plane.credential(port_target(port, family))
+        return self._plane.credential(socket_target(socket) if socket is not None else None)
+
+    def renew(self) -> SessionCredential:
+        """Replaces the credential now. The old one stays valid until it expires."""
+        return self._plane.renew()
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        json: Any = None,
+        content: bytes | None = None,
+        timeout: float | None = None,
+    ) -> httpx2.Response:
+        """Sends a request of your own to the workspace, with the credential.
+
+        ``path`` begins with ``/`` and is one of the endpoint in ``credential()``. The response is
+        returned whatever its status is, also a redirect, which is not followed.
+        """
+        if not path.startswith("/"):
+            raise ValueError(f"path must begin with /, got {path!r}")
         http = self._plane.http
-        body = encode(request)
-        limit = self._timeout if self._timeout is not None else http.config.timeout
 
-        def send(session: Session) -> dict[str, Any]:
-            self.generation = session.generation
+        def send(access: SessionCredential) -> httpx2.Response:
             response = http.open(
-                "POST",
-                session.origin + procedure,
-                credential=session.credential,
-                headers=UNARY_HEADERS,
-                content=body,
-                timeout=limit,
-                read_timeout=limit + self._work,
+                method,
+                access.endpoint + path,
+                credential=access.credential,
+                params=params,
+                headers=headers,
+                json=json,
+                content=content,
+                timeout=timeout,
             )
-            answer = http.read(response, limit + self._work, MAX_UNARY_BYTES)
-            if response.status_code != 200:
-                raise rpc_error_response(response.status_code, response.headers, answer)
-            return decode(answer)
+            body = http.read(response, timeout)
+            if not response.is_success:
+                # The file API and the RPCs of a workspace write their errors differently.
+                for failure in (file_error, rpc_error_response):
+                    error = failure(response.status_code, response.headers, body)
+                    if refused(error):
+                        raise error
+            return response
 
-        return self._plane.attempt(send, repeat=self._repeat)
-
-    def stream(self, procedure: str, request: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
-        http = self._plane.http
-        body = encode_frame(request)
-
-        def send(session: Session) -> tuple[Messages, dict[str, Any] | None]:
-            self.generation = session.generation
-            response = http.open(
-                "POST",
-                session.origin + procedure,
-                credential=session.credential,
-                headers=STREAM_HEADERS,
-                content=body,
-                read_timeout=STREAM_READ_TIMEOUT,
-            )
-            if response.status_code != 200:
-                answer = http.read(response, None, MAX_UNARY_BYTES)
-                raise rpc_error_response(response.status_code, response.headers, answer)
-            messages = Messages(response)
-            # A refusal arrives as the end of the stream, before the first message.
-            return messages, messages.next()
-
-        messages, message = self._plane.attempt(send, repeat=self._repeat)
-        try:
-            while message is not None:
-                yield message
-                message = messages.next()
-        finally:
-            messages.close()
-
-
-class Messages:
-    """The messages of one open stream."""
-
-    def __init__(self, response: httpx2.Response) -> None:
-        self._response = response
-        self._chunks = response.iter_raw()
-        self._decoder = FrameDecoder()
-        self._ready: Iterator[dict[str, Any]] = iter(())
-
-    def next(self) -> dict[str, Any] | None:
-        """The next message, or None at the end of the stream."""
-        try:
-            while True:
-                message = next(self._ready, None)
-                if message is not None:
-                    return message
-                chunk = next(self._chunks, None)
-                if chunk is None:
-                    self._decoder.finish()
-                    self.close()
-                    return None
-                self._ready = self._decoder.feed(chunk)
-        except httpx2.RequestError as error:
-            self.close()
-            raise connection_error(error, STREAM_READ_TIMEOUT) from error
-        except BaseException:
-            self.close()
-            raise
-
-    def close(self) -> None:
-        self._response.close()
+        return self._plane.attempt(send, repeat=method.upper() in ("GET", "HEAD"))

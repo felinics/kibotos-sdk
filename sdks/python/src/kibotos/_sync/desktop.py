@@ -21,7 +21,7 @@ from .._desktop import (
     wait_requests,
 )
 from .._gen import rpc
-from .session import RPC, DataPlane
+from .plane import RPC, DataPlane
 
 
 class Desktop:

@@ -25,7 +25,7 @@ from .._process import (
 from .._session import restarted
 from ..errors import APIConnectionError, APIError, KibotosError, NotFoundError
 from ._io import Lock, background, sleep
-from .session import AsyncDataPlane, AsyncRPC
+from .plane import AsyncDataPlane, AsyncRPC
 
 
 class AsyncProcess:

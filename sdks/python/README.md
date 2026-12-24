@@ -60,6 +60,27 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+## Sessions and the layer below
+
+`workspace.exec`, `workspace.files` and the others use `workspace.session`, which the SDK opens when it is first needed and renews. Open one of your own to see and control it. It ends when the workspace is restarted, and it does not change what `workspace.exec` uses:
+
+```python
+session = workspace.open_session()
+print(session.exec(["uname", "-a"]).stdout)
+print(session.credential().expires_at)
+```
+
+For what has no method yet, `client.call` calls any operation of the API, and `session.request` sends a request to the workspace:
+
+```python
+from kibotos.api import volumes
+
+page = client.call(volumes.list_volumes, zone="nrt-1", limit=10)
+response = session.request("GET", "/v1/files", params={"path": "/etc/hostname"})
+```
+
+`Kibotos(base_url=...)` or `KIBOTOS_API_URL` sets the address of the API.
+
 ## Documentation
 
 - [Guide](https://docs.kibo.to/en/docs/sdk/python), also in [docs/](https://github.com/felinics/kibotos-sdk/tree/main/sdks/python/docs)

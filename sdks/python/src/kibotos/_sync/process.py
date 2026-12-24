@@ -26,7 +26,7 @@ from .._process import (
 from .._session import restarted
 from ..errors import APIConnectionError, APIError, KibotosError, NotFoundError
 from ._io import Lock, background, sleep
-from .session import RPC, DataPlane
+from .plane import RPC, DataPlane
 
 
 class Process:

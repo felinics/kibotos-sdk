@@ -16,7 +16,7 @@ from urllib.parse import urljoin, urlsplit
 from ._connect import protocol_error
 from ._gen import rpc
 from ._gen.files.models.put_result import PutResult
-from ._session import Session
+from ._session import SessionCredential
 from .errors import APIError, CapabilityUnavailableError, ConflictError, KibotosError
 
 EntryType: TypeAlias = Literal["file", "directory", "symlink", "other"] | str
@@ -263,21 +263,21 @@ def upload_headers(
     return headers
 
 
-def upload_path(session: Session, url: str, location: str | None) -> str:
+def upload_path(access: SessionCredential, url: str, location: str | None) -> str:
     """The path of a created upload. The credential must not go anywhere else."""
     parts = urlsplit(urljoin(url, location or ""))
-    if not location or f"{parts.scheme}://{parts.netloc}" != session.origin or parts.query:
+    if not location or f"{parts.scheme}://{parts.netloc}" != access.endpoint or parts.query:
         raise protocol_error("an upload without a usable location")
     return parts.path
 
 
-def part_size(session: Session) -> int:
-    limit = session.max_request_body_bytes
+def part_size(access: SessionCredential) -> int:
+    limit = access.max_request_body_bytes
     return min(limit, MAX_PART_BYTES) if limit else MAX_PART_BYTES
 
 
-def fits(session: Session, size: int) -> bool:
-    limit = session.max_request_body_bytes
+def fits(access: SessionCredential, size: int) -> bool:
+    limit = access.max_request_body_bytes
     return limit == 0 or size <= limit
 
 

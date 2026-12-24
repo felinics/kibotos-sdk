@@ -20,7 +20,7 @@ from .._desktop import (
     wait_requests,
 )
 from .._gen import rpc
-from .session import AsyncDataPlane, AsyncRPC
+from .plane import AsyncDataPlane, AsyncRPC
 
 
 class AsyncDesktop:
