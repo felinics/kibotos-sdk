@@ -32,17 +32,27 @@ function findImports(name, text) {
   return imports;
 }
 
-for (const name of ['index.js', 'index.cjs', 'index.d.ts', 'index.d.cts']) {
+const names = readdirSync(dist).filter((name) => !name.endsWith('.json'));
+const { exports } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
+for (const path of JSON.stringify(exports).match(/\.\/dist\/[^"]+/g)) {
+  if (!names.includes(path.slice('./dist/'.length))) problems.push(`package.json exports ${path}, which is missing`);
+}
+for (const name of names) {
   const text = readFileSync(new URL(name, dist), 'utf8');
   for (const { module, lazy } of findImports(name, text)) {
+    // Declarations that several entries share are in files of their own.
+    if (name.includes('.d.') && names.includes(module.replace(/^\.\//, '').replace(/\.(c?)js$/, '.d.$1ts'))) continue;
     // Files, sockets and ports need Node.js. Whoever does not use them must not have to have it.
     if (!(lazy && module.startsWith('node:'))) problems.push(`${name} refers to ${module}`);
   }
   // A name without an import would be `any` in the project of a user.
-  if (name.includes('.d.') && /@connectrpc|@bufbuild|\bGenMessage\b/.test(text)) {
+  if (name.includes('.d.') && /@connectrpc|@bufbuild/.test(text)) {
     problems.push(`${name} mentions types of a bundled package`);
   }
 }
+
+// The copy that tsup.config.ts made.
+rmSync(new URL('.types', root), { recursive: true, force: true });
 
 const licenses = readFileSync(new URL('THIRD_PARTY_LICENSES.md', root), 'utf8');
 const bundled = new Set();

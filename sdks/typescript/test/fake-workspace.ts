@@ -145,7 +145,7 @@ export class FakeWorkspace {
     this.sessionRequests.push(body);
     if (body['expected_generation'] !== undefined && body['expected_generation'] !== this.generation) {
       return jsonResponse(
-        { error: { code: 'generation_changed', message: 'Restarted', status: 409, request_id: 'r', retryable: false } },
+        { error: { code: 'conflict', message: 'Restarted', status: 409, request_id: 'r', retryable: false } },
         { status: 409 },
       );
     }

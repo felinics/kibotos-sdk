@@ -1,9 +1,8 @@
-import type { DataPlane } from './dataplane';
-import { DataPlane as WorkspaceDataPlane, isUnavailable } from './dataplane';
-import { WorkspaceDesktop } from './desktop';
+import type { Connection } from './connection';
+import { DataPlane } from './dataplane';
+import type { WorkspaceDesktop } from './desktop';
 import { KibotosError, unexpectedStatusError } from './errors';
-import { openConnection, type Connection } from './connection';
-import { WorkspaceFiles } from './files';
+import type { WorkspaceFiles } from './files';
 import {
   createExposure,
   deleteWorkspace,
@@ -19,14 +18,12 @@ import {
   updateWorkspace,
   waitWorkspace,
 } from './gen/v1/sdk.gen';
-import type { ServiceTargetQuery } from './gen/service';
-import { backoffMs, type CallBase, type HttpClient } from './http';
+import type { CallBase, HttpClient } from './http';
 import type { CallOptions, RequestOptions } from './options';
-import { forwardPort, type PortForward, type PortForwardOptions } from './port-forward';
-import { attach, exec, spawn } from './process';
+import type { PortForward, PortForwardOptions } from './port-forward';
 import type { AttachOptions, ExecOptions, ExecResult, Process, SpawnOptions } from './process';
 import { ExposuresResource } from './resources/exposures';
-import { sleep } from './abort';
+import { Session, type ConnectPortOptions } from './session';
 import type {
   Exposure,
   StartWorkspaceRequest,
@@ -70,11 +67,6 @@ export interface WorkspaceMetricsParams {
   end?: Date | string;
 }
 
-export interface ConnectPortOptions extends CallOptions {
-  /** Which loopback address the service listens on: `ipv4` (127.0.0.1, the default) or `ipv6` (::1). */
-  family?: 'ipv4' | 'ipv6';
-}
-
 /** Every field of the API, checked by the compiler, for the properties of {@link Workspace}. */
 const FIELDS = {
   created_at: true,
@@ -106,6 +98,12 @@ export interface Workspace extends Readonly<WorkspaceData> {}
 
 /** A workspace: its fields, and everything that can be done with it. */
 export class Workspace {
+  /**
+   * The session that the methods of this object use, always the same one. It is opened when it is
+   * needed first, and goes on after a restart of the workspace.
+   */
+  readonly session: Session;
+
   /** The files of the workspace. */
   readonly files: WorkspaceFiles;
 
@@ -122,9 +120,10 @@ export class Workspace {
     this.#http = http;
     this.#id = id;
     this.#data = data;
-    this.#dataPlane = new WorkspaceDataPlane(http, id);
-    this.files = new WorkspaceFiles(this.#dataPlane);
-    this.desktop = new WorkspaceDesktop(this.#dataPlane);
+    this.#dataPlane = new DataPlane(http, id, false);
+    this.session = new Session(this.#dataPlane, id);
+    this.files = this.session.files;
+    this.desktop = this.session.desktop;
   }
 
   static {
@@ -169,22 +168,22 @@ export class Workspace {
   /** Starts the workspace and waits until it is available. */
   async start(params: StartWorkspaceRequest = {}, opts?: WorkspaceWaitOptions): Promise<this> {
     await this.#update((base) => startWorkspace({ ...base, path: { id: this.#id }, body: params }), opts);
-    // Processes and sessions belong to one run of a workspace.
-    this.#dataPlane.sessions.clear();
+    // Processes and credentials belong to one execution of a workspace.
+    this.#dataPlane.credentials.clear();
     return this.settle('available', opts);
   }
 
   /** Stops the workspace and waits until it is stopped. Its files stay. */
   async stop(params: StopWorkspaceRequest = {}, opts?: WorkspaceWaitOptions): Promise<this> {
     await this.#update((base) => stopWorkspace({ ...base, path: { id: this.#id }, body: params }), opts);
-    this.#dataPlane.sessions.clear();
+    this.#dataPlane.credentials.clear();
     return this.settle('stopped', opts);
   }
 
   /** Deletes the workspace and its files. Does not wait until it is gone. */
   async delete(opts?: RequestOptions): Promise<void> {
     await this.#update((base) => deleteWorkspace({ ...base, path: { id: this.#id } }), opts);
-    this.#dataPlane.sessions.clear();
+    this.#dataPlane.credentials.clear();
   }
 
   /** @internal Waits for the status a change leads to, unless the options say otherwise. */
@@ -300,65 +299,46 @@ export class Workspace {
     return exposures;
   }
 
-  /**
-   * Listens on a local port and forwards every connection to a port of the workspace, until
-   * `close()`. Needs Node.js, Bun or Deno.
-   */
-  forwardPort(port: number, options: PortForwardOptions = {}): Promise<PortForward> {
-    return forwardPort((signal) => this.connect(port, { signal }), options);
-  }
-
-  /** Connects to a TCP port of the workspace. Needs Node.js, Bun or Deno. */
-  connect(port: number, opts: ConnectPortOptions = {}): Promise<Connection> {
-    return this.#connect({ tcp_family: opts.family ?? 'ipv4', tcp_port: port }, opts);
-  }
-
-  /**
-   * Connects to a Unix socket in the workspace. Needs Node.js, Bun or Deno.
-   *
-   * Only sockets below `/run/kibotos/services` that belong to `root:root` and have the mode `0600`
-   * can be reached; for others this throws a {@link PermissionDeniedError}. Programs of your own
-   * listen on a TCP port instead, for {@link connect}.
-   */
-  connectSocket(path: string, opts: CallOptions = {}): Promise<Connection> {
-    return this.#connect({ unix_path: path }, opts);
-  }
-
-  async #connect(target: ServiceTargetQuery, opts: CallOptions): Promise<Connection> {
-    const { signal, timeoutMs = this.#http.timeoutMs } = opts;
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await this.#dataPlane.run(
-          (session) => openConnection(session, target, { signal, timeoutMs }),
-          signal,
-          target,
-        );
-      } catch (error) {
-        // Nothing was sent yet, so it can be tried again.
-        if (!isUnavailable(error) || attempt >= this.#http.maxRetries) throw error;
-        await sleep(backoffMs(attempt), signal);
-      }
-    }
-  }
-
-  // --- Processes ---
+  // --- Inside the workspace, with `session` ---
 
   /** Runs a command and returns its output when it has ended. */
   exec(argv: readonly string[], options?: ExecOptions): Promise<ExecResult> {
-    return exec(this.#dataPlane, argv, options);
+    return this.session.exec(argv, options);
   }
 
   /** Starts a process and returns while it runs. */
   spawn(argv: readonly string[], options?: SpawnOptions): Promise<Process> {
-    return spawn(this.#dataPlane, argv, options);
+    return this.session.spawn(argv, options);
+  }
+
+  /** Connects to a process that was started before. See {@link Session.attach}. */
+  attach(process: string | number, options?: AttachOptions): Promise<Process> {
+    return this.session.attach(process, options);
+  }
+
+  /** Forwards a local port to a port of the workspace. See {@link Session.forwardPort}. */
+  forwardPort(port: number, options?: PortForwardOptions): Promise<PortForward> {
+    return this.session.forwardPort(port, options);
+  }
+
+  /** Connects to a TCP port of the workspace. See {@link Session.connect}. */
+  connect(port: number, opts?: ConnectPortOptions): Promise<Connection> {
+    return this.session.connect(port, opts);
+  }
+
+  /** Connects to a Unix socket in the workspace. See {@link Session.connectSocket}. */
+  connectSocket(path: string, opts?: CallOptions): Promise<Connection> {
+    return this.session.connectSocket(path, opts);
   }
 
   /**
-   * Connects to a process that was started before, by its ID or its PID, while it runs and for a
-   * few minutes after. Whoever was connected to it is disconnected.
+   * Opens another session, for the current execution of the workspace: after a restart its methods
+   * throw. The methods of this object go on to use {@link session}.
    */
-  attach(process: string | number, options?: AttachOptions): Promise<Process> {
-    return attach(this.#dataPlane, process, options);
+  async openSession(opts: Pick<CallOptions, 'signal'> = {}): Promise<Session> {
+    const session = new Session(new DataPlane(this.#http, this.#id, true), this.#id);
+    await session.credential(undefined, opts);
+    return session;
   }
 
   async #update(

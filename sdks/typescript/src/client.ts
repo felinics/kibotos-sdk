@@ -1,5 +1,5 @@
 import { HttpClient } from './http';
-import type { KibotosClientOptions } from './options';
+import type { KibotosClientOptions, RequestOptions } from './options';
 import { BuildsResource } from './resources/builds';
 import { EgressesResource } from './resources/egresses';
 import { ExposuresResource } from './resources/exposures';
@@ -10,6 +10,16 @@ import { TemplatesResource } from './resources/templates';
 import { VolumesResource } from './resources/volumes';
 import { WorkspacesResource } from './resources/workspaces';
 import { ZonesResource } from './resources/zones';
+
+/** A function of `@kibotos/sdk/api`. */
+export type Operation = (options: never) => Promise<{ data: unknown }>;
+/** What an operation takes: `path`, `query` and `body`, as far as it has them. */
+export type OperationInput<T extends Operation> = Pick<
+  NonNullable<Parameters<T>[0]>,
+  Extract<keyof NonNullable<Parameters<T>[0]>, 'path' | 'query' | 'body'>
+>;
+/** What an operation answers with. */
+export type OperationOutput<T extends Operation> = Exclude<Awaited<ReturnType<T>>['data'], undefined>;
 
 /**
  * The client of the Kibotos API.
@@ -39,8 +49,11 @@ export class Kibotos {
   /** The URL of the API, ending in `/v1`. */
   readonly baseUrl: string;
 
+  readonly #http: HttpClient;
+
   constructor(options: KibotosClientOptions = {}) {
     const http = new HttpClient(options);
+    this.#http = http;
     this.baseUrl = http.baseUrl;
     this.workspaces = new WorkspacesResource(http);
     this.volumes = new VolumesResource(http);
@@ -52,5 +65,19 @@ export class Kibotos {
     this.resolvers = new ResolversResource(http);
     this.zones = new ZonesResource(http);
     this.registry = new RegistryResource(http);
+  }
+  /**
+   * Calls an operation of the API directly, for what has no method here yet, with the key, retries,
+   * time limits and errors of this client. The operations and their types are in `@kibotos/sdk/api`.
+   *
+   * @example
+   * ```ts
+   * import { getVolume } from '@kibotos/sdk/api'
+   *
+   * const volume = await kibotos.call(getVolume, { path: { id: 'vol_...' } })
+   * ```
+   */
+  call<T extends Operation>(operation: T, input: OperationInput<T>, opts?: RequestOptions): Promise<OperationOutput<T>> {
+    return this.#http.call((base) => operation({ ...input, ...base } as never) as never, opts);
   }
 }

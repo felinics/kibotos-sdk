@@ -363,10 +363,10 @@ export class FileWatcher implements AsyncIterable<FileEvent> {
   constructor(dataPlane: DataPlane, path: string, opts: Pick<FileOptions, 'user' | 'signal'>) {
     this.#scope = createScope(opts.signal);
     const { signal } = this.#scope;
-    this.#events = dataPlane.run(async (session) => {
+    this.#events = dataPlane.run(async (access) => {
       this.#scope.expire(dataPlane.http.timeoutMs);
       const request = { path, user: opts.user ?? '', includeEntry: true };
-      const events = dataPlane.clients(session).filesystem.watchDir(request, { signal })[Symbol.asyncIterator]();
+      const events = dataPlane.clients(access).filesystem.watchDir(request, { signal })[Symbol.asyncIterator]();
       try {
         while (true) {
           const next = await events.next();

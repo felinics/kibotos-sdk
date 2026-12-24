@@ -15,6 +15,8 @@ A new SDK for the same platform. Commands, files, ports and the desktop are now 
 - `ws.desktop` with screenshots, mouse, keyboard and clipboard.
 - `templates.build` and `packs.build` from a directory, an archive or an image, and `builds` for the single steps.
 - All methods for Packs of your own, `ws.setDirectories`, and `iterate` for every list.
+- `ws.session` and `ws.openSession()`: the session behind `exec`, `files` and the others, with its credential, `fetch` for requests of your own, and `rpc` for the services of the platform with their types in `@kibotos/sdk/rpc`.
+- `kibotos.call` for every operation of the API, with the operations and types in `@kibotos/sdk/api`.
 - The `organization` option of the client.
 
 ### Changed
@@ -57,7 +59,7 @@ A new SDK for the same platform. Commands, files, ports and the desktop are now 
 | `workspaces.connectTunnel`, `connectWS` with a `tunnel` stream | `ws.forwardPort(port)` or `ws.connect(port)` |
 | `workspaces.connectDesktop`, `desktopVNCUrl` | `ws.desktop` |
 | `workspaces.connectProxy`, `proxyUrl`, `proxyWSUrl` | `ws.forwardPort(port)`, or `ws.expose(port)` for a public address |
-| `wsUrl`, `tunnelWSUrl`, `wsHeaders`, `encodeBinaryFrame`, `decodeBinaryFrame`, `WorkspaceChannel` | Not needed any more |
+| `wsUrl`, `tunnelWSUrl`, `wsHeaders`, `encodeBinaryFrame`, `decodeBinaryFrame`, `WorkspaceChannel` | Not needed any more. `ws.session.credential()` has the address and the credential for a client of your own. |
 | `exposures.create(id, { port, ttl_seconds })` | `ws.expose(port, { ttlSeconds })` |
 | `iter` | `iterate` |
 | The type `Workspace` for the plain fields | `WorkspaceData`. `Workspace` is the class. |

@@ -1,5 +1,6 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { createScope, sleep, type Scope } from './abort';
+import { isSessionRefusal, restarted } from './credentials';
 import { type Clients, type DataPlane, isUnavailable, rpcError } from './dataplane';
 import { APIConnectionError, ConflictError, KibotosAPIError, KibotosError } from './errors';
 import {
@@ -14,7 +15,6 @@ import {
   type StartResponse,
 } from './gen/rpc/kibotos/ctrl/v1/process_service_pb';
 import type { OutputChunk, ProcessResult } from './process';
-import { isSessionRefusal } from './session';
 
 /** How long a broken stream or input keeps trying to get through. */
 const RESUME_WINDOW_MS = 120_000;
@@ -45,15 +45,6 @@ export interface OpenOptions {
   timeoutMs?: number;
 }
 
-function restarted(): ConflictError {
-  return new ConflictError({
-    status: 409,
-    code: 'workspace_restarted',
-    message: 'The workspace was restarted, which ended the process',
-    retryable: false,
-  });
-}
-
 /** Whether something was refused because the process has exited. */
 export function isExited(error: unknown): boolean {
   return (
@@ -76,11 +67,11 @@ async function open(
   generation?: number,
 ): Promise<Upstream> {
   const timeoutMs = opts.timeoutMs ?? dataPlane.http.timeoutMs;
-  return dataPlane.run(async (session) => {
-    if (generation !== undefined && session.generation !== generation) throw restarted();
+  return dataPlane.run(async (access) => {
+    if (generation !== undefined && access.generation !== generation) throw restarted('the process');
     const scope = createScope(opts.signal, timeoutMs);
     try {
-      const events = call(dataPlane.clients(session), { signal: scope.signal })[Symbol.asyncIterator]();
+      const events = call(dataPlane.clients(access), { signal: scope.signal })[Symbol.asyncIterator]();
       while (true) {
         const next = await events.next();
         if (next.done) throw new APIConnectionError('The process stream ended before it began');
@@ -89,7 +80,7 @@ async function open(
         scope.expire(0);
         // From here on the stream ends by detach() only.
         scope.release();
-        return { attached: event.value, events, scope, generation: session.generation };
+        return { attached: event.value, events, scope, generation: access.generation };
       }
     } catch (cause) {
       const error = scope.expired

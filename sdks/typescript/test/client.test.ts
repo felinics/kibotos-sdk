@@ -12,8 +12,9 @@ import {
   UnexpectedStatusError,
   WaitTimeoutError,
 } from '../src/index';
+import { createVolume, getVolume, listVolumes } from '../src/api';
 import { normalizeBaseUrl } from '../src/http';
-import { createMockFetch, errorResponse, jsonResponse, sampleZone } from './helpers';
+import { createMockFetch, errorResponse, jsonResponse, sampleVolume, sampleZone } from './helpers';
 
 describe('Kibotos client configuration & error mapping', () => {
   const originalApiKey = process.env.KIBOTOS_API_KEY;
@@ -57,6 +58,74 @@ describe('Kibotos client configuration & error mapping', () => {
     expect(requests[0]?.url).toBe('https://staging.kibo.to/v1/zones');
     expect(requests[0]?.headers.get('Authorization')).toBe('Bearer kb_from_env');
     expect(requests[0]?.headers.get('Accept')).toBe('application/json');
+  });
+
+  it('takes the baseUrl option over KIBOTOS_API_URL, and that over the default', () => {
+    delete process.env.KIBOTOS_API_URL;
+    expect(new Kibotos({ apiKey: 'kb_test' }).baseUrl).toBe('https://api.kibo.to/v1');
+    process.env.KIBOTOS_API_URL = 'https://variable.example.com';
+    expect(new Kibotos({ apiKey: 'kb_test' }).baseUrl).toBe('https://variable.example.com/v1');
+    expect(new Kibotos({ apiKey: 'kb_test', baseUrl: 'https://option.example.com' }).baseUrl).toBe('https://option.example.com/v1');
+  });
+
+  describe('call', () => {
+    it('sends a generated operation as a method would, with the base URL, key and headers', async () => {
+      const { fetch, requests } = createMockFetch(() => jsonResponse(sampleVolume));
+      const kibotos = new Kibotos({ apiKey: 'kb_test', baseUrl: 'https://option.example.com/', fetch });
+      const volume = await kibotos.call(
+        createVolume,
+        { body: { size_gib: 50, zone: 'nrt-1' } },
+        { idempotencyKey: 'key-1', headers: { 'X-Own': 'yes' } },
+      );
+      expect(volume.size_gib).toBe(50);
+      expect(requests[0]).toMatchObject({
+        url: 'https://option.example.com/v1/volumes',
+        method: 'POST',
+        body: { size_gib: 50, zone: 'nrt-1' },
+      });
+      const { headers } = requests[0]!;
+      expect(['Authorization', 'Idempotency-Key', 'X-Own'].map((name) => headers.get(name))).toEqual([
+        'Bearer kb_test',
+        'key-1',
+        'yes',
+      ]);
+    });
+
+    it('fills in the path and the query, and refuses an ID that names something else', async () => {
+      const { fetch, requests } = createMockFetch(() => jsonResponse({ data: [], next_page_token: null }));
+      const kibotos = new Kibotos({ apiKey: 'kb_test', fetch });
+      await kibotos.call(getVolume, { path: { id: 'vol_1' } });
+      await kibotos.call(listVolumes, { query: { limit: 3 } });
+      expect(requests.map(({ parsedUrl }) => parsedUrl.pathname + parsedUrl.search)).toEqual([
+        '/v1/volumes/vol_1',
+        '/v1/volumes?limit=3',
+      ]);
+      await expect(kibotos.call(getVolume, { path: { id: '..' } })).rejects.toThrow('Invalid id');
+      expect(requests).toHaveLength(2);
+    });
+
+    it('repeats and fails as a method does', async () => {
+      const { fetch, requests } = createMockFetch((_, index) =>
+        index === 0
+          ? errorResponse(503, 'unavailable', 'Try again', { retryable: true, headers: { 'Retry-After': '0' } })
+          : errorResponse(404, 'volume_not_found', 'Not found'),
+      );
+      const kibotos = new Kibotos({ apiKey: 'kb_test', fetch });
+      await expect(kibotos.call(getVolume, { path: { id: 'vol_1' } })).rejects.toBeInstanceOf(NotFoundError);
+      expect(requests).toHaveLength(2);
+    });
+
+    it('checks what an operation takes and returns', async () => {
+      const { fetch } = createMockFetch(() => jsonResponse(sampleVolume));
+      const kibotos = new Kibotos({ apiKey: 'kb_test', fetch });
+      // @ts-expect-error The ID is missing.
+      await kibotos.call(getVolume, {}).catch(() => {});
+      // @ts-expect-error The size is a number.
+      await kibotos.call(createVolume, { body: { size_gib: '50' } });
+      const volume = await kibotos.call(getVolume, { path: { id: 'vol_1' } });
+      // @ts-expect-error There is no such field.
+      expect(volume.nothing).toBeUndefined();
+    });
   });
 
   it('works safely in non-Node runtimes where globalThis.process is undefined', async () => {

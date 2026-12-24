@@ -1,6 +1,9 @@
-import { Code, ConnectError, createClient, type Client } from '@connectrpc/connect';
+import type { DescMessage, MessageInitShape, MessageShape } from '@bufbuild/protobuf';
+import type { GenService, GenServiceMethods } from '@bufbuild/protobuf/codegenv2';
+import { Code, ConnectError, createClient, type Client, type Transport } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';
-import { abortReason, sleep, throwIfAborted } from './abort';
+import { abortReason, createScope, sleep, throwIfAborted, type Scope } from './abort';
+import { Credentials, isSessionRefusal, type Access } from './credentials';
 import { APIConnectionError, KibotosAPIError, KibotosError, createWorkspaceError } from './errors';
 import { DesktopService } from './gen/rpc/kibotos/ctrl/v1/desktop_service_pb';
 import { FilesystemService } from './gen/rpc/kibotos/ctrl/v1/filesystem_service_pb';
@@ -9,13 +12,33 @@ import { ErrorDetailSchema, FailureReason, FailureStage } from './gen/rpc/kiboto
 import type { ServiceTarget } from './gen/v1/types.gen';
 import { USER_AGENT, backoffMs, connectionError, type HttpClient } from './http';
 import type { CallOptions } from './options';
-import { Sessions, isSessionRefusal, type Session } from './session';
 
 /** The RPC services of a workspace. */
 export interface Clients {
   process: Client<typeof ProcessService>;
   filesystem: Client<typeof FilesystemService>;
   desktop: Client<typeof DesktopService>;
+}
+
+/** The methods of a service as the contract defines them: one answer, or a stream of them. */
+export type RpcClient<T extends GenService<GenServiceMethods>> = {
+  readonly [Name in keyof T['method']]: T['method'][Name] extends {
+    methodKind: infer Kind;
+    input: infer Input extends DescMessage;
+    output: infer Output extends DescMessage;
+  }
+    ? (
+        request: MessageInitShape<Input>,
+        options?: CallOptions,
+      ) => Kind extends 'unary' ? Promise<MessageShape<Output>> : AsyncIterable<MessageShape<Output>>
+    : never;
+};
+
+/** The services inside a workspace. */
+export interface RpcClients {
+  readonly processes: RpcClient<typeof ProcessService>;
+  readonly filesystem: RpcClient<typeof FilesystemService>;
+  readonly desktop: RpcClient<typeof DesktopService>;
 }
 
 /** Turns what an RPC failed with into an error of this SDK. */
@@ -52,54 +75,117 @@ export function isUnavailable(error: unknown): boolean {
   return error instanceof KibotosAPIError && error.retryable && error.status >= 500;
 }
 
-/** Calls the data plane of one workspace with a session that is looked after here. */
+async function* toIterable<T>(items: T[]): AsyncGenerator<T> {
+  yield* items;
+}
+
+/** The rest of a stream whose first message was read. Ends the request when nobody reads on. */
+async function* goOn<T>(
+  first: IteratorResult<T>,
+  events: AsyncIterator<T>,
+  scope: Scope,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<T> {
+  try {
+    for (let next = first; !next.done; next = await events.next()) yield next.value;
+  } catch (cause) {
+    throw rpcError(cause, signal);
+  } finally {
+    scope.abort();
+    scope.release();
+  }
+}
+
+/** Calls the data plane of one workspace with credentials that are looked after here. */
 export class DataPlane {
   readonly http: HttpClient;
-  readonly sessions: Sessions;
-  readonly #clients = new WeakMap<Session, Clients>();
+  readonly credentials: Credentials;
+  readonly #clients = new WeakMap<Access, Clients>();
 
-  constructor(http: HttpClient, workspaceId: string) {
+  constructor(http: HttpClient, workspaceId: string, pinned: boolean) {
     this.http = http;
-    this.sessions = new Sessions(http, workspaceId);
+    this.credentials = new Credentials(http, workspaceId, pinned);
   }
 
-  /** Runs `call`, and once more with a new session if the data plane refused the first one. */
-  async run<T>(call: (session: Session) => Promise<T>, signal?: AbortSignal, target?: ServiceTarget): Promise<T> {
+  /** Runs `call`, and once more with a new credential if the data plane refused the first one. */
+  async run<T>(call: (access: Access) => Promise<T>, signal?: AbortSignal, target?: ServiceTarget): Promise<T> {
     throwIfAborted(signal);
-    const session = await this.sessions.get(target, signal);
+    const access = await this.credentials.get(target, signal);
     try {
-      return await call(session);
+      return await call(access);
     } catch (error) {
       if (!isSessionRefusal(error)) throw error;
-      return call(await this.sessions.replace(session, target, signal));
+      return call(await this.credentials.replace(access, target, signal));
     }
   }
 
-  clients(session: Session): Clients {
-    let clients = this.#clients.get(session);
+  clients(access: Access): Clients {
+    let clients = this.#clients.get(access);
     if (!clients) {
-      const transport = createConnectTransport({
-        baseUrl: session.origin,
-        // Enum values this SDK does not know survive the binary format only.
-        useBinaryFormat: true,
-        // Not followed: a redirect would carry the credential elsewhere.
-        fetch: (input, init) => this.http.fetch(input, { ...init, redirect: 'manual' }),
-        interceptors: [
-          (next) => (request) => {
-            request.header.set('Authorization', `Bearer ${session.credential}`);
-            request.header.set('User-Agent', USER_AGENT);
-            return next(request);
-          },
-        ],
-      });
+      const transport = this.#transport(access);
       clients = {
         process: createClient(ProcessService, transport),
         filesystem: createClient(FilesystemService, transport),
         desktop: createClient(DesktopService, transport),
       };
-      this.#clients.set(session, clients);
+      this.#clients.set(access, clients);
     }
     return clients;
+  }
+
+  /** Clients that find the credential for every call by themselves, and throw the errors of this SDK. */
+  rpc(): RpcClients {
+    const transport: Transport = {
+      unary: (method, signal, timeoutMs = this.http.timeoutMs, ...rest) =>
+        this.run(async (access) => {
+          try {
+            return await this.#transport(access).unary(method, signal, timeoutMs, ...rest);
+          } catch (cause) {
+            throw rpcError(cause, signal);
+          }
+        }, signal),
+      stream: async (method, signal, timeoutMs, header, input, ...rest) => {
+        // Kept, because the request is sent again when the credential is refused.
+        const messages: MessageInitShape<typeof method.input>[] = [];
+        for await (const message of input) messages.push(message);
+        return this.run(async (access) => {
+          const scope = createScope(signal);
+          const call = this.#transport(access).stream(method, scope.signal, timeoutMs, header, toIterable(messages), ...rest);
+          try {
+            const response = await call;
+            const events = response.message[Symbol.asyncIterator]();
+            // A refusal comes in the place of the first message.
+            const first = await events.next();
+            return { ...response, message: goOn(first, events, scope, signal) };
+          } catch (cause) {
+            scope.release();
+            throw rpcError(cause, signal);
+          }
+        }, signal);
+      },
+    };
+    return {
+      processes: createClient(ProcessService, transport),
+      filesystem: createClient(FilesystemService, transport),
+      desktop: createClient(DesktopService, transport),
+    };
+  }
+
+  #transport(access: Access): Transport {
+    return createConnectTransport({
+      baseUrl: access.origin,
+      // Enum values this SDK does not know survive the binary format only.
+      useBinaryFormat: true,
+      // Not followed: a redirect would carry the credential elsewhere.
+      fetch: (input, init) => this.http.fetch(input, { ...init, redirect: 'manual' }),
+      interceptors: [
+        (next) => (request) => {
+          request.header.set('Authorization', `Bearer ${access.credential}`);
+          request.header.set('User-Agent', USER_AGENT);
+          return next(request);
+        },
+      ],
+    });
   }
 
   /**
@@ -115,9 +201,9 @@ export class DataPlane {
     const timeoutMs = opts.timeoutMs ?? this.http.timeoutMs;
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await this.run(async (session) => {
+        return await this.run(async (access) => {
           try {
-            return await call(this.clients(session), { signal, timeoutMs });
+            return await call(this.clients(access), { signal, timeoutMs });
           } catch (cause) {
             throw rpcError(cause, signal);
           }
