@@ -48,7 +48,7 @@ Credential & URL precedence (highest to lowest):
 | `2` | Usage or validation error | Fix flags/arguments before re-running |
 | `3` | Unauthenticated / HTTP `401` | Guide user to run `kibo login` or configure `KIBOTOS_API_KEY` |
 
-`exec` also returns the remote exit code, 124 on timeout, or 128 plus the signal number. With `--json`, CLI and API errors use the structured envelope on stderr.
+`exec` also returns the remote exit code, 124 on timeout, or 128 plus the signal number. With `--json`, CLI and API errors use the structured envelope on stderr. Wait and restart progress is suppressed, so a wait timeout can be parsed directly. Login instructions, build logs and warnings still use stderr.
 
 ```json
 {

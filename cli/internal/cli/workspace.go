@@ -760,7 +760,7 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 			}
 			if startableWorkspace(ws) {
 				// Nothing is running, so there is nothing to stop or force.
-				a.printer().Statusf("Workspace %s is %s; starting it.", workspaceLabel(ws), ws.Status)
+				a.printer().Progressf("Workspace %s is %s; starting it.", workspaceLabel(ws), ws.Status)
 				ws, err = a.startWorkspace(ctx, client, ws, start, shouldWait, timeout)
 				if err != nil {
 					return err

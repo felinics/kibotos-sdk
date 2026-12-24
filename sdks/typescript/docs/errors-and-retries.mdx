@@ -96,7 +96,7 @@ Set `maxRetries` of the client to change how often. `0` turns retries off.
 
 No change is made twice, except that a second set of [registry credentials](./templates-and-packs#push-an-image-yourself) can be created, which expires by itself:
 
-- Changes through the API carry an `Idempotency-Key`, which is the same for every attempt. Pass your own `idempotencyKey` to repeat a call safely from another run of your program.
+- For methods that accept `idempotencyKey`, the SDK reuses the same key for each attempt. Supply your own key to repeat the call across runs. `builds.start` and `builds.cancel` take a build ID and do not accept `idempotencyKey`.
 - The output of a process and its input go on where the connection broke, if it comes back within two minutes. Large uploads do if it comes back within 30 seconds.
 - `exec`, `spawn`, `makeDir`, `move`, `remove` and the actions on the desktop are not repeated, because the workspace may have done them before the connection broke. You get the error, and decide.
 

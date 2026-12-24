@@ -54,14 +54,6 @@ func failedWorkspaceDetails() map[string]any {
 	}
 }
 
-// jsonPart drops spinner lines printed before the JSON error envelope.
-func jsonPart(stderr string) string {
-	if i := strings.Index(stderr, "{"); i >= 0 {
-		return stderr[i:]
-	}
-	return stderr
-}
-
 func errLines(stderr string) map[string]string {
 	out := map[string]string{}
 	for _, line := range strings.Split(stderr, "\n") {
@@ -133,7 +125,7 @@ func TestUnexpectedStatusHumanSummary(t *testing.T) {
 			Details map[string]any `json:"details"`
 		} `json:"error"`
 	}
-	if err := json.Unmarshal([]byte(jsonPart(stderr)), &env); err != nil {
+	if err := json.Unmarshal([]byte(stderr), &env); err != nil {
 		t.Fatalf("json: %v: %q", err, stderr)
 	}
 	e := env.Error
@@ -196,7 +188,7 @@ func TestWaitTimeoutHint(t *testing.T) {
 			} `json:"resource"`
 		} `json:"error"`
 	}
-	if err := json.Unmarshal([]byte(jsonPart(stderr)), &env); err != nil {
+	if err := json.Unmarshal([]byte(stderr), &env); err != nil {
 		t.Fatalf("json: %v: %q", err, stderr)
 	}
 	if env.Error.Code != "wait_timeout" || env.Error.Status != 408 || !env.Error.Retryable || env.Error.Resource.ID != "wks_3" {
@@ -326,7 +318,7 @@ func TestCancelledError(t *testing.T) {
 		Stdout: &stdout, Stderr: &stderr, Store: h.store,
 		EnvLookup: func(k string) string { return h.env[k] }, HTTPClient: h.httpClient,
 	})
-	if code != ExitError || !strings.Contains(stderr.String(), `"code": "cancelled"`) {
+	if code != ExitError || !json.Valid([]byte(stderr.String())) || !strings.Contains(stderr.String(), `"code": "cancelled"`) {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "Check it with `kibo workspace get wks_1`.") {

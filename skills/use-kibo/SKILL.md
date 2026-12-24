@@ -37,7 +37,7 @@ Follow these rules on every `kibo` invocation:
    - Pass resource IDs, required paths, and required flags without relying on pickers. Human users can omit essential inputs in a terminal for a guided flow.
    - Missing inputs return exit 2 before authentication. For egresses and resolvers, use canonical IDs or unique names and resolve an `ambiguous_name` error with one of the candidate IDs.
    - In `--json` mode, `stdout` carries JSON and interactive prompts are disabled. `exec --stream --json` emits one JSON event per line. Plain `files get` and `cp workspace:path -` stream file bytes to stdout. Use a local destination for JSON download metadata.
-   - Progress updates, interactive login URLs/codes, multi-zone warnings, and structured error envelopes (`{"error": {...}}`) are always written to `stderr`.
+   - JSON mode omits wait and restart progress. Read structured errors (`{"error": {...}}`) from `stderr`. Login instructions, build logs and warnings can also appear there.
    - For shell capture, `-q` (`--quiet`) prints bare IDs for resource commands and the bare URL for `desktop` and `open`. `open` also skips launching a browser with `--no-open` or `--json`.
    - Pass `--restart` only when a running workspace may be restarted for resize, volume, or Pack changes. Pack changes without this flag take effect on the next start. Use `--start` only when a stopped workspace may be powered on. `--yes` only answers destructive confirmations (delete, revoke, clear, force-stop); it never starts or restarts a workspace. Clearing every Pack in automation needs `--clear`.
 2. **Async lifecycle commands wait by default (`--no-wait` for parallel fan-out)**:

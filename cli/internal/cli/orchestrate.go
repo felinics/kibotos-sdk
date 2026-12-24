@@ -13,7 +13,7 @@ import (
 )
 
 func (a *App) stopWorkspaceAndWait(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, force bool, timeout time.Duration) (*kibotos.Workspace, error) {
-	a.printer().Statusf("Stopping workspace %s...", ws.ID)
+	a.printer().Progressf("Stopping workspace %s...", ws.ID)
 	opts := []kibotos.RequestOption{kibotos.WithoutWait()}
 	if force {
 		opts = append(opts, kibotos.WithForce())
@@ -25,7 +25,7 @@ func (a *App) stopWorkspaceAndWait(ctx context.Context, client *kibotos.Client, 
 }
 
 func (a *App) startWorkspace(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, opts []kibotos.RequestOption, shouldWait bool, timeout time.Duration) (*kibotos.Workspace, error) {
-	a.printer().Statusf("Starting workspace %s...", ws.ID)
+	a.printer().Progressf("Starting workspace %s...", ws.ID)
 	if err := ws.Start(ctx, append(opts, kibotos.WithoutWait())...); err != nil || !shouldWait {
 		return ws, err
 	}
@@ -105,7 +105,7 @@ func (a *App) withStoppedWorkspace(ctx context.Context, client *kibotos.Client, 
 	if _, err := a.stopWorkspaceAndWait(ctx, client, ws, false, opts.Timeout); err != nil {
 		return nil, a.transitionFailure(ctx, client, err, ws, "stop", false)
 	}
-	a.printer().Statusf("Applying changes to workspace %s...", ws.ID)
+	a.printer().Progressf("Applying changes to workspace %s...", ws.ID)
 	if err := mutate(ws); err != nil {
 		return nil, a.transitionFailure(ctx, client, err, ws, "apply", false)
 	}

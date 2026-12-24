@@ -424,7 +424,7 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 	h.env["KIBOTOS_API_KEY"] = "kb_test_workspace_key_1234"
 	h.env["KIBOTOS_API_URL"] = srv.URL
 
-	// Create with --wait --json: stdout MUST be valid JSON only, progress on stderr.
+	// Create with --wait --json: no progress text on either stream.
 	code, stdout, stderr := h.run(
 		"workspace", "create",
 		"--template", "python-3.12",
@@ -448,8 +448,8 @@ func TestWorkspaceCommandsEndToEnd(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("workspace create exit = %d, stderr=%s", code, stderr)
 	}
-	if !strings.Contains(stderr, "Waiting for workspace wks_123") {
-		t.Fatalf("expected wait progress on stderr, got: %q", stderr)
+	if stderr != "" {
+		t.Fatalf("unexpected JSON mode progress: %q", stderr)
 	}
 	var created kibotos.Workspace
 	if err := json.Unmarshal([]byte(stdout), &created); err != nil {
@@ -858,6 +858,18 @@ func TestWaitFailureDoesNotPanic(t *testing.T) {
 			wantMessage: "workspace deletion failed on host",
 		},
 		{
+			name:        "ws wait with quiet and JSON",
+			args:        []string{"ws", "wait", "wks_123", "--no-input", "--json", "-q"},
+			wantCode:    `"code": "unexpected_status"`,
+			wantMessage: "workspace entered failed while stopping",
+		},
+		{
+			name:        "vol wait with JSON output",
+			args:        []string{"vol", "wait", "vol_100", "--no-input", "-o", "json"},
+			wantCode:    `"code": "unexpected_status"`,
+			wantMessage: "volume entered failed",
+		},
+		{
 			name:        "vol create",
 			args:        []string{"vol", "create", "--size", "50", "--wait", "--wait-timeout", "5s", "--json"},
 			wantCode:    `"code": "unexpected_status"`,
@@ -886,7 +898,7 @@ func TestWaitFailureDoesNotPanic(t *testing.T) {
 			if stdout != "" {
 				t.Fatalf("%s expected empty stdout on error in --json mode, got %q", tc.name, stdout)
 			}
-			if !strings.Contains(stderr, tc.wantCode) || !strings.Contains(stderr, tc.wantMessage) {
+			if !json.Valid([]byte(stderr)) || !strings.Contains(stderr, tc.wantCode) || !strings.Contains(stderr, tc.wantMessage) {
 				t.Fatalf("%s stderr = %q, want %s and %q", tc.name, stderr, tc.wantCode, tc.wantMessage)
 			}
 		})

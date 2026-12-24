@@ -185,7 +185,7 @@ await ws.setNetwork({ mode: 'deny_all' });
 
 ```ts
 await ws.setVolumes([{ id: 'vol_data', mount_path: '/data' }]);
-await ws.setPacks(['node-22', { id: 'compiler', tag: 'stable' }]);
+await ws.setPacks([{ id: 'node-22', tag: 'latest' }]);
 ```
 
 `attachVolume` and `detachVolume` change one volume and keep the others:

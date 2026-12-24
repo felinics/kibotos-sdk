@@ -20,12 +20,13 @@ In a terminal, `kibo template get` and `kibo template revision list` offer a tem
 
 ## Packs
 
-Run `kibo pack list` to browse Packs. Run `kibo pack get` to pick a Pack by ID, with its version and available zones shown. Pack details include tags and supported architectures. Use `kibo pack revision get [pack] [revision]` to inspect selection and delivery states and reasons. In a terminal it asks for the Pack and then offers the revisions named by the Pack's tags (plus the default revision when no tag names it) (for example `r3 · latest, beta`), with the default revision first and preselected, plus `Enter another revision…` to type one. A Pack without tags asks for the revision directly.
+Run `kibo pack list` to browse Packs. Run `kibo pack get` to pick a Pack by ID, with its version and available zones shown. Pack details include tags and supported architectures. Use `kibo pack revision get [pack] [revision]` to inspect selection and delivery states and reasons. In a terminal it asks for the Pack and then offers the revisions named by the Pack's tags (plus the default revision when no tag names it) (for example `r3 · latest, beta`), with the default revision first and preselected, plus `Enter another revision…` to type one. A Pack without tags asks for the revision directly. The example uses `jq` to look up the current revision.
 
 ```bash
 kibo pack list --zone nrt-1 --no-input --json
 kibo pack get node-22 --no-input --json
-kibo pack revision get node-22 r42 --no-input --json
+REVISION=$(kibo pack get node-22 --no-input --json | jq -er '.tags.latest')
+kibo pack revision get node-22 "$REVISION" --no-input --json
 ```
 
 ### Use Packs in a workspace
@@ -37,6 +38,8 @@ kibo ws pack remove wks_123 node-22 --no-input --json
 ```
 
 A workspace can bind up to four unique Pack IDs. A bare ID follows latest, `id:tag` follows a named tag, and `id@revision` pins a revision. Use `ws pack add` and `ws pack remove` to change one binding or `ws packs set` to replace the ordered list. Both `pack` and `packs` work under `ws`. `ws packs set` keeps the current list as the default in a terminal and compares the new list in order, so setting the same list prints a notice and changes nothing. Clearing every Pack defaults to No in a terminal and needs `--clear` in automation. Use `--restart` in automation when the new list should take effect immediately on a running workspace. [Workspace configuration](workspaces#apply-configuration-changes-on-a-running-workspace)
+
+Pack directories come after the template’s tools on the default `PATH`. On `kibotos-coding`, `node` can still run the template’s version. Run `/opt/kibotos/packs/node-22/bin/node --version` to check the Pack’s version directly.
 
 ## Build your own
 
