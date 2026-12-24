@@ -70,6 +70,11 @@ def _parse_response(
 
         return response_409
 
+    if response.status_code == 501:
+        response_501 = ErrorResponse.from_dict(response.json())
+
+        return response_501
+
     if response.status_code == 503:
         response_503 = ErrorResponse.from_dict(response.json())
 
@@ -101,7 +106,8 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Exposure]:
     """Create workspace exposure
 
-     Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+     Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires
+    exposures:write.
 
     Args:
         id (str):
@@ -138,7 +144,8 @@ def sync(
 ) -> ErrorResponse | Exposure | None:
     """Create workspace exposure
 
-     Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+     Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires
+    exposures:write.
 
     Args:
         id (str):
@@ -170,7 +177,8 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Exposure]:
     """Create workspace exposure
 
-     Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+     Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires
+    exposures:write.
 
     Args:
         id (str):
@@ -205,7 +213,8 @@ async def asyncio(
 ) -> ErrorResponse | Exposure | None:
     """Create workspace exposure
 
-     Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+     Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires
+    exposures:write.
 
     Args:
         id (str):

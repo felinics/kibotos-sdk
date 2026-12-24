@@ -80,7 +80,7 @@ export const getBuildLogs = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Start a build
  *
- * Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+ * Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. A canceled build, or one that ended before it was started, answers 409. Requires templates:write for a template and packs:write for a Pack.
  */
 export const startBuild = <ThrowOnError extends boolean = false>(options: Options<StartBuildData, ThrowOnError>): RequestResult<StartBuildResponses, StartBuildErrors, ThrowOnError> => (options.client ?? client).post<StartBuildResponses, StartBuildErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -165,7 +165,7 @@ export const getEgress = <ThrowOnError extends boolean = false>(options: Options
 /**
  * Update egress
  *
- * Update an egress's display name and merge-patch labels. Requires workspaces:write.
+ * Update an egress's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
  */
 export const updateEgress = <ThrowOnError extends boolean = false>(options: Options<UpdateEgressData, ThrowOnError>): RequestResult<UpdateEgressResponses, UpdateEgressErrors, ThrowOnError> => (options.client ?? client).patch<UpdateEgressResponses, UpdateEgressErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -369,7 +369,7 @@ export const getResolver = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Update resolver
  *
- * Update a resolver's display name and merge-patch labels. Requires workspaces:write.
+ * Update a resolver's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
  */
 export const updateResolver = <ThrowOnError extends boolean = false>(options: Options<UpdateResolverData, ThrowOnError>): RequestResult<UpdateResolverResponses, UpdateResolverErrors, ThrowOnError> => (options.client ?? client).patch<UpdateResolverResponses, UpdateResolverErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -449,7 +449,7 @@ export const getTemplate = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * List template revisions
  *
- * List the projected revision and all currently tagged revisions in zones permitted for the API key.
+ * List all revisions of a template that have not been deleted, in zones permitted for the API key.
  * Platform templates are public to authenticated callers. Organization templates require templates:read.
  */
 export const listTemplateRevisions = <ThrowOnError extends boolean = false>(options: Options<ListTemplateRevisionsData, ThrowOnError>): RequestResult<ListTemplateRevisionsResponses, ListTemplateRevisionsErrors, ThrowOnError> => (options.client ?? client).get<ListTemplateRevisionsResponses, ListTemplateRevisionsErrors, ThrowOnError>({
@@ -525,7 +525,7 @@ export const setTemplateTag = <ThrowOnError extends boolean = false>(options: Op
 /**
  * List volumes
  *
- * List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>.
+ * List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>. Requires volumes:read.
  */
 export const listVolumes = <ThrowOnError extends boolean = false>(options?: Options<ListVolumesData, ThrowOnError>): RequestResult<ListVolumesResponses, ListVolumesErrors, ThrowOnError> => (options?.client ?? client).get<ListVolumesResponses, ListVolumesErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -536,7 +536,7 @@ export const listVolumes = <ThrowOnError extends boolean = false>(options?: Opti
 /**
  * Create volume
  *
- * Create a new persistent Kibotos volume asynchronously.
+ * Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
  */
 export const createVolume = <ThrowOnError extends boolean = false>(options: Options<CreateVolumeData, ThrowOnError>): RequestResult<CreateVolumeResponses, CreateVolumeErrors, ThrowOnError> => (options.client ?? client).post<CreateVolumeResponses, CreateVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -551,7 +551,7 @@ export const createVolume = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Delete volume
  *
- * Delete an unattached persistent volume asynchronously. Idempotent when already deleting.
+ * Delete an unattached persistent volume asynchronously. Idempotent when already deleting. Requires volumes:write.
  */
 export const deleteVolume = <ThrowOnError extends boolean = false>(options: Options<DeleteVolumeData, ThrowOnError>): RequestResult<DeleteVolumeResponses, DeleteVolumeErrors, ThrowOnError> => (options.client ?? client).delete<DeleteVolumeResponses, DeleteVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -562,7 +562,7 @@ export const deleteVolume = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Get volume
  *
- * Retrieve a persistent Kibotos volume by ID.
+ * Retrieve a persistent Kibotos volume by ID. Requires volumes:read.
  */
 export const getVolume = <ThrowOnError extends boolean = false>(options: Options<GetVolumeData, ThrowOnError>): RequestResult<GetVolumeResponses, GetVolumeErrors, ThrowOnError> => (options.client ?? client).get<GetVolumeResponses, GetVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -573,7 +573,7 @@ export const getVolume = <ThrowOnError extends boolean = false>(options: Options
 /**
  * Update volume
  *
- * Update a volume's display name and merge-patch labels.
+ * Update a volume's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires volumes:write.
  */
 export const updateVolume = <ThrowOnError extends boolean = false>(options: Options<UpdateVolumeData, ThrowOnError>): RequestResult<UpdateVolumeResponses, UpdateVolumeErrors, ThrowOnError> => (options.client ?? client).patch<UpdateVolumeResponses, UpdateVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -588,7 +588,7 @@ export const updateVolume = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Resize volume
  *
- * Expand an available persistent volume asynchronously.
+ * Expand an available persistent volume asynchronously. Requires volumes:write.
  */
 export const resizeVolume = <ThrowOnError extends boolean = false>(options: Options<ResizeVolumeData, ThrowOnError>): RequestResult<ResizeVolumeResponses, ResizeVolumeErrors, ThrowOnError> => (options.client ?? client).post<ResizeVolumeResponses, ResizeVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -603,7 +603,7 @@ export const resizeVolume = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Wait for volume status
  *
- * Block up to 60 seconds waiting for a volume to enter one of the target statuses.
+ * Block up to 60 seconds waiting for a volume to enter one of the target statuses. A failed or lost volume answers 409 unexpected_status unless its status is one of them. A deleted volume answers 404. Requires volumes:read.
  */
 export const waitVolume = <ThrowOnError extends boolean = false>(options: Options<WaitVolumeData, ThrowOnError>): RequestResult<WaitVolumeResponses, WaitVolumeErrors, ThrowOnError> => (options.client ?? client).get<WaitVolumeResponses, WaitVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -614,7 +614,7 @@ export const waitVolume = <ThrowOnError extends boolean = false>(options: Option
 /**
  * List workspaces
  *
- * List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>.
+ * List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>. Requires workspaces:read.
  */
 export const listWorkspaces = <ThrowOnError extends boolean = false>(options?: Options<ListWorkspacesData, ThrowOnError>): RequestResult<ListWorkspacesResponses, ListWorkspacesErrors, ThrowOnError> => (options?.client ?? client).get<ListWorkspacesResponses, ListWorkspacesErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -625,7 +625,7 @@ export const listWorkspaces = <ThrowOnError extends boolean = false>(options?: O
 /**
  * Create workspace
  *
- * Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+ * Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires workspaces:write.
  */
 export const createWorkspace = <ThrowOnError extends boolean = false>(options: Options<CreateWorkspaceData, ThrowOnError>): RequestResult<CreateWorkspaceResponses, CreateWorkspaceErrors, ThrowOnError> => (options.client ?? client).post<CreateWorkspaceResponses, CreateWorkspaceErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -640,7 +640,7 @@ export const createWorkspace = <ThrowOnError extends boolean = false>(options: O
 /**
  * Delete workspace
  *
- * Delete a Kibotos workspace asynchronously. Idempotent when already deleting.
+ * Delete a Kibotos workspace asynchronously. Idempotent when already deleting. Requires workspaces:write.
  */
 export const deleteWorkspace = <ThrowOnError extends boolean = false>(options: Options<DeleteWorkspaceData, ThrowOnError>): RequestResult<DeleteWorkspaceResponses, DeleteWorkspaceErrors, ThrowOnError> => (options.client ?? client).delete<DeleteWorkspaceResponses, DeleteWorkspaceErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -651,7 +651,7 @@ export const deleteWorkspace = <ThrowOnError extends boolean = false>(options: O
 /**
  * Get workspace
  *
- * Retrieve a Kibotos workspace by ID.
+ * Retrieve a Kibotos workspace by ID. Requires workspaces:read.
  */
 export const getWorkspace = <ThrowOnError extends boolean = false>(options: Options<GetWorkspaceData, ThrowOnError>): RequestResult<GetWorkspaceResponses, GetWorkspaceErrors, ThrowOnError> => (options.client ?? client).get<GetWorkspaceResponses, GetWorkspaceErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -662,7 +662,7 @@ export const getWorkspace = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Update workspace
  *
- * Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk.
+ * Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one after another, in this order. If one of them fails, the changes before it stay. Requires workspaces:write.
  */
 export const updateWorkspace = <ThrowOnError extends boolean = false>(options: Options<UpdateWorkspaceData, ThrowOnError>): RequestResult<UpdateWorkspaceResponses, UpdateWorkspaceErrors, ThrowOnError> => (options.client ?? client).patch<UpdateWorkspaceResponses, UpdateWorkspaceErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -692,7 +692,7 @@ export const setWorkspaceDirectories = <ThrowOnError extends boolean = false>(op
 /**
  * List workspace exposures
  *
- * List active (and optionally revoked) port exposures for a workspace.
+ * List active (and optionally revoked) port exposures for a workspace. Requires exposures:read.
  */
 export const listExposures = <ThrowOnError extends boolean = false>(options: Options<ListExposuresData, ThrowOnError>): RequestResult<ListExposuresResponses, ListExposuresErrors, ThrowOnError> => (options.client ?? client).get<ListExposuresResponses, ListExposuresErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -703,7 +703,7 @@ export const listExposures = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * Create workspace exposure
  *
- * Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+ * Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires exposures:write.
  */
 export const createExposure = <ThrowOnError extends boolean = false>(options: Options<CreateExposureData, ThrowOnError>): RequestResult<CreateExposureResponses, CreateExposureErrors, ThrowOnError> => (options.client ?? client).post<CreateExposureResponses, CreateExposureErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -718,7 +718,7 @@ export const createExposure = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Revoke workspace exposure
  *
- * Revoke a workspace port exposure. Idempotent on already revoked exposures.
+ * Revoke a workspace port exposure. Idempotent on already revoked exposures. Requires exposures:write.
  */
 export const revokeExposure = <ThrowOnError extends boolean = false>(options: Options<RevokeExposureData, ThrowOnError>): RequestResult<RevokeExposureResponses, RevokeExposureErrors, ThrowOnError> => (options.client ?? client).delete<RevokeExposureResponses, RevokeExposureErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -729,7 +729,7 @@ export const revokeExposure = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Get workspace exposure
  *
- * Retrieve a port exposure by ID.
+ * Retrieve a port exposure by ID. Requires exposures:read.
  */
 export const getExposure = <ThrowOnError extends boolean = false>(options: Options<GetExposureData, ThrowOnError>): RequestResult<GetExposureResponses, GetExposureErrors, ThrowOnError> => (options.client ?? client).get<GetExposureResponses, GetExposureErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -751,7 +751,7 @@ export const getWorkspaceMetrics = <ThrowOnError extends boolean = false>(option
 /**
  * Set workspace network policy
  *
- * Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+ * Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available. Requires workspaces:write.
  */
 export const setWorkspaceNetwork = <ThrowOnError extends boolean = false>(options: Options<SetWorkspaceNetworkData, ThrowOnError>): RequestResult<SetWorkspaceNetworkResponses, SetWorkspaceNetworkErrors, ThrowOnError> => (options.client ?? client).put<SetWorkspaceNetworkResponses, SetWorkspaceNetworkErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -796,7 +796,7 @@ export const createWorkspaceSession = <ThrowOnError extends boolean = false>(opt
 /**
  * Start workspace
  *
- * Start a stopped or failed workspace asynchronously.
+ * Start a stopped or failed workspace asynchronously. Requires workspaces:write.
  */
 export const startWorkspace = <ThrowOnError extends boolean = false>(options: Options<StartWorkspaceData, ThrowOnError>): RequestResult<StartWorkspaceResponses, StartWorkspaceErrors, ThrowOnError> => (options.client ?? client).post<StartWorkspaceResponses, StartWorkspaceErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -811,7 +811,7 @@ export const startWorkspace = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Stop workspace
  *
- * Stop a workspace asynchronously.
+ * Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action `delete` stays in force: the stopped workspace is deleted when it expires. Requires workspaces:write.
  */
 export const stopWorkspace = <ThrowOnError extends boolean = false>(options: Options<StopWorkspaceData, ThrowOnError>): RequestResult<StopWorkspaceResponses, StopWorkspaceErrors, ThrowOnError> => (options.client ?? client).post<StopWorkspaceResponses, StopWorkspaceErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -826,7 +826,7 @@ export const stopWorkspace = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * Set workspace timeout
  *
- * Reset the expiration policy on an available workspace.
+ * Reset the expiration policy on an available workspace. Requires workspaces:write.
  */
 export const setWorkspaceTimeout = <ThrowOnError extends boolean = false>(options: Options<SetWorkspaceTimeoutData, ThrowOnError>): RequestResult<SetWorkspaceTimeoutResponses, SetWorkspaceTimeoutErrors, ThrowOnError> => (options.client ?? client).post<SetWorkspaceTimeoutResponses, SetWorkspaceTimeoutErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -841,7 +841,7 @@ export const setWorkspaceTimeout = <ThrowOnError extends boolean = false>(option
 /**
  * Detach volume from workspace
  *
- * Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
+ * Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them. Requires workspaces:write.
  */
 export const detachWorkspaceVolume = <ThrowOnError extends boolean = false>(options: Options<DetachWorkspaceVolumeData, ThrowOnError>): RequestResult<DetachWorkspaceVolumeResponses, DetachWorkspaceVolumeErrors, ThrowOnError> => (options.client ?? client).delete<DetachWorkspaceVolumeResponses, DetachWorkspaceVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -852,7 +852,7 @@ export const detachWorkspaceVolume = <ThrowOnError extends boolean = false>(opti
 /**
  * Attach volume to workspace
  *
- * Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+ * Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
  */
 export const attachWorkspaceVolume = <ThrowOnError extends boolean = false>(options: Options<AttachWorkspaceVolumeData, ThrowOnError>): RequestResult<AttachWorkspaceVolumeResponses, AttachWorkspaceVolumeErrors, ThrowOnError> => (options.client ?? client).put<AttachWorkspaceVolumeResponses, AttachWorkspaceVolumeErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -882,7 +882,7 @@ export const setWorkspaceVolumes = <ThrowOnError extends boolean = false>(option
 /**
  * Wait for workspace status
  *
- * Block up to 60 seconds waiting for a workspace to enter one of the target statuses.
+ * Block up to 60 seconds waiting for a workspace to enter one of the target statuses. A failed workspace answers 409 unexpected_status unless failed is one of them. A deleted workspace answers 404. Requires workspaces:read.
  */
 export const waitWorkspace = <ThrowOnError extends boolean = false>(options: Options<WaitWorkspaceData, ThrowOnError>): RequestResult<WaitWorkspaceResponses, WaitWorkspaceErrors, ThrowOnError> => (options.client ?? client).get<WaitWorkspaceResponses, WaitWorkspaceErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],

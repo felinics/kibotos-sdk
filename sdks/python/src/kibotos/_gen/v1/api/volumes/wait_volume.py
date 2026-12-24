@@ -112,7 +112,9 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Volume]:
     """Wait for volume status
 
-     Block up to 60 seconds waiting for a volume to enter one of the target statuses.
+     Block up to 60 seconds waiting for a volume to enter one of the target statuses. A failed or lost
+    volume answers 409 unexpected_status unless its status is one of them. A deleted volume answers 404.
+    Requires volumes:read.
 
     Args:
         id (str):
@@ -149,7 +151,9 @@ def sync(
 ) -> ErrorResponse | Volume | None:
     """Wait for volume status
 
-     Block up to 60 seconds waiting for a volume to enter one of the target statuses.
+     Block up to 60 seconds waiting for a volume to enter one of the target statuses. A failed or lost
+    volume answers 409 unexpected_status unless its status is one of them. A deleted volume answers 404.
+    Requires volumes:read.
 
     Args:
         id (str):
@@ -181,7 +185,9 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Volume]:
     """Wait for volume status
 
-     Block up to 60 seconds waiting for a volume to enter one of the target statuses.
+     Block up to 60 seconds waiting for a volume to enter one of the target statuses. A failed or lost
+    volume answers 409 unexpected_status unless its status is one of them. A deleted volume answers 404.
+    Requires volumes:read.
 
     Args:
         id (str):
@@ -216,7 +222,9 @@ async def asyncio(
 ) -> ErrorResponse | Volume | None:
     """Wait for volume status
 
-     Block up to 60 seconds waiting for a volume to enter one of the target statuses.
+     Block up to 60 seconds waiting for a volume to enter one of the target statuses. A failed or lost
+    volume answers 409 unexpected_status unless its status is one of them. A deleted volume answers 404.
+    Requires volumes:read.
 
     Args:
         id (str):

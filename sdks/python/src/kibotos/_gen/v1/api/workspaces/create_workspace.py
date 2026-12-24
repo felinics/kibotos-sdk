@@ -106,7 +106,8 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Create workspace
 
-     Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+     Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires
+    workspaces:write.
 
     Args:
         idempotency_key (str | Unset):
@@ -141,7 +142,8 @@ def sync(
 ) -> ErrorResponse | Workspace | None:
     """Create workspace
 
-     Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+     Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires
+    workspaces:write.
 
     Args:
         idempotency_key (str | Unset):
@@ -171,7 +173,8 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Create workspace
 
-     Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+     Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires
+    workspaces:write.
 
     Args:
         idempotency_key (str | Unset):
@@ -204,7 +207,8 @@ async def asyncio(
 ) -> ErrorResponse | Workspace | None:
     """Create workspace
 
-     Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+     Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires
+    workspaces:write.
 
     Args:
         idempotency_key (str | Unset):

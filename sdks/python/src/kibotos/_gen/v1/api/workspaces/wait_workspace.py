@@ -112,7 +112,9 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Wait for workspace status
 
-     Block up to 60 seconds waiting for a workspace to enter one of the target statuses.
+     Block up to 60 seconds waiting for a workspace to enter one of the target statuses. A failed
+    workspace answers 409 unexpected_status unless failed is one of them. A deleted workspace answers
+    404. Requires workspaces:read.
 
     Args:
         id (str):
@@ -149,7 +151,9 @@ def sync(
 ) -> ErrorResponse | Workspace | None:
     """Wait for workspace status
 
-     Block up to 60 seconds waiting for a workspace to enter one of the target statuses.
+     Block up to 60 seconds waiting for a workspace to enter one of the target statuses. A failed
+    workspace answers 409 unexpected_status unless failed is one of them. A deleted workspace answers
+    404. Requires workspaces:read.
 
     Args:
         id (str):
@@ -181,7 +185,9 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Wait for workspace status
 
-     Block up to 60 seconds waiting for a workspace to enter one of the target statuses.
+     Block up to 60 seconds waiting for a workspace to enter one of the target statuses. A failed
+    workspace answers 409 unexpected_status unless failed is one of them. A deleted workspace answers
+    404. Requires workspaces:read.
 
     Args:
         id (str):
@@ -216,7 +222,9 @@ async def asyncio(
 ) -> ErrorResponse | Workspace | None:
     """Wait for workspace status
 
-     Block up to 60 seconds waiting for a workspace to enter one of the target statuses.
+     Block up to 60 seconds waiting for a workspace to enter one of the target statuses. A failed
+    workspace answers 409 unexpected_status unless failed is one of them. A deleted workspace answers
+    404. Requires workspaces:read.
 
     Args:
         id (str):

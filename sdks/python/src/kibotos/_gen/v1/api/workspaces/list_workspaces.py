@@ -75,6 +75,11 @@ def _parse_response(
 
         return response_403
 
+    if response.status_code == 404:
+        response_404 = ErrorResponse.from_dict(response.json())
+
+        return response_404
+
     if response.status_code == 503:
         response_503 = ErrorResponse.from_dict(response.json())
 
@@ -109,7 +114,7 @@ def sync_detailed(
     """List workspaces
 
      List workspaces across zones permitted for the API key. Supports filtering by status,
-    guest_condition, zone, and label.<key>=<value>.
+    guest_condition, zone, and label.<key>=<value>. Requires workspaces:read.
 
     Args:
         status (WorkspaceStatus | Unset): Status of a workspace. `creating`, `starting`,
@@ -158,7 +163,7 @@ def sync(
     """List workspaces
 
      List workspaces across zones permitted for the API key. Supports filtering by status,
-    guest_condition, zone, and label.<key>=<value>.
+    guest_condition, zone, and label.<key>=<value>. Requires workspaces:read.
 
     Args:
         status (WorkspaceStatus | Unset): Status of a workspace. `creating`, `starting`,
@@ -202,7 +207,7 @@ async def asyncio_detailed(
     """List workspaces
 
      List workspaces across zones permitted for the API key. Supports filtering by status,
-    guest_condition, zone, and label.<key>=<value>.
+    guest_condition, zone, and label.<key>=<value>. Requires workspaces:read.
 
     Args:
         status (WorkspaceStatus | Unset): Status of a workspace. `creating`, `starting`,
@@ -249,7 +254,7 @@ async def asyncio(
     """List workspaces
 
      List workspaces across zones permitted for the API key. Supports filtering by status,
-    guest_condition, zone, and label.<key>=<value>.
+    guest_condition, zone, and label.<key>=<value>. Requires workspaces:read.
 
     Args:
         status (WorkspaceStatus | Unset): Status of a workspace. `creating`, `starting`,

@@ -62,6 +62,11 @@ def _parse_response(
 
         return response_403
 
+    if response.status_code == 404:
+        response_404 = ErrorResponse.from_dict(response.json())
+
+        return response_404
+
     if response.status_code == 503:
         response_503 = ErrorResponse.from_dict(response.json())
 
@@ -95,7 +100,7 @@ def sync_detailed(
     """List volumes
 
      List persistent volumes across zones permitted for the API key. Supports filtering by zone,
-    attached, and label.<key>=<value>.
+    attached, and label.<key>=<value>. Requires volumes:read.
 
     Args:
         zone (str | Unset):
@@ -136,7 +141,7 @@ def sync(
     """List volumes
 
      List persistent volumes across zones permitted for the API key. Supports filtering by zone,
-    attached, and label.<key>=<value>.
+    attached, and label.<key>=<value>. Requires volumes:read.
 
     Args:
         zone (str | Unset):
@@ -172,7 +177,7 @@ async def asyncio_detailed(
     """List volumes
 
      List persistent volumes across zones permitted for the API key. Supports filtering by zone,
-    attached, and label.<key>=<value>.
+    attached, and label.<key>=<value>. Requires volumes:read.
 
     Args:
         zone (str | Unset):
@@ -211,7 +216,7 @@ async def asyncio(
     """List volumes
 
      List persistent volumes across zones permitted for the API key. Supports filtering by zone,
-    attached, and label.<key>=<value>.
+    attached, and label.<key>=<value>. Requires volumes:read.
 
     Args:
         zone (str | Unset):

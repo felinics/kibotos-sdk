@@ -16,7 +16,7 @@ class BuildRegistryLoginInput:
     Attributes:
         password (str): Password or access token of the account.
         registry (str): Host of the registry. Use `docker.io` for Docker Hub. Example: ghcr.io.
-        username (str): Username of the account. Example: octocat.
+        username (str): Username of the account. It cannot contain `:`. Example: octocat.
     """
 
     password: str = _attrs_field(repr=False)

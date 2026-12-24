@@ -106,7 +106,7 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Volume]:
     """Resize volume
 
-     Expand an available persistent volume asynchronously.
+     Expand an available persistent volume asynchronously. Requires volumes:write.
 
     Args:
         id (str):
@@ -143,7 +143,7 @@ def sync(
 ) -> ErrorResponse | Volume | None:
     """Resize volume
 
-     Expand an available persistent volume asynchronously.
+     Expand an available persistent volume asynchronously. Requires volumes:write.
 
     Args:
         id (str):
@@ -175,7 +175,7 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Volume]:
     """Resize volume
 
-     Expand an available persistent volume asynchronously.
+     Expand an available persistent volume asynchronously. Requires volumes:write.
 
     Args:
         id (str):
@@ -210,7 +210,7 @@ async def asyncio(
 ) -> ErrorResponse | Volume | None:
     """Resize volume
 
-     Expand an available persistent volume asynchronously.
+     Expand an available persistent volume asynchronously. Requires volumes:write.
 
     Args:
         id (str):

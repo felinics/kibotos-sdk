@@ -101,7 +101,7 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Set workspace timeout
 
-     Reset the expiration policy on an available workspace.
+     Reset the expiration policy on an available workspace. Requires workspaces:write.
 
     Args:
         id (str):
@@ -138,7 +138,7 @@ def sync(
 ) -> ErrorResponse | Workspace | None:
     """Set workspace timeout
 
-     Reset the expiration policy on an available workspace.
+     Reset the expiration policy on an available workspace. Requires workspaces:write.
 
     Args:
         id (str):
@@ -170,7 +170,7 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Set workspace timeout
 
-     Reset the expiration policy on an available workspace.
+     Reset the expiration policy on an available workspace. Requires workspaces:write.
 
     Args:
         id (str):
@@ -205,7 +205,7 @@ async def asyncio(
 ) -> ErrorResponse | Workspace | None:
     """Set workspace timeout
 
-     Reset the expiration policy on an available workspace.
+     Reset the expiration policy on an available workspace. Requires workspaces:write.
 
     Args:
         id (str):

@@ -97,7 +97,8 @@ def sync_detailed(
 ) -> Response[Egress | ErrorResponse]:
     """Update egress
 
-     Update an egress's display name and merge-patch labels. Requires workspaces:write.
+     Update an egress's display name and merge-patch labels. The name is changed first, then the labels.
+    If changing the labels fails, the new name stays. Requires workspaces:write.
 
     Args:
         id (str):
@@ -131,7 +132,8 @@ def sync(
 ) -> Egress | ErrorResponse | None:
     """Update egress
 
-     Update an egress's display name and merge-patch labels. Requires workspaces:write.
+     Update an egress's display name and merge-patch labels. The name is changed first, then the labels.
+    If changing the labels fails, the new name stays. Requires workspaces:write.
 
     Args:
         id (str):
@@ -160,7 +162,8 @@ async def asyncio_detailed(
 ) -> Response[Egress | ErrorResponse]:
     """Update egress
 
-     Update an egress's display name and merge-patch labels. Requires workspaces:write.
+     Update an egress's display name and merge-patch labels. The name is changed first, then the labels.
+    If changing the labels fails, the new name stays. Requires workspaces:write.
 
     Args:
         id (str):
@@ -192,7 +195,8 @@ async def asyncio(
 ) -> Egress | ErrorResponse | None:
     """Update egress
 
-     Update an egress's display name and merge-patch labels. Requires workspaces:write.
+     Update an egress's display name and merge-patch labels. The name is changed first, then the labels.
+    If changing the labels fails, the new name stays. Requires workspaces:write.
 
     Args:
         id (str):

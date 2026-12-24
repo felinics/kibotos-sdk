@@ -751,7 +751,7 @@ type BuildFailure struct {
 	Retryable bool `json:"retryable"`
 }
 
-// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
+// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed, one hour unless your organization has another limit. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
 type BuildFailureCode string
 
 // BuildKind What a build produces: a `template` or a `pack`. The image of a `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`, which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
@@ -800,7 +800,7 @@ type BuildRegistryLoginInput struct {
 	// Example: ghcr.io
 	Registry string `json:"registry"`
 
-	// Username Username of the account.
+	// Username Username of the account. It cannot contain `:`.
 	//
 	// Example: octocat
 	Username string `json:"username"`
@@ -847,7 +847,7 @@ type BuildSource struct {
 
 // BuildSourceInput Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile before you start the build. With `image`, an existing image is converted.
 type BuildSourceInput struct {
-	// BuildArgs Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
+	// BuildArgs Values of `ARG` instructions, at most 128. Names and values have at most 32 KiB together. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
 	BuildArgs *map[string]string `json:"build_args,omitempty"`
 
 	// Containerfile Path of the Containerfile in the archive. Defaults to `Containerfile` or `Dockerfile` at its root. Only for an archive.
@@ -897,15 +897,15 @@ type CatalogOwner string
 
 // CreateBuildRequest What to build and where the content comes from.
 type CreateBuildRequest struct {
-	// BuilderResources Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
+	// BuilderResources Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. The minimum is 1 vCPU, 1024 MiB of memory and 4096 MiB of disk. A large image needs more disk.
 	BuilderResources *WorkspaceResourcesInput `json:"builder_resources,omitempty"`
 
-	// Description Description of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
+	// Description Description of the template or Pack, a single line without spaces around it. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: Runs my app
 	Description *string `json:"description,omitempty"`
 
-	// DisplayName Display name of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
+	// DisplayName Display name of the template or Pack, a single line without spaces around it. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: My app
 	DisplayName *string `json:"display_name,omitempty"`
@@ -928,7 +928,7 @@ type CreateBuildRequest struct {
 	// Source Where the content comes from.
 	Source BuildSourceInput `json:"source"`
 
-	// Tags Up to 16 tags that move to the new revision once it is registered. The first revision of a template or Pack always gets the tag `latest`.
+	// Tags Up to 16 different tags that move to the new revision once it is registered. A tag has 1 to 63 lowercase letters, digits, `.`, `_` or `-`, and starts with a letter or digit. The first revision of a template or Pack always gets the tag `latest`.
 	//
 	// Example: ["latest"]
 	Tags *[]string `json:"tags,omitempty"`
@@ -1978,7 +1978,7 @@ type ShadowsocksMethod string
 
 // StartBuildRequest What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build only, which is deleted when the build ends. Until then, it can be reached by callers with `workspaces:write`, who can open that workspace, and by callers who may create such a build, who can replace the archive before the build starts.
 type StartBuildRequest struct {
-	// RegistryLogins Up to 16 accounts of private registries that images are pulled from.
+	// RegistryLogins Up to 16 accounts of private registries that images are pulled from, one for each registry.
 	RegistryLogins *[]BuildRegistryLoginInput `json:"registry_logins,omitempty"`
 
 	// Secrets Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has a line of at least 4 characters. Values are never returned. They are masked in the log line by line, except for lines of fewer than 4 characters. With the passwords of `registry_logins`, they have at most 64 KiB together.
@@ -2210,7 +2210,7 @@ type TemplateWithRevision struct {
 	Zones []string `json:"zones"`
 }
 
-// TimeoutAction What happens when a workspace expires. `stop`: it stops and keeps its files. `delete`: it is deleted.
+// TimeoutAction What happens when a workspace expires. `stop`: it stops and keeps its files. Stopping the workspace earlier clears this timeout. `delete`: it is deleted. This timeout stays in force while the workspace is stopped.
 type TimeoutAction string
 
 // UpdateEgressRequest Fields to change. Fields you omit keep their value.
@@ -2864,7 +2864,7 @@ type ListBuildsParams struct {
 	// Status Filter by build status
 	Status *BuildStatus `form:"status,omitempty" json:"status,omitempty"`
 
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -2900,13 +2900,13 @@ type WaitBuildParams struct {
 	// Status Target build status (repeatable)
 	Status []BuildStatus `form:"status" json:"status"`
 
-	// Timeout Maximum seconds to wait (default 30, max 60)
+	// Timeout Maximum seconds to wait, from 1 to 60 (default 30)
 	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
 }
 
 // ListEgressesParams defines parameters for ListEgresses.
 type ListEgressesParams struct {
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -2930,7 +2930,7 @@ type ReplaceEgressParams struct {
 
 // ListPacksParams defines parameters for ListPacks.
 type ListPacksParams struct {
-	// Zone Availability zone
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -2981,7 +2981,7 @@ type SetPackTagParams struct {
 
 // ListResolversParams defines parameters for ListResolvers.
 type ListResolversParams struct {
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -3008,7 +3008,7 @@ type ListTemplatesParams struct {
 	// Owner Filter by owner
 	Owner *CatalogOwner `form:"owner,omitempty" json:"owner,omitempty"`
 
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -3068,7 +3068,7 @@ type SetTemplateTagParams struct {
 
 // ListVolumesParams defines parameters for ListVolumes.
 type ListVolumesParams struct {
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Attached Filter by attachment state
@@ -3098,7 +3098,7 @@ type WaitVolumeParams struct {
 	// Status Target volume status (repeatable)
 	Status []VolumeStatus `form:"status" json:"status"`
 
-	// Timeout Maximum seconds to wait (default 30, max 60)
+	// Timeout Maximum seconds to wait, from 1 to 60 (default 30)
 	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
 }
 
@@ -3110,7 +3110,7 @@ type ListWorkspacesParams struct {
 	// GuestCondition Filter by guest condition
 	GuestCondition *GuestCondition `form:"guest_condition,omitempty" json:"guest_condition,omitempty"`
 
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -3194,7 +3194,7 @@ type WaitWorkspaceParams struct {
 	// Status Target workspace status (repeatable)
 	Status []WorkspaceStatus `form:"status" json:"status"`
 
-	// Timeout Maximum seconds to wait (default 30, max 60)
+	// Timeout Maximum seconds to wait, from 1 to 60 (default 30)
 	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
 }
 

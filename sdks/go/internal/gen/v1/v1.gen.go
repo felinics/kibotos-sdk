@@ -336,7 +336,7 @@ type BuildFailure struct {
 	Retryable bool `json:"retryable"`
 }
 
-// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
+// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed, one hour unless your organization has another limit. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
 type BuildFailureCode string
 
 // BuildKind What a build produces: a `template` or a `pack`. The image of a `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`, which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
@@ -385,7 +385,7 @@ type BuildRegistryLoginInput struct {
 	// Example: ghcr.io
 	Registry string `json:"registry"`
 
-	// Username of the account.
+	// Username of the account. It cannot contain `:`.
 	//
 	// Example: octocat
 	Username string `json:"username"`
@@ -432,7 +432,7 @@ type BuildSource struct {
 
 // BuildSourceInput Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile before you start the build. With `image`, an existing image is converted.
 type BuildSourceInput struct {
-	// BuildArgs Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
+	// BuildArgs Values of `ARG` instructions, at most 128. Names and values have at most 32 KiB together. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
 	BuildArgs map[string]string `json:"build_args,omitzero"`
 
 	// Containerfile Path of the Containerfile in the archive. Defaults to `Containerfile` or `Dockerfile` at its root. Only for an archive.
@@ -482,15 +482,15 @@ type CatalogOwner string
 
 // CreateBuildRequest What to build and where the content comes from.
 type CreateBuildRequest struct {
-	// BuilderResources Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
+	// BuilderResources Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. The minimum is 1 vCPU, 1024 MiB of memory and 4096 MiB of disk. A large image needs more disk.
 	BuilderResources WorkspaceResourcesInput `json:"builder_resources,omitzero"`
 
-	// Description of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
+	// Description of the template or Pack, a single line without spaces around it. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: Runs my app
 	Description string `json:"description,omitzero"`
 
-	// DisplayName Display name of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
+	// DisplayName Display name of the template or Pack, a single line without spaces around it. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: My app
 	DisplayName string `json:"display_name,omitzero"`
@@ -513,7 +513,7 @@ type CreateBuildRequest struct {
 	// Source Where the content comes from.
 	Source BuildSourceInput `json:"source"`
 
-	// Tags Up to 16 tags that move to the new revision once it is registered. The first revision of a template or Pack always gets the tag `latest`.
+	// Tags Up to 16 different tags that move to the new revision once it is registered. A tag has 1 to 63 lowercase letters, digits, `.`, `_` or `-`, and starts with a letter or digit. The first revision of a template or Pack always gets the tag `latest`.
 	//
 	// Example: ["latest"]
 	Tags []string `json:"tags,omitzero"`
@@ -1563,7 +1563,7 @@ type ShadowsocksMethod string
 
 // StartBuildRequest What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build only, which is deleted when the build ends. Until then, it can be reached by callers with `workspaces:write`, who can open that workspace, and by callers who may create such a build, who can replace the archive before the build starts.
 type StartBuildRequest struct {
-	// RegistryLogins Up to 16 accounts of private registries that images are pulled from.
+	// RegistryLogins Up to 16 accounts of private registries that images are pulled from, one for each registry.
 	RegistryLogins []BuildRegistryLoginInput `json:"registry_logins,omitzero"`
 
 	// Secrets Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has a line of at least 4 characters. Values are never returned. They are masked in the log line by line, except for lines of fewer than 4 characters. With the passwords of `registry_logins`, they have at most 64 KiB together.
@@ -1795,7 +1795,7 @@ type TemplateWithRevision struct {
 	Zones []string `json:"zones"`
 }
 
-// TimeoutAction What happens when a workspace expires. `stop`: it stops and keeps its files. `delete`: it is deleted.
+// TimeoutAction What happens when a workspace expires. `stop`: it stops and keeps its files. Stopping the workspace earlier clears this timeout. `delete`: it is deleted. This timeout stays in force while the workspace is stopped.
 type TimeoutAction string
 
 // UpdateEgressRequest Fields to change. Fields you omit keep their value.
@@ -2441,7 +2441,7 @@ type ListBuildsParams struct {
 	// Status Filter by build status
 	Status *BuildStatus `form:"status,omitempty" json:"status,omitempty"`
 
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -2477,13 +2477,13 @@ type WaitBuildParams struct {
 	// Status Target build status (repeatable)
 	Status []BuildStatus `form:"status" json:"status"`
 
-	// Timeout Maximum seconds to wait (default 30, max 60)
+	// Timeout Maximum seconds to wait, from 1 to 60 (default 30)
 	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
 }
 
 // ListEgressesParams defines parameters for ListEgresses.
 type ListEgressesParams struct {
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -2507,7 +2507,7 @@ type ReplaceEgressParams struct {
 
 // ListPacksParams defines parameters for ListPacks.
 type ListPacksParams struct {
-	// Zone Availability zone
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -2558,7 +2558,7 @@ type SetPackTagParams struct {
 
 // ListResolversParams defines parameters for ListResolvers.
 type ListResolversParams struct {
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -2585,7 +2585,7 @@ type ListTemplatesParams struct {
 	// Owner Filter by owner
 	Owner *CatalogOwner `form:"owner,omitempty" json:"owner,omitempty"`
 
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -2645,7 +2645,7 @@ type SetTemplateTagParams struct {
 
 // ListVolumesParams defines parameters for ListVolumes.
 type ListVolumesParams struct {
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Attached Filter by attachment state
@@ -2675,7 +2675,7 @@ type WaitVolumeParams struct {
 	// Status Target volume status (repeatable)
 	Status []VolumeStatus `form:"status" json:"status"`
 
-	// Timeout Maximum seconds to wait (default 30, max 60)
+	// Timeout Maximum seconds to wait, from 1 to 60 (default 30)
 	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
 }
 
@@ -2687,7 +2687,7 @@ type ListWorkspacesParams struct {
 	// GuestCondition Filter by guest condition
 	GuestCondition *GuestCondition `form:"guest_condition,omitempty" json:"guest_condition,omitempty"`
 
-	// Zone Filter by zone ID
+	// Zone Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
 	Zone *string `form:"zone,omitempty" json:"zone,omitempty"`
 
 	// Limit Maximum items per page (default 20, max 100)
@@ -2771,7 +2771,7 @@ type WaitWorkspaceParams struct {
 	// Status Target workspace status (repeatable)
 	Status []WorkspaceStatus `form:"status" json:"status"`
 
-	// Timeout Maximum seconds to wait (default 30, max 60)
+	// Timeout Maximum seconds to wait, from 1 to 60 (default 30)
 	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
 }
 
@@ -2996,7 +2996,7 @@ type ClientInterface interface {
 
 	// StartBuildWithBody Start a build
 	//
-	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. A canceled build, or one that ended before it was started, answers 409. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3005,7 +3005,7 @@ type ClientInterface interface {
 
 	// StartBuild Start a build
 	//
-	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. A canceled build, or one that ended before it was started, answers 409. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3067,7 +3067,7 @@ type ClientInterface interface {
 
 	// UpdateEgressWithBody Update egress
 	//
-	// Update an egress's display name and merge-patch labels. Requires workspaces:write.
+	// Update an egress's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3076,7 +3076,7 @@ type ClientInterface interface {
 
 	// UpdateEgress Update egress
 	//
-	// Update an egress's display name and merge-patch labels. Requires workspaces:write.
+	// Update an egress's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3256,7 +3256,7 @@ type ClientInterface interface {
 
 	// UpdateResolverWithBody Update resolver
 	//
-	// Update a resolver's display name and merge-patch labels. Requires workspaces:write.
+	// Update a resolver's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3265,7 +3265,7 @@ type ClientInterface interface {
 
 	// UpdateResolver Update resolver
 	//
-	// Update a resolver's display name and merge-patch labels. Requires workspaces:write.
+	// Update a resolver's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3333,7 +3333,7 @@ type ClientInterface interface {
 
 	// ListTemplateRevisions List template revisions
 	//
-	// List the projected revision and all currently tagged revisions in zones permitted for the API key.
+	// List all revisions of a template that have not been deleted, in zones permitted for the API key.
 	// Platform templates are public to authenticated callers. Organization templates require templates:read.
 	//
 	// Corresponds with GET /v1/templates/{id}/revisions (the `ListTemplateRevisions` operationId).
@@ -3399,14 +3399,14 @@ type ClientInterface interface {
 
 	// ListVolumes List volumes
 	//
-	// List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>.
+	// List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>. Requires volumes:read.
 	//
 	// Corresponds with GET /v1/volumes (the `ListVolumes` operationId).
 	ListVolumes(ctx context.Context, params *ListVolumesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateVolumeWithBody Create volume
 	//
-	// Create a new persistent Kibotos volume asynchronously.
+	// Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3415,7 +3415,7 @@ type ClientInterface interface {
 
 	// CreateVolume Create volume
 	//
-	// Create a new persistent Kibotos volume asynchronously.
+	// Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3424,21 +3424,21 @@ type ClientInterface interface {
 
 	// DeleteVolume Delete volume
 	//
-	// Delete an unattached persistent volume asynchronously. Idempotent when already deleting.
+	// Delete an unattached persistent volume asynchronously. Idempotent when already deleting. Requires volumes:write.
 	//
 	// Corresponds with DELETE /v1/volumes/{id} (the `DeleteVolume` operationId).
 	DeleteVolume(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetVolume Get volume
 	//
-	// Retrieve a persistent Kibotos volume by ID.
+	// Retrieve a persistent Kibotos volume by ID. Requires volumes:read.
 	//
 	// Corresponds with GET /v1/volumes/{id} (the `GetVolume` operationId).
 	GetVolume(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UpdateVolumeWithBody Update volume
 	//
-	// Update a volume's display name and merge-patch labels.
+	// Update a volume's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires volumes:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3447,7 +3447,7 @@ type ClientInterface interface {
 
 	// UpdateVolume Update volume
 	//
-	// Update a volume's display name and merge-patch labels.
+	// Update a volume's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires volumes:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3456,7 +3456,7 @@ type ClientInterface interface {
 
 	// ResizeVolumeWithBody Resize volume
 	//
-	// Expand an available persistent volume asynchronously.
+	// Expand an available persistent volume asynchronously. Requires volumes:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3465,7 +3465,7 @@ type ClientInterface interface {
 
 	// ResizeVolume Resize volume
 	//
-	// Expand an available persistent volume asynchronously.
+	// Expand an available persistent volume asynchronously. Requires volumes:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3474,21 +3474,21 @@ type ClientInterface interface {
 
 	// WaitVolume Wait for volume status
 	//
-	// Block up to 60 seconds waiting for a volume to enter one of the target statuses.
+	// Block up to 60 seconds waiting for a volume to enter one of the target statuses. A failed or lost volume answers 409 unexpected_status unless its status is one of them. A deleted volume answers 404. Requires volumes:read.
 	//
 	// Corresponds with GET /v1/volumes/{id}/wait (the `WaitVolume` operationId).
 	WaitVolume(ctx context.Context, id string, params *WaitVolumeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListWorkspaces List workspaces
 	//
-	// List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>.
+	// List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>. Requires workspaces:read.
 	//
 	// Corresponds with GET /v1/workspaces (the `ListWorkspaces` operationId).
 	ListWorkspaces(ctx context.Context, params *ListWorkspacesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateWorkspaceWithBody Create workspace
 	//
-	// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+	// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3497,7 +3497,7 @@ type ClientInterface interface {
 
 	// CreateWorkspace Create workspace
 	//
-	// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+	// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3506,21 +3506,21 @@ type ClientInterface interface {
 
 	// DeleteWorkspace Delete workspace
 	//
-	// Delete a Kibotos workspace asynchronously. Idempotent when already deleting.
+	// Delete a Kibotos workspace asynchronously. Idempotent when already deleting. Requires workspaces:write.
 	//
 	// Corresponds with DELETE /v1/workspaces/{id} (the `DeleteWorkspace` operationId).
 	DeleteWorkspace(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetWorkspace Get workspace
 	//
-	// Retrieve a Kibotos workspace by ID.
+	// Retrieve a Kibotos workspace by ID. Requires workspaces:read.
 	//
 	// Corresponds with GET /v1/workspaces/{id} (the `GetWorkspace` operationId).
 	GetWorkspace(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UpdateWorkspaceWithBody Update workspace
 	//
-	// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk.
+	// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one after another, in this order. If one of them fails, the changes before it stay. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3529,7 +3529,7 @@ type ClientInterface interface {
 
 	// UpdateWorkspace Update workspace
 	//
-	// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk.
+	// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one after another, in this order. If one of them fails, the changes before it stay. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3556,14 +3556,14 @@ type ClientInterface interface {
 
 	// ListExposures List workspace exposures
 	//
-	// List active (and optionally revoked) port exposures for a workspace.
+	// List active (and optionally revoked) port exposures for a workspace. Requires exposures:read.
 	//
 	// Corresponds with GET /v1/workspaces/{id}/exposures (the `ListExposures` operationId).
 	ListExposures(ctx context.Context, id string, params *ListExposuresParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateExposureWithBody Create workspace exposure
 	//
-	// Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+	// Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires exposures:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3572,7 +3572,7 @@ type ClientInterface interface {
 
 	// CreateExposure Create workspace exposure
 	//
-	// Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+	// Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires exposures:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3581,14 +3581,14 @@ type ClientInterface interface {
 
 	// RevokeExposure Revoke workspace exposure
 	//
-	// Revoke a workspace port exposure. Idempotent on already revoked exposures.
+	// Revoke a workspace port exposure. Idempotent on already revoked exposures. Requires exposures:write.
 	//
 	// Corresponds with DELETE /v1/workspaces/{id}/exposures/{exposure_id} (the `RevokeExposure` operationId).
 	RevokeExposure(ctx context.Context, id string, exposureID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetExposure Get workspace exposure
 	//
-	// Retrieve a port exposure by ID.
+	// Retrieve a port exposure by ID. Requires exposures:read.
 	//
 	// Corresponds with GET /v1/workspaces/{id}/exposures/{exposure_id} (the `GetExposure` operationId).
 	GetExposure(ctx context.Context, id string, exposureID string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3602,7 +3602,7 @@ type ClientInterface interface {
 
 	// SetWorkspaceNetworkWithBody Set workspace network policy
 	//
-	// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+	// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3611,7 +3611,7 @@ type ClientInterface interface {
 
 	// SetWorkspaceNetwork Set workspace network policy
 	//
-	// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+	// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3656,7 +3656,7 @@ type ClientInterface interface {
 
 	// StartWorkspaceWithBody Start workspace
 	//
-	// Start a stopped or failed workspace asynchronously.
+	// Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3665,7 +3665,7 @@ type ClientInterface interface {
 
 	// StartWorkspace Start workspace
 	//
-	// Start a stopped or failed workspace asynchronously.
+	// Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3674,7 +3674,7 @@ type ClientInterface interface {
 
 	// StopWorkspaceWithBody Stop workspace
 	//
-	// Stop a workspace asynchronously.
+	// Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action `delete` stays in force: the stopped workspace is deleted when it expires. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3683,7 +3683,7 @@ type ClientInterface interface {
 
 	// StopWorkspace Stop workspace
 	//
-	// Stop a workspace asynchronously.
+	// Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action `delete` stays in force: the stopped workspace is deleted when it expires. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3692,7 +3692,7 @@ type ClientInterface interface {
 
 	// SetWorkspaceTimeoutWithBody Set workspace timeout
 	//
-	// Reset the expiration policy on an available workspace.
+	// Reset the expiration policy on an available workspace. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3701,7 +3701,7 @@ type ClientInterface interface {
 
 	// SetWorkspaceTimeout Set workspace timeout
 	//
-	// Reset the expiration policy on an available workspace.
+	// Reset the expiration policy on an available workspace. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3710,14 +3710,14 @@ type ClientInterface interface {
 
 	// DetachWorkspaceVolume Detach volume from workspace
 	//
-	// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
+	// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them. Requires workspaces:write.
 	//
 	// Corresponds with DELETE /v1/workspaces/{id}/volume (the `DetachWorkspaceVolume` operationId).
 	DetachWorkspaceVolume(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AttachWorkspaceVolumeWithBody Attach volume to workspace
 	//
-	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -3726,7 +3726,7 @@ type ClientInterface interface {
 
 	// AttachWorkspaceVolume Attach volume to workspace
 	//
-	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3753,7 +3753,7 @@ type ClientInterface interface {
 
 	// WaitWorkspace Wait for workspace status
 	//
-	// Block up to 60 seconds waiting for a workspace to enter one of the target statuses.
+	// Block up to 60 seconds waiting for a workspace to enter one of the target statuses. A failed workspace answers 409 unexpected_status unless failed is one of them. A deleted workspace answers 404. Requires workspaces:read.
 	//
 	// Corresponds with GET /v1/workspaces/{id}/wait (the `WaitWorkspace` operationId).
 	WaitWorkspace(ctx context.Context, id string, params *WaitWorkspaceParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3874,7 +3874,7 @@ func (c *Client) GetBuildLogs(ctx context.Context, id string, params *GetBuildLo
 
 // StartBuildWithBody Start a build
 //
-// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. A canceled build, or one that ended before it was started, answers 409. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3893,7 +3893,7 @@ func (c *Client) StartBuildWithBody(ctx context.Context, id string, contentType 
 
 // StartBuild Start a build
 //
-// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. A canceled build, or one that ended before it was started, answers 409. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4035,7 +4035,7 @@ func (c *Client) GetEgress(ctx context.Context, id string, reqEditors ...Request
 
 // UpdateEgressWithBody Update egress
 //
-// Update an egress's display name and merge-patch labels. Requires workspaces:write.
+// Update an egress's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -4054,7 +4054,7 @@ func (c *Client) UpdateEgressWithBody(ctx context.Context, id string, contentTyp
 
 // UpdateEgress Update egress
 //
-// Update an egress's display name and merge-patch labels. Requires workspaces:write.
+// Update an egress's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4454,7 +4454,7 @@ func (c *Client) GetResolver(ctx context.Context, id string, reqEditors ...Reque
 
 // UpdateResolverWithBody Update resolver
 //
-// Update a resolver's display name and merge-patch labels. Requires workspaces:write.
+// Update a resolver's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -4473,7 +4473,7 @@ func (c *Client) UpdateResolverWithBody(ctx context.Context, id string, contentT
 
 // UpdateResolver Update resolver
 //
-// Update a resolver's display name and merge-patch labels. Requires workspaces:write.
+// Update a resolver's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4621,7 +4621,7 @@ func (c *Client) GetTemplate(ctx context.Context, id string, reqEditors ...Reque
 
 // ListTemplateRevisions List template revisions
 //
-// List the projected revision and all currently tagged revisions in zones permitted for the API key.
+// List all revisions of a template that have not been deleted, in zones permitted for the API key.
 // Platform templates are public to authenticated callers. Organization templates require templates:read.
 //
 // Corresponds with GET /v1/templates/{id}/revisions (the `ListTemplateRevisions` operationId).
@@ -4767,7 +4767,7 @@ func (c *Client) SetTemplateTag(ctx context.Context, id string, tag string, para
 
 // ListVolumes List volumes
 //
-// List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>.
+// List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>. Requires volumes:read.
 //
 // Corresponds with GET /v1/volumes (the `ListVolumes` operationId).
 func (c *Client) ListVolumes(ctx context.Context, params *ListVolumesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4784,7 +4784,7 @@ func (c *Client) ListVolumes(ctx context.Context, params *ListVolumesParams, req
 
 // CreateVolumeWithBody Create volume
 //
-// Create a new persistent Kibotos volume asynchronously.
+// Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -4803,7 +4803,7 @@ func (c *Client) CreateVolumeWithBody(ctx context.Context, params *CreateVolumeP
 
 // CreateVolume Create volume
 //
-// Create a new persistent Kibotos volume asynchronously.
+// Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4822,7 +4822,7 @@ func (c *Client) CreateVolume(ctx context.Context, params *CreateVolumeParams, b
 
 // DeleteVolume Delete volume
 //
-// Delete an unattached persistent volume asynchronously. Idempotent when already deleting.
+// Delete an unattached persistent volume asynchronously. Idempotent when already deleting. Requires volumes:write.
 //
 // Corresponds with DELETE /v1/volumes/{id} (the `DeleteVolume` operationId).
 func (c *Client) DeleteVolume(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4839,7 +4839,7 @@ func (c *Client) DeleteVolume(ctx context.Context, id string, reqEditors ...Requ
 
 // GetVolume Get volume
 //
-// Retrieve a persistent Kibotos volume by ID.
+// Retrieve a persistent Kibotos volume by ID. Requires volumes:read.
 //
 // Corresponds with GET /v1/volumes/{id} (the `GetVolume` operationId).
 func (c *Client) GetVolume(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4856,7 +4856,7 @@ func (c *Client) GetVolume(ctx context.Context, id string, reqEditors ...Request
 
 // UpdateVolumeWithBody Update volume
 //
-// Update a volume's display name and merge-patch labels.
+// Update a volume's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires volumes:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -4875,7 +4875,7 @@ func (c *Client) UpdateVolumeWithBody(ctx context.Context, id string, contentTyp
 
 // UpdateVolume Update volume
 //
-// Update a volume's display name and merge-patch labels.
+// Update a volume's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires volumes:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4894,7 +4894,7 @@ func (c *Client) UpdateVolume(ctx context.Context, id string, body UpdateVolumeJ
 
 // ResizeVolumeWithBody Resize volume
 //
-// Expand an available persistent volume asynchronously.
+// Expand an available persistent volume asynchronously. Requires volumes:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -4913,7 +4913,7 @@ func (c *Client) ResizeVolumeWithBody(ctx context.Context, id string, params *Re
 
 // ResizeVolume Resize volume
 //
-// Expand an available persistent volume asynchronously.
+// Expand an available persistent volume asynchronously. Requires volumes:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4932,7 +4932,7 @@ func (c *Client) ResizeVolume(ctx context.Context, id string, params *ResizeVolu
 
 // WaitVolume Wait for volume status
 //
-// Block up to 60 seconds waiting for a volume to enter one of the target statuses.
+// Block up to 60 seconds waiting for a volume to enter one of the target statuses. A failed or lost volume answers 409 unexpected_status unless its status is one of them. A deleted volume answers 404. Requires volumes:read.
 //
 // Corresponds with GET /v1/volumes/{id}/wait (the `WaitVolume` operationId).
 func (c *Client) WaitVolume(ctx context.Context, id string, params *WaitVolumeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4949,7 +4949,7 @@ func (c *Client) WaitVolume(ctx context.Context, id string, params *WaitVolumePa
 
 // ListWorkspaces List workspaces
 //
-// List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>.
+// List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>. Requires workspaces:read.
 //
 // Corresponds with GET /v1/workspaces (the `ListWorkspaces` operationId).
 func (c *Client) ListWorkspaces(ctx context.Context, params *ListWorkspacesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4966,7 +4966,7 @@ func (c *Client) ListWorkspaces(ctx context.Context, params *ListWorkspacesParam
 
 // CreateWorkspaceWithBody Create workspace
 //
-// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -4985,7 +4985,7 @@ func (c *Client) CreateWorkspaceWithBody(ctx context.Context, params *CreateWork
 
 // CreateWorkspace Create workspace
 //
-// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -5004,7 +5004,7 @@ func (c *Client) CreateWorkspace(ctx context.Context, params *CreateWorkspacePar
 
 // DeleteWorkspace Delete workspace
 //
-// Delete a Kibotos workspace asynchronously. Idempotent when already deleting.
+// Delete a Kibotos workspace asynchronously. Idempotent when already deleting. Requires workspaces:write.
 //
 // Corresponds with DELETE /v1/workspaces/{id} (the `DeleteWorkspace` operationId).
 func (c *Client) DeleteWorkspace(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -5021,7 +5021,7 @@ func (c *Client) DeleteWorkspace(ctx context.Context, id string, reqEditors ...R
 
 // GetWorkspace Get workspace
 //
-// Retrieve a Kibotos workspace by ID.
+// Retrieve a Kibotos workspace by ID. Requires workspaces:read.
 //
 // Corresponds with GET /v1/workspaces/{id} (the `GetWorkspace` operationId).
 func (c *Client) GetWorkspace(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -5038,7 +5038,7 @@ func (c *Client) GetWorkspace(ctx context.Context, id string, reqEditors ...Requ
 
 // UpdateWorkspaceWithBody Update workspace
 //
-// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk.
+// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one after another, in this order. If one of them fails, the changes before it stay. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -5057,7 +5057,7 @@ func (c *Client) UpdateWorkspaceWithBody(ctx context.Context, id string, content
 
 // UpdateWorkspace Update workspace
 //
-// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk.
+// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one after another, in this order. If one of them fails, the changes before it stay. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -5114,7 +5114,7 @@ func (c *Client) SetWorkspaceDirectories(ctx context.Context, id string, params 
 
 // ListExposures List workspace exposures
 //
-// List active (and optionally revoked) port exposures for a workspace.
+// List active (and optionally revoked) port exposures for a workspace. Requires exposures:read.
 //
 // Corresponds with GET /v1/workspaces/{id}/exposures (the `ListExposures` operationId).
 func (c *Client) ListExposures(ctx context.Context, id string, params *ListExposuresParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -5131,7 +5131,7 @@ func (c *Client) ListExposures(ctx context.Context, id string, params *ListExpos
 
 // CreateExposureWithBody Create workspace exposure
 //
-// Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+// Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires exposures:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -5150,7 +5150,7 @@ func (c *Client) CreateExposureWithBody(ctx context.Context, id string, params *
 
 // CreateExposure Create workspace exposure
 //
-// Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+// Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires exposures:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -5169,7 +5169,7 @@ func (c *Client) CreateExposure(ctx context.Context, id string, params *CreateEx
 
 // RevokeExposure Revoke workspace exposure
 //
-// Revoke a workspace port exposure. Idempotent on already revoked exposures.
+// Revoke a workspace port exposure. Idempotent on already revoked exposures. Requires exposures:write.
 //
 // Corresponds with DELETE /v1/workspaces/{id}/exposures/{exposure_id} (the `RevokeExposure` operationId).
 func (c *Client) RevokeExposure(ctx context.Context, id string, exposureID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -5186,7 +5186,7 @@ func (c *Client) RevokeExposure(ctx context.Context, id string, exposureID strin
 
 // GetExposure Get workspace exposure
 //
-// Retrieve a port exposure by ID.
+// Retrieve a port exposure by ID. Requires exposures:read.
 //
 // Corresponds with GET /v1/workspaces/{id}/exposures/{exposure_id} (the `GetExposure` operationId).
 func (c *Client) GetExposure(ctx context.Context, id string, exposureID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -5220,7 +5220,7 @@ func (c *Client) GetWorkspaceMetrics(ctx context.Context, id string, params *Get
 
 // SetWorkspaceNetworkWithBody Set workspace network policy
 //
-// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -5239,7 +5239,7 @@ func (c *Client) SetWorkspaceNetworkWithBody(ctx context.Context, id string, par
 
 // SetWorkspaceNetwork Set workspace network policy
 //
-// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -5334,7 +5334,7 @@ func (c *Client) CreateWorkspaceSession(ctx context.Context, id string, params *
 
 // StartWorkspaceWithBody Start workspace
 //
-// Start a stopped or failed workspace asynchronously.
+// Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -5353,7 +5353,7 @@ func (c *Client) StartWorkspaceWithBody(ctx context.Context, id string, params *
 
 // StartWorkspace Start workspace
 //
-// Start a stopped or failed workspace asynchronously.
+// Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -5372,7 +5372,7 @@ func (c *Client) StartWorkspace(ctx context.Context, id string, params *StartWor
 
 // StopWorkspaceWithBody Stop workspace
 //
-// Stop a workspace asynchronously.
+// Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action `delete` stays in force: the stopped workspace is deleted when it expires. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -5391,7 +5391,7 @@ func (c *Client) StopWorkspaceWithBody(ctx context.Context, id string, params *S
 
 // StopWorkspace Stop workspace
 //
-// Stop a workspace asynchronously.
+// Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action `delete` stays in force: the stopped workspace is deleted when it expires. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -5410,7 +5410,7 @@ func (c *Client) StopWorkspace(ctx context.Context, id string, params *StopWorks
 
 // SetWorkspaceTimeoutWithBody Set workspace timeout
 //
-// Reset the expiration policy on an available workspace.
+// Reset the expiration policy on an available workspace. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -5429,7 +5429,7 @@ func (c *Client) SetWorkspaceTimeoutWithBody(ctx context.Context, id string, par
 
 // SetWorkspaceTimeout Set workspace timeout
 //
-// Reset the expiration policy on an available workspace.
+// Reset the expiration policy on an available workspace. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -5448,7 +5448,7 @@ func (c *Client) SetWorkspaceTimeout(ctx context.Context, id string, params *Set
 
 // DetachWorkspaceVolume Detach volume from workspace
 //
-// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
+// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them. Requires workspaces:write.
 //
 // Corresponds with DELETE /v1/workspaces/{id}/volume (the `DetachWorkspaceVolume` operationId).
 func (c *Client) DetachWorkspaceVolume(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -5465,7 +5465,7 @@ func (c *Client) DetachWorkspaceVolume(ctx context.Context, id string, reqEditor
 
 // AttachWorkspaceVolumeWithBody Attach volume to workspace
 //
-// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type.
 //
@@ -5484,7 +5484,7 @@ func (c *Client) AttachWorkspaceVolumeWithBody(ctx context.Context, id string, c
 
 // AttachWorkspaceVolume Attach volume to workspace
 //
-// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -5541,7 +5541,7 @@ func (c *Client) SetWorkspaceVolumes(ctx context.Context, id string, body SetWor
 
 // WaitWorkspace Wait for workspace status
 //
-// Block up to 60 seconds waiting for a workspace to enter one of the target statuses.
+// Block up to 60 seconds waiting for a workspace to enter one of the target statuses. A failed workspace answers 409 unexpected_status unless failed is one of them. A deleted workspace answers 404. Requires workspaces:read.
 //
 // Corresponds with GET /v1/workspaces/{id}/wait (the `WaitWorkspace` operationId).
 func (c *Client) WaitWorkspace(ctx context.Context, id string, params *WaitWorkspaceParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -9586,7 +9586,7 @@ type ClientWithResponsesInterface interface {
 
 	// StartBuildWithBodyWithResponse Start a build
 	//
-	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. A canceled build, or one that ended before it was started, answers 409. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9595,7 +9595,7 @@ type ClientWithResponsesInterface interface {
 
 	// StartBuildWithResponse Start a build
 	//
-	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. A canceled build, or one that ended before it was started, answers 409. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9667,7 +9667,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateEgressWithBodyWithResponse Update egress
 	//
-	// Update an egress's display name and merge-patch labels. Requires workspaces:write.
+	// Update an egress's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9676,7 +9676,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateEgressWithResponse Update egress
 	//
-	// Update an egress's display name and merge-patch labels. Requires workspaces:write.
+	// Update an egress's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9874,7 +9874,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateResolverWithBodyWithResponse Update resolver
 	//
-	// Update a resolver's display name and merge-patch labels. Requires workspaces:write.
+	// Update a resolver's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9883,7 +9883,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateResolverWithResponse Update resolver
 	//
-	// Update a resolver's display name and merge-patch labels. Requires workspaces:write.
+	// Update a resolver's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9957,7 +9957,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListTemplateRevisionsWithResponse List template revisions
 	//
-	// List the projected revision and all currently tagged revisions in zones permitted for the API key.
+	// List all revisions of a template that have not been deleted, in zones permitted for the API key.
 	// Platform templates are public to authenticated callers. Organization templates require templates:read.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -10031,7 +10031,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListVolumesWithResponse List volumes
 	//
-	// List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>.
+	// List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>. Requires volumes:read.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10040,7 +10040,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateVolumeWithBodyWithResponse Create volume
 	//
-	// Create a new persistent Kibotos volume asynchronously.
+	// Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10049,7 +10049,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateVolumeWithResponse Create volume
 	//
-	// Create a new persistent Kibotos volume asynchronously.
+	// Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10058,7 +10058,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteVolumeWithResponse Delete volume
 	//
-	// Delete an unattached persistent volume asynchronously. Idempotent when already deleting.
+	// Delete an unattached persistent volume asynchronously. Idempotent when already deleting. Requires volumes:write.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10067,7 +10067,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetVolumeWithResponse Get volume
 	//
-	// Retrieve a persistent Kibotos volume by ID.
+	// Retrieve a persistent Kibotos volume by ID. Requires volumes:read.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10076,7 +10076,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateVolumeWithBodyWithResponse Update volume
 	//
-	// Update a volume's display name and merge-patch labels.
+	// Update a volume's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires volumes:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10085,7 +10085,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateVolumeWithResponse Update volume
 	//
-	// Update a volume's display name and merge-patch labels.
+	// Update a volume's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires volumes:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10094,7 +10094,7 @@ type ClientWithResponsesInterface interface {
 
 	// ResizeVolumeWithBodyWithResponse Resize volume
 	//
-	// Expand an available persistent volume asynchronously.
+	// Expand an available persistent volume asynchronously. Requires volumes:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10103,7 +10103,7 @@ type ClientWithResponsesInterface interface {
 
 	// ResizeVolumeWithResponse Resize volume
 	//
-	// Expand an available persistent volume asynchronously.
+	// Expand an available persistent volume asynchronously. Requires volumes:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10112,7 +10112,7 @@ type ClientWithResponsesInterface interface {
 
 	// WaitVolumeWithResponse Wait for volume status
 	//
-	// Block up to 60 seconds waiting for a volume to enter one of the target statuses.
+	// Block up to 60 seconds waiting for a volume to enter one of the target statuses. A failed or lost volume answers 409 unexpected_status unless its status is one of them. A deleted volume answers 404. Requires volumes:read.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10121,7 +10121,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListWorkspacesWithResponse List workspaces
 	//
-	// List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>.
+	// List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>. Requires workspaces:read.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10130,7 +10130,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateWorkspaceWithBodyWithResponse Create workspace
 	//
-	// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+	// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10139,7 +10139,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateWorkspaceWithResponse Create workspace
 	//
-	// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+	// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10148,7 +10148,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteWorkspaceWithResponse Delete workspace
 	//
-	// Delete a Kibotos workspace asynchronously. Idempotent when already deleting.
+	// Delete a Kibotos workspace asynchronously. Idempotent when already deleting. Requires workspaces:write.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10157,7 +10157,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetWorkspaceWithResponse Get workspace
 	//
-	// Retrieve a Kibotos workspace by ID.
+	// Retrieve a Kibotos workspace by ID. Requires workspaces:read.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10166,7 +10166,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateWorkspaceWithBodyWithResponse Update workspace
 	//
-	// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk.
+	// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one after another, in this order. If one of them fails, the changes before it stay. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10175,7 +10175,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateWorkspaceWithResponse Update workspace
 	//
-	// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk.
+	// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one after another, in this order. If one of them fails, the changes before it stay. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10202,7 +10202,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListExposuresWithResponse List workspace exposures
 	//
-	// List active (and optionally revoked) port exposures for a workspace.
+	// List active (and optionally revoked) port exposures for a workspace. Requires exposures:read.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10211,7 +10211,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateExposureWithBodyWithResponse Create workspace exposure
 	//
-	// Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+	// Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires exposures:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10220,7 +10220,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateExposureWithResponse Create workspace exposure
 	//
-	// Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+	// Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires exposures:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10229,7 +10229,7 @@ type ClientWithResponsesInterface interface {
 
 	// RevokeExposureWithResponse Revoke workspace exposure
 	//
-	// Revoke a workspace port exposure. Idempotent on already revoked exposures.
+	// Revoke a workspace port exposure. Idempotent on already revoked exposures. Requires exposures:write.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10238,7 +10238,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetExposureWithResponse Get workspace exposure
 	//
-	// Retrieve a port exposure by ID.
+	// Retrieve a port exposure by ID. Requires exposures:read.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10256,7 +10256,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetWorkspaceNetworkWithBodyWithResponse Set workspace network policy
 	//
-	// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+	// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10265,7 +10265,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetWorkspaceNetworkWithResponse Set workspace network policy
 	//
-	// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+	// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10310,7 +10310,7 @@ type ClientWithResponsesInterface interface {
 
 	// StartWorkspaceWithBodyWithResponse Start workspace
 	//
-	// Start a stopped or failed workspace asynchronously.
+	// Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10319,7 +10319,7 @@ type ClientWithResponsesInterface interface {
 
 	// StartWorkspaceWithResponse Start workspace
 	//
-	// Start a stopped or failed workspace asynchronously.
+	// Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10328,7 +10328,7 @@ type ClientWithResponsesInterface interface {
 
 	// StopWorkspaceWithBodyWithResponse Stop workspace
 	//
-	// Stop a workspace asynchronously.
+	// Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action `delete` stays in force: the stopped workspace is deleted when it expires. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10337,7 +10337,7 @@ type ClientWithResponsesInterface interface {
 
 	// StopWorkspaceWithResponse Stop workspace
 	//
-	// Stop a workspace asynchronously.
+	// Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action `delete` stays in force: the stopped workspace is deleted when it expires. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10346,7 +10346,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetWorkspaceTimeoutWithBodyWithResponse Set workspace timeout
 	//
-	// Reset the expiration policy on an available workspace.
+	// Reset the expiration policy on an available workspace. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10355,7 +10355,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetWorkspaceTimeoutWithResponse Set workspace timeout
 	//
-	// Reset the expiration policy on an available workspace.
+	// Reset the expiration policy on an available workspace. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10364,7 +10364,7 @@ type ClientWithResponsesInterface interface {
 
 	// DetachWorkspaceVolumeWithResponse Detach volume from workspace
 	//
-	// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
+	// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them. Requires workspaces:write.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10373,7 +10373,7 @@ type ClientWithResponsesInterface interface {
 
 	// AttachWorkspaceVolumeWithBodyWithResponse Attach volume to workspace
 	//
-	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10382,7 +10382,7 @@ type ClientWithResponsesInterface interface {
 
 	// AttachWorkspaceVolumeWithResponse Attach volume to workspace
 	//
-	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+	// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10409,7 +10409,7 @@ type ClientWithResponsesInterface interface {
 
 	// WaitWorkspaceWithResponse Wait for workspace status
 	//
-	// Block up to 60 seconds waiting for a workspace to enter one of the target statuses.
+	// Block up to 60 seconds waiting for a workspace to enter one of the target statuses. A failed workspace answers 409 unexpected_status unless failed is one of them. A deleted workspace answers 404. Requires workspaces:read.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10437,6 +10437,8 @@ type ListBuildsHTTPResponse struct {
 	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
 }
@@ -10459,6 +10461,11 @@ func (r ListBuildsHTTPResponse) GetJSON401() *ErrorResponse {
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
 func (r ListBuildsHTTPResponse) GetJSON403() *ErrorResponse {
 	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListBuildsHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -10514,6 +10521,8 @@ type CreateBuildHTTPResponse struct {
 	JSON501 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
+	// JSON507 the response for an HTTP 507 `application/json` response
+	JSON507 *ErrorResponse
 }
 
 // GetJSON202 returns the response for an HTTP 202 `application/json` response
@@ -10554,6 +10563,11 @@ func (r CreateBuildHTTPResponse) GetJSON501() *ErrorResponse {
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
 func (r CreateBuildHTTPResponse) GetJSON503() *ErrorResponse {
 	return r.JSON503
+}
+
+// GetJSON507 returns the response for an HTTP 507 `application/json` response
+func (r CreateBuildHTTPResponse) GetJSON507() *ErrorResponse {
+	return r.JSON507
 }
 
 // GetBody returns the raw response body bytes
@@ -11101,6 +11115,8 @@ type ListEgressesHTTPResponse struct {
 	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
 	// JSON501 the response for an HTTP 501 `application/json` response
@@ -11129,6 +11145,11 @@ func (r ListEgressesHTTPResponse) GetJSON401() *ErrorResponse {
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
 func (r ListEgressesHTTPResponse) GetJSON403() *ErrorResponse {
 	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListEgressesHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
@@ -11851,6 +11872,8 @@ type GetPackHTTPResponse struct {
 	JSON200 *Pack
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 	// JSON501 the response for an HTTP 501 `application/json` response
@@ -11867,6 +11890,11 @@ func (r GetPackHTTPResponse) GetJSON200() *Pack {
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
 func (r GetPackHTTPResponse) GetJSON401() *ErrorResponse {
 	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetPackHTTPResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -12093,6 +12121,8 @@ type GetPackRevisionHTTPResponse struct {
 	JSON200 *PackRevision
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *ErrorResponse
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
 	// JSON501 the response for an HTTP 501 `application/json` response
@@ -12109,6 +12139,11 @@ func (r GetPackRevisionHTTPResponse) GetJSON200() *PackRevision {
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
 func (r GetPackRevisionHTTPResponse) GetJSON401() *ErrorResponse {
 	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r GetPackRevisionHTTPResponse) GetJSON403() *ErrorResponse {
+	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -12485,6 +12520,8 @@ type ListResolversHTTPResponse struct {
 	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
 }
@@ -12507,6 +12544,11 @@ func (r ListResolversHTTPResponse) GetJSON401() *ErrorResponse {
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
 func (r ListResolversHTTPResponse) GetJSON403() *ErrorResponse {
 	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListResolversHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -12556,6 +12598,8 @@ type CreateResolverHTTPResponse struct {
 	JSON403 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
+	// JSON501 the response for an HTTP 501 `application/json` response
+	JSON501 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
 }
@@ -12583,6 +12627,11 @@ func (r CreateResolverHTTPResponse) GetJSON403() *ErrorResponse {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r CreateResolverHTTPResponse) GetJSON409() *ErrorResponse {
 	return r.JSON409
+}
+
+// GetJSON501 returns the response for an HTTP 501 `application/json` response
+func (r CreateResolverHTTPResponse) GetJSON501() *ErrorResponse {
+	return r.JSON501
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -12855,6 +12904,8 @@ type ReplaceResolverHTTPResponse struct {
 	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
+	// JSON501 the response for an HTTP 501 `application/json` response
+	JSON501 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
 }
@@ -12887,6 +12938,11 @@ func (r ReplaceResolverHTTPResponse) GetJSON404() *ErrorResponse {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r ReplaceResolverHTTPResponse) GetJSON409() *ErrorResponse {
 	return r.JSON409
+}
+
+// GetJSON501 returns the response for an HTTP 501 `application/json` response
+func (r ReplaceResolverHTTPResponse) GetJSON501() *ErrorResponse {
+	return r.JSON501
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -12934,6 +12990,8 @@ type ListTemplatesHTTPResponse struct {
 	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
 }
@@ -12956,6 +13014,11 @@ func (r ListTemplatesHTTPResponse) GetJSON401() *ErrorResponse {
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
 func (r ListTemplatesHTTPResponse) GetJSON403() *ErrorResponse {
 	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListTemplatesHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -13351,6 +13414,8 @@ type ListTemplateRevisionsHTTPResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *TemplateRevisionPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
@@ -13364,6 +13429,11 @@ type ListTemplateRevisionsHTTPResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r ListTemplateRevisionsHTTPResponse) GetJSON200() *TemplateRevisionPage {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListTemplateRevisionsHTTPResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -14065,6 +14135,8 @@ type ListVolumesHTTPResponse struct {
 	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
 }
@@ -14087,6 +14159,11 @@ func (r ListVolumesHTTPResponse) GetJSON401() *ErrorResponse {
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
 func (r ListVolumesHTTPResponse) GetJSON403() *ErrorResponse {
 	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListVolumesHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -14625,6 +14702,8 @@ type ListWorkspacesHTTPResponse struct {
 	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
 }
@@ -14647,6 +14726,11 @@ func (r ListWorkspacesHTTPResponse) GetJSON401() *ErrorResponse {
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
 func (r ListWorkspacesHTTPResponse) GetJSON403() *ErrorResponse {
 	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWorkspacesHTTPResponse) GetJSON404() *ErrorResponse {
+	return r.JSON404
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -14791,6 +14875,8 @@ type DeleteWorkspaceHTTPResponse struct {
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
 }
@@ -14813,6 +14899,11 @@ func (r DeleteWorkspaceHTTPResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r DeleteWorkspaceHTTPResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeleteWorkspaceHTTPResponse) GetJSON409() *ErrorResponse {
+	return r.JSON409
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -15189,6 +15280,8 @@ type CreateExposureHTTPResponse struct {
 	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
+	// JSON501 the response for an HTTP 501 `application/json` response
+	JSON501 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
 }
@@ -15221,6 +15314,11 @@ func (r CreateExposureHTTPResponse) GetJSON404() *ErrorResponse {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r CreateExposureHTTPResponse) GetJSON409() *ErrorResponse {
 	return r.JSON409
+}
+
+// GetJSON501 returns the response for an HTTP 501 `application/json` response
+func (r CreateExposureHTTPResponse) GetJSON501() *ErrorResponse {
+	return r.JSON501
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -15495,6 +15593,8 @@ type SetWorkspaceNetworkHTTPResponse struct {
 	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
+	// JSON501 the response for an HTTP 501 `application/json` response
+	JSON501 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
 }
@@ -15532,6 +15632,11 @@ func (r SetWorkspaceNetworkHTTPResponse) GetJSON404() *ErrorResponse {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r SetWorkspaceNetworkHTTPResponse) GetJSON409() *ErrorResponse {
 	return r.JSON409
+}
+
+// GetJSON501 returns the response for an HTTP 501 `application/json` response
+func (r SetWorkspaceNetworkHTTPResponse) GetJSON501() *ErrorResponse {
+	return r.JSON501
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -15771,6 +15876,8 @@ type StartWorkspaceHTTPResponse struct {
 	JSON404 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
+	// JSON501 the response for an HTTP 501 `application/json` response
+	JSON501 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *ErrorResponse
 	// JSON507 the response for an HTTP 507 `application/json` response
@@ -15805,6 +15912,11 @@ func (r StartWorkspaceHTTPResponse) GetJSON404() *ErrorResponse {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r StartWorkspaceHTTPResponse) GetJSON409() *ErrorResponse {
 	return r.JSON409
+}
+
+// GetJSON501 returns the response for an HTTP 501 `application/json` response
+func (r StartWorkspaceHTTPResponse) GetJSON501() *ErrorResponse {
+	return r.JSON501
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
@@ -16498,7 +16610,7 @@ func (c *ClientWithResponses) GetBuildLogsWithResponse(ctx context.Context, id s
 
 // StartBuildWithBodyWithResponse Start a build
 //
-// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. A canceled build, or one that ended before it was started, answers 409. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -16513,7 +16625,7 @@ func (c *ClientWithResponses) StartBuildWithBodyWithResponse(ctx context.Context
 
 // StartBuildWithResponse Start a build
 //
-// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. A canceled build, or one that ended before it was started, answers 409. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -16633,7 +16745,7 @@ func (c *ClientWithResponses) GetEgressWithResponse(ctx context.Context, id stri
 
 // UpdateEgressWithBodyWithResponse Update egress
 //
-// Update an egress's display name and merge-patch labels. Requires workspaces:write.
+// Update an egress's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -16648,7 +16760,7 @@ func (c *ClientWithResponses) UpdateEgressWithBodyWithResponse(ctx context.Conte
 
 // UpdateEgressWithResponse Update egress
 //
-// Update an egress's display name and merge-patch labels. Requires workspaces:write.
+// Update an egress's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -16978,7 +17090,7 @@ func (c *ClientWithResponses) GetResolverWithResponse(ctx context.Context, id st
 
 // UpdateResolverWithBodyWithResponse Update resolver
 //
-// Update a resolver's display name and merge-patch labels. Requires workspaces:write.
+// Update a resolver's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -16993,7 +17105,7 @@ func (c *ClientWithResponses) UpdateResolverWithBodyWithResponse(ctx context.Con
 
 // UpdateResolverWithResponse Update resolver
 //
-// Update a resolver's display name and merge-patch labels. Requires workspaces:write.
+// Update a resolver's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17115,7 +17227,7 @@ func (c *ClientWithResponses) GetTemplateWithResponse(ctx context.Context, id st
 
 // ListTemplateRevisionsWithResponse List template revisions
 //
-// List the projected revision and all currently tagged revisions in zones permitted for the API key.
+// List all revisions of a template that have not been deleted, in zones permitted for the API key.
 // Platform templates are public to authenticated callers. Organization templates require templates:read.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -17237,7 +17349,7 @@ func (c *ClientWithResponses) SetTemplateTagWithResponse(ctx context.Context, id
 
 // ListVolumesWithResponse List volumes
 //
-// List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>.
+// List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>. Requires volumes:read.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17252,7 +17364,7 @@ func (c *ClientWithResponses) ListVolumesWithResponse(ctx context.Context, param
 
 // CreateVolumeWithBodyWithResponse Create volume
 //
-// Create a new persistent Kibotos volume asynchronously.
+// Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17267,7 +17379,7 @@ func (c *ClientWithResponses) CreateVolumeWithBodyWithResponse(ctx context.Conte
 
 // CreateVolumeWithResponse Create volume
 //
-// Create a new persistent Kibotos volume asynchronously.
+// Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17282,7 +17394,7 @@ func (c *ClientWithResponses) CreateVolumeWithResponse(ctx context.Context, para
 
 // DeleteVolumeWithResponse Delete volume
 //
-// Delete an unattached persistent volume asynchronously. Idempotent when already deleting.
+// Delete an unattached persistent volume asynchronously. Idempotent when already deleting. Requires volumes:write.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17297,7 +17409,7 @@ func (c *ClientWithResponses) DeleteVolumeWithResponse(ctx context.Context, id s
 
 // GetVolumeWithResponse Get volume
 //
-// Retrieve a persistent Kibotos volume by ID.
+// Retrieve a persistent Kibotos volume by ID. Requires volumes:read.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17312,7 +17424,7 @@ func (c *ClientWithResponses) GetVolumeWithResponse(ctx context.Context, id stri
 
 // UpdateVolumeWithBodyWithResponse Update volume
 //
-// Update a volume's display name and merge-patch labels.
+// Update a volume's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires volumes:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17327,7 +17439,7 @@ func (c *ClientWithResponses) UpdateVolumeWithBodyWithResponse(ctx context.Conte
 
 // UpdateVolumeWithResponse Update volume
 //
-// Update a volume's display name and merge-patch labels.
+// Update a volume's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires volumes:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17342,7 +17454,7 @@ func (c *ClientWithResponses) UpdateVolumeWithResponse(ctx context.Context, id s
 
 // ResizeVolumeWithBodyWithResponse Resize volume
 //
-// Expand an available persistent volume asynchronously.
+// Expand an available persistent volume asynchronously. Requires volumes:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17357,7 +17469,7 @@ func (c *ClientWithResponses) ResizeVolumeWithBodyWithResponse(ctx context.Conte
 
 // ResizeVolumeWithResponse Resize volume
 //
-// Expand an available persistent volume asynchronously.
+// Expand an available persistent volume asynchronously. Requires volumes:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17372,7 +17484,7 @@ func (c *ClientWithResponses) ResizeVolumeWithResponse(ctx context.Context, id s
 
 // WaitVolumeWithResponse Wait for volume status
 //
-// Block up to 60 seconds waiting for a volume to enter one of the target statuses.
+// Block up to 60 seconds waiting for a volume to enter one of the target statuses. A failed or lost volume answers 409 unexpected_status unless its status is one of them. A deleted volume answers 404. Requires volumes:read.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17387,7 +17499,7 @@ func (c *ClientWithResponses) WaitVolumeWithResponse(ctx context.Context, id str
 
 // ListWorkspacesWithResponse List workspaces
 //
-// List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>.
+// List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>. Requires workspaces:read.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17402,7 +17514,7 @@ func (c *ClientWithResponses) ListWorkspacesWithResponse(ctx context.Context, pa
 
 // CreateWorkspaceWithBodyWithResponse Create workspace
 //
-// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17417,7 +17529,7 @@ func (c *ClientWithResponses) CreateWorkspaceWithBodyWithResponse(ctx context.Co
 
 // CreateWorkspaceWithResponse Create workspace
 //
-// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+// Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17432,7 +17544,7 @@ func (c *ClientWithResponses) CreateWorkspaceWithResponse(ctx context.Context, p
 
 // DeleteWorkspaceWithResponse Delete workspace
 //
-// Delete a Kibotos workspace asynchronously. Idempotent when already deleting.
+// Delete a Kibotos workspace asynchronously. Idempotent when already deleting. Requires workspaces:write.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17447,7 +17559,7 @@ func (c *ClientWithResponses) DeleteWorkspaceWithResponse(ctx context.Context, i
 
 // GetWorkspaceWithResponse Get workspace
 //
-// Retrieve a Kibotos workspace by ID.
+// Retrieve a Kibotos workspace by ID. Requires workspaces:read.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17462,7 +17574,7 @@ func (c *ClientWithResponses) GetWorkspaceWithResponse(ctx context.Context, id s
 
 // UpdateWorkspaceWithBodyWithResponse Update workspace
 //
-// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk.
+// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one after another, in this order. If one of them fails, the changes before it stay. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17477,7 +17589,7 @@ func (c *ClientWithResponses) UpdateWorkspaceWithBodyWithResponse(ctx context.Co
 
 // UpdateWorkspaceWithResponse Update workspace
 //
-// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk.
+// Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one after another, in this order. If one of them fails, the changes before it stay. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17522,7 +17634,7 @@ func (c *ClientWithResponses) SetWorkspaceDirectoriesWithResponse(ctx context.Co
 
 // ListExposuresWithResponse List workspace exposures
 //
-// List active (and optionally revoked) port exposures for a workspace.
+// List active (and optionally revoked) port exposures for a workspace. Requires exposures:read.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17537,7 +17649,7 @@ func (c *ClientWithResponses) ListExposuresWithResponse(ctx context.Context, id 
 
 // CreateExposureWithBodyWithResponse Create workspace exposure
 //
-// Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+// Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires exposures:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17552,7 +17664,7 @@ func (c *ClientWithResponses) CreateExposureWithBodyWithResponse(ctx context.Con
 
 // CreateExposureWithResponse Create workspace exposure
 //
-// Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+// Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires exposures:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17567,7 +17679,7 @@ func (c *ClientWithResponses) CreateExposureWithResponse(ctx context.Context, id
 
 // RevokeExposureWithResponse Revoke workspace exposure
 //
-// Revoke a workspace port exposure. Idempotent on already revoked exposures.
+// Revoke a workspace port exposure. Idempotent on already revoked exposures. Requires exposures:write.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17582,7 +17694,7 @@ func (c *ClientWithResponses) RevokeExposureWithResponse(ctx context.Context, id
 
 // GetExposureWithResponse Get workspace exposure
 //
-// Retrieve a port exposure by ID.
+// Retrieve a port exposure by ID. Requires exposures:read.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17612,7 +17724,7 @@ func (c *ClientWithResponses) GetWorkspaceMetricsWithResponse(ctx context.Contex
 
 // SetWorkspaceNetworkWithBodyWithResponse Set workspace network policy
 //
-// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17627,7 +17739,7 @@ func (c *ClientWithResponses) SetWorkspaceNetworkWithBodyWithResponse(ctx contex
 
 // SetWorkspaceNetworkWithResponse Set workspace network policy
 //
-// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+// Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17702,7 +17814,7 @@ func (c *ClientWithResponses) CreateWorkspaceSessionWithResponse(ctx context.Con
 
 // StartWorkspaceWithBodyWithResponse Start workspace
 //
-// Start a stopped or failed workspace asynchronously.
+// Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17717,7 +17829,7 @@ func (c *ClientWithResponses) StartWorkspaceWithBodyWithResponse(ctx context.Con
 
 // StartWorkspaceWithResponse Start workspace
 //
-// Start a stopped or failed workspace asynchronously.
+// Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17732,7 +17844,7 @@ func (c *ClientWithResponses) StartWorkspaceWithResponse(ctx context.Context, id
 
 // StopWorkspaceWithBodyWithResponse Stop workspace
 //
-// Stop a workspace asynchronously.
+// Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action `delete` stays in force: the stopped workspace is deleted when it expires. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17747,7 +17859,7 @@ func (c *ClientWithResponses) StopWorkspaceWithBodyWithResponse(ctx context.Cont
 
 // StopWorkspaceWithResponse Stop workspace
 //
-// Stop a workspace asynchronously.
+// Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action `delete` stays in force: the stopped workspace is deleted when it expires. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17762,7 +17874,7 @@ func (c *ClientWithResponses) StopWorkspaceWithResponse(ctx context.Context, id 
 
 // SetWorkspaceTimeoutWithBodyWithResponse Set workspace timeout
 //
-// Reset the expiration policy on an available workspace.
+// Reset the expiration policy on an available workspace. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17777,7 +17889,7 @@ func (c *ClientWithResponses) SetWorkspaceTimeoutWithBodyWithResponse(ctx contex
 
 // SetWorkspaceTimeoutWithResponse Set workspace timeout
 //
-// Reset the expiration policy on an available workspace.
+// Reset the expiration policy on an available workspace. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17792,7 +17904,7 @@ func (c *ClientWithResponses) SetWorkspaceTimeoutWithResponse(ctx context.Contex
 
 // DetachWorkspaceVolumeWithResponse Detach volume from workspace
 //
-// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
+// Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them. Requires workspaces:write.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17807,7 +17919,7 @@ func (c *ClientWithResponses) DetachWorkspaceVolumeWithResponse(ctx context.Cont
 
 // AttachWorkspaceVolumeWithBodyWithResponse Attach volume to workspace
 //
-// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17822,7 +17934,7 @@ func (c *ClientWithResponses) AttachWorkspaceVolumeWithBodyWithResponse(ctx cont
 
 // AttachWorkspaceVolumeWithResponse Attach volume to workspace
 //
-// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+// Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -17867,7 +17979,7 @@ func (c *ClientWithResponses) SetWorkspaceVolumesWithResponse(ctx context.Contex
 
 // WaitWorkspaceWithResponse Wait for workspace status
 //
-// Block up to 60 seconds waiting for a workspace to enter one of the target statuses.
+// Block up to 60 seconds waiting for a workspace to enter one of the target statuses. A failed workspace answers 409 unexpected_status unless failed is one of them. A deleted workspace answers 404. Requires workspaces:read.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -17936,6 +18048,13 @@ func ParseListBuildsHTTPResponse(rsp *http.Response) (*ListBuildsHTTPResponse, e
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -18018,6 +18137,13 @@ func ParseCreateBuildHTTPResponse(rsp *http.Response) (*CreateBuildHTTPResponse,
 			return nil, err
 		}
 		response.JSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 507:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON507 = &dest
 
 	}
 
@@ -18486,6 +18612,13 @@ func ParseListEgressesHTTPResponse(rsp *http.Response) (*ListEgressesHTTPRespons
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest ErrorResponse
@@ -19098,6 +19231,13 @@ func ParseGetPackHTTPResponse(rsp *http.Response) (*GetPackHTTPResponse, error) 
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -19297,6 +19437,13 @@ func ParseGetPackRevisionHTTPResponse(rsp *http.Response) (*GetPackRevisionHTTPR
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -19670,6 +19817,13 @@ func ParseListResolversHTTPResponse(rsp *http.Response) (*ListResolversHTTPRespo
 		}
 		response.JSON403 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -19730,6 +19884,13 @@ func ParseCreateResolverHTTPResponse(rsp *http.Response) (*CreateResolverHTTPRes
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -19978,6 +20139,13 @@ func ParseReplaceResolverHTTPResponse(rsp *http.Response) (*ReplaceResolverHTTPR
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -20031,6 +20199,13 @@ func ParseListTemplatesHTTPResponse(rsp *http.Response) (*ListTemplatesHTTPRespo
 			return nil, err
 		}
 		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -20430,6 +20605,13 @@ func ParseListTemplateRevisionsHTTPResponse(rsp *http.Response) (*ListTemplateRe
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest ErrorResponse
@@ -21184,6 +21366,13 @@ func ParseListVolumesHTTPResponse(rsp *http.Response) (*ListVolumesHTTPResponse,
 		}
 		response.JSON403 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -21639,6 +21828,13 @@ func ParseListWorkspacesHTTPResponse(rsp *http.Response) (*ListWorkspacesHTTPRes
 		}
 		response.JSON403 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -21774,6 +21970,13 @@ func ParseDeleteWorkspaceHTTPResponse(rsp *http.Response) (*DeleteWorkspaceHTTPR
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
@@ -22108,6 +22311,13 @@ func ParseCreateExposureHTTPResponse(rsp *http.Response) (*CreateExposureHTTPRes
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -22359,6 +22569,13 @@ func ParseSetWorkspaceNetworkHTTPResponse(rsp *http.Response) (*SetWorkspaceNetw
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -22596,6 +22813,13 @@ func ParseStartWorkspaceHTTPResponse(rsp *http.Response) (*StartWorkspaceHTTPRes
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest ErrorResponse

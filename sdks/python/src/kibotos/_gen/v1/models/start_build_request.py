@@ -25,7 +25,7 @@ class StartBuildRequest:
 
         Attributes:
             registry_logins (list[BuildRegistryLoginInput] | None): Up to 16 accounts of private registries that images are
-                pulled from.
+                pulled from, one for each registry.
             secrets (None | StartBuildRequestSecretsType0): Up to 32 secret values, by name, available to `RUN
                 --mount=type=secret,id=NAME`. A value has a line of at least 4 characters. Values are never returned. They are
                 masked in the log line by line, except for lines of fewer than 4 characters. With the passwords of

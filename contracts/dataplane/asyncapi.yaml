@@ -18,12 +18,15 @@ info:
 
     ## Obtaining the endpoint and the credential
 
-    Ask the platform API for a data plane session of the Workspace that
-    permits service connections, naming the exact targets the caller will
-    connect to (at most 16). The session carries `endpoint`, the origin of the
-    node's data plane (`https://host[:port]`, with no path), and `credential`,
-    an opaque bearer value. Connect to `wss://host[:port]/v1/service`. Callers
-    must not inspect, log, or place the credential in URLs.
+    Ask the platform API for a data plane session of the Workspace, naming the
+    exact targets the caller will connect to (at most 16). Only a session that
+    names targets permits service connections; its `scopes` then include
+    `services:connect`, which this document calls
+    `DATA_PLANE_SCOPE_SERVICE_CONNECT`. The session carries `endpoint`, the
+    origin of the node's data plane (`https://host[:port]`, with no path), and
+    `credential`, an opaque bearer value. Connect to
+    `wss://host[:port]/v1/service`. Callers must not inspect, log, or place the
+    credential in URLs.
 
     ## Handshake
 
