@@ -2,6 +2,12 @@
 
 All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks/go`) are documented in this file.
 
+## [0.3.1] - 2026-12-24
+
+### Fixed
+
+- The examples in the docs use a template and a zone that exist on Kibotos.
+
 ## [0.3.0] - 2026-12-24
 
 The SDK was rewritten. Requests and answers are generated from the API contracts, and commands, files and connections use the direct connection to a workspace.

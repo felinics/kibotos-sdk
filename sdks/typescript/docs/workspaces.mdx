@@ -14,8 +14,8 @@ Creates a workspace and returns when it is available. Only `template` is require
 ```ts
 const ws = await kibotos.workspaces.create({
   name: 'ml-sandbox',
-  zone: 'global-1',
-  template: 'python-3.12',
+  zone: 'nrt-1',
+  template: 'kibotos-coding',
   resources: { vcpus: 4, memory_mib: 8192, disk_mib: 20480 },
   network: { mode: 'public_internet', deny: ['203.0.113.0/24'] },
   volumes: [{ id: 'vol_data', mount_path: '/data' }],
@@ -45,10 +45,10 @@ console.log(ws.id, ws.status); // wks_... available
 
 ```ts
 // Wait longer.
-await kibotos.workspaces.create({ template: 'python-3.12' }, { waitTimeoutSeconds: 600 });
+await kibotos.workspaces.create({ template: 'kibotos-coding' }, { waitTimeoutSeconds: 600 });
 
 // Do not wait.
-const ws = await kibotos.workspaces.create({ template: 'python-3.12' }, { wait: false });
+const ws = await kibotos.workspaces.create({ template: 'kibotos-coding' }, { wait: false });
 console.log(ws.status); // creating
 await ws.wait({ status: 'available', timeoutSeconds: 120 });
 ```
@@ -56,7 +56,7 @@ await ws.wait({ status: 'available', timeoutSeconds: 120 });
 A workspace whose creation fails, or takes longer than you wait, still exists. To be sure that it is deleted in the end, take it first and wait then:
 
 ```ts
-const ws = await kibotos.workspaces.create({ template: 'python-3.12' }, { wait: false });
+const ws = await kibotos.workspaces.create({ template: 'kibotos-coding' }, { wait: false });
 try {
   await ws.wait({ status: 'available', timeoutSeconds: 300 });
   await ws.exec(['make', 'test']);

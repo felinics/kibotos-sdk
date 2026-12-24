@@ -17,7 +17,7 @@ for template, err := range client.Templates.Iter(ctx, kibotos.ListTemplatesReque
 	fmt.Println(template.ID, template.DisplayName, template.Tags)
 }
 
-template, err := client.Templates.Get(ctx, "python-3.12")
+template, err := client.Templates.Get(ctx, "kibotos-coding")
 if err != nil {
 	return err
 }
@@ -116,7 +116,7 @@ if err != nil {
 }
 
 ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
-	Template: kibotos.TemplateRef{ID: "python-3.12"},
+	Template: kibotos.TemplateRef{ID: "kibotos-coding"},
 	Packs:    []kibotos.PackRef{{ID: result.ID}},
 })
 if err != nil {

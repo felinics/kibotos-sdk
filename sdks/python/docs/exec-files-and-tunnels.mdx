@@ -276,7 +276,7 @@ A workspace has a desktop when one of its Packs provides `desktop.v1`:
 import pathlib
 
 pack = next(p for p in client.packs.iterate() if "desktop.v1" in p.provided_capabilities)
-workspace = client.workspaces.create("python-3.12", packs=[pack.id])
+workspace = client.workspaces.create("kibotos-coding", packs=[pack.id])
 desktop = workspace.desktop
 
 shot = desktop.screenshot()

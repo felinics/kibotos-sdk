@@ -64,7 +64,7 @@ The message of an `UnexpectedStatusError` says what failed and why, such as `Wor
 import { resourceFromError } from '@kibotos/sdk';
 
 try {
-  await kibotos.workspaces.create({ template: 'python-3.12' });
+  await kibotos.workspaces.create({ template: 'kibotos-coding' });
 } catch (error) {
   const resource = resourceFromError(error);
   if (resource?.failure) {
@@ -101,7 +101,7 @@ No change is made twice, except that a second set of [registry credentials](./te
 - `exec`, `spawn`, `makeDir`, `move`, `remove` and the actions on the desktop are not repeated, because the workspace may have done them before the connection broke. You get the error, and decide.
 
 ```ts
-await kibotos.workspaces.create({ template: 'python-3.12', name: 'job-42' }, { idempotencyKey: 'create-job-42' });
+await kibotos.workspaces.create({ template: 'kibotos-coding', name: 'job-42' }, { idempotencyKey: 'create-job-42' });
 ```
 
 ## Time Limits

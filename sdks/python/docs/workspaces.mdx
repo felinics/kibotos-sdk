@@ -9,7 +9,7 @@ description: Create, find, change, start, stop and delete Kibotos workspaces in 
 
 ```python
 workspace = client.workspaces.create(
-    template="python-3.12",
+    template="kibotos-coding",
     name="agent-runner",
     resources={"vcpus": 2, "memory_mib": 4096, "disk_mib": 20480},
     timeout={"seconds": 3600, "action": "stop"},
@@ -42,7 +42,7 @@ Only `template` is required.
 With `wait=False` they return at once. You can wait later, for one status or several, and 300 seconds unless you pass a `timeout`:
 
 ```python
-workspace = client.workspaces.create("python-3.12", wait=False)
+workspace = client.workspaces.create("kibotos-coding", wait=False)
 workspace.wait("available", timeout=120)
 ```
 
@@ -55,7 +55,7 @@ page = client.workspaces.list(status="available", labels={"team": "ml"}, limit=5
 for item in page:
     print(item.id, item.name)
 
-for item in client.workspaces.iterate(zone="global-1"):
+for item in client.workspaces.iterate(zone="nrt-1"):
     print(item.id, item.status)
 ```
 

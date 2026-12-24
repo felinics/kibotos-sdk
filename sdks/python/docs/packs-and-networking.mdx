@@ -11,7 +11,7 @@ A Pack is read-only software that can be mounted into any workspace, on top of i
 for pack in client.packs.iterate():
     print(pack.id, pack.display_name, pack.version, pack.provided_capabilities)
 
-workspace = client.workspaces.create("python-3.12", packs=["node-22"])
+workspace = client.workspaces.create("kibotos-coding", packs=["node-22"])
 ```
 
 A workspace has up to four Packs. An ID follows the tag `latest`; `{"id": "node-22", "tag": "stable"}` follows another one, and `{"id": "node-22", "revision": "r1"}` never changes.
@@ -31,7 +31,7 @@ To make your own Pack, see [Templates, builds and zones](./templates-and-zones).
 A workspace can reach the public internet unless you say otherwise. Private and local addresses are always blocked for traffic that leaves directly.
 
 ```python
-workspace = client.workspaces.create("python-3.12", network={"mode": "deny_all"})
+workspace = client.workspaces.create("kibotos-coding", network={"mode": "deny_all"})
 
 workspace.set_network(
     "public_internet",

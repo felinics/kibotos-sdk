@@ -11,7 +11,7 @@ A volume is storage that outlives the workspaces it is bound to. It belongs to a
 volume, err := client.Volumes.Create(ctx, kibotos.CreateVolumeRequest{
 	Name:    "datasets",
 	SizeGib: 50,
-	Zone:    "global-1",
+	Zone:    "nrt-1",
 	Labels:  map[string]string{"team": "ml"},
 })
 if err != nil {
@@ -37,8 +37,8 @@ Bind it when you create a workspace, or later while the workspace is stopped or 
 
 ```go
 ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
-	Template: kibotos.TemplateRef{ID: "python-3.12"},
-	Zone:     "global-1",
+	Template: kibotos.TemplateRef{ID: "kibotos-coding"},
+	Zone:     "nrt-1",
 	Volumes: []kibotos.VolumeMount{
 		{ID: "vol_data", MountPath: "/data"},
 		{ID: "vol_cache", MountPath: "/cache", DeleteWithWorkspace: true},

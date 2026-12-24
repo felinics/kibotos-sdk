@@ -13,7 +13,7 @@ Only the template is required:
 
 ```go
 ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
-	Template: kibotos.TemplateRef{ID: "python-3.12"},
+	Template: kibotos.TemplateRef{ID: "kibotos-coding"},
 })
 if ws != nil {
 	defer ws.Delete(ctx)
@@ -36,8 +36,8 @@ With everything you can set:
 ```go
 ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
 	Name:      "training",
-	Zone:      "global-1",
-	Template:  kibotos.TemplateRef{ID: "python-3.12", Tag: "stable"},
+	Zone:      "nrt-1",
+	Template:  kibotos.TemplateRef{ID: "kibotos-coding", Tag: "latest"},
 	Resources: kibotos.Resources{Vcpus: 4, MemoryMib: 8192, DiskMib: 20480},
 	Timeout:   kibotos.Timeout{Seconds: 7200, Action: kibotos.TimeoutActionDelete},
 	Volumes:   []kibotos.VolumeMount{{ID: "vol_data", MountPath: "/data"}},
@@ -73,7 +73,7 @@ if kibotos.IsNotFound(err) {
 
 for ws, err := range client.Workspaces.Iter(ctx, kibotos.ListWorkspacesRequest{
 	Status: kibotos.WorkspaceStatusAvailable,
-	Zone:   "global-1",
+	Zone:   "nrt-1",
 	Labels: map[string]string{"team": "ml"},
 }) {
 	if err != nil {
