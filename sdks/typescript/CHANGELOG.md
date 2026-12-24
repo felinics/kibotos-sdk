@@ -2,7 +2,7 @@
 
 All notable changes to `@kibotos/sdk` are documented in this file.
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-24
 
 A new SDK for the same platform. Commands, files, ports and the desktop are now on the workspace itself, and everything goes on after a broken connection. Code for 0.2 has to be changed: the endpoints it used for commands, files, tunnels and the desktop no longer exist.
 

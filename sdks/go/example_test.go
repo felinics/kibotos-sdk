@@ -30,7 +30,7 @@ func Example() {
 		log.Fatal(err)
 	}
 	ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
-		Template:  kibotos.TemplateRef{ID: "python-3.12"},
+		Template:  kibotos.TemplateRef{ID: "kibotos-coding"},
 		Resources: kibotos.Resources{Vcpus: 2, MemoryMib: 4096},
 		Timeout:   kibotos.Timeout{Seconds: 3600, Action: kibotos.TimeoutActionStop},
 	})

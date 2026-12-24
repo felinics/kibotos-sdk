@@ -37,7 +37,7 @@ func run(ctx context.Context) (err error) {
 	fmt.Println("Creating a workspace ...")
 	ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
 		Name:      "go-sdk-example",
-		Template:  kibotos.TemplateRef{ID: "python-3.12"},
+		Template:  kibotos.TemplateRef{ID: "kibotos-coding"},
 		Resources: kibotos.Resources{Vcpus: 2, MemoryMib: 2048},
 		// Even if this program dies, nothing stays behind.
 		Timeout: kibotos.Timeout{Seconds: 900, Action: kibotos.TimeoutActionDelete},

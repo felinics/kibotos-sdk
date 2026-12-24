@@ -21,7 +21,6 @@ from ._async.resources.workspaces import AsyncWorkspaces
 from ._async.resources.zones import AsyncZones
 from ._async.session import AsyncSession
 from ._async.workspace import AsyncWorkspace
-from ._config import __version__
 from ._convert import OMIT
 from ._desktop import (
     ClickAction,
@@ -160,6 +159,7 @@ from ._sync.resources.zones import Zones
 from ._sync.service import Connection, Tunnel
 from ._sync.session import Session
 from ._sync.workspace import Workspace
+from ._version import __version__
 from ._workspace import PackInput, TemplateInput, TimeoutInput, VolumeInput
 from .errors import (
     APIConnectionError,

@@ -17,7 +17,7 @@ const kibotos = new Kibotos(); // Reads KIBOTOS_API_KEY.
 
 // Returns when the workspace is available.
 const ws = await kibotos.workspaces.create({
-  template: 'python-3.12',
+  template: 'kibotos-coding',
   resources: { vcpus: 2, memory_mib: 4096 },
   timeout: { seconds: 3600, action: 'stop' },
 });

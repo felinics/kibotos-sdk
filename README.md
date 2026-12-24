@@ -70,7 +70,7 @@ kibo login
 kibo whoami
 
 # Create a workspace and wait until it is available
-kibo workspace create --template python-3.12 --name my-sandbox --wait
+kibo workspace create --template kibotos-coding --name my-sandbox --wait
 
 # Copy your files and run a command
 kibo cp ./src my-sandbox:project

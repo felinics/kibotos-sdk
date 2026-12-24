@@ -7,7 +7,7 @@ description: Push an OCI image to a Kibotos zone, register an organization templ
 
 ```bash
 kibo zone list --no-input --json
-kibo template list --zone global-1 --owner organization --no-input --json
+kibo template list --zone nrt-1 --owner organization --no-input --json
 kibo template get "$TEMPLATE_ID" --no-input --json
 kibo template revision list "$TEMPLATE_ID" --no-input --json
 kibo template revision get "$TEMPLATE_ID" "$REVISION" --no-input --json
@@ -32,7 +32,7 @@ Use a key with `templates:write`. Run `kibo registry credential <repository>` to
 In automation, capture one JSON response and use its matching username and password. Quiet mode prints just the password. Both forms contain a secret. This example uses Bash, Docker, and jq, and assumes the local image is named `tools:build`.
 
 ```bash
-credential=$(kibo registry credential tools -z global-1 --lifetime 15m --no-input --json)
+credential=$(kibo registry credential tools -z nrt-1 --lifetime 15m --no-input --json)
 registry=$(jq -r .registry <<<"$credential")
 prefix=$(jq -r .repository_prefix <<<"$credential")
 username=$(jq -r .username <<<"$credential")
@@ -48,7 +48,7 @@ docker push "$registry/$repository:build"
 Set `DIGEST` to the manifest digest printed by the push, including `sha256:` and all 64 lowercase hex digits. Use the repository path under the returned prefix. Pass the pushed image with `--image "$repository@$DIGEST"` (the registry host and tag are ignored), or use `--repository` and `--digest` separately; the two forms are mutually exclusive. In a terminal, `kibo template register` asks for the image, then the display name (default: the last part of the repository) and description (default: the display name), so `--image ... --no-input` is enough in automation. The alias is `create`. The image has to run as an ordinary user: set `USER` in the image, or pass `--user`.
 
 ```bash
-TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools \
+TEMPLATE_ID=$(kibo template register --zone nrt-1 --display-name Tools \
   --description 'Team build environment' --image "$repository@$DIGEST" \
   --user runner --shell /bin/sh --tag stable --no-input -q)
 kibo template get "$TEMPLATE_ID" --no-input --json

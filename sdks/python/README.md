@@ -15,7 +15,7 @@ from kibotos import Kibotos
 
 with Kibotos() as client:
     workspace = client.workspaces.create(
-        template="python-3.12",
+        template="kibotos-coding",
         resources={"vcpus": 2, "memory_mib": 4096},
         timeout={"seconds": 3600, "action": "stop"},
     )
@@ -52,7 +52,7 @@ from kibotos import AsyncKibotos
 
 async def main() -> None:
     async with AsyncKibotos() as client:
-        workspace = await client.workspaces.create("python-3.12")
+        workspace = await client.workspaces.create("kibotos-coding")
         print((await workspace.exec(["uname", "-a"])).stdout)
         await workspace.delete()
 

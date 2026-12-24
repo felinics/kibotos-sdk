@@ -30,7 +30,7 @@ def main() -> None:
     with Kibotos() as client:
         print("Creating a workspace")
         workspace = client.workspaces.create(
-            template="python-3.12",
+            template="kibotos-coding",
             name="quickstart",
             resources={"vcpus": 1, "memory_mib": 1024},
             timeout={"seconds": 1800, "action": "delete"},

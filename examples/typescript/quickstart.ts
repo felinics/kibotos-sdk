@@ -12,7 +12,7 @@ const kibotos = new Kibotos(); // Reads KIBOTOS_API_KEY.
 
 const ws = await kibotos.workspaces.create({
   name: 'typescript-quickstart',
-  template: 'python-3.12',
+  template: 'kibotos-coding',
   resources: { vcpus: 2, memory_mib: 4096 },
   timeout: { seconds: 1800, action: 'stop' },
   labels: { example: 'quickstart' },

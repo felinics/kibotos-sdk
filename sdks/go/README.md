@@ -26,7 +26,7 @@ func main() {
 		log.Fatal(err)
 	}
 	ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
-		Template: kibotos.TemplateRef{ID: "python-3.12"},
+		Template: kibotos.TemplateRef{ID: "kibotos-coding"},
 	})
 	if err != nil {
 		log.Fatal(err)

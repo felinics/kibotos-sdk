@@ -66,8 +66,8 @@ Follow these rules on every `kibo` invocation:
 ```bash
 kibo zone list --json
 kibo template list --json
-kibo template get python-3.12 --json
-kibo template revision list python-3.12 --json
+kibo template get kibotos-coding --json
+kibo template revision list kibotos-coding --json
 ```
 
 ### Build a template or a Pack
@@ -92,7 +92,7 @@ Images that are already in the format of Kibotos can be pushed with `kibo regist
 
 ```bash
 kibo workspace create \
-  --template python-3.12 \
+  --template kibotos-coding \
   --name agent-sandbox \
   --vcpus 2 --memory 4Gi --disk 20Gi \
   --timeout 1h --timeout-action stop \
@@ -103,7 +103,7 @@ kibo workspace create \
 ### Enable a Browser Desktop
 
 ```bash
-kibo ws create -t debian --desktop --no-input --json
+kibo ws create -t kibotos-coding --desktop --no-input --json
 kibo desktop wks_... --start --restart --no-input --json
 kibo desktop wks_... --no-input -q
 ```
@@ -135,8 +135,8 @@ Volumes must be in the same zone as the workspace. Attach them while the workspa
 
 ```bash
 # Option A: Create volume, then create workspace with it mounted
-kibo volume create --size 50Gi --name workspace-data --zone global-1 --json
-kibo workspace create --template python-3.12 --zone global-1 \
+kibo volume create --size 50Gi --name workspace-data --zone nrt-1 --json
+kibo workspace create --template kibotos-coding --zone nrt-1 \
   --volume vol_... --mount /data --json
 
 # Option B: Attach to an existing workspace
@@ -163,9 +163,9 @@ Remote paths start at the home directory of the user; most directories outside o
 
 ```bash
 kibo pack get node-22 --no-input --json
-kibo ws create --template "$TEMPLATE_ID" --template-tag stable --pack node-22:lts --no-input --json
-kibo ws packs set wks_... node-22:lts kibotos-desktop-env@r2 --no-input --json
-kibo ws pack add wks_... python-3.12 --no-input --json
+kibo ws create --template "$TEMPLATE_ID" --template-tag stable --pack node-22:latest --no-input --json
+kibo ws packs set wks_... node-22:latest kibotos-desktop-env@r2 --no-input --json
+kibo ws pack add wks_... node-22 --no-input --json
 kibo ws pack remove wks_... node-22 --no-input --json
 kibo ws resize wks_... --memory 4Gi --restart --no-input --json
 kibo ws metrics wks_... --no-input --json

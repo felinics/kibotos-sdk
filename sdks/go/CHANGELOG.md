@@ -2,7 +2,7 @@
 
 All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks/go`) are documented in this file.
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-24
 
 The SDK was rewritten. Requests and answers are generated from the API contracts, and commands, files and connections use the direct connection to a workspace.
 
@@ -62,6 +62,7 @@ A workspace is now a handle with methods. `client.Workspaces.Get(ctx, id)` retur
 
 ### Changed
 
+- `Version` is a variable and no longer a constant.
 - `DrainSeconds` has no effect any more: connections whose route changes are cut.
 - A request option that a call does not know is an error.
 
