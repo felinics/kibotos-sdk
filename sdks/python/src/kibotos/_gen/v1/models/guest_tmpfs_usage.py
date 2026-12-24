@@ -9,7 +9,7 @@ from attrs import field as _attrs_field
 T = TypeVar("T", bound="GuestTmpfsUsage")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class GuestTmpfsUsage:
     """Usage of a file system kept in memory. Its files count towards the memory of the workspace.
 

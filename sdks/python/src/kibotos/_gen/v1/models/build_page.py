@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="BuildPage")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class BuildPage:
     """A page of builds, newest first.
 
@@ -23,7 +23,7 @@ class BuildPage:
     """
 
     data: list[Build]
-    next_page_token: None | str
+    next_page_token: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -40,9 +40,10 @@ class BuildPage:
         field_dict.update(
             {
                 "data": data,
-                "next_page_token": next_page_token,
             }
         )
+        if next_page_token is not None:
+            field_dict["next_page_token"] = next_page_token
 
         return field_dict
 
@@ -63,7 +64,7 @@ class BuildPage:
                 return data
             return cast(None | str, data)
 
-        next_page_token = _parse_next_page_token(d.pop("next_page_token"))
+        next_page_token = _parse_next_page_token(d.pop("next_page_token", None))
 
         build_page = cls(
             data=data,

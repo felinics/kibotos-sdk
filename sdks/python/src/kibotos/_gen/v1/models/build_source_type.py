@@ -11,4 +11,6 @@ BUILD_SOURCE_TYPE_VALUES: set[BuildSourceType] = {
 def check_build_source_type(value: str) -> BuildSourceType:
     if value in BUILD_SOURCE_TYPE_VALUES:
         return value
-    raise TypeError(f"Unexpected value {value!r}. Expected one of {BUILD_SOURCE_TYPE_VALUES!r}")
+    raise TypeError(
+        f"Unexpected value {value!r}. Expected one of {BUILD_SOURCE_TYPE_VALUES!r}"
+    )

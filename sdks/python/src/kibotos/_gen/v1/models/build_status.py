@@ -26,4 +26,6 @@ BUILD_STATUS_VALUES: set[BuildStatus] = {
 def check_build_status(value: str) -> BuildStatus:
     if value in BUILD_STATUS_VALUES:
         return value
-    raise TypeError(f"Unexpected value {value!r}. Expected one of {BUILD_STATUS_VALUES!r}")
+    raise TypeError(
+        f"Unexpected value {value!r}. Expected one of {BUILD_STATUS_VALUES!r}"
+    )

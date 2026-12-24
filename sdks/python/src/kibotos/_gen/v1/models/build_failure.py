@@ -11,7 +11,7 @@ from ..models.build_failure_code import BuildFailureCode, check_build_failure_co
 T = TypeVar("T", bound="BuildFailure")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class BuildFailure:
     """Why a build failed.
 

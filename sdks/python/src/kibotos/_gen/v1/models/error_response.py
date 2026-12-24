@@ -7,22 +7,22 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 if TYPE_CHECKING:
-    from ..models.api_error import APIError
+    from ..models.api_error_body import APIErrorBody
 
 
 T = TypeVar("T", bound="ErrorResponse")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class ErrorResponse:
     """Body of every error response.
 
     Attributes:
-        error (APIError): A failed request. Decide by `code`; for a code you do not know, decide by `status` and
+        error (APIErrorBody): A failed request. Decide by `code`; for a code you do not know, decide by `status` and
             `retryable`.
     """
 
-    error: APIError
+    error: APIErrorBody
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -40,10 +40,10 @@ class ErrorResponse:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.api_error import APIError  # noqa: PLC0415
+        from ..models.api_error_body import APIErrorBody  # noqa: PLC0415
 
         d = dict(src_dict)
-        error = APIError.from_dict(d.pop("error"))
+        error = APIErrorBody.from_dict(d.pop("error"))
 
         error_response = cls(
             error=error,

@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="BuildResult")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class BuildResult:
     """What a build registered.
 

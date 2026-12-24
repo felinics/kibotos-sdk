@@ -10,7 +10,7 @@ from attrs import field as _attrs_field
 T = TypeVar("T", bound="RegistryCredential")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class RegistryCredential:
     """A short-lived credential for pushing images to one repository. Push to
     `<registry>/<repository_prefix>/<repository>`.
@@ -26,7 +26,7 @@ class RegistryCredential:
     """
 
     expires_at: datetime.datetime
-    password: str
+    password: str = _attrs_field(repr=False)
     registry: str
     repository: str
     repository_prefix: str

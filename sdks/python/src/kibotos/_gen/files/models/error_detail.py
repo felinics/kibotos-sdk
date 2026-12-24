@@ -11,7 +11,7 @@ from ..types import UNSET, Unset
 T = TypeVar("T", bound="ErrorDetail")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class ErrorDetail:
     """The `kibotos.ctrl.v1.ErrorDetail` of the error in protobuf JSON with
     the field names of the proto file, as the protobuf descriptor set

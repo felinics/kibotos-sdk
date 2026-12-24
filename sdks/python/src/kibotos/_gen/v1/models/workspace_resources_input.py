@@ -1,49 +1,50 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET, Unset
-
 T = TypeVar("T", bound="WorkspaceResourcesInput")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceResourcesInput:
     """Compute resources to set. The zone may set upper limits.
 
     Attributes:
-        disk_mib (int | Unset): Size in MiB of the writable layer. It can only grow. A new workspace gets the default of
+        disk_mib (int | None): Size in MiB of the writable layer. It can only grow. A new workspace gets the default of
             the zone; an update keeps the current value when omitted. Example: 20480.
-        memory_mib (int | Unset): Memory in MiB, at least 128. A new workspace gets 1024 by default; an update keeps the
+        memory_mib (int | None): Memory in MiB, at least 128. A new workspace gets 1024 by default; an update keeps the
             current value when omitted. Example: 4096.
-        vcpus (int | Unset): Number of virtual CPUs, at least 1. A new workspace gets 1 by default; an update keeps the
+        vcpus (int | None): Number of virtual CPUs, at least 1. A new workspace gets 1 by default; an update keeps the
             current value when omitted. Example: 2.
     """
 
-    disk_mib: int | Unset = UNSET
-    memory_mib: int | Unset = UNSET
-    vcpus: int | Unset = UNSET
+    disk_mib: int | None = None
+    memory_mib: int | None = None
+    vcpus: int | None = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        disk_mib: int | None
         disk_mib = self.disk_mib
 
+        memory_mib: int | None
         memory_mib = self.memory_mib
 
+        vcpus: int | None
         vcpus = self.vcpus
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
-        if disk_mib is not UNSET:
+        if disk_mib is not None:
             field_dict["disk_mib"] = disk_mib
-        if memory_mib is not UNSET:
+        if memory_mib is not None:
             field_dict["memory_mib"] = memory_mib
-        if vcpus is not UNSET:
+        if vcpus is not None:
             field_dict["vcpus"] = vcpus
 
         return field_dict
@@ -51,11 +52,27 @@ class WorkspaceResourcesInput:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-        disk_mib = d.pop("disk_mib", UNSET)
 
-        memory_mib = d.pop("memory_mib", UNSET)
+        def _parse_disk_mib(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
 
-        vcpus = d.pop("vcpus", UNSET)
+        disk_mib = _parse_disk_mib(d.pop("disk_mib", None))
+
+        def _parse_memory_mib(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        memory_mib = _parse_memory_mib(d.pop("memory_mib", None))
+
+        def _parse_vcpus(data: object) -> int | None:
+            if data is None:
+                return data
+            return cast(int | None, data)
+
+        vcpus = _parse_vcpus(d.pop("vcpus", None))
 
         workspace_resources_input = cls(
             disk_mib=disk_mib,

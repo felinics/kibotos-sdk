@@ -7,34 +7,34 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.resolver_path_type import ResolverPathType, check_resolver_path_type
-from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="NetworkResolverPath")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class NetworkResolverPath:
     """How DNS queries reach the resolver.
 
     Attributes:
-        type_ (ResolverPathType | str):
-        egress_id (str | Unset): Egress that carries the queries. Present only when `type` is `egress`, and required
+        egress_id (None | str): Egress that carries the queries. Present only when `type` is `egress`, and required
             then. It must be the one listed in `egresses` of the same policy, with `udp_enabled` on for a `udp` resolver.
             Example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1.
+        type_ (ResolverPathType | str):
     """
 
     type_: ResolverPathType | str
-    egress_id: str | Unset = UNSET
+    egress_id: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        egress_id: None | str
+        egress_id = self.egress_id
+
         type_: str
         if isinstance(self.type_, str):
             type_ = self.type_
         else:
             type_ = self.type_
-
-        egress_id = self.egress_id
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -43,7 +43,7 @@ class NetworkResolverPath:
                 "type": type_,
             }
         )
-        if egress_id is not UNSET:
+        if egress_id is not None:
             field_dict["egress_id"] = egress_id
 
         return field_dict
@@ -51,6 +51,13 @@ class NetworkResolverPath:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
+
+        def _parse_egress_id(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        egress_id = _parse_egress_id(d.pop("egress_id", None))
 
         def _parse_type_(data: object) -> ResolverPathType | str:
             try:
@@ -65,11 +72,9 @@ class NetworkResolverPath:
 
         type_ = _parse_type_(d.pop("type"))
 
-        egress_id = d.pop("egress_id", UNSET)
-
         network_resolver_path = cls(
-            type_=type_,
             egress_id=egress_id,
+            type_=type_,
         )
 
         network_resolver_path.additional_properties = d

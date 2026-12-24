@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="SetWorkspaceVolumesRequest")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class SetWorkspaceVolumesRequest:
     """The complete list of volumes to bind to a workspace.
 
@@ -43,7 +43,9 @@ class SetWorkspaceVolumesRequest:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.workspace_volume_input import WorkspaceVolumeInput  # noqa: PLC0415
+        from ..models.workspace_volume_input import (
+            WorkspaceVolumeInput,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
         volumes = []

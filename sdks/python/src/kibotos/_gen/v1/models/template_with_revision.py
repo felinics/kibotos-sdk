@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="TemplateWithRevision")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class TemplateWithRevision:
     """A new template together with its first revision.
 
@@ -43,22 +43,24 @@ class TemplateWithRevision:
             the first one.
     """
 
-    created_at: datetime.datetime | None
-    default_revision: None | str
-    description: None | str
     display_name: str
     id: str
-    latest_revision: LatestTemplateRevision | None
     owner: CatalogOwner | str
     revision: TemplateRevision
     tags: TemplateWithRevisionTags
-    updated_at: datetime.datetime | None
-    zone: None | str
     zones: list[str]
+    created_at: datetime.datetime | None = None
+    default_revision: None | str = None
+    description: None | str = None
+    latest_revision: LatestTemplateRevision | None = None
+    updated_at: datetime.datetime | None = None
+    zone: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        from ..models.latest_template_revision import LatestTemplateRevision  # noqa: PLC0415
+        from ..models.latest_template_revision import (
+            LatestTemplateRevision,  # noqa: PLC0415
+        )
 
         created_at: None | str
         if isinstance(self.created_at, datetime.datetime):
@@ -107,28 +109,38 @@ class TemplateWithRevision:
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
-                "created_at": created_at,
-                "default_revision": default_revision,
-                "description": description,
                 "display_name": display_name,
                 "id": id,
-                "latest_revision": latest_revision,
                 "owner": owner,
                 "revision": revision,
                 "tags": tags,
-                "updated_at": updated_at,
-                "zone": zone,
                 "zones": zones,
             }
         )
+        if created_at is not None:
+            field_dict["created_at"] = created_at
+        if default_revision is not None:
+            field_dict["default_revision"] = default_revision
+        if description is not None:
+            field_dict["description"] = description
+        if latest_revision is not None:
+            field_dict["latest_revision"] = latest_revision
+        if updated_at is not None:
+            field_dict["updated_at"] = updated_at
+        if zone is not None:
+            field_dict["zone"] = zone
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.latest_template_revision import LatestTemplateRevision  # noqa: PLC0415
+        from ..models.latest_template_revision import (
+            LatestTemplateRevision,  # noqa: PLC0415
+        )
         from ..models.template_revision import TemplateRevision  # noqa: PLC0415
-        from ..models.template_with_revision_tags import TemplateWithRevisionTags  # noqa: PLC0415
+        from ..models.template_with_revision_tags import (
+            TemplateWithRevisionTags,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
 
@@ -145,21 +157,21 @@ class TemplateWithRevision:
                 pass
             return cast(datetime.datetime | None, data)
 
-        created_at = _parse_created_at(d.pop("created_at"))
+        created_at = _parse_created_at(d.pop("created_at", None))
 
         def _parse_default_revision(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        default_revision = _parse_default_revision(d.pop("default_revision"))
+        default_revision = _parse_default_revision(d.pop("default_revision", None))
 
         def _parse_description(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        description = _parse_description(d.pop("description"))
+        description = _parse_description(d.pop("description", None))
 
         display_name = d.pop("display_name")
 
@@ -178,7 +190,7 @@ class TemplateWithRevision:
                 pass
             return cast(LatestTemplateRevision | None, data)
 
-        latest_revision = _parse_latest_revision(d.pop("latest_revision"))
+        latest_revision = _parse_latest_revision(d.pop("latest_revision", None))
 
         def _parse_owner(data: object) -> CatalogOwner | str:
             try:
@@ -210,14 +222,14 @@ class TemplateWithRevision:
                 pass
             return cast(datetime.datetime | None, data)
 
-        updated_at = _parse_updated_at(d.pop("updated_at"))
+        updated_at = _parse_updated_at(d.pop("updated_at", None))
 
         def _parse_zone(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        zone = _parse_zone(d.pop("zone"))
+        zone = _parse_zone(d.pop("zone", None))
 
         zones = cast(list[str], d.pop("zones"))
 

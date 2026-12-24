@@ -6,12 +6,10 @@ from typing import Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET, Unset
-
 T = TypeVar("T", bound="CreatePackRequest")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class CreatePackRequest:
     """Describes a new Pack and its first revision. Push the image first.
 
@@ -21,17 +19,17 @@ class CreatePackRequest:
         display_name (str): Name to show to people, at most 63 characters.
         repository (str): Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>`
             from the registry credential.
-        tags (list[str] | Unset): Tags to point at the new revision. `latest` is added when the Pack does not have it
+        tags (list[str] | None): Tags to point at the new revision. `latest` is added when the Pack does not have it
             yet.
-        zone (str | Unset): Zone to create it in. Defaults to the default zone of the organization.
+        zone (None | str): Zone to create it in. Defaults to the default zone of the organization.
     """
 
     description: str
     digest: str
     display_name: str
     repository: str
-    tags: list[str] | Unset = UNSET
-    zone: str | Unset = UNSET
+    tags: list[str] | None = None
+    zone: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -43,10 +41,14 @@ class CreatePackRequest:
 
         repository = self.repository
 
-        tags: list[str] | Unset = UNSET
-        if not isinstance(self.tags, Unset):
+        tags: list[str] | None
+        if isinstance(self.tags, list):
             tags = self.tags
 
+        else:
+            tags = self.tags
+
+        zone: None | str
         zone = self.zone
 
         field_dict: dict[str, Any] = {}
@@ -59,9 +61,9 @@ class CreatePackRequest:
                 "repository": repository,
             }
         )
-        if tags is not UNSET:
+        if tags is not None:
             field_dict["tags"] = tags
-        if zone is not UNSET:
+        if zone is not None:
             field_dict["zone"] = zone
 
         return field_dict
@@ -77,9 +79,27 @@ class CreatePackRequest:
 
         repository = d.pop("repository")
 
-        tags = cast(list[str], d.pop("tags", UNSET))
+        def _parse_tags(data: object) -> list[str] | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                tags_type_0 = cast(list[str], data)
 
-        zone = d.pop("zone", UNSET)
+                return tags_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[str] | None, data)
+
+        tags = _parse_tags(d.pop("tags", None))
+
+        def _parse_zone(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        zone = _parse_zone(d.pop("zone", None))
 
         create_pack_request = cls(
             description=description,

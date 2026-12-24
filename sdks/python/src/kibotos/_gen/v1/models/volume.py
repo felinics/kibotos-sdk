@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="Volume")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class Volume:
     """Persistent storage that outlives the workspaces it is bound to.
 
@@ -35,15 +35,15 @@ class Volume:
     """
 
     created_at: datetime.datetime
-    failure: Failure | None
     id: str
     labels: VolumeLabels
-    name: None | str
     size_gib: int
     status: str | VolumeStatus
     updated_at: datetime.datetime
-    workspace_id: None | str
     zone: str
+    failure: Failure | None = None
+    name: None | str = None
+    workspace_id: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -84,17 +84,20 @@ class Volume:
         field_dict.update(
             {
                 "created_at": created_at,
-                "failure": failure,
                 "id": id,
                 "labels": labels,
-                "name": name,
                 "size_gib": size_gib,
                 "status": status,
                 "updated_at": updated_at,
-                "workspace_id": workspace_id,
                 "zone": zone,
             }
         )
+        if failure is not None:
+            field_dict["failure"] = failure
+        if name is not None:
+            field_dict["name"] = name
+        if workspace_id is not None:
+            field_dict["workspace_id"] = workspace_id
 
         return field_dict
 
@@ -119,7 +122,7 @@ class Volume:
                 pass
             return cast(Failure | None, data)
 
-        failure = _parse_failure(d.pop("failure"))
+        failure = _parse_failure(d.pop("failure", None))
 
         id = d.pop("id")
 
@@ -130,7 +133,7 @@ class Volume:
                 return data
             return cast(None | str, data)
 
-        name = _parse_name(d.pop("name"))
+        name = _parse_name(d.pop("name", None))
 
         size_gib = d.pop("size_gib")
 
@@ -154,7 +157,7 @@ class Volume:
                 return data
             return cast(None | str, data)
 
-        workspace_id = _parse_workspace_id(d.pop("workspace_id"))
+        workspace_id = _parse_workspace_id(d.pop("workspace_id", None))
 
         zone = d.pop("zone")
 

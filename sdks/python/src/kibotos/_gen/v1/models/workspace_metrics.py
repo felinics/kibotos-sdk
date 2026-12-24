@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="WorkspaceMetrics")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class WorkspaceMetrics:
     """Resource usage of a workspace over time, in steps of equal length. Either series can lack any step.
 
@@ -30,10 +30,10 @@ class WorkspaceMetrics:
             seconds for less than an hour to 900 seconds for a week or more.
     """
 
-    earliest_time: datetime.datetime | None
     guest: list[WorkspaceGuestMetricsPoint]
     host: list[WorkspaceHostMetricsPoint]
     step_seconds: int
+    earliest_time: datetime.datetime | None = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -59,12 +59,13 @@ class WorkspaceMetrics:
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
-                "earliest_time": earliest_time,
                 "guest": guest,
                 "host": host,
                 "step_seconds": step_seconds,
             }
         )
+        if earliest_time is not None:
+            field_dict["earliest_time"] = earliest_time
 
         return field_dict
 
@@ -73,7 +74,9 @@ class WorkspaceMetrics:
         from ..models.workspace_guest_metrics_point import (
             WorkspaceGuestMetricsPoint,  # noqa: PLC0415
         )
-        from ..models.workspace_host_metrics_point import WorkspaceHostMetricsPoint  # noqa: PLC0415
+        from ..models.workspace_host_metrics_point import (
+            WorkspaceHostMetricsPoint,  # noqa: PLC0415
+        )
 
         d = dict(src_dict)
 
@@ -90,7 +93,7 @@ class WorkspaceMetrics:
                 pass
             return cast(datetime.datetime | None, data)
 
-        earliest_time = _parse_earliest_time(d.pop("earliest_time"))
+        earliest_time = _parse_earliest_time(d.pop("earliest_time", None))
 
         guest = []
         _guest = d.pop("guest")

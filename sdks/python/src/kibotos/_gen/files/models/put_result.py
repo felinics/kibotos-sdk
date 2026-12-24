@@ -9,7 +9,7 @@ from attrs import field as _attrs_field
 T = TypeVar("T", bound="PutResult")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class PutResult:
     """The body of a successful whole-file PUT, and of the request that
     completes a resumable upload. Compare the size and digest with what

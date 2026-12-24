@@ -9,7 +9,7 @@ from attrs import field as _attrs_field
 T = TypeVar("T", bound="EgressWireGuard")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class EgressWireGuard:
     """A WireGuard tunnel. The private and preshared keys are never returned.
 

@@ -12,7 +12,7 @@ from ..models.exposure_status import ExposureStatus, check_exposure_status
 T = TypeVar("T", bound="Exposure")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class Exposure:
     """A public HTTPS address for a TCP port in a workspace. Anyone who has the address can use it.
 
@@ -31,10 +31,10 @@ class Exposure:
     expires_at: datetime.datetime
     id: str
     port: int
-    revoked_at: datetime.datetime | None
     status: ExposureStatus | str
     url: str
     workspace_id: str
+    revoked_at: datetime.datetime | None = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -70,12 +70,13 @@ class Exposure:
                 "expires_at": expires_at,
                 "id": id,
                 "port": port,
-                "revoked_at": revoked_at,
                 "status": status,
                 "url": url,
                 "workspace_id": workspace_id,
             }
         )
+        if revoked_at is not None:
+            field_dict["revoked_at"] = revoked_at
 
         return field_dict
 
@@ -103,7 +104,7 @@ class Exposure:
                 pass
             return cast(datetime.datetime | None, data)
 
-        revoked_at = _parse_revoked_at(d.pop("revoked_at"))
+        revoked_at = _parse_revoked_at(d.pop("revoked_at", None))
 
         def _parse_status(data: object) -> ExposureStatus | str:
             try:

@@ -9,7 +9,7 @@ from attrs import field as _attrs_field
 T = TypeVar("T", bound="GuestProcessLimits")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class GuestProcessLimits:
     """How often processes reached a limit since the latest start. A group is a process started in the workspace on
     request, with its children.
