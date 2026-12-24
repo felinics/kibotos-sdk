@@ -43,6 +43,7 @@ LABEL app.kibotos.pack.schema=v1 \
 | `app.kibotos.pack.schema` | Always `v1` |
 | `app.kibotos.pack.mount` | Name of the directory the Pack is mounted at: lowercase letters, digits and hyphens. It has to be the same in every revision of the Pack |
 | `app.kibotos.pack.path` | Optional. Directories of the image that are added to `PATH`, separated by commas |
+| `app.kibotos.pack.version` | Optional. Version of the software, shown as the version of the Pack |
 
 A workspace has the content of the image, read-only, in `/opt/kibotos/packs/` and the name from the `mount` label, here `/opt/kibotos/packs/tools`.
 
