@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -351,13 +352,21 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 			}
 
 			// Minimal interactive flow when --template was omitted in a TTY:
-			// ask for the template and an optional name; advanced options stay on flags.
+			// ask for the template, the size and an optional name; advanced options stay on flags.
 			if tplID == "" {
 				tpl, err := a.pickCreateTemplate(ctx, client, zone, templateTag)
 				if err != nil {
 					return err
 				}
 				tplID = tpl.ID
+
+				if !cmd.Flags().Changed("vcpus") && !cmd.Flags().Changed("memory") && !cmd.Flags().Changed("disk") {
+					resources, err := a.promptCreateResources()
+					if err != nil {
+						return err
+					}
+					vcpus, memMiB, diskMiB = resources.Vcpus, resources.MemoryMib, resources.DiskMib
+				}
 
 				if !cmd.Flags().Changed("name") {
 					enteredName, err := a.prompter().Input("Name (optional)", "", func(v string) error {
@@ -455,7 +464,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	f.StringVarP(&zone, "zone", "z", "", "Target zone ID (defaults to organization default zone)")
 	f.IntVar(&vcpus, "vcpus", 0, "Number of vCPUs (default 1)")
 	f.StringVar(&memoryRaw, "memory", "", "Memory allocation (e.g. 4Gi, 4096; bare integer is MiB; default 1Gi)")
-	f.StringVar(&diskRaw, "disk", "", "Root disk size (e.g. 20Gi, 20480; bare integer is MiB; default of the zone)")
+	f.StringVar(&diskRaw, "disk", "", "Root disk size (e.g. 20Gi, 20480; bare integer is MiB; default 10Gi)")
 	f.StringVar(&networkMode, "network", "", "Outbound network mode: public_internet or deny_all")
 	f.StringArrayVar(&volumeRefs, "volume", nil, "Volume ID and mount as vol_id:/path (repeatable), or one volume ID or name")
 	f.StringArrayVar(&packIDs, "pack", nil, "Pack selector ID, ID:tag or ID@revision (repeatable, at most four)")
@@ -1157,6 +1166,49 @@ func defaultZoneID(ctx context.Context, client *kibotos.Client) (string, error) 
 		}
 	}
 	return "", nil
+}
+
+// createSizes are the sizes that a guided create offers. The first one is what a
+// workspace gets without --vcpus, --memory and --disk.
+var createSizes = []kibotos.Resources{
+	{Vcpus: 1, MemoryMib: 1024, DiskMib: 10240},
+	{Vcpus: 2, MemoryMib: 2048, DiskMib: 10240},
+	{Vcpus: 2, MemoryMib: 4096, DiskMib: 10240},
+	{Vcpus: 4, MemoryMib: 8192, DiskMib: 10240},
+	{Vcpus: 8, MemoryMib: 16384, DiskMib: 10240},
+}
+
+// promptCreateResources asks for the size of a new workspace.
+func (a *App) promptCreateResources() (kibotos.Resources, error) {
+	options := make([]prompt.Option, 0, len(createSizes)+1)
+	for i, size := range createSizes {
+		option := prompt.Option{
+			Value: strconv.Itoa(i),
+			Label: fmt.Sprintf("%d vCPU, %s memory, %s root disk", size.Vcpus, formatMiB(size.MemoryMib), formatMiB(size.DiskMib)),
+		}
+		if i == 0 {
+			option.Description = "default"
+		}
+		options = append(options, option)
+	}
+	options = append(options, prompt.Option{Value: "custom", Label: "Custom", Description: "enter vCPUs, memory and root disk"})
+	choice, err := a.prompter().Select("Select resources:", "Resources", options, 0)
+	if err != nil {
+		return kibotos.Resources{}, err
+	}
+	if i, err := strconv.Atoi(choice.Value); err == nil {
+		return createSizes[i], nil
+	}
+
+	var custom kibotos.Resources
+	if custom.Vcpus, err = a.promptVCPUs(createSizes[0].Vcpus); err != nil {
+		return custom, err
+	}
+	if custom.MemoryMib, err = a.promptSize("Memory", createSizes[0].MemoryMib, parseWorkspaceMemoryMiB); err != nil {
+		return custom, err
+	}
+	custom.DiskMib, err = a.promptSize("Root disk", createSizes[0].DiskMib, parseWorkspaceDiskMiB)
+	return custom, err
 }
 
 // pickCreateTemplate asks for a template that can be created in the effective zone

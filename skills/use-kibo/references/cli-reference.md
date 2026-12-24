@@ -200,13 +200,13 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
   - Status values: `creating`, `available`, `stopping`, `stopped`, `starting`, `deleting`, `failed`, `unknown`.
 - `kibo workspace get [id-or-name]` shows Pack tags and resolved revisions, plus `last_stop`, `storage_observations` and `guest_observation` when reported.
 - `kibo workspace create [-t|--template <id>] [flags]`
-  - `-t, --template <id>` *(prompted in TTY; required non-interactively)*: Template ID (supports `template@revision`). The prompt lists templates with a usable revision in the effective zone and never asks for resources
+  - `-t, --template <id>` *(prompted in TTY; required non-interactively)*: Template ID (supports `template@revision`). The prompt lists templates with a usable revision in the effective zone, then asks for the size unless `--vcpus`, `--memory` or `--disk` is set
   - `--revision <rev>` pins a revision. Alternatively, use `--template-tag <tag>` to select the revision bound to a tag.
   - `-n, --name <name>`: Human-readable workspace name
   - `-z, --zone <zone>`: Target zone ID (defaults to org default zone)
   - `--vcpus <n>`: Number of vCPUs (default `1`)
   - `--memory <size>`: Memory allocation (`4Gi`, `4096`; bare integer is MiB; default `1Gi`)
-  - `--disk <size>`: Root disk size (`20Gi`, `20480`; bare integer is MiB; default of the zone)
+  - `--disk <size>`: Root disk size (`20Gi`, `20480`; bare integer is MiB; default `10Gi`)
   - `--network <mode>`: `public_internet` or `deny_all`
   - `--volume <vol_id:/path>` binds an existing volume at creation. Repeat it for each mount or pass one volume ID or name with `--mount`.
   - `--pack <pack_id>` accepts a bare ID (follow latest), `id:tag` (follow a named tag), or `id@revision` (pin). Pass up to four unique IDs.

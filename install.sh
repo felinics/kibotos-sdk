@@ -46,6 +46,18 @@ die() {
   exit 1
 }
 
+# die_write reports a failed write with the reason that the system gave.
+die_write() {
+  case "$2" in
+    *"No space left"* | *"quota exceeded"*)
+      die "$1: ${2##*: }. Free some disk space, then run the installer again."
+      ;;
+    *)
+      die "$1: ${2##*: }. Re-run with a writable directory (e.g. --dir \"\$HOME/.local/bin\") or with sudo."
+      ;;
+  esac
+}
+
 usage() {
   cat >&2 <<'EOF'
 Install the official Kibotos CLI (kibo) from GitHub Releases.
@@ -675,13 +687,13 @@ main() {
     die "Archive ${ARCHIVE} did not contain a '${BINARY_NAME}' binary."
   fi
 
-  if ! mkdir -p "$INSTALL_DIR" 2>/dev/null; then
-    die "Cannot create directory '${INSTALL_DIR}'. Re-run with a writable directory (e.g. --dir \"\$HOME/.local/bin\") or with sudo."
+  if ! write_error="$(LC_ALL=C mkdir -p "$INSTALL_DIR" 2>&1)"; then
+    die_write "Cannot create directory '${INSTALL_DIR}'" "$write_error"
   fi
 
   TMP_INSTALL_FILE="${INSTALL_DIR}/.${BINARY_NAME}.tmp.$$"
-  if ! cp "$BIN_SOURCE" "$TMP_INSTALL_FILE" 2>/dev/null; then
-    die "Cannot write to '${INSTALL_DIR}'. Re-run with a writable directory (e.g. --dir \"\$HOME/.local/bin\") or with sudo."
+  if ! write_error="$(LC_ALL=C cp "$BIN_SOURCE" "$TMP_INSTALL_FILE" 2>&1)"; then
+    die_write "Cannot write to '${INSTALL_DIR}'" "$write_error"
   fi
   chmod 0755 "$TMP_INSTALL_FILE"
   mv -f "$TMP_INSTALL_FILE" "${INSTALL_DIR}/${BINARY_NAME}"

@@ -296,4 +296,44 @@ if [[ -e "${DIR_F}/kibo" ]]; then
 fi
 echo "PASS: SHA-256 mismatch aborts cleanly without installing"
 
+# Test G: a failed write names its reason and leaves nothing behind
+FAIL_BIN="${WORK_DIR}/fail-bin"
+mkdir -p "$FAIL_BIN"
+cat >"${FAIL_BIN}/cp" <<'SH'
+#!/bin/sh
+echo partial >"$2"
+echo "cp: error writing '$2': No space left on device" >&2
+exit 1
+SH
+chmod +x "${FAIL_BIN}/cp"
+DIR_G="${WORK_DIR}/bin-g"
+if PATH="${FAIL_BIN}:$PATH" KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
+  sh "$INSTALL_SCRIPT" --version "$VERSION" --dir "$DIR_G" >"${WORK_DIR}/full.log" 2>&1; then
+  echo "FAIL: installer succeeded on a full disk" >&2
+  exit 1
+fi
+if ! grep -q "No space left on device. Free some disk space" "${WORK_DIR}/full.log" || grep -q sudo "${WORK_DIR}/full.log"; then
+  echo "FAIL: a full disk is not reported as such" >&2
+  cat "${WORK_DIR}/full.log" >&2
+  exit 1
+fi
+if [[ -n "$(ls -A "$DIR_G")" ]]; then
+  echo "FAIL: a partial file was left behind on a full disk" >&2
+  exit 1
+fi
+
+DIR_H="${WORK_DIR}/bin-h"
+echo "a file" >"$DIR_H"
+if KIBO_INSTALL_GITHUB_URL="$BASE_URL" \
+  sh "$INSTALL_SCRIPT" --version "$VERSION" --dir "${DIR_H}/bin" >"${WORK_DIR}/dir.log" 2>&1; then
+  echo "FAIL: installer succeeded below a file" >&2
+  exit 1
+fi
+if ! grep -q "Cannot create directory .*: Not a directory. Re-run with a writable directory" "${WORK_DIR}/dir.log"; then
+  echo "FAIL: the reason of a failed mkdir is not reported" >&2
+  cat "${WORK_DIR}/dir.log" >&2
+  exit 1
+fi
+echo "PASS: failed writes name their reason"
+
 echo "All install.sh tests passed!"

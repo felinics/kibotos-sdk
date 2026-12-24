@@ -376,35 +376,58 @@ func TestWorkspaceCreateGuidedTemplateAndName(t *testing.T) {
 	const creating = `{"id":"wks_test","status":"creating"}`
 	wait := expectedRequest{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", availableWorkspace}
 
-	t.Run("default zone and no resource prompt", func(t *testing.T) {
+	const defaultSize = `"resources":{"vcpus":1,"memory_mib":1024,"disk_mib":10240}`
+
+	t.Run("default zone and size", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", "/v1/zones", "", zones},
 			expectedRequest{"GET", "/v1/templates?zone=global-1", "", guidedTemplates},
-			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"python-3.12"},"name":"quickbox"}`, creating},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"python-3.12"},"name":"quickbox",` + defaultSize + `}`, creating},
 			wait,
 		)
-		_, stderr := guidedResult(t, h, "1\nquickbox\n", ExitOK, "ws", "create")
-		requireText(t, stderr, "Select a template for zone global-1:", "Python 3.12 (python-3.12)", "default r42 · platform", "Name (optional):")
-		rejectText(t, stderr, "Select resources", "2c2g", "EU Only", "Draft")
+		_, stderr := guidedResult(t, h, "1\n\nquickbox\n", ExitOK, "ws", "create")
+		requireText(t, stderr, "Select a template for zone global-1:", "Python 3.12 (python-3.12)", "default r42 · platform",
+			"Select resources:", "1 vCPU, 1Gi memory, 10Gi root disk", "Custom", "Name (optional):")
+		rejectText(t, stderr, "EU Only", "Draft", "Root disk [")
+	})
+	t.Run("custom size", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/zones", "", zones},
+			expectedRequest{"GET", "/v1/templates?zone=global-1", "", guidedTemplates},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"python-3.12"},"resources":{"vcpus":3,"memory_mib":1024,"disk_mib":40960}}`, creating},
+			wait,
+		)
+		_, stderr := guidedResult(t, h, "1\n6\n3\n\n64Mi\n40Gi\n\n", ExitOK, "ws", "create")
+		requireText(t, stderr, "vCPUs [1]:", "Memory [1Gi]:", "Root disk [10Gi]:", "--disk must be at least 128 MiB")
+	})
+	t.Run("a resource flag skips the size", func(t *testing.T) {
+		h := wave3Harness(t,
+			expectedRequest{"GET", "/v1/zones", "", zones},
+			expectedRequest{"GET", "/v1/templates?zone=global-1", "", guidedTemplates},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"python-3.12"},"resources":{"disk_mib":20480}}`, creating},
+			wait,
+		)
+		_, stderr := guidedResult(t, h, "1\n\n", ExitOK, "ws", "create", "--disk", "20Gi")
+		rejectText(t, stderr, "Select resources")
 	})
 	t.Run("template tag", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", "/v1/zones", "", zones},
 			expectedRequest{"GET", "/v1/templates?zone=global-1", "", guidedTemplates},
-			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"org-tool","tag":"stable"}}`, creating},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"org-tool","tag":"stable"},` + defaultSize + `}`, creating},
 			wait,
 		)
-		_, stderr := guidedResult(t, h, "1\n\n", ExitOK, "ws", "create", "--template-tag", "stable")
+		_, stderr := guidedResult(t, h, "1\n\n\n", ExitOK, "ws", "create", "--template-tag", "stable")
 		requireText(t, stderr, "Org Tool (org-tool)", "stable → r7 · organization")
 		rejectText(t, stderr, "python-3.12", "Draft")
 	})
 	t.Run("explicit zone skips the zone lookup", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", "/v1/templates?zone=eu-1", "", guidedTemplates},
-			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"python-3.12"},"zone":"eu-1"}`, creating},
+			expectedRequest{"POST", workspaceListPath, `{"template":{"id":"python-3.12"},"zone":"eu-1",` + defaultSize + `}`, creating},
 			wait,
 		)
-		_, stderr := guidedResult(t, h, "1\n\n", ExitOK, "ws", "create", "-z", "eu-1")
+		_, stderr := guidedResult(t, h, "1\n\n\n", ExitOK, "ws", "create", "-z", "eu-1")
 		requireText(t, stderr, "Select a template for zone eu-1:", "Python 3.12 (python-3.12)", "EU Only (eu-only)")
 	})
 	t.Run("no usable template", func(t *testing.T) {

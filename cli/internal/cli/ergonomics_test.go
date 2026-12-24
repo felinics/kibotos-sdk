@@ -308,16 +308,16 @@ func TestInteractiveGuidedFlowsAndConfirmations(t *testing.T) {
 	h.env["KIBOTOS_API_KEY"] = "kb_test_interactive_1234"
 	h.env["KIBOTOS_API_URL"] = srv.URL
 
-	// 1. Minimal interactive `kibo ws create`: template and optional name.
-	code, stdout, stderr := h.runInteractive("1\nquickbox\n", "ws", "create")
+	// 1. Interactive `kibo ws create`: template, size and optional name.
+	code, stdout, stderr := h.runInteractive("1\n3\nquickbox\n", "ws", "create")
 	if code != ExitOK {
 		t.Fatalf("interactive ws create failed: code=%d stderr=%s", code, stderr)
 	}
 	if lastCreate.Template.ID != "python-3.12" || lastCreate.Name != "quickbox" {
 		t.Fatalf("unexpected create params: %+v", lastCreate)
 	}
-	if lastCreate.Resources != (kibotos.Resources{}) {
-		t.Fatalf("expected no resources in the request, got %+v", lastCreate.Resources)
+	if lastCreate.Resources != (kibotos.Resources{Vcpus: 2, MemoryMib: 4096, DiskMib: 10240}) {
+		t.Fatalf("expected the resources of the third preset, got %+v", lastCreate.Resources)
 	}
 	if !strings.Contains(stdout, "wks_new") || !strings.Contains(stderr, "Hint: Expose a port") {
 		t.Fatalf("expected details and hint, stdout=%q stderr=%q", stdout, stderr)

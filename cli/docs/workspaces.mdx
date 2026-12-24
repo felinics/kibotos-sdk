@@ -7,7 +7,7 @@ Manage microVM workspaces using `kibo workspace` (aliases: `ws`, `workspaces`).
 
 ## Create a Workspace
 
-Run `kibo ws create` with no flags in an interactive terminal to choose a template (filtered by the effective zone) and optionally name the workspace. It does not ask about resources; vCPUs, memory, and disk are omitted unless you pass `--vcpus`, `--memory`, or `--disk`. Supply flags for resource overrides and other settings. Async lifecycle commands (`create`, `start`, `stop`, `restart`, `delete`, `network`) **wait until completion by default** (pass `--no-wait` to return immediately):
+Run `kibo ws create` with no flags in an interactive terminal to choose a template (filtered by the effective zone), pick the size of the workspace, and optionally name it. The size covers vCPUs, memory and root disk: choose a preset, or `Custom` to enter each value. The question is skipped when you pass `--vcpus`, `--memory`, or `--disk`. Other settings are flags. Async lifecycle commands (`create`, `start`, `stop`, `restart`, `delete`, `network`) **wait until completion by default** (pass `--no-wait` to return immediately):
 
 ```bash
 kibo workspace create \
@@ -32,7 +32,7 @@ kibo workspace create \
 | `-z`, `--zone <zone>` | No | org default zone | Target zone ID. |
 | `--vcpus <n>` | No | `1` | Number of vCPUs. |
 | `--memory <size>` | No | `1Gi` | Memory allocation (`4Gi`, `4096`; bare integer is MiB). |
-| `--disk <size>` | No | zone default | Root disk size (`20Gi`, `20480`; bare integer is MiB). |
+| `--disk <size>` | No | `10Gi` | Root disk size (`20Gi`, `20480`; bare integer is MiB). |
 | `--network <mode>` | No | API default | Outbound network mode: `public_internet` or `deny_all`. Add allow, deny, egress, and resolver rules after creation with [`kibo ws network`](networking#network-policy). |
 | `--volume <vol_id:/path>` | No | — | Repeat for multiple bindings. A single volume ID or name can be paired with `--mount`. |
 | `--pack <pack_id>` | No | — | Use `id` to follow latest, `id:tag` to follow a named tag, or `id@revision` to pin. Repeat for up to four unique IDs. |
