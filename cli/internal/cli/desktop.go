@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
@@ -17,6 +18,10 @@ import (
 const (
 	desktopCapability    = "desktop.v1"
 	defaultDesktopPackID = "kibotos-desktop-env"
+
+	// desktopSocket is where every workspace with a desktop serves it.
+	desktopSocket       = "/run/kibotos/services/desktop/vnc.sock"
+	desktopProbeTimeout = 5 * time.Second
 )
 
 func hasDesktopCapability(ws *kibotos.Workspace) bool {
@@ -31,6 +36,21 @@ func workspaceDesktopPackID(ws *kibotos.Workspace) string {
 		}
 	}
 	return ""
+}
+
+// awaitsDesktopRestart reports whether an available workspace was started before
+// its desktop Pack was attached. The API lists the Packs of the next start, so
+// only the workspace itself can tell. Any other failure says nothing about the
+// Pack, such as a desktop that is still starting, and is left to the browser.
+func awaitsDesktopRestart(ctx context.Context, ws *kibotos.Workspace) bool {
+	ctx, cancel := context.WithTimeout(ctx, desktopProbeTimeout)
+	defer cancel()
+	conn, err := ws.DialContext(ctx, "unix", desktopSocket)
+	if err != nil {
+		return kibotos.HasCode(err, "not_found")
+	}
+	_ = conn.Close()
+	return false
 }
 
 func resolveDesktopPackID(ctx context.Context, client *kibotos.Client, zone string) (string, error) {
@@ -165,6 +185,10 @@ func (a *App) newDesktopCmd() *cobra.Command {
 				}
 			}
 
+			// The Pack takes effect on a start: this run attaches it, or an earlier
+			// one did and left the workspace running.
+			restartRequired := ws.Status == kibotos.WorkspaceStatusAvailable && (!alreadyEnabled || awaitsDesktopRestart(ctx, ws))
+
 			// Ask once, before changing Pack bindings, so cancelling leaves the
 			// workspace untouched. --yes never answers this question.
 			label := workspaceLabel(ws)
@@ -181,10 +205,13 @@ func (a *App) newDesktopCmd() *cobra.Command {
 					return err
 				}
 				start = true
-			case ws.Status == kibotos.WorkspaceStatusAvailable && !alreadyEnabled && restartFlag:
+			case restartRequired && restartFlag:
 				restart = true
-			case ws.Status == kibotos.WorkspaceStatusAvailable && !alreadyEnabled && a.isInteractive():
+			case restartRequired && a.isInteractive():
 				message := fmt.Sprintf("Attach the desktop Pack %s to %s and restart it? Running processes will stop.", packID, label)
+				if alreadyEnabled {
+					message = fmt.Sprintf("Restart %s to turn on its desktop? Running processes will stop.", label)
+				}
 				if err := a.confirmTransition(message, false); err != nil {
 					return err
 				}
@@ -197,7 +224,6 @@ func (a *App) newDesktopCmd() *cobra.Command {
 			}
 
 			p := a.printer()
-			restartRequired := ws.Status == kibotos.WorkspaceStatusAvailable && !alreadyEnabled
 			switch {
 			case restartRequired && restart:
 				ws, err = a.restartWorkspaceAndWait(ctx, client, ws, restartOptions{Applied: true, Wait: shouldWait, Timeout: waitDur})
@@ -222,7 +248,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 			}
 			// Warnings go to stderr, so they stay visible under -q and --json.
 			if restartRequired {
-				p.Warnf("Desktop Pack attached; restart the workspace (%s) for it to take effect.", wsID)
+				p.Warnf("Desktop Pack attached; it takes effect after a restart. Run `kibo desktop %s --restart` to restart the workspace.", wsID)
 			}
 			if ws.Status == kibotos.WorkspaceStatusStopped {
 				p.Warnf("Workspace %s is stopped; run `kibo desktop %s --start` to start it.", wsID, wsID)
@@ -252,7 +278,7 @@ func (a *App) newDesktopCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.BoolVar(&noOpen, "no-open", false, "Do not open the desktop URL in your browser")
 	f.BoolVar(&startFlag, "start", false, "Start the workspace if it is stopped")
-	f.BoolVar(&restartFlag, "restart", false, "Restart a running workspace if desktop was just enabled")
+	f.BoolVar(&restartFlag, "restart", false, "Restart a running workspace if its desktop needs it")
 	f.StringVar(&consoleURL, "console-url", "", "Override Kibotos console URL used for desktop links")
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the workspace reaches available")
 	a.addDesktopActions(cmd)

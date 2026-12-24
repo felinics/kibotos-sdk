@@ -13,6 +13,7 @@ import (
 
 const (
 	desktopTestURL = "https://dash.kibo.to/desktop/wks_test"
+	desktopRestart = "Desktop Pack attached; it takes effect after a restart. Run `kibo desktop wks_test --restart` to restart the workspace."
 	desktopCatalog = `{"data":[{"id":"kibotos-desktop-env","provided_capabilities":["desktop.v1"]}]}`
 	desktopBinding = `,"packs":[{"id":"kibotos-desktop-env","provided_capabilities":["desktop.v1"]}]}`
 	desktopReady   = `{"id":"wks_test","name":"dev","status":"available","zone":"global-1"` + desktopBinding
@@ -363,7 +364,7 @@ func TestDesktopRestartAvailableWorkspace(t *testing.T) {
 			} else {
 				requireText(t, stdout, "Desktop URL:", desktopTestURL)
 				if !tc.restart {
-					requireText(t, stderr, "Desktop Pack attached; restart the workspace (wks_test) for it to take effect.")
+					requireText(t, stderr, desktopRestart)
 				}
 			}
 			promptCount := strings.Count(stderr, "Attach the desktop Pack kibotos-desktop-env to dev (wks_test) and restart it? Running processes will stop. [Y/n]")
@@ -379,6 +380,58 @@ func TestDesktopRestartAvailableWorkspace(t *testing.T) {
 				}
 			} else if len(h.openedURLs) != 0 {
 				t.Errorf("opened URLs = %v", h.openedURLs)
+			}
+		})
+	}
+}
+
+// An earlier run attached the Pack and left the workspace running.
+func TestDesktopPendingRestart(t *testing.T) {
+	const question = "Restart dev (wks_test) to turn on its desktop? Running processes will stop. [Y/n]"
+	restart := []expectedRequest{
+		{"POST", wave3Workspace + "/stop", "", `{"id":"wks_test","status":"stopping"}`},
+		{"GET", wave3Workspace + "/wait?status=stopped&timeout=60", "", `{"id":"wks_test","status":"stopped"}`},
+		{"POST", wave3Workspace + "/start", "", `{"id":"wks_test","status":"starting"}`},
+		{"GET", wave3Workspace + "/wait?status=available&timeout=60", "", desktopReady},
+	}
+	for _, tc := range []struct {
+		name, input string
+		args        []string
+		restart     bool
+		exit        int
+	}{
+		{"explicit restart", "", []string{"--restart", "--json"}, true, ExitOK},
+		{"non-interactive", "", []string{"--json"}, false, ExitOK},
+		{"guided restart", "\n", nil, true, ExitOK},
+		{"guided decline", "n\n", nil, false, ExitError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := []expectedRequest{
+				{"GET", wave3Workspace, "", desktopReady},
+				{"DIAL", desktopSocket, "", "!not_found"},
+			}
+			if tc.restart {
+				requests = append(requests, restart...)
+			}
+			h := wave3Harness(t, requests...)
+			stdout, stderr := guidedResult(t, h, tc.input, tc.exit, append([]string{"desktop", "wks_test"}, tc.args...)...)
+			guided := len(tc.args) == 0
+			if guided != strings.Contains(stderr, question) {
+				t.Errorf("stderr = %q", stderr)
+			}
+			if opened := guided && tc.restart; opened != slices.Equal(h.openedURLs, []string{desktopTestURL}) {
+				t.Errorf("opened URLs = %v", h.openedURLs)
+			}
+			if guided {
+				return
+			}
+			var got desktopResult
+			want := desktopResult{"wks_test", kibotos.WorkspaceStatusAvailable, true, defaultDesktopPackID, !tc.restart, desktopTestURL}
+			if err := json.Unmarshal([]byte(stdout), &got); err != nil || got != want {
+				t.Fatalf("desktop JSON = %q, want %+v, error = %v", stdout, want, err)
+			}
+			if tc.restart == strings.Contains(stderr, desktopRestart) {
+				t.Errorf("stderr = %q", stderr)
 			}
 		})
 	}
@@ -451,8 +504,8 @@ func TestDesktopWarningsSurviveQuietAndJSON(t *testing.T) {
 	}{
 		{"stopped quiet", stopped, "-q", "Workspace wks_test is stopped; run `kibo desktop wks_test --start` to start it."},
 		{"stopped json", stopped, "--json", "Workspace wks_test is stopped; run `kibo desktop wks_test --start` to start it."},
-		{"restart required quiet", pending, "-q", "Desktop Pack attached; restart the workspace (wks_test) for it to take effect."},
-		{"restart required json", pending, "--json", "Desktop Pack attached; restart the workspace (wks_test) for it to take effect."},
+		{"restart required quiet", pending, "-q", desktopRestart},
+		{"restart required json", pending, "--json", desktopRestart},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := wave3Harness(t, tc.requests...)
