@@ -26,7 +26,7 @@ ONE = f"{BUILDS}/bld_1"
 
 
 def build(status: str = "preparing", **more: Any) -> dict[str, Any]:
-    source = {"type": "archive", "build_args": {}, "no_cache": False}
+    source = {"type": "archive", "build_args": {}}
     return {
         "id": "bld_1",
         "kind": "template",
@@ -95,7 +95,7 @@ REVISION: dict[str, Any] = {
     "template_id": "tpl_1",
     "zones": ["nrt-1"],
 }
-DONE = build("succeeded", result={"id": "tpl_1", "revision": "r1", "base_images": []})
+DONE = build("succeeded", result={"id": "tpl_1", "revision": "r1"})
 
 
 def test_build_a_directory(fake: Fake, tmp_path: pathlib.Path) -> None:

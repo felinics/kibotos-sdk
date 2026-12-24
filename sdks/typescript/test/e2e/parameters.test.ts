@@ -30,7 +30,7 @@ it.skipIf(!controlUrl)('sends every parameter', async () => {
   const image = { display_name: 'x', description: 'x', repository: 'x', digest: `sha256:${'ab'.repeat(32)}`, tags: ['a'] };
   const account = { user: 'app', shell: '/bin/sh' };
   const build: Omit<CreateBuildRequest, 'source'> = {
-    kind: 'template', display_name: 'x', description: 'x', revision_of: 'tpl_none', tags: ['a'], zone: 'x', add_user: true,
+    kind: 'template', display_name: 'x', description: 'x', revision_of: 'tpl_none', tags: ['a'], zone: 'x',
   };
   const key = `${'k'.repeat(43)}=`;
   const upstreams: ReplaceEgressRequest[] = [
@@ -87,7 +87,7 @@ it.skipIf(!controlUrl)('sends every parameter', async () => {
 
     builds.create({
       ...build, ...account, builder_resources: resources,
-      source: { type: 'archive', containerfile: 'Containerfile', target: 'x', build_args: { A: 'b' }, no_cache: true },
+      source: { type: 'archive', containerfile: 'Containerfile', target: 'x', build_args: { A: 'b' } },
     }),
     builds.create({ ...build, source: { type: 'image', image: 'x' } }),
     builds.start('bld_none', { secrets: { token: 'hunter22' }, registry_logins: [{ registry: 'ghcr.io', username: 'octocat', password: 'hunter22' }] }),

@@ -32,7 +32,7 @@ export const listBuilds = <ThrowOnError extends boolean = false>(options?: Optio
 /**
  * Create a build
  *
- * Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
+ * Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
  */
 export const createBuild = <ThrowOnError extends boolean = false>(options: Options<CreateBuildData, ThrowOnError>): RequestResult<CreateBuildResponses, CreateBuildErrors, ThrowOnError> => (options.client ?? client).post<CreateBuildResponses, CreateBuildErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],

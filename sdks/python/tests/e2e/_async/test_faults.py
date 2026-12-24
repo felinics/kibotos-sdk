@@ -214,7 +214,6 @@ async def test_a_build_that_fails_on_the_side_of_the_platform(
             await client.templates.build(
                 tmp_path if source == "directory" else None,
                 image="debian:13-slim" if source == "image" else None,
-                add_user=True,
                 display_name=f"{RUN}-unlucky",
                 description=DESCRIPTION,
                 on_build=end,

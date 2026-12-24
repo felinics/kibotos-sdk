@@ -19,7 +19,7 @@ The script installs `kibo` to `~/.local/bin` (or `/usr/local/bin` when run as ro
 
 ```bash
 # Pin a specific version
-curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.3.0
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.3.1
 
 # Install to a custom directory
 curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --dir /usr/local/bin
@@ -104,7 +104,7 @@ kibo ws delete devbox
 | `kibo resolver` | `resolvers` | `list`, `get`, `create`, `update`, `delete` |
 | `kibo version` | `kibo --version`, `kibo -v` | Print CLI version, Go SDK version, Go runtime, and platform. Use `-q` for just the CLI version |
 
-[Build templates and Packs](builds) · [Templates, registry, and zones](templates-and-zones) · [Workspaces](workspaces) · [Exec, files, and tunnels](exec-files-and-tunnels) · [Packs and networking](packs-and-networking)
+[Workspaces](workspaces) · [Volumes](volumes) · [Exposures](exposures) · [Exec, files, and tunnels](exec-files-and-tunnels) · [Templates and Packs](templates-and-packs) · [Build templates and Packs](builds) · [Networking](networking)
 
 ## Global Flags
 

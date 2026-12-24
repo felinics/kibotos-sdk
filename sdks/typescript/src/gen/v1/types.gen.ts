@@ -103,20 +103,6 @@ export type Build = {
 };
 
 /**
- * An image a build started from, as its registry resolved it.
- */
-export type BuildBaseImage = {
-    /**
-     * Digest the reference resolved to.
-     */
-    digest: string;
-    /**
-     * Reference of the image.
-     */
-    reference: string;
-};
-
-/**
  * Why a build failed.
  */
 export type BuildFailure = {
@@ -135,9 +121,9 @@ export type BuildFailure = {
 };
 
 /**
- * Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone had no room for that workspace for 5 minutes. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
+ * Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
  */
-export type BuildFailureCode = 'source_invalid' | 'start_timeout' | 'build_failed' | 'build_timeout' | 'image_invalid' | 'registration_rejected' | 'quota_exceeded' | 'capacity_unavailable' | 'platform_error';
+export type BuildFailureCode = 'source_invalid' | 'start_timeout' | 'build_failed' | 'build_timeout' | 'image_invalid' | 'registration_rejected' | 'capacity_unavailable' | 'platform_error';
 
 /**
  * What a build produces: a `template` or a `pack`. The image of a `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`, which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
@@ -207,10 +193,6 @@ export type BuildRegistryLoginInput = {
  */
 export type BuildResult = {
     /**
-     * Images the build started from.
-     */
-    base_images: Array<BuildBaseImage>;
-    /**
      * ID of the template or Pack.
      */
     id: string;
@@ -238,10 +220,6 @@ export type BuildSource = {
      * Reference of the image that is converted. Null for an archive.
      */
     image: string | null;
-    /**
-     * Whether every step runs again.
-     */
-    no_cache: boolean;
     /**
      * Stage to build. Null for the last one.
      */
@@ -271,10 +249,6 @@ export type BuildSourceInput = {
      */
     image?: string;
     /**
-     * Whether to run every step again. Only for an archive.
-     */
-    no_cache?: boolean;
-    /**
      * Stage of the Containerfile to build. Defaults to the last one. Only for an archive.
      */
     target?: string;
@@ -290,7 +264,7 @@ export type BuildSourceInput = {
 export type BuildSourceType = 'archive' | 'image';
 
 /**
- * Status of a build. `preparing`: its workspace is starting, or the zone has no room for it yet. `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and start the build. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
+ * Status of a build. `preparing`: its workspace is starting. `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and start the build. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
  */
 export type BuildStatus = 'preparing' | 'awaiting_start' | 'building' | 'publishing' | 'registering' | 'succeeded' | 'failed' | 'canceled';
 
@@ -326,19 +300,15 @@ export type CatalogOwner = 'platform' | 'organization';
  */
 export type CreateBuildRequest = {
     /**
-     * Whether to add the account `user` to an image that would run as root, which a template cannot. An image that names another account is left as it is. Only for a template.
-     */
-    add_user?: boolean;
-    /**
      * Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
      */
     builder_resources?: WorkspaceResourcesInput;
     /**
-     * Description of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+     * Description of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
      */
     description?: string;
     /**
-     * Display name of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+     * Display name of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
      */
     display_name?: string;
     /**
@@ -362,7 +332,7 @@ export type CreateBuildRequest = {
      */
     tags?: Array<string>;
     /**
-     * Account processes run as in the template. Defaults to the account the image names. An image that would run as root needs `add_user` even if you set this. Only for a template.
+     * Account processes run as in the template. It cannot be root. Defaults to the account the image names. An image that would run as root gets the account `user`. Only for a template.
      */
     user?: string;
     /**
@@ -1727,7 +1697,7 @@ export type SetWorkspaceVolumesRequest = {
 export type ShadowsocksMethod = '2022-blake3-aes-128-gcm' | '2022-blake3-aes-256-gcm' | '2022-blake3-chacha20-poly1305';
 
 /**
- * What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build only, which is deleted when the build ends. Until then, members who can write to workspaces can open that workspace.
+ * What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build only, which is deleted when the build ends. Until then, it can be reached by callers with `workspaces:write`, who can open that workspace, and by callers who may create such a build, who can replace the archive before the build starts.
  */
 export type StartBuildRequest = {
     /**
@@ -1735,7 +1705,7 @@ export type StartBuildRequest = {
      */
     registry_logins?: Array<BuildRegistryLoginInput>;
     /**
-     * Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned and are masked in the log. With the passwords of `registry_logins`, they have at most 64 KiB together.
+     * Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has a line of at least 4 characters. Values are never returned. They are masked in the log line by line, except for lines of fewer than 4 characters. With the passwords of `registry_logins`, they have at most 64 KiB together.
      */
     secrets?: {
         [key: string]: string;
@@ -3185,12 +3155,6 @@ export type GetBuildResponse = GetBuildResponses[keyof GetBuildResponses];
 
 export type CancelBuildData = {
     body?: never;
-    headers?: {
-        /**
-         * Idempotency key
-         */
-        'Idempotency-Key'?: string;
-    };
     path: {
         /**
          * Build ID
@@ -3295,12 +3259,6 @@ export type StartBuildData = {
      * Request payload
      */
     body?: StartBuildRequest;
-    headers?: {
-        /**
-         * Idempotency key
-         */
-        'Idempotency-Key'?: string;
-    };
     path: {
         /**
          * Build ID

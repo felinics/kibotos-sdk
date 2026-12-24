@@ -3,7 +3,6 @@
 from .api_error_body import APIErrorBody
 from .api_error_body_details import APIErrorBodyDetails
 from .build import Build
-from .build_base_image import BuildBaseImage
 from .build_failure import BuildFailure
 from .build_failure_code import BuildFailureCode
 from .build_kind import BuildKind
@@ -158,7 +157,6 @@ __all__ = (
     "APIErrorBody",
     "APIErrorBodyDetails",
     "Build",
-    "BuildBaseImage",
     "BuildFailure",
     "BuildFailureCode",
     "BuildKind",

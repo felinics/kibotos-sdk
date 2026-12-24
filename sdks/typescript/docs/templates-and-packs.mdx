@@ -1,11 +1,13 @@
 ---
-title: Templates & Zones
-description: Find Kibotos templates and zones, build your own templates from a Containerfile or an image, and push images to the registry, with @kibotos/sdk.
+title: Templates & Packs
+description: Find Kibotos templates and Packs, build your own from a Containerfile or an image, and manage their revisions and tags, with @kibotos/sdk.
 ---
+
+A template is what a workspace starts from. A Pack adds something to a workspace, such as a language runtime or a desktop, whatever its template. Use those of the platform, or [build your own](#build-a-template).
 
 ## Templates
 
-A template is what a workspace starts from. `kibotos.templates` has those of the platform and of your organization.
+`kibotos.templates` has those of the platform and of your organization.
 
 ```ts
 for await (const template of kibotos.templates.iterate({ owner: 'platform' })) {
@@ -22,9 +24,47 @@ A template has revisions, and tags that point to them. A workspace uses the tag 
 
 ```ts
 await kibotos.workspaces.create({ template: 'kibotos-coding' });
-await kibotos.workspaces.create({ template: { id: 'kibotos-coding', tag: 'stable' } });
+await kibotos.workspaces.create({ template: { id: 'kibotos-coding', tag: 'latest' } });
 await kibotos.workspaces.create({ template: { id: 'kibotos-coding', revision: 'rev_01j9...' } });
 ```
+
+## Packs
+
+`kibotos.packs` has those of the platform and of your organization.
+
+```ts
+for await (const pack of kibotos.packs.iterate({ zone: 'nrt-1' })) {
+  console.log(pack.id, pack.display_name, pack.version, pack.provided_capabilities);
+}
+
+const pack = await kibotos.packs.get('node-22');
+if (pack.tags.latest) {
+  const revision = await kibotos.packs.getRevision(pack.id, pack.tags.latest);
+  console.log(revision.version, revision.architectures);
+}
+```
+
+### Use Packs in a Workspace
+
+A workspace has up to four different Packs. A string is the ID of a Pack and follows its tag `latest`. Name a tag or an exact revision with an object:
+
+```ts
+const ws = await kibotos.workspaces.create({
+  template: 'kibotos-coding',
+  packs: ['node-22', { id: 'compiler', tag: 'stable' }],
+});
+for (const pack of ws.packs) console.log(pack.id, pack.revision);
+```
+
+`ws.setPacks` replaces the list. The change takes effect on the next start, and an empty list removes all Packs.
+
+```ts
+await ws.setPacks([{ id: 'compiler', revision: 'rev_01j9...' }]);
+await ws.stop();
+await ws.start();
+```
+
+A Pack with `desktop.v1` in `provided_capabilities` adds a [desktop](./exec-files-and-tunnels#desktop).
 
 ## Build a Template
 
@@ -38,7 +78,6 @@ const template = await kibotos.templates.build(
     directory: './my-template',
     display_name: 'My template',
     description: 'Python with our packages',
-    add_user: true,
   },
   { onLog: (text) => process.stdout.write(text) },
 );
@@ -59,11 +98,10 @@ Instead of `directory`, pass one of these:
 | `display_name`, `description` | Required for a new template. |
 | `revision_of` | The ID of a template of your organization that gets a new revision, instead of a new template. |
 | `tags` | Tags that move to the new revision. |
-| `user` | The account that processes run as, which the image must have. Defaults to the one that `USER` names. |
-| `add_user` | Processes of a template cannot run as root. If the image would run as root, `true` adds an account with the name `user` for them. Such an image needs this even if you set `user`. |
+| `user` | The account that processes run as, which the image must have and which cannot be root. Defaults to the one that `USER` names. An image that would run as root gets the account `user`. |
 | `shell` | Defaults to `/bin/sh`. |
-| `containerfile`, `target`, `build_args`, `no_cache` | The path of the Containerfile, the stage to build, values for `ARG`, and whether to run every step again. Not for an `image`. |
-| `secrets` | Values for `RUN --mount=type=secret,id=NAME`, by name, with at least four characters each. They do not end up in the image, and the log has a `*` for each of their characters. |
+| `containerfile`, `target`, `build_args` | The path of the Containerfile, the stage to build, and values for `ARG`. Not for an `image`. |
+| `secrets` | Values for `RUN --mount=type=secret,id=NAME`, by name, each with a line of at least four characters. They do not end up in the image, and the log has a `*` for each character of such lines. |
 | `registry_logins` | Accounts of private registries that images are pulled from. |
 | `builder_resources` | The CPUs, memory and disk of the build. A large image needs more disk than the default of 16 GiB. |
 | `zone` | Defaults to the default zone of the organization. |
@@ -98,7 +136,38 @@ try {
 }
 ```
 
-### Builds Step by Step
+### Build a Pack
+
+`kibotos.packs.build(params: BuildParams, opts?: BuildOptions): Promise<PackWithRevision>`
+
+Builds a Pack of your organization from a local directory with a Containerfile. The image needs two labels: `app.kibotos.pack.schema=v1`, and `app.kibotos.pack.mount` with a name of up to 63 lowercase letters, digits and hyphens.
+
+```dockerfile
+FROM scratch
+LABEL app.kibotos.pack.schema=v1
+LABEL app.kibotos.pack.mount=my-tools
+COPY bin/ /bin/
+```
+
+```ts
+const pack = await kibotos.packs.build({
+  directory: './my-tools',
+  display_name: 'My tools',
+  description: 'What our jobs need',
+});
+await ws.setPacks([pack.id]);
+await ws.stop();
+await ws.start();
+await ws.exec(['/opt/kibotos/packs/my-tools/bin/hello']);
+```
+
+A workspace has the content of the image, read-only, in `/opt/kibotos/packs/` and the name from the label. Without the labels the build fails with `image_invalid`.
+
+The API key needs the scopes `packs:write` and `packs:read`, because waiting for a build and following its log read it.
+
+Otherwise it works the same as [for a template](#build-a-template), except that a Pack has no `user` or `shell`. The other methods, from `create` for an image that you pushed to `deleteTag`, are also [those of templates](#revisions-and-tags). Only the revisions of a Pack cannot be listed: its `tags` name them.
+
+### Step by Step
 
 `kibotos.builds` has the single steps, for a build that one program starts and another follows. An archive is uploaded before the start, and the secrets are part of the start:
 
@@ -128,13 +197,11 @@ console.log(build.status, build.result?.id, build.result?.revision);
 | `wait(id, { status, timeoutSeconds? })` | Waits for one of the statuses. |
 | `cancel(id)` | |
 
-A build is `'preparing'`, `'awaiting_start'`, `'building'`, `'publishing'` and `'registering'`, and ends as `'succeeded'`, `'failed'` or `'canceled'`. If the zone has no room for it, it stays `'preparing'` for up to five minutes and then fails with `capacity_unavailable`. One that is not started by its `start_deadline_at` fails with `start_timeout`. After the end, only the last 100 KiB of the log are left.
+A build is `'preparing'`, `'awaiting_start'`, `'building'`, `'publishing'` and `'registering'`, and ends as `'succeeded'`, `'failed'` or `'canceled'`. If the zone has no room for it, it fails with `capacity_unavailable`. One that is not started by its `start_deadline_at` fails with `start_timeout`. After the end, only the last 100 KiB of the log are left.
 
 A build runs in a workspace of your organization, `workspace_id`, which Kibotos deletes when the build ends. If you stop or delete it before, the build fails with `platform_error`. Whoever can write to workspaces can open it and read the secrets while the build runs.
 
-The number of builds that an organization can run in a zone at the same time is limited. Beyond it, `create` fails with the code `quota_exceeded`.
-
-## Manage Templates
+## Revisions and Tags
 
 ```ts
 const { data: revisions } = await kibotos.templates.listRevisions('tpl_01j9...');
@@ -154,9 +221,9 @@ await kibotos.templates.setTag('tpl_01j9...', 'stable', {
 | `deleteTag(id, tag, expectedRevision)` | Deletes a tag, if it still points to that revision. |
 | `deleteRevision(id, revisionId)` | Deletes a revision that no tag and no workspace uses. |
 | `delete(id)` | Deletes a template that has no revisions any more. |
-| `create(body)`, `createRevision(id, body)` | Register an image that you pushed to the [registry](#registry). |
+| `create(body)`, `createRevision(id, body)` | Register an image that you pushed to the [registry](#push-an-image-yourself). |
 
-## Registry
+## Push an Image Yourself
 
 If you build images yourself, push them to the registry of a zone and register them. `kibotos.registry.createCredential` gives access for a while:
 
@@ -173,15 +240,3 @@ const template = await kibotos.templates.create({
 });
 console.log(template.id, template.revision.id);
 ```
-
-## Zones
-
-A zone is a place where workspaces run. Workspaces, volumes, egresses and resolvers belong to one, and only those of the same zone work together.
-
-```ts
-for await (const zone of kibotos.zones.iterate()) {
-  console.log(zone.id, zone.display_name, zone.region, zone.country, zone.status, zone.default);
-}
-```
-
-Nothing new can be created in a zone whose `status` is `'draining'`. The zone with `default: true` is used when you name none.

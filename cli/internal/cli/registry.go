@@ -23,7 +23,7 @@ func (a *App) newRegistryCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "credential [repository]", Aliases: []string{"credentials", "cred"}, Short: "Issue a short-lived credential to push one image repository",
 		Long:    "Issue a short-lived credential to push one image repository. The repository is a name of your choice,\nwithout prefix, tag or digest, for example images/runner. Images have to be in the right format already;\n`kibo template build` and `kibo pack build` take any image and need no credential.",
-		Example: "  kibo registry credential images/runner\n  kibo registry credential images/runner -z global-1 --lifetime 10m --no-input --json",
+		Example: "  kibo registry credential images/runner\n  kibo registry credential images/runner -z nrt-1 --lifetime 10m --no-input --json",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {

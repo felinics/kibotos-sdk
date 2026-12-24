@@ -302,12 +302,19 @@ func checkDisplayName(s string) error {
 	if utf8.RuneCountInString(s) > 63 {
 		return fmt.Errorf("maximum length is 63 characters")
 	}
-	return validateNonEmpty(s)
+	return checkOneLine(s)
 }
 
 func checkDescription(s string) error {
 	if utf8.RuneCountInString(s) > 1024 {
 		return fmt.Errorf("maximum length is 1024 characters")
+	}
+	return checkOneLine(s)
+}
+
+func checkOneLine(s string) error {
+	if strings.ContainsAny(s, "\r\n") {
+		return fmt.Errorf("must be a single line")
 	}
 	return validateNonEmpty(s)
 }

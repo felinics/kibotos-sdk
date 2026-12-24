@@ -1,26 +1,45 @@
 ---
-title: Packs and Networking
-description: Browse Kibotos Packs and configure SOCKS5, WireGuard, and Shadowsocks egresses, DNS resolvers, and workspace outbound policies.
+title: Networking
+description: Control what Kibotos workspaces can reach with network policies, SOCKS5, WireGuard, and Shadowsocks egresses, and DNS resolvers with the kibo CLI.
 ---
 
-## Packs
+By default a workspace can reach the public internet. A policy narrows this down, or sends traffic and DNS queries through servers of yours.
 
-Run `kibo pack list` to browse Packs. Run `kibo pack get` to pick a Pack by ID, with its version and available zones shown. Pack details include tags and supported architectures. Use `kibo pack revision get [pack] [revision]` to inspect selection and delivery states and reasons. In a terminal it asks for the Pack and then offers the revisions named by the Pack's tags (plus the default revision when no tag names it) (for example `r3 · latest, beta`), with the default revision first and preselected, plus `Enter another revision…` to type one. A Pack without tags asks for the revision directly.
+## Network policy
+
+Set the whole policy with [`kibo ws network`](workspaces#configure-outbound-network). Bind resources by ID when updating the outbound policy. A resolver ID alone uses a direct path. Append `=egress_id` to route its DNS traffic through that egress.
 
 ```bash
-kibo pack list --zone nrt-1 --no-input --json
-kibo pack get node-22 --no-input --json
-kibo pack revision get node-22 r42 --no-input --json
-kibo ws packs set wks_123 node-22:latest kibotos-desktop-env --no-input --json
-kibo ws pack add wks_123 node-22:latest --restart --no-input --json
-kibo ws pack remove wks_123 node-22 --no-input --json
+kibo ws network wks_123 --mode public_internet \
+  --egress egr_123=10.0.0.0/8 --resolver rsv_123=egr_123 --no-input --json
 ```
 
-A workspace can bind up to four unique Pack IDs. A bare ID follows latest, `id:tag` follows a named tag, and `id@revision` pins a revision. Use `ws pack add` and `ws pack remove` to change one binding or `ws packs set` to replace the ordered list. Both `pack` and `packs` work under `ws`. `ws packs set` keeps the current list as the default in a terminal and compares the new list in order, so setting the same list prints a notice and changes nothing. Clearing every Pack defaults to No in a terminal and needs `--clear` in automation. Use `--restart` in automation when the new list should take effect immediately on a running workspace. [Workspace configuration](workspaces#apply-configuration-changes-on-a-running-workspace)
+A policy takes at most one `--egress` and one `--resolver`, and a resolver routed with `=egress_id` must name the egress from the same command.
 
-`kibo pack build` creates a Pack of your own from a Containerfile or an image. The image needs labels that describe the Pack. [Write the Containerfile of a Pack](builds#write-the-containerfile-of-a-pack)
+### Edit one rule
 
-## SOCKS5 egresses
+```bash
+kibo ws network allow wks_123 203.0.113.0/24 --no-input --json
+kibo ws network deny wks_123 198.51.100.2 --remove --no-input --json
+kibo ws network use-egress wks_123 egr_123 10.0.0.0/8 --no-input --json
+kibo ws network use-resolver wks_123 rsv_123 --via-egress --no-input --json
+kibo ws network use-resolver wks_123 --clear --no-input --json
+kibo ws network use-egress wks_123 --clear --no-input --json
+```
+
+Incremental edits preserve the network mode and the other rule lists. Switch to `public_internet` before adding rules to a workspace in `deny_all` mode. `allow` and `deny` deduplicate addresses and accept `--remove`. `use-egress` and `use-resolver` accept IDs or unique names and replace or clear the selected rule. Provide destination CIDRs explicitly in automation. In a terminal, omitting them opens a `Destination CIDRs (comma-separated)` prompt. The default is `0.0.0.0/0, ::/0` for SOCKS5, Shadowsocks, and WireGuard egresses that have an IPv6 tunnel address. A WireGuard egress without one defaults to `0.0.0.0/0` and kibo prints `<egress> has no IPv6 tunnel address, so IPv6 destinations stay on the direct path.` on stderr first. `--via-egress` uses the configured egress for DNS. Clear or reroute a resolver that depends on an egress before removing that egress.
+
+When the API reports a policy revision, every network command that builds its change from the current policy (`allow`, `deny`, `use-egress`, `use-resolver`, rule flags alone, `--mode` without rules, and the mode picker of a bare `kibo ws network`) sends that revision with the update, so it never overwrites a change made after kibo read the policy. On a conflict (`conflict`, exit 1) kibo prints `The network policy of <workspace> changed after kibo read it. Run the command again to apply your change on top of the new policy.` and does not retry. `--mode` together with rule flags replaces the whole policy and sends no revision.
+
+In a terminal, `kibo ws network [workspace]` without flags asks for the mode, keeps every existing rule, and does nothing when you pick the current mode. `--mode` alone keeps the existing rules too. Switching to `deny_all` removes all rules, so it asks first (default No; `-y` skips it). Rule flags without `--mode` merge into the current policy and need `public_internet` (a `deny_all` workspace exits 1 with `invalid_state` instead of being opened implicitly). Passing `--mode` together with rule flags replaces the whole policy instead. Choosing the mode a workspace already has prints the workspace and changes nothing. Egress and resolver pickers list only the workspace's zone, and naming one from another zone exits 2. Clearing an egress fails while a resolver still routes DNS through it; switching to a different egress moves that resolver along.
+
+Running workspaces wait for `network.applied` by default. Pass `--no-wait` to return after sending the change. A stopped workspace applies its policy on the next start.
+
+## Egresses
+
+An egress sends traffic through a server of yours, by SOCKS5, WireGuard or Shadowsocks.
+
+### SOCKS5
 
 `--protocol` has no default: kibo infers it from the other flags (`--address`, `--username` or `--tls` mean SOCKS5; WireGuard flags or `--wireguard-config` mean WireGuard; `--shadowsocks-uri`, `--shadowsocks-uri-env` or `--method` mean Shadowsocks). Run `kibo egress create` in a terminal and it asks for the protocol only when it cannot infer one, then one question per protocol, then an optional name (when the prompt suggests a name, press Enter to take it or type `-` for none). Use `egress get`, `egress update`, or `egress delete` without a reference to choose an egress. An update without flags prompts for a new name. Deletion asks for confirmation in a terminal.
 
@@ -37,7 +56,7 @@ kibo egress delete egr_123 --no-input --json
 
 `kibo egress update` merges your flags with the current configuration, so you only pass what changes. The API never returns secrets, and any config flag replaces the whole configuration, so supply the secret again on every configuration change, not only when you change the endpoint. WireGuard always needs the private key, SOCKS5 needs the password whenever a username is set, and Shadowsocks always needs the password. A terminal prompts for it with hidden input, and scripts pass `--password-env`, `--shadowsocks-uri-env`, `--private-key-env` or `--wireguard-config`. A WireGuard preshared key is dropped unless you pass it again, and kibo warns. Passing `--protocol` explicitly reconfigures the egress from scratch. `--udp-enabled` and `--icmp-enabled` change only when passed, and `--tls=false` removes TLS. Use `--address` for the host and port of the server, which must be reachable on the internet: a private, loopback or reserved address is refused. Use `--password-env` to read the password from an environment variable (preferred over `--password`), `--tls` to connect over TLS, `--server-name` for a TLS server-name override, and `--ca-cert` for a PEM trust file of at most 64 KiB. `--udp-enabled` forwards UDP to policy destinations. When a change of the endpoint takes effect, existing connections through the egress are cut. `--drain-seconds` has no effect any more. `--zone` and repeatable `--label` are optional creation flags. Update metadata (`--name`, `--clear-name`, `--label`, `--unset-label`) and the endpoint in separate invocations.
 
-## WireGuard and Shadowsocks 2022
+### WireGuard and Shadowsocks
 
 Pass the WireGuard or Shadowsocks flags (or `--protocol`) on create and on a replacement. List and get show the protocol and its endpoint. Egress responses expose public configuration. Supply private credentials again on every configuration change.
 
@@ -61,7 +80,7 @@ kibo egress update "$SS_EGRESS_ID" --protocol shadowsocks --address proxy.exampl
 | WireGuard | Pass `--endpoint host:port` with a public host, `--peer-public-key`, and either `--private-key` or `--private-key-env`. An optional preshared key uses `--preshared-key` or `--preshared-key-env`. Supply one or two `--tunnel-address` IPs, at most one per address family, without prefix lengths. | Use `--mtu 0` for the platform default of 1420, or pass an MTU of 1280–1420. `--icmp-enabled` is WireGuard-only. Get and list expose the derived public key, peer public key, tunnel addresses, MTU, and UDP/ICMP settings. |
 | Shadowsocks | Pass `--address host:port`, `--method`, and either `--password` or `--password-env`. Methods are `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm`, and `2022-blake3-chacha20-poly1305`. | Use `--udp-enabled` for UDP forwarding. Get and list show the address, method, and UDP setting. |
 
-## DNS resolvers
+## Resolvers
 
 Run `kibo resolver create` to enter one upstream (an IP, `host:port`, or `https://` URL) and optionally name the resolver; the protocol is inferred (`https://` means HTTPS, anything else means UDP). Use `resolver get`, `resolver update`, or `resolver delete` without a reference to choose a resolver. A flagless update prompts for the new name. Deletion asks for confirmation in a terminal. The upstream may have a private address.
 
@@ -78,34 +97,8 @@ kibo resolver delete rsv_123 --no-input --json
 
 Provide the upstream with `--upstream`. Add `--protocol tcp` or `--protocol tls` for those transports; otherwise an `https://` URL selects HTTPS and everything else selects UDP. An update keeps the current `tcp` or `tls` protocol when you change only the address, and keeps the address when you change only `--protocol`. Use separate update invocations for metadata (`--name`, `--clear-name`, `--label`, `--unset-label`) and endpoint replacement.
 
-## Referencing networking resources
+## Names, IDs, and deletion
 
 Egress and resolver commands accept a unique name or canonical ID. Names match exact case first, then case-insensitively. If a name is ambiguous, use a picker in a terminal or supply an ID in automation. List commands collect all pages by default. Use `--limit` or `--page-token` to fetch one page.
 
-Bind resources by ID when updating the outbound policy. A resolver ID alone uses a direct path. Append `=egress_id` to route its DNS traffic through that egress. Delete resources after removing their references from workspace policies. A rename that changes nothing prints `No changes to egress proxy (egr_test).` and exits 0. Deletion prints `Deleted egress proxy (egr_test).`, and `-q` prints only the ID. Pickers warn `Some zones did not respond, so their egresses are not listed: <zones>` on stderr when a zone is unreachable; `Packs` and `resolvers` get the same warning.
-
-```bash
-kibo ws network wks_123 --mode public_internet \
-  --egress egr_123=10.0.0.0/8 --resolver rsv_123=egr_123 --no-input --json
-```
-
-A policy takes at most one `--egress` and one `--resolver`, and a resolver routed with `=egress_id` must name the egress from the same command.
-
-## Edit one workspace network rule
-
-```bash
-kibo ws network allow wks_123 203.0.113.0/24 --no-input --json
-kibo ws network deny wks_123 198.51.100.2 --remove --no-input --json
-kibo ws network use-egress wks_123 egr_123 10.0.0.0/8 --no-input --json
-kibo ws network use-resolver wks_123 rsv_123 --via-egress --no-input --json
-kibo ws network use-resolver wks_123 --clear --no-input --json
-kibo ws network use-egress wks_123 --clear --no-input --json
-```
-
-Incremental edits preserve the network mode and the other rule lists. Switch to `public_internet` before adding rules to a workspace in `deny_all` mode. `allow` and `deny` deduplicate addresses and accept `--remove`. `use-egress` and `use-resolver` accept IDs or unique names and replace or clear the selected rule. Provide destination CIDRs explicitly in automation. In a terminal, omitting them opens a `Destination CIDRs (comma-separated)` prompt. The default is `0.0.0.0/0, ::/0` for SOCKS5, Shadowsocks, and WireGuard egresses that have an IPv6 tunnel address. A WireGuard egress without one defaults to `0.0.0.0/0` and kibo prints `<egress> has no IPv6 tunnel address, so IPv6 destinations stay on the direct path.` on stderr first. `--via-egress` uses the configured egress for DNS. Clear or reroute a resolver that depends on an egress before removing that egress.
-
-When the API reports a policy revision, every network command that builds its change from the current policy (`allow`, `deny`, `use-egress`, `use-resolver`, rule flags alone, `--mode` without rules, and the mode picker of a bare `kibo ws network`) sends that revision with the update, so it never overwrites a change made after kibo read the policy. On a conflict (`conflict`, exit 1) kibo prints `The network policy of <workspace> changed after kibo read it. Run the command again to apply your change on top of the new policy.` and does not retry. `--mode` together with rule flags replaces the whole policy and sends no revision.
-
-In a terminal, `kibo ws network [workspace]` without flags asks for the mode, keeps every existing rule, and does nothing when you pick the current mode. `--mode` alone keeps the existing rules too. Switching to `deny_all` removes all rules, so it asks first (default No; `-y` skips it). Rule flags without `--mode` merge into the current policy and need `public_internet` (a `deny_all` workspace exits 1 with `invalid_state` instead of being opened implicitly). Passing `--mode` together with rule flags replaces the whole policy instead. Choosing the mode a workspace already has prints the workspace and changes nothing. Egress and resolver pickers list only the workspace's zone, and naming one from another zone exits 2. Clearing an egress fails while a resolver still routes DNS through it; switching to a different egress moves that resolver along.
-
-Running workspaces wait for `network.applied` by default. Pass `--no-wait` to return after sending the change. A stopped workspace applies its policy on the next start.
+Delete resources after removing their references from workspace policies. A rename that changes nothing prints `No changes to egress proxy (egr_test).` and exits 0. Deletion prints `Deleted egress proxy (egr_test).`, and `-q` prints only the ID. Pickers warn `Some zones did not respond, so their egresses are not listed: <zones>` on stderr when a zone is unreachable; `Packs` and `resolvers` get the same warning.

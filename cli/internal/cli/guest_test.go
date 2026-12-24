@@ -35,7 +35,9 @@ import (
 //     mode 0644, or a directory for a path that ends like one,
 //   - "EXEC" and "" for a process, with argv, working_dir, env, user,
 //     timeout_seconds and stdin in the request, and exit_code, signal,
-//     termination_reason, stdout and stderr in the response.
+//     termination_reason, stdout and stderr in the response,
+//   - "DIAL" and the path of a socket, with a response "!not_found". One that
+//     is not listed is refused for another reason.
 type guest struct {
 	t    *testing.T
 	next func(method, uri string) (expectedRequest, bool)
@@ -117,6 +119,13 @@ func (g *guest) serve(r *http.Request) (*http.Response, error) {
 	}
 	if r.URL.Path == "/v1/files" {
 		return g.file(r, body)
+	}
+	if r.URL.Path == "/v1/service" {
+		if g.peek().method != "DIAL" {
+			return refused(), nil
+		}
+		want, _ := g.next("DIAL", r.URL.Query().Get("unix_path"))
+		return guestResponse(http.StatusNotFound, "application/json", strings.NewReader(`{"code":"`+strings.TrimPrefix(want.response, "!")+`","message":"no such socket"}`)), nil
 	}
 	name := path.Base(r.URL.Path)
 	method := guestMethods[name]

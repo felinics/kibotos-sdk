@@ -268,7 +268,7 @@ func TestPackBuild(t *testing.T) {
 	_, err := files.Write([]byte(packSource))
 	need(t, err)
 	need(t, files.Close())
-	args = []string{"pack", "revision", "build", item, "-", "--secret", "id=token,env=E2E_TOKEN", "--no-cache", "--json"}
+	args = []string{"pack", "revision", "build", item, "-", "--secret", "id=token,env=E2E_TOKEN", "--json"}
 	r := call{args: args, stdin: &archive, env: env}.try(t)
 	check(t, r.code == 0 && strings.Contains(r.stderr, masked) && !strings.Contains(r.stdout+r.stderr, secret), "result %+v", r)
 	covered(args)
@@ -290,8 +290,7 @@ func TestPackImage(t *testing.T) {
 	check(t, r.code == 1 && strings.Contains(r.stderr, `"image_invalid"`) && strings.Contains(r.stderr, "app.kibotos.pack.schema=v1"), "result %+v", r)
 }
 
-// buildSlots keeps the parallel tests below the number of builds that an
-// organization may run at the same time, which is 3 unless it was changed.
+// buildSlots keeps the parallel tests from starting many workspaces at once.
 var buildSlots = make(chan struct{}, 2)
 
 // needsBuilds skips the test when the deployment has no online builds, and

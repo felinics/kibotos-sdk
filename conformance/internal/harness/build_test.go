@@ -87,9 +87,6 @@ RUN false
 	if b.Status != "succeeded" || b.Result == nil || b.Failure != nil {
 		t.Fatalf("build: %+v, failure %+v", b, b.Failure)
 	}
-	if bases := b.Result.BaseImages; len(bases) != 1 || bases[0].Reference != "debian:13" {
-		t.Errorf("base images %+v", bases)
-	}
 	log := c.follow(b.ID)
 	if !strings.Contains(log, "building the base") || !strings.Contains(log, "\n********\n") || strings.Contains(log, "hunter22") {
 		t.Errorf("log: %s", log)
@@ -150,7 +147,7 @@ func TestBuildFailures(t *testing.T) {
 	for containerfile, code := range map[string]string{
 		"FROM debian\nRUN false\n":         "build_failed",
 		"FROM debian\nRUN echo hi; exit 3": "build_failed",
-		"FROM debian\n":                    "image_invalid", // it runs as root
+		"FROM scratch\n":                   "image_invalid", // it runs as root and has no accounts
 		"":                                 "build_failed",
 	} {
 		b := c.build(object{"kind": template["kind"], "display_name": "App", "description": "Runs the app"}, containerfile)
@@ -179,7 +176,7 @@ func TestImageRules(t *testing.T) {
 	const (
 		noSchema = `The image cannot be published: platform x86_64: app.kibotos.pack.schema is "", a Pack image needs "v1".`
 		noMount  = `The image cannot be published: app.kibotos.pack.mount "" must be 1 to 63 of [a-z0-9-], not starting or ending with -.`
-		noUser   = `The image cannot be published: its User is %, but commands in a Workspace need an account other than root; name one with USER, or set add_user to true.`
+		noFiles  = `The image cannot be published: it has no regular file /etc/passwd to add an account to.`
 	)
 	for _, test := range []struct {
 		request             object
@@ -193,9 +190,10 @@ func TestImageRules(t *testing.T) {
 		{object{"kind": "pack"}, "FROM scratch AS base\nLABEL app.kibotos.pack.schema=v1\nFROM scratch\nCOPY --from=base / /\n", noSchema},
 		{object{"kind": "pack"}, "FROM scratch\nLABEL app.kibotos.pack.schema=v1\n", noMount},
 		{object{"kind": "template"}, "FROM scratch\nUSER app\n", ""},
-		{object{"kind": "template", "add_user": true}, "FROM debian\n", ""},
-		{object{"kind": "template"}, "FROM scratch\nCOPY src /\n", strings.Replace(noUser, "%", `""`, 1)},
-		{object{"kind": "template", "user": "app"}, "FROM debian\nUSER root\n", strings.Replace(noUser, "%", `"root"`, 1)},
+		{object{"kind": "template"}, "FROM debian\n", ""},
+		{object{"kind": "template", "user": "app"}, "FROM debian\nUSER root\n", ""},
+		{object{"kind": "template"}, "FROM scratch\nLABEL a=b\n", noFiles},
+		{object{"kind": "template"}, "FROM debian AS build\nFROM scratch\nCOPY --from=build / /\n", ""},
 		{object{"kind": "template"}, "COPY src /\nFROM scratch\n", "The Containerfile must start with FROM."},
 		{object{"kind": "template"}, "ARG A=1\n", "The Containerfile has no FROM."},
 	} {
@@ -209,9 +207,11 @@ func TestImageRules(t *testing.T) {
 			t.Errorf("%v from %q: %s, %+v", test.request, test.containerfile, b.Status, b.Failure)
 		}
 	}
-	c.refused(http.StatusBadRequest, "invalid_request", "POST", "/builds", object{
-		"kind": "template", "display_name": "A", "description": "A", "user": "root", "source": object{"type": "archive"},
-	})
+	for name, wrong := range map[string]string{"user": "root", "display_name": "A\nB", "description": " A"} {
+		request := object{"kind": "template", "display_name": "A", "description": "A", "source": object{"type": "archive"}}
+		request[name] = wrong
+		c.refused(http.StatusBadRequest, "invalid_request", "POST", "/builds", request)
+	}
 }
 
 // TestBuildFailsWhilePreparing makes builds fail before they take an archive.
@@ -219,10 +219,10 @@ func TestBuildFailsWhilePreparing(t *testing.T) {
 	c := start(t)
 	request := object{"kind": "pack", "display_name": "A", "description": "A", "source": object{"type": "archive"}}
 	c.steer("POST", "/builds/fail", nil)
-	c.steer("POST", "/builds/fail", object{"code": "quota_exceeded", "message": "Too many workspaces.", "retryable": false})
+	c.steer("POST", "/builds/fail", object{"code": "platform_error", "message": "Something broke.", "retryable": false})
 	for _, want := range []v1.BuildFailure{
 		{Code: "capacity_unavailable", Message: "The zone has no capacity for the build.", Retryable: true},
-		{Code: "quota_exceeded", Message: "Too many workspaces."},
+		{Code: "platform_error", Message: "Something broke."},
 	} {
 		b := call[v1.Build](c, http.StatusAccepted, "POST", "/builds", request)
 		path := "/builds/" + b.ID
@@ -357,6 +357,7 @@ func TestBuildSecrets(t *testing.T) {
 	for _, body := range []object{
 		{"secrets": object{"short": "abc"}},
 		{"secrets": object{"blank": "a     "}},
+		{"secrets": object{"lines": "abc\ndef\n"}},
 		{"secrets": object{"large": strings.Repeat("a", 64<<10+1)}},
 	} {
 		c.refused(http.StatusBadRequest, "invalid_request", "POST", "/builds/"+b.ID+"/start", body)

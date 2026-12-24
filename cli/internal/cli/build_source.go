@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
@@ -21,12 +20,10 @@ type buildFlags struct {
 	file, target, image string
 	args                []string
 	secrets, logins     []string
-	noCache             bool
 
 	displayName, description, zone string
 	tags                           []string
 	user, shell                    string
-	addUser                        bool
 
 	vcpus        int
 	memory, disk string
@@ -39,7 +36,6 @@ func (f *buildFlags) register(cmd *cobra.Command, kind *catalogKind, revision bo
 	flags.StringVar(&f.target, "target", "", "Stage of the Containerfile to build (default: the last one)")
 	flags.StringArrayVar(&f.args, "build-arg", nil, "Value of an ARG instruction as KEY=VALUE, or KEY to take it from the environment (repeatable; stays visible in the image)")
 	flags.StringArrayVar(&f.secrets, "secret", nil, "Secret for RUN --mount=type=secret: NAME to read the environment variable NAME, id=NAME,env=VAR or id=NAME,src=FILE (repeatable)")
-	flags.BoolVar(&f.noCache, "no-cache", false, "Run every step again")
 	flags.StringVar(&f.image, "image", "", "Convert this image instead of building a directory, for example "+kind.exampleImage)
 	flags.StringArrayVar(&f.logins, "registry-login", nil, "Account of a private registry: registry=HOST,username=NAME with env=VAR, src=FILE or src=- for the password (repeatable)")
 	if revision {
@@ -52,8 +48,7 @@ func (f *buildFlags) register(cmd *cobra.Command, kind *catalogKind, revision bo
 	}
 	flags.StringArrayVar(&f.tags, "tag", nil, "Tag to move to the new revision (repeatable)")
 	if kind == templateKind {
-		flags.StringVar(&f.user, "user", "", "Account processes run as (default: the one the image names); an image that runs as root needs --add-user as well")
-		flags.BoolVar(&f.addUser, "add-user", false, "Add the account \"user\" to an image that would run as root, which a template cannot")
+		flags.StringVar(&f.user, "user", "", "Account of the image processes run as (default: the one the image names; an image that runs as root gets the account \"user\")")
 		flags.StringVar(&f.shell, "shell", "", "Absolute path of the shell (default /bin/sh)")
 	}
 	flags.IntVar(&f.vcpus, "builder-vcpus", 0, "vCPUs of the workspace the build runs in (default 2)")
@@ -99,7 +94,7 @@ func (f *buildFlags) plan(a *App, cmd *cobra.Command, kind *catalogKind, source 
 	}
 	plan := &buildPlan{request: kibotos.CreateBuildRequest{
 		Kind: kind.build, DisplayName: f.displayName, Description: f.description, Zone: f.zone, Tags: f.tags,
-		User: f.user, AddUser: f.addUser, Shell: f.shell,
+		User: f.user, Shell: f.shell,
 	}}
 	if err := f.resources(cmd, &plan.request.BuilderResources); err != nil {
 		return nil, err
@@ -154,7 +149,7 @@ func (f *buildFlags) source(cmd *cobra.Command, plan *buildPlan, source string) 
 		if source != "" {
 			return usageErrorWithHint("Pass a path to build a directory, or --image to convert an image.", "--image cannot be combined with a path")
 		}
-		for _, flag := range []string{"file", "target", "build-arg", "secret", "no-cache"} {
+		for _, flag := range []string{"file", "target", "build-arg", "secret"} {
 			if cmd.Flags().Changed(flag) {
 				return usageErrorWithHint("Omit --"+flag+", or build a directory whose Containerfile starts with FROM "+f.image+".", "--%s cannot be combined with --image", flag)
 			}
@@ -167,7 +162,7 @@ func (f *buildFlags) source(cmd *cobra.Command, plan *buildPlan, source string) 
 	if source == "" {
 		source = "."
 	}
-	request.Type, request.Containerfile, request.Target, request.NoCache = kibotos.BuildSourceTypeArchive, f.file, f.target, f.noCache
+	request.Type, request.Containerfile, request.Target = kibotos.BuildSourceTypeArchive, f.file, f.target
 	if source == "-" {
 		plan.archive = "-"
 		return nil
@@ -376,10 +371,12 @@ func checkSecret(flag, value string) error {
 	if value == "" {
 		return usageError("--%s: the value is empty", flag)
 	}
-	if utf8.RuneCountInString(strings.TrimSpace(value)) < 4 {
-		return usageErrorWithHint("Kibotos hides secrets in the log, which needs at least 4 characters.", "--%s: the value is too short", flag)
+	for line := range strings.Lines(value) {
+		if len(strings.TrimSpace(line)) >= 4 {
+			return nil
+		}
 	}
-	return nil
+	return usageErrorWithHint("Kibotos hides secrets in the log line by line, which needs a line of at least 4 characters.", "--%s: the value is too short", flag)
 }
 
 // open returns the archive to upload.

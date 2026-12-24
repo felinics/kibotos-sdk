@@ -353,8 +353,6 @@ type (
 	BuildFailureCode = v1.BuildFailureCode
 	// BuildResult is what a build registered.
 	BuildResult = v1.BuildResult
-	// BuildBaseImage is an image a build started from.
-	BuildBaseImage = v1.BuildBaseImage
 	// BuildLogs is a part of the log of a build.
 	BuildLogs = v1.BuildLogs
 	// CreateBuildRequest describes a build for [BuildsService.Create].
@@ -399,7 +397,6 @@ const (
 	BuildFailureCodeBuildTimeout         = v1.BuildFailureCodeBuildTimeout
 	BuildFailureCodeImageInvalid         = v1.BuildFailureCodeImageInvalid
 	BuildFailureCodeRegistrationRejected = v1.BuildFailureCodeRegistrationRejected
-	BuildFailureCodeQuotaExceeded        = v1.BuildFailureCodeQuotaExceeded
 	BuildFailureCodeCapacityUnavailable  = v1.BuildFailureCodeCapacityUnavailable
 	BuildFailureCodePlatformError        = v1.BuildFailureCodePlatformError
 )

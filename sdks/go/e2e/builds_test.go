@@ -39,7 +39,7 @@ func TestTemplateBuild(t *testing.T) {
 	lacking(t, "online builds", err)
 	cleanup(t, func(ctx context.Context) error { return deleteTemplate(ctx, result.ID) })
 	check(t, strings.Contains(log.String(), "hello from the build"), "log %q", &log)
-	check(t, len(result.BaseImages) == 1 && result.Revision != "", "result %+v", result)
+	check(t, result.Revision != "", "result %+v", result)
 
 	build, err := client.Builds.Get(ctx, created.ID)
 	need(t, err)
@@ -149,7 +149,7 @@ func TestBuildCancel(t *testing.T) {
 func TestImageBuild(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	result, err := client.Templates.Build(ctx, kibotos.BuildRequest{Image: base, AddUser: true, DisplayName: run, Description: "Converted by a test"})
+	result, err := client.Templates.Build(ctx, kibotos.BuildRequest{Image: base, DisplayName: run, Description: "Converted by a test"})
 	lacking(t, "online builds", err)
 	cleanup(t, func(ctx context.Context) error { return deleteTemplate(ctx, result.ID) })
 	template, err := client.Templates.Get(ctx, result.ID)

@@ -3,6 +3,7 @@ package platform
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -69,7 +70,7 @@ func (s *Server) createBuild(c *call) (reply, error) {
 			return reply{}, err
 		}
 		if requested != nil && *requested != zone {
-			return reply{}, fail(http.StatusBadRequest, "zone_mismatch", "The build must run in the zone of revision_of.")
+			return reply{}, invalid("zone", "revision_of is in another zone.")
 		}
 		requested = &zone
 	} else if request.DisplayName == nil || request.Description == nil {
@@ -91,7 +92,7 @@ func (s *Server) createBuild(c *call) (reply, error) {
 		DisplayName: request.DisplayName, RevisionOf: request.RevisionOf, WorkspaceID: w.ID, StartDeadlineAt: pointer(now.Add(patience)),
 		Source: v1.BuildSource{
 			Type: source.Type, Image: source.Image, Containerfile: source.Containerfile, Target: source.Target,
-			NoCache: value(source.NoCache, false), BuildArgs: labelsOf(source.BuildArgs),
+			BuildArgs: labelsOf(source.BuildArgs),
 		},
 	}}
 	b.ctx, b.stop = context.WithCancel(context.Background())
@@ -127,16 +128,25 @@ func checkBuild(request v1.CreateBuildRequest) error {
 		if value(source.Image, "") == "" {
 			return invalid("source.image", "An image source needs image.")
 		}
-		if source.Containerfile != nil || source.Target != nil || source.BuildArgs != nil || value(source.NoCache, false) {
-			return invalid("source", "containerfile, target, build_args and no_cache are only for an archive.")
+		if source.Containerfile != nil || source.Target != nil || source.BuildArgs != nil {
+			return invalid("source", "containerfile, target and build_args are for an archive only.")
 		}
 	case "archive":
 		if source.Image != nil {
 			return invalid("source.image", "image is only for an image source.")
 		}
 	}
-	if request.Kind != "template" && (request.Shell != nil || request.User != nil || value(request.AddUser, false)) {
-		return invalid("kind", "shell, user and add_user are only for a template.")
+	if request.Kind != "template" && (request.Shell != nil || request.User != nil) {
+		return invalid("kind", "user and shell are for a template only.")
+	}
+	for _, text := range []struct {
+		field string
+		value *string
+		limit int
+	}{{"display_name", request.DisplayName, 63}, {"description", request.Description, 1024}} {
+		if s := value(text.value, "-"); s == "" || s != strings.TrimSpace(s) || strings.ContainsAny(s, "\x00\r\n") || utf8.RuneCountInString(s) > text.limit {
+			return invalid(text.field, fmt.Sprintf("%s must be one line of 1 to %d characters without spaces around it.", text.field, text.limit))
+		}
 	}
 	if request.User != nil && runsAsRoot(*request.User) {
 		return invalid("user", "user must name an account other than root.")
@@ -154,12 +164,12 @@ func checkStart(request v1.StartBuildRequest) error {
 		return invalid("secrets", "At most 32 secrets are allowed.")
 	}
 	for _, secret := range secrets {
-		if size += len(secret); len(strings.TrimSpace(secret)) < minSecret {
-			return invalid("secrets", "The value of a secret must have at least 4 characters.")
+		if size += len(secret); !maskable(secret) {
+			return invalid("secrets", "The value of a secret must have a line of at least 4 characters.")
 		}
 	}
 	for _, login := range list(request.RegistryLogins) {
-		if size += len(login.Password); len(strings.TrimSpace(login.Password)) < minSecret {
+		if size += len(login.Password); !maskable(login.Password) {
 			return invalid("registry_logins", "password must have at least 4 characters.")
 		}
 	}
@@ -167,6 +177,17 @@ func checkStart(request v1.StartBuildRequest) error {
 		return invalid("secrets", "Secrets and passwords may have 64 KiB together.")
 	}
 	return nil
+}
+
+// maskable reports whether the log can hide a secret, which it does line by
+// line.
+func maskable(secret string) bool {
+	for line := range strings.Lines(secret) {
+		if len(strings.TrimSpace(line)) >= minSecret {
+			return true
+		}
+	}
+	return false
 }
 
 // zoneOfRevision finds the template or Pack that gets a new revision.
@@ -448,7 +469,7 @@ func (s *Server) work(b *build) {
 			s.failBuild(b, "registration_rejected", err.Error(), false)
 			return
 		}
-		b.Result = &v1.BuildResult{ID: id, Revision: revision, BaseImages: image.bases}
+		b.Result = &v1.BuildResult{ID: id, Revision: revision}
 		s.endBuild(b, "succeeded")
 	})
 }

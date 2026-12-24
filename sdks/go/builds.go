@@ -73,10 +73,9 @@ type BuildRequest struct {
 	Target string
 	// Args are the values of ARG instructions. They stay visible in the image.
 	Args map[string]string
-	// NoCache runs every step again.
-	NoCache bool
-	// Secrets are available to RUN --mount=type=secret,id=NAME. A value has at
-	// least four characters. Every one of its characters is a * in the log.
+	// Secrets are available to RUN --mount=type=secret,id=NAME. A value has a
+	// line of at least four characters. The log has a * for every character of
+	// such lines.
 	Secrets map[string]string
 	// RegistryLogins are accounts of private registries.
 	RegistryLogins []RegistryLogin
@@ -94,13 +93,10 @@ type BuildRequest struct {
 	// Zone is where the template or Pack is created.
 	Zone string
 
-	// User is the account processes of a template run as. The default is the
-	// one the image names. An image that would run as root needs AddUser, even
-	// if User is set.
+	// User is the account processes of a template run as, which cannot be
+	// root. The default is the one the image names. An image that would run as
+	// root gets the account "user".
 	User string
-	// AddUser adds an account to an image that would run as root, which a
-	// template cannot. The account is always called "user".
-	AddUser bool
 	// Shell is the shell of a template.
 	Shell string
 
@@ -235,7 +231,7 @@ func (s *BuildsService) Start(ctx context.Context, id string, req StartBuildRequ
 		return nil, err
 	}
 	return whenPrepared[Build](ctx, s.client, options, func() (*http.Request, error) {
-		return v1.NewStartBuildRequest(s.client.server, id, nil, req)
+		return v1.NewStartBuildRequest(s.client.server, id, req)
 	})
 }
 
@@ -244,7 +240,7 @@ func (s *BuildsService) Cancel(ctx context.Context, id string, opts ...RequestOp
 	if err := needID(id); err != nil {
 		return nil, err
 	}
-	return fetch[Build](ctx, s.client, opts)(v1.NewCancelBuildRequest(s.client.server, id, nil))
+	return fetch[Build](ctx, s.client, opts)(v1.NewCancelBuildRequest(s.client.server, id))
 }
 
 // Wait waits until a build has one of the statuses, by default
@@ -338,14 +334,14 @@ func (s *BuildsService) run(ctx context.Context, kind BuildKind, req BuildReques
 		containerfile = found
 	}
 	source := CreateBuildSource{
-		Type: BuildSourceTypeArchive, Containerfile: containerfile, Target: req.Target, BuildArgs: req.Args, NoCache: req.NoCache,
+		Type: BuildSourceTypeArchive, Containerfile: containerfile, Target: req.Target, BuildArgs: req.Args,
 	}
 	if req.Image != "" {
 		source.Type, source.Image = BuildSourceTypeImage, req.Image
 	}
 	build, err := s.Create(ctx, CreateBuildRequest{
 		Kind: kind, Source: source, DisplayName: req.DisplayName, Description: req.Description, RevisionOf: req.RevisionOf,
-		Tags: req.Tags, Zone: req.Zone, User: req.User, AddUser: req.AddUser, Shell: req.Shell,
+		Tags: req.Tags, Zone: req.Zone, User: req.User, Shell: req.Shell,
 		BuilderResources: req.Resources,
 	}, opts...)
 	if err != nil {

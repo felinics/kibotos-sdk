@@ -1,9 +1,9 @@
 ---
-title: Commands, Files and Connections
+title: Exec, Files & Tunnels
 description: Run commands, read and write files, forward ports and control the desktop of a Kibotos workspace in Python.
 ---
 
-These are methods of a workspace that is running. They use a [session](#sessions) that the SDK opens when it is first needed and renews. After a connection has broken they go on where they stopped.
+These are methods of a workspace that is running. They use a [session](./sessions) that the SDK opens when it is first needed and renews. After a connection has broken they go on where they stopped.
 
 ## Run a command
 
@@ -187,87 +187,6 @@ with workspace.connect(8080) as connection:
 
 `connect_socket` does the same with a Unix socket. It is for the services of the platform: the socket has to be below `/run/kibotos/services`, belong to `root:root` and have the mode `0600`, and any other raises `PermissionDeniedError`. Let your own programs listen on a TCP port.
 
-## Sessions
-
-Everything on this page goes over a session: a credential for one execution of the workspace that is valid for a few minutes. Whoever makes the call supplies the session:
-
-| Call | Session it uses |
-| --- | --- |
-| `workspace.exec()`, `workspace.files` and all others on this page | `workspace.session`, always the same one. It is opened with the first call |
-| `session.exec()`, `session.files` and so on | That `session` |
-
-`open_session` opens one more. It does not change what `workspace.exec` uses:
-
-```python
-session = workspace.open_session()
-print(session.exec(["uname", "-a"]).stdout)
-session.files.write("app/note.txt", "hello")
-```
-
-A session has the methods of the workspace on this page: `exec`, `spawn`, `attach`, `files`, `desktop`, `forward_port`, `connect` and `connect_socket`.
-
-Both kinds get a new credential before the old one expires, and when the workspace refuses it. They differ when the workspace is stopped and started again:
-
-- **`workspace.session`** goes on with the new execution.
-- **An opened session** ends with the execution it was opened for. Its methods then raise a `ConflictError` with the code `workspace_restarted`, so that you notice that the processes are gone. Open another one:
-
-```python
-from kibotos import ConflictError
-
-session = workspace.open_session()
-try:
-    session.exec(["make", "test"])
-except ConflictError as error:
-    if error.code != "workspace_restarted":
-        raise
-    session = workspace.open_session()
-```
-
-### The credential
-
-```python
-credential = session.credential()
-print(credential.id, credential.endpoint, credential.expires_at, credential.scopes)
-session.renew()
-```
-
-`credential()` returns the current credential and gets a new one first if it is due. `renew()` gets a new one now. The token itself is `credential.credential`. It is left out when you print the object. Keep it secret, and send it to `credential.endpoint` only.
-
-| Attribute | Meaning |
-| --- | --- |
-| `id` | Names the session when you report a problem |
-| `endpoint` | Address of the workspace |
-| `credential` | Bearer token |
-| `generation` | Number of the execution. Every start begins another one |
-| `expires_at` | When it expires |
-| `max_request_body_bytes` | Largest body of a request, or 0 for no limit |
-| `scopes` | What it allows |
-
-To connect to a port or socket yourself, name it: `session.credential({"tcp_port": 8080})`. Each has a credential of its own.
-
-### Requests of your own
-
-For what the SDK has no method for, `request` sends a request to the workspace with the credential:
-
-```python
-response = session.request("GET", "/v1/files", params={"path": "/etc/hostname"})
-print(response.status_code, response.text)
-```
-
-It returns the `httpx2.Response` whatever the status is, and only sends to the endpoint of the session.
-
-The generated clients of the services in a workspace are `session.rpc.processes`, `session.rpc.filesystem` and `session.rpc.desktop`. Their messages are dictionaries, whose types are in `kibotos.rpc`:
-
-```python
-from kibotos.rpc import ListDirRequest
-
-request: ListDirRequest = {"path": "/etc", "depth": 1}
-for entry in session.rpc.filesystem.list_dir(request).get("entries", []):
-    print(entry.get("path"), entry.get("sizeBytes", "0"))
-```
-
-A field with an empty value, such as 0, can be missing. Unlike the methods above, these clients do not go on after a broken connection.
-
 ## Desktop
 
 A workspace has a desktop when one of its Packs provides `desktop.v1`:
@@ -276,7 +195,7 @@ A workspace has a desktop when one of its Packs provides `desktop.v1`:
 import pathlib
 
 pack = next(p for p in client.packs.iterate() if "desktop.v1" in p.provided_capabilities)
-workspace = client.workspaces.create("python-3.12", packs=[pack.id])
+workspace = client.workspaces.create("kibotos-coding", packs=[pack.id])
 desktop = workspace.desktop
 
 shot = desktop.screenshot()

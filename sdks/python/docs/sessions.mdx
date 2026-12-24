@@ -1,0 +1,115 @@
+---
+title: Sessions & Direct Access
+description: See and control the session behind commands, files and connections in a Kibotos workspace, and call the API or a workspace directly in Python.
+---
+
+Whatever happens inside a workspace needs a session: a credential that works for a few minutes, at one address, for one execution of the workspace. An execution lasts from one start of the workspace to its next stop or restart.
+
+A `Session` keeps this credential. It gets a new one before the old one expires, and when the workspace refuses it.
+
+## Which session a call uses
+
+The object you call supplies the session:
+
+| Call | Session |
+| --- | --- |
+| `workspace.exec`, `workspace.spawn`, `workspace.attach`, `workspace.files`, `workspace.desktop`, `workspace.forward_port`, `workspace.connect`, `workspace.connect_socket` | `workspace.session`, the one of the workspace object |
+| The same on a `session` | That session |
+
+```python
+workspace.exec(["uname", "-a"])  # Uses workspace.session.
+workspace.session.exec(["uname", "-a"])  # The same call.
+
+session = workspace.open_session()
+print(session.exec(["uname", "-a"]).stdout)  # Uses the session you opened.
+session.files.write("app/note.txt", "hello")
+workspace.exec(["uname", "-a"])  # Still uses workspace.session.
+```
+
+Opening a session never changes what the methods of `workspace` use.
+
+| | `workspace.session` | `workspace.open_session()` |
+| --- | --- | --- |
+| Which one | Always the same one of this `workspace` | A new one with each call |
+| Opened | When it is needed first | At once |
+| When the workspace restarts | Goes on with the new execution | Ends |
+
+Most programs need `workspace.exec` and `workspace.files` only. Open a session when a job must not go on after a restart without your notice. Processes and what was in memory are gone then, and all methods of the session raise a `ConflictError` with the code `workspace_restarted`:
+
+```python
+from kibotos import ConflictError
+
+session = workspace.open_session()
+try:
+    session.exec(["make", "test"])
+except ConflictError as error:
+    if error.code != "workspace_restarted":
+        raise
+    session = workspace.open_session()
+```
+
+While the workspace is stopped, they raise a `ConflictError` with the code `invalid_state`.
+
+## The credential
+
+```python
+credential = session.credential()
+print(credential.id, credential.endpoint, credential.expires_at, credential.scopes)
+session.renew()
+```
+
+`credential()` returns the current credential and gets a new one first if it is due. `renew()` gets a new one now. The token itself is `credential.credential`. It is left out when you print the object. Keep it secret, and send it to `credential.endpoint` only.
+
+| Attribute | Meaning |
+| --- | --- |
+| `id` | Names the session when you report a problem |
+| `endpoint` | Address of the workspace |
+| `credential` | Bearer token |
+| `generation` | Number of the execution. Every start begins another one |
+| `expires_at` | When it expires |
+| `max_request_body_bytes` | Largest body of a request, or 0 for no limit |
+| `scopes` | What it allows |
+
+To connect to a port or socket yourself, name it: `session.credential({"tcp_port": 8080})`. Each has a credential of its own.
+
+## Send your own requests
+
+For what the SDK has no method for, `request` sends a request to the workspace with the credential:
+
+```python
+response = session.request("GET", "/v1/files", params={"path": "/etc/hostname"})
+print(response.status_code, response.text)
+```
+
+It returns the `httpx2.Response` whatever the status is, and only sends to the endpoint of the session.
+
+## Call the services of a workspace
+
+The generated clients of the services in a workspace are `session.rpc.processes`, `session.rpc.filesystem` and `session.rpc.desktop`. Their messages are dictionaries, whose types are in `kibotos.rpc`:
+
+```python
+from kibotos.rpc import ListDirRequest
+
+request: ListDirRequest = {"path": "/etc", "depth": 1}
+for entry in session.rpc.filesystem.list_dir(request).get("entries", []):
+    print(entry.get("path"), entry.get("sizeBytes", "0"))
+```
+
+A field with an empty value, such as 0, can be missing. Unlike `exec` and `files`, these clients do not go on after a broken connection.
+
+## Call the API directly
+
+The methods of the SDK are written by hand on top of code that is generated from the [API](https://docs.kibo.to/en/docs/api). When the API has an operation or a parameter that a method does not have yet, call the operation. `client.call` uses the address, API key, retries and errors of the client:
+
+```python
+from kibotos.api import volumes
+from kibotos.models import CreateVolumeRequest
+
+page = client.call(volumes.list_volumes, zone="nrt-1", limit=10)
+print([item.id for item in page.data])
+
+created = client.call(volumes.create_volume, body=CreateVolumeRequest(size_gib=10))
+print(created.id, created.status)
+```
+
+`kibotos.api` has all operations by their tag, and `kibotos.models` all types. The type checker knows the parameters and the result. An operation returns at once, also where a method waits until something is ready. Its name and parameters are those of the API and change with it, while the methods stay the same where they can.

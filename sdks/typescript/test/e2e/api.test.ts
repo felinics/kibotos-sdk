@@ -692,7 +692,7 @@ describe.concurrent('builds', () => {
     const { templates } = kibotos;
     let output = '';
     const template = await templates.build(
-      { directory: context, display_name: run, description: 'Made by a test of the SDK', add_user: true, build_args: { GREETING: run } },
+      { directory: context, display_name: run, description: 'Made by a test of the SDK', build_args: { GREETING: run } },
       { onLog: (text) => (output += text) },
     );
     atTheEnd(`template ${template.id}`, () => removeCatalogItem('templates', template.id));
@@ -702,7 +702,7 @@ describe.concurrent('builds', () => {
     for await (const { id } of templates.iterate({ owner: 'organization' })) listed.push(id);
     expect(listed).toContain(template.id);
 
-    const { revision } = await templates.build({ directory: context, revision_of: template.id, add_user: true });
+    const { revision } = await templates.build({ directory: context, revision_of: template.id });
     await templates.setTag(template.id, 'beta', { revision: revision.id, expect_absent: true });
     expect((await templates.get(template.id)).tags).toMatchObject({ latest: template.revision.id, beta: revision.id });
     await templates.deleteTag(template.id, 'beta', revision.id);

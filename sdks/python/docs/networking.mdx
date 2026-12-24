@@ -1,37 +1,16 @@
 ---
-title: Packs and Networking
-description: Mount Packs into Kibotos workspaces and control their outbound traffic with network policies, egresses and resolvers in Python.
+title: Networking
+description: Control what Kibotos workspaces can reach with network policies, egresses and DNS resolvers in Python.
 ---
 
-## Packs
+By default a workspace can reach the public internet. A policy narrows this down, or sends traffic and DNS queries through servers of yours.
 
-A Pack is read-only software that can be mounted into any workspace, on top of its template: a language runtime, an editor or a desktop.
+## Network policy
 
-```python
-for pack in client.packs.iterate():
-    print(pack.id, pack.display_name, pack.version, pack.provided_capabilities)
-
-workspace = client.workspaces.create("python-3.12", packs=["node-22"])
-```
-
-A workspace has up to four Packs. An ID follows the tag `latest`; `{"id": "node-22", "tag": "stable"}` follows another one, and `{"id": "node-22", "revision": "r1"}` never changes.
-
-`set_packs` replaces the list. The next start mounts it:
+Private and local addresses are always blocked for traffic that leaves directly.
 
 ```python
-workspace.set_packs(["node-22", {"id": "code-editor", "tag": "stable"}])
-workspace.stop()
-workspace.start()
-```
-
-To make your own Pack, see [Templates, builds and zones](./templates-and-zones).
-
-## Outbound traffic
-
-A workspace can reach the public internet unless you say otherwise. Private and local addresses are always blocked for traffic that leaves directly.
-
-```python
-workspace = client.workspaces.create("python-3.12", network={"mode": "deny_all"})
+workspace = client.workspaces.create("kibotos-coding", network={"mode": "deny_all"})
 
 workspace.set_network(
     "public_internet",

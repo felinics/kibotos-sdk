@@ -16,11 +16,8 @@ def _get_kwargs(
     id: str,
     *,
     body: StartBuildRequest | Unset = UNSET,
-    idempotency_key: str | Unset = UNSET,
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
-    if not isinstance(idempotency_key, Unset):
-        headers["Idempotency-Key"] = idempotency_key
 
     _kwargs: dict[str, Any] = {
         "method": "post",
@@ -103,7 +100,6 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
     body: StartBuildRequest | Unset = UNSET,
-    idempotency_key: str | Unset = UNSET,
 ) -> Response[Build | ErrorResponse]:
     """Start a build
 
@@ -115,10 +111,11 @@ def sync_detailed(
 
     Args:
         id (str):
-        idempotency_key (str | Unset):
         body (StartBuildRequest | Unset): What the build may use and nobody can read afterwards.
             Kibotos keeps it in the memory of the workspace of the build only, which is deleted when
-            the build ends. Until then, members who can write to workspaces can open that workspace.
+            the build ends. Until then, it can be reached by callers with `workspaces:write`, who can
+            open that workspace, and by callers who may create such a build, who can replace the
+            archive before the build starts.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -131,7 +128,6 @@ def sync_detailed(
     kwargs = _get_kwargs(
         id=id,
         body=body,
-        idempotency_key=idempotency_key,
     )
 
     response = client.get_httpx_client().request(
@@ -146,7 +142,6 @@ def sync(
     *,
     client: AuthenticatedClient,
     body: StartBuildRequest | Unset = UNSET,
-    idempotency_key: str | Unset = UNSET,
 ) -> Build | ErrorResponse | None:
     """Start a build
 
@@ -158,10 +153,11 @@ def sync(
 
     Args:
         id (str):
-        idempotency_key (str | Unset):
         body (StartBuildRequest | Unset): What the build may use and nobody can read afterwards.
             Kibotos keeps it in the memory of the workspace of the build only, which is deleted when
-            the build ends. Until then, members who can write to workspaces can open that workspace.
+            the build ends. Until then, it can be reached by callers with `workspaces:write`, who can
+            open that workspace, and by callers who may create such a build, who can replace the
+            archive before the build starts.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -175,7 +171,6 @@ def sync(
         id=id,
         client=client,
         body=body,
-        idempotency_key=idempotency_key,
     ).parsed
 
 
@@ -184,7 +179,6 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
     body: StartBuildRequest | Unset = UNSET,
-    idempotency_key: str | Unset = UNSET,
 ) -> Response[Build | ErrorResponse]:
     """Start a build
 
@@ -196,10 +190,11 @@ async def asyncio_detailed(
 
     Args:
         id (str):
-        idempotency_key (str | Unset):
         body (StartBuildRequest | Unset): What the build may use and nobody can read afterwards.
             Kibotos keeps it in the memory of the workspace of the build only, which is deleted when
-            the build ends. Until then, members who can write to workspaces can open that workspace.
+            the build ends. Until then, it can be reached by callers with `workspaces:write`, who can
+            open that workspace, and by callers who may create such a build, who can replace the
+            archive before the build starts.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -212,7 +207,6 @@ async def asyncio_detailed(
     kwargs = _get_kwargs(
         id=id,
         body=body,
-        idempotency_key=idempotency_key,
     )
 
     response = await client.get_async_httpx_client().request(**kwargs)
@@ -225,7 +219,6 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
     body: StartBuildRequest | Unset = UNSET,
-    idempotency_key: str | Unset = UNSET,
 ) -> Build | ErrorResponse | None:
     """Start a build
 
@@ -237,10 +230,11 @@ async def asyncio(
 
     Args:
         id (str):
-        idempotency_key (str | Unset):
         body (StartBuildRequest | Unset): What the build may use and nobody can read afterwards.
             Kibotos keeps it in the memory of the workspace of the build only, which is deleted when
-            the build ends. Until then, members who can write to workspaces can open that workspace.
+            the build ends. Until then, it can be reached by callers with `workspaces:write`, who can
+            open that workspace, and by callers who may create such a build, who can replace the
+            archive before the build starts.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -255,6 +249,5 @@ async def asyncio(
             id=id,
             client=client,
             body=body,
-            idempotency_key=idempotency_key,
         )
     ).parsed

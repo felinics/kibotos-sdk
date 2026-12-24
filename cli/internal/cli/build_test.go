@@ -48,10 +48,10 @@ func buildDir(t *testing.T, names ...string) string {
 }
 
 func TestBuildImage(t *testing.T) {
-	const create = `{"kind":"template","display_name":"python","description":"python","source":{"type":"image","image":"docker.io/library/python:3.12"},"tags":["stable"],"add_user":true,"builder_resources":{"memory_mib":4096}}`
+	const create = `{"kind":"template","display_name":"python","description":"python","source":{"type":"image","image":"docker.io/library/python:3.12"},"tags":["stable"],"builder_resources":{"memory_mib":4096}}`
 	const start = `{"registry_logins":[{"registry":"docker.io","username":"me","password":"hunter22"}]}`
-	const result = `,"result":{"id":"tpl_1","revision":"r1","base_images":[]}`
-	args := []string{"template", "build", "--image", "docker.io/library/python:3.12", "--display-name", "python", "--tag", "stable", "--add-user",
+	const result = `,"result":{"id":"tpl_1","revision":"r1"}`
+	args := []string{"template", "build", "--image", "docker.io/library/python:3.12", "--display-name", "python", "--tag", "stable",
 		"--builder-memory", "4Gi", "--registry-login", "registry=docker.io,username=me,env=HUB_TOKEN"}
 	created := expectedRequest{"POST", buildsURI, create, buildJSON("preparing", "")}
 	started := expectedRequest{"POST", buildURI + "/start", start, buildJSON("building", "")}
@@ -86,7 +86,7 @@ func TestBuildAsksForNames(t *testing.T) {
 		expectedRequest{"POST", buildsURI, `{"kind":"pack","display_name":"Tools","description":"Tools","source":{"type":"image","image":"acme/tools:2"}}`, buildJSON("preparing", "")},
 		buildStarted,
 		expectedRequest{"GET", buildURI + "/logs?timeout=60", "", logJSON("", true)},
-		expectedRequest{"GET", buildURI, "", buildJSON("succeeded", `,"result":{"id":"pck_1","revision":"r1","base_images":[]}`)})
+		expectedRequest{"GET", buildURI, "", buildJSON("succeeded", `,"result":{"id":"pck_1","revision":"r1"}`)})
 	stdout, stderr := guidedResult(t, h, "Tools\n\n", ExitOK, "pack", "build", "--image", "acme/tools:2")
 	requireText(t, stderr, "Display name", "[tools]", "Description", "kibo ws create --pack pck_1")
 	requireText(t, stdout, "Pack:", "pck_1", "Revision:", "r1", "Build:", "bld_1")
@@ -115,7 +115,7 @@ func TestRevisionBuild(t *testing.T) {
 	h := wave3Harness(t,
 		expectedRequest{"POST", buildsURI, `{"kind":"template","revision_of":"tpl_1","source":{"type":"image","image":"python:3.13"}}`, buildJSON("preparing", "")},
 		buildStarted,
-		expectedRequest{"GET", buildEnd, "", buildJSON("succeeded", `,"result":{"id":"tpl_1","revision":"r2","base_images":[]}`)})
+		expectedRequest{"GET", buildEnd, "", buildJSON("succeeded", `,"result":{"id":"tpl_1","revision":"r2"}`)})
 	if code, stdout, stderr := h.run("template", "revision", "build", "tpl_1", "--image", "python:3.13", "-q"); code != ExitOK || stdout != "r2\n" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -125,7 +125,7 @@ func TestBuildFailureHints(t *testing.T) {
 	const logs = "kibo build logs bld_1"
 	for code, hint := range map[string]string{
 		"source_invalid": ".dockerignore", "start_timeout": "Run the command again", "build_failed": logs, "build_timeout": "--builder-vcpus",
-		"image_invalid": "--add-user", "registration_rejected": logs, "quota_exceeded": "limits of the organization",
+		"image_invalid": "Fix the image", "registration_rejected": logs,
 		"capacity_unavailable": "--zone", "platform_error": "few minutes", "something_new": logs,
 	} {
 		t.Run(code, func(t *testing.T) {
@@ -255,7 +255,7 @@ func TestBuildUsageBeforeAuth(t *testing.T) {
 		{"template build DIR --registry-login username=me,env=TOKEN", "needs registry and username"},
 		{"template build -", "--display-name"},
 		{"template revision build --image x", "Template ID is required"},
-		{"pack build DIR --add-user", "unknown flag"},
+		{"pack build DIR --user app", "unknown flag"},
 		{"pack revision build --image x", "ID is required"},
 		{"build get", "build ID is required"},
 		{"build logs -f", "build ID is required"},

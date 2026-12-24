@@ -1,5 +1,5 @@
 ---
-title: Commands, Files & Connections
+title: Exec, Files & Tunnels
 description: Run commands and interactive shells, read and write files, connect to services and control the desktop of a Kibotos workspace in Go.
 ---
 
@@ -270,7 +270,7 @@ fmt.Printf("psql -h 127.0.0.1 -p %d\n", forward.LocalPort())
 
 ## Desktop
 
-`ws.Desktop` controls the graphical desktop. The workspace needs a [Pack](./packs-and-networking#packs) that provides one.
+`ws.Desktop` controls the graphical desktop. The workspace needs a [Pack](./templates-and-packs#packs) that provides one.
 
 ```go
 screenshot, err := ws.Desktop.Screenshot(ctx)

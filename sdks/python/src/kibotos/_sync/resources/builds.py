@@ -71,7 +71,6 @@ class Builds:
         tags: Sequence[str] | None = None,
         zone: str | None = None,
         user: str | None = None,
-        add_user: bool | None = None,
         shell: str | None = None,
         builder_resources: WorkspaceResourcesInput | Mapping[str, Any] | None = None,
         idempotency_key: str | None = None,
@@ -89,7 +88,6 @@ class Builds:
             tags=list(tags) if tags is not None else None,
             zone=zone,
             user=user,
-            add_user=add_user,
             shell=shell,
             builder_resources=optional(WorkspaceResourcesInput, builder_resources),
         )
@@ -156,13 +154,13 @@ class Builds:
         secrets: Mapping[str, str] | None = None,
         registry_logins: Sequence[BuildRegistryLoginInput | Mapping[str, Any]] | None = None,
         timeout: float = 300,
-        idempotency_key: str | None = None,
     ) -> Build:
         """Starts a build, after its archive was uploaded if it has one.
 
         The build has to be ready for it, which this waits for up to ``timeout`` seconds. The
-        secrets are only for this build, and the log has a ``*`` for each of their characters. A
-        build that was started before is returned as it is, with the secrets it has.
+        secrets are only for this build. Each needs a line of at least four characters, and the log
+        has a ``*`` for every character of such lines. A build that was started before is returned
+        as it is, with the secrets it has.
         """
         body = StartBuildRequest(
             secrets=optional(StartBuildRequestSecretsType0, secrets),
@@ -172,17 +170,14 @@ class Builds:
         )
         return _when_prepared(
             self._http,
-            start_build._get_kwargs(id, body=body, idempotency_key=request_key(idempotency_key)),
+            start_build._get_kwargs(id, body=body),
             start_build._parse_response,
             timeout,
         )
 
-    def cancel(self, id: str, *, idempotency_key: str | None = None) -> Build:
+    def cancel(self, id: str) -> Build:
         """Ends a build that is not finished."""
-        return self._http.call(
-            cancel_build._get_kwargs(id, idempotency_key=request_key(idempotency_key)),
-            cancel_build._parse_response,
-        )
+        return self._http.call(cancel_build._get_kwargs(id), cancel_build._parse_response)
 
     def wait(
         self,
@@ -232,7 +227,6 @@ class Builds:
         containerfile: str | None,
         target: str | None,
         build_args: Mapping[str, str] | None,
-        no_cache: bool | None,
         secrets: Mapping[str, str] | None,
         registry_logins: Sequence[BuildRegistryLoginInput | Mapping[str, Any]] | None,
         on_build: Callable[[Build], object] | None,
@@ -254,7 +248,6 @@ class Builds:
                 containerfile=containerfile,
                 target=target,
                 build_args=optional(BuildSourceBuildArgsInput, build_args),
-                no_cache=no_cache,
             ),
             **settings,
         )

@@ -33,7 +33,7 @@ kibo workspace create \
 | `--vcpus <n>` | No | template default | vCPU count override. |
 | `--memory <size>` | No | template default | Memory allocation (`4Gi`, `4096`; bare integer is MiB). |
 | `--disk <size>` | No | template default | Root disk size (`20Gi`, `20480`; bare integer is MiB). |
-| `--network <mode>` | No | API default | Outbound network mode: `public_internet` or `deny_all`. Add allow, deny, egress, and resolver rules after creation with [`kibo ws network`](packs-and-networking#referencing-networking-resources). |
+| `--network <mode>` | No | API default | Outbound network mode: `public_internet` or `deny_all`. Add allow, deny, egress, and resolver rules after creation with [`kibo ws network`](networking#network-policy). |
 | `--volume <vol_id:/path>` | No | — | Repeat for multiple bindings. A single volume ID or name can be paired with `--mount`. |
 | `--pack <pack_id>` | No | — | Use `id` to follow latest, `id:tag` to follow a named tag, or `id@revision` to pin. Repeat for up to four unique IDs. |
 | `--desktop` | No | `false` | Attach a Pack that provides `desktop.v1` and show the Desktop URL in human output. The Pack counts toward the four-Pack limit. |
@@ -68,6 +68,19 @@ WS_ID=$(kibo ws create -t kibotos-coding --no-input -q) || { [ -n "$WS_ID" ] && 
 
 If the wait runs out of time instead, the error code is `wait_timeout` (exit 1, retryable) and the workspace keeps changing in Kibotos. Resume with `kibo ws wait <id> --wait-timeout 10m`. If the hint says the workspace has settled in another status, act on the hint instead of waiting again.
 
+## Zones
+
+A zone is a place where workspaces run. Workspaces, volumes, egresses and resolvers belong to one, and only those of the same zone work together.
+
+Aliases: `zones`.
+
+List compute zones accessible to your organization (`--limit` and `--page-token` optional; auto-paginates when omitted). Table output includes `ID`, `NAME`, `REGION`, `COUNTRY` (ISO 3166-1 alpha-2 code or `-` when unset), `STATUS`, and `DEFAULT`; JSON output includes the nullable `country` field:
+
+```bash
+kibo zone list
+kibo zone list --json
+```
+
 ## Remote desktop
 
 ```bash
@@ -78,13 +91,13 @@ kibo ws desktop wks_123 --start --restart --no-input --json
 kibo desktop wks_123 --no-input -q
 ```
 
-`kibo desktop` and `kibo ws desktop` attach a Pack that provides `desktop.v1` when the workspace needs one. The Pack takes effect on the next start. In a terminal, the command asks one `[Y/n]` question before starting a stopped workspace (attaching the Pack first when it is missing) or restarting an available workspace that needs the Pack; declining cancels before any change. `--yes` does not answer these questions. In automation, use `--start` for a stopped workspace and `--restart` to activate a newly attached Pack on a running workspace. Without them, a stopped workspace is not started and the command warns how to start it; the warning, like the restart-required warning, goes to stderr and also appears with `-q` and `--json`. A starting or creating workspace is waited on without a question, and a stopping workspace fails with `invalid_state`. If you defer a restart, stop and start the workspace when ready.
+`kibo desktop` and `kibo ws desktop` attach a Pack that provides `desktop.v1` when the workspace needs one. The Pack takes effect on the next start. In a terminal, the command asks one `[Y/n]` question before starting a stopped workspace (attaching the Pack first when it is missing) or restarting an available workspace that needs the Pack; declining cancels before any change. `--yes` does not answer these questions. In automation, use `--start` for a stopped workspace and `--restart` to activate an attached Pack on a running workspace. Without them, a stopped workspace is not started and the command warns how to start it; the warning, like the restart-required warning, goes to stderr and also appears with `-q` and `--json`. A starting or creating workspace is waited on without a question, and a stopping workspace fails with `invalid_state`. If you defer the restart, run the command again when ready: it sees that the running workspace has no desktop yet and asks again, or restarts it with `--restart`.
 
 Desktop waits for a requested start or restart to reach `available` by default. Use `--wait-timeout` to set the wait limit. With `--no-wait`, a restart still waits for the stop before sending the start request. In a terminal with human output, the browser opens once the command has an available workspace and any required restart has been performed; `--no-open` skips it, and `-q`, `--json`, `--no-input`, and non-terminal runs never open it. With `ws create --desktop` and no `--zone`, the desktop Pack is looked up only in the default zone.
 
 The browser URL uses `<console-url>/desktop/<workspace-id>` and includes `?org=<organization-id>` when the organization is known from the active profile or an override. The console base resolves from `--console-url`, `KIBOTOS_CONSOLE_URL`, `KIBO_CONSOLE_URL`, the profile's `console_url`, or the default `https://dash.kibo.to`, in that order.
 
-`kibo desktop --json` returns `workspace_id`, `status`, `desktop_enabled`, `pack_id`, `restart_required`, and `url`. When it attaches the Pack to an available workspace and leaves it running, `restart_required` is `true`. Quiet mode prints just the URL. For `ws create --desktop`, JSON returns the workspace object and quiet mode prints the workspace ID.
+`kibo desktop --json` returns `workspace_id`, `status`, `desktop_enabled`, `pack_id`, `restart_required`, and `url`. `restart_required` is `true` while an available workspace runs without its attached desktop Pack. Quiet mode prints just the URL. For `ws create --desktop`, JSON returns the workspace object and quiet mode prints the workspace ID.
 
 ### Control the desktop without a browser
 
@@ -198,7 +211,7 @@ kibo ws network agent-sandbox --mode public_internet \
   --deny 10.0.0.0/8 --allow 10.1.2.3 --no-input --json
 ```
 
-To edit one rule and keep the rest, use `kibo ws network allow`, `deny`, `use-egress`, and `use-resolver`. [Packs and networking](packs-and-networking#edit-one-workspace-network-rule)
+To edit one rule and keep the rest, use `kibo ws network allow`, `deny`, `use-egress`, and `use-resolver`. [Networking](networking#edit-one-rule)
 
 ## Attach and detach persistent volumes
 

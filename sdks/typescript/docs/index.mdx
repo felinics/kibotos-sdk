@@ -11,7 +11,7 @@ description: Install, configure, and get started with @kibotos/sdk, the official
 - ESM (`import`) and CommonJS (`require`), with type definitions for both
 - No dependencies
 
-In other runtimes with a global `fetch`, such as edge workers, everything works except what needs a local file or a TCP socket: [`files.upload` with a path and `files.download`](./exec-files-and-tunnels#upload-and-download), [`forwardPort`, `connect` and `connectSocket`](./exec-files-and-tunnels#ports-and-sockets), and [builds from a local directory](./templates-and-zones#build-a-template).
+In other runtimes with a global `fetch`, such as edge workers, everything works except what needs a local file or a TCP socket: [`files.upload` with a path and `files.download`](./exec-files-and-tunnels#upload-and-download), [`forwardPort`, `connect` and `connectSocket`](./exec-files-and-tunnels#ports-and-sockets), and [builds from a local directory](./templates-and-packs#build-a-template).
 
 ## Installation
 
@@ -44,7 +44,7 @@ const kibotos = new Kibotos(); // Reads KIBOTOS_API_KEY.
 
 // Returns when the workspace is available.
 const ws = await kibotos.workspaces.create({
-  template: 'python-3.12',
+  template: 'kibotos-coding',
   resources: { vcpus: 2, memory_mib: 4096 },
   timeout: { seconds: 3600, action: 'stop' },
 });
@@ -132,8 +132,9 @@ Requests and objects of the API keep the names of the API, such as `memory_mib` 
 | `kibotos.workspaces` | [Workspaces](./workspaces) |
 | `kibotos.volumes` | [Volumes](./volumes) |
 | `kibotos.exposures` | [Exposures](./exposures) |
-| `kibotos.packs`, `kibotos.egresses`, `kibotos.resolvers` | [Packs & Networking](./packs-and-networking) |
-| `kibotos.templates`, `kibotos.builds`, `kibotos.registry`, `kibotos.zones` | [Templates & Zones](./templates-and-zones) |
+| `kibotos.templates`, `kibotos.packs`, `kibotos.builds`, `kibotos.registry` | [Templates & Packs](./templates-and-packs) |
+| `kibotos.egresses`, `kibotos.resolvers` | [Networking](./networking) |
+| `kibotos.zones` | [Zones](./workspaces#zones) |
 | `kibotos.call` | [Call the API directly](./sessions#call-the-api-directly) |
 
 | On a workspace | Page |

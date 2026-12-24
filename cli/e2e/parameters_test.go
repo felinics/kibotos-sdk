@@ -65,7 +65,7 @@ func TestEveryParameter(t *testing.T) {
 		"pack register --image $IMAGE --zone x" + register,
 		"pack revision register pck_none --image $IMAGE" + register,
 		"registry credential x --lifetime 1m --zone x",
-		"template build $DIR --zone x --target x --no-cache --build-arg A=b --add-user" + register + account + builder,
+		"template build $DIR --zone x --target x --build-arg A=b" + register + account + builder,
 		"template revision build tpl_none $DIR" + register + account + builder,
 		"template build --image x --display-name x --no-wait --registry-login registry=ghcr.io,username=x,env=E2E_PASSWORD",
 

@@ -53,7 +53,6 @@ def test_a_template_from_a_directory(shared: Deployment, tmp_path: pathlib.Path)
             tmp_path,
             display_name=RUN,
             description=DESCRIPTION,
-            add_user=True,
             build_args={"GREETING": RUN},
             on_build=created.append,
             on_log=log.append,
@@ -64,9 +63,7 @@ def test_a_template_from_a_directory(shared: Deployment, tmp_path: pathlib.Path)
         assert build.result is not None
         assert (build.result.id, build.result.revision) == (template.id, template.revision.id)
 
-        again = client.templates.build(
-            tmp_path, revision_of=template.id, add_user=True, tags=["latest"]
-        )
+        again = client.templates.build(tmp_path, revision_of=template.id, tags=["latest"])
         assert (again.id, again.tags["latest"]) == (template.id, again.revision.id)
         listed = [item.id for item in client.templates.iterate(owner="organization")]
         assert template.id in listed

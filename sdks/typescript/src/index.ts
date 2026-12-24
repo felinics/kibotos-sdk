@@ -104,7 +104,6 @@ export type { WaitParams } from './wait';
 
 export type {
   Build,
-  BuildBaseImage,
   BuildFailure,
   BuildFailureCode,
   BuildKind,

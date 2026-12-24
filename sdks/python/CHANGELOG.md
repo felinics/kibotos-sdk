@@ -10,6 +10,18 @@ All notable changes to the `kibotos` Python SDK are documented in this file.
 - A build waits as `awaiting_start`, and fails with `start_timeout` if it is not started in time. These replace `awaiting_source` and `source_timeout`.
 - `workspace_id` of a build is always a string.
 - `builds.list` and `builds.iterate` go zone by zone, the oldest build first, and name the zones that did not answer.
+- An image that would run as root gets the account `user` when it becomes a template.
+
+### Removed
+
+- `add_user` and `no_cache`, `base_images` of a result, and the failure `quota_exceeded`. A build has no cache, and the number of builds at the same time has no limit of its own.
+- `idempotency_key` of `builds.start` and `builds.cancel`. Repeating these calls is safe without it.
+
+## [0.3.1] - 2026-12-24
+
+### Fixed
+
+- The examples in the docs use a template and a zone that exist on Kibotos.
 
 ## [0.3.0] - 2026-12-24
 

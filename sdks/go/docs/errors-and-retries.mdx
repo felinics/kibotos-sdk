@@ -11,7 +11,7 @@ description: Tell errors of the Kibotos Go SDK apart, and understand retries, ti
 | `*kibotos.ConnectionError` | A request got no answer. Whether it was carried out is unknown. |
 | `*kibotos.WaitTimeoutError` | A workspace, volume or build did not reach a status in time. |
 | `*kibotos.ExitError` | A [command](./exec-files-and-tunnels#exit-codes) did not end with exit code 0. |
-| `*kibotos.BuildError` | A [build](./templates-and-zones#build-from-a-containerfile) failed or was canceled. |
+| `*kibotos.BuildError` | A [build](./templates-and-packs#build-a-template) failed or was canceled. |
 
 Most of the time a helper is enough:
 
@@ -60,7 +60,7 @@ When a workspace does not become available, the text of the error includes the r
 
 ```go
 ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
-	Template: kibotos.TemplateRef{ID: "python-3.12"},
+	Template: kibotos.TemplateRef{ID: "kibotos-coding"},
 })
 if last, ok := kibotos.ResourceFromError(err); ok && last.Failure != nil {
 	log.Printf("%s %s is %s: %s", last.Kind, last.ID, last.Status, last.Failure.Message)
@@ -80,7 +80,7 @@ Repeating is safe, because requests that change something carry an `Idempotency-
 
 ```go
 ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
-	Template: kibotos.TemplateRef{ID: "python-3.12"},
+	Template: kibotos.TemplateRef{ID: "kibotos-coding"},
 }, kibotos.WithIdempotencyKey("job-42"))
 ```
 

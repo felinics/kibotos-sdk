@@ -143,14 +143,12 @@ def test_templates_packs_and_builds(shared: Deployment) -> None:
         "revision_of": "tpl_none",
         "tags": ["a"],
         "zone": "x",
-        "add_user": True,
     }
     archive = {
         "type": "archive",
         "containerfile": "Containerfile",
         "target": "x",
         "build_args": {"A": "b"},
-        "no_cache": True,
     }
     login = {"registry": "ghcr.io", "username": "octocat", "password": "hunter22"}
     with new_client() as client:

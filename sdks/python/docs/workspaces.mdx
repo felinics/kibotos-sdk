@@ -9,7 +9,7 @@ description: Create, find, change, start, stop and delete Kibotos workspaces in 
 
 ```python
 workspace = client.workspaces.create(
-    template="python-3.12",
+    template="kibotos-coding",
     name="agent-runner",
     resources={"vcpus": 2, "memory_mib": 4096, "disk_mib": 20480},
     timeout={"seconds": 3600, "action": "stop"},
@@ -24,16 +24,16 @@ Only `template` is required.
 | --- | --- |
 | `template` | ID of a template, or `{"id": ..., "tag": ...}` or `{"id": ..., "revision": ...}` |
 | `name` | Name to show. It does not have to be unique |
-| `zone` | Where to create it. Defaults to the default zone of the organization |
+| `zone` | The [zone](#zones) to create it in. Defaults to the default zone of the organization |
 | `resources` | `vcpus`, `memory_mib` and `disk_mib`. What you omit has a default |
 | `timeout` | When it expires: `seconds` from now, and `action` `stop` or `delete`. Without it a workspace stops after an hour |
 | `volumes` | Up to four [volumes](./volumes), as IDs or `{"id": ..., "mount_path": ...}` |
-| `packs` | Up to four [Packs](./packs-and-networking) |
-| `network` | [Rules for outbound traffic](./packs-and-networking) |
+| `packs` | Up to four [Packs](./templates-and-packs#use-packs-in-a-workspace) |
+| `network` | What it can reach: a [network policy](./networking#network-policy) |
 | `directories` | Paths to mount from the writable layer, as `VOLUME` does in an image |
 | `labels` | Your own keys and values, for filtering |
 | `wait`, `wait_timeout` | See below |
-| `idempotency_key` | See [Errors and retries](./errors-and-retries) |
+| `idempotency_key` | See [Errors & Retries](./errors-and-retries) |
 
 ### Waiting
 
@@ -42,9 +42,22 @@ Only `template` is required.
 With `wait=False` they return at once. You can wait later, for one status or several, and 300 seconds unless you pass a `timeout`:
 
 ```python
-workspace = client.workspaces.create("python-3.12", wait=False)
+workspace = client.workspaces.create("kibotos-coding", wait=False)
 workspace.wait("available", timeout=120)
 ```
+
+## Zones
+
+A zone is where workspaces, volumes, egresses and resolvers are. They work together only within one zone.
+
+```python
+for zone in client.zones.iterate():
+    print(zone.id, zone.display_name, zone.region, zone.status, zone.default)
+
+workspace = client.workspaces.create("kibotos-coding", zone="nrt-1")
+```
+
+What you create without a zone goes to the default zone of your organization.
 
 ## Find
 
@@ -55,7 +68,7 @@ page = client.workspaces.list(status="available", labels={"team": "ml"}, limit=5
 for item in page:
     print(item.id, item.name)
 
-for item in client.workspaces.iterate(zone="global-1"):
+for item in client.workspaces.iterate(zone="nrt-1"):
     print(item.id, item.status)
 ```
 
@@ -96,7 +109,7 @@ workspace.start()
 
 `set_volumes` replaces the whole list. `attach_volume` and `detach_volume` change one volume and [keep the others](./volumes).
 
-[Packs](./packs-and-networking) and directories can be changed at any time, and the next start uses them:
+[Packs](./templates-and-packs#use-packs-in-a-workspace) and directories can be changed at any time, and the next start uses them:
 
 ```python
 workspace.set_directories(["/var/lib/postgresql"])

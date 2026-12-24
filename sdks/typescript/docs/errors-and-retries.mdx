@@ -64,7 +64,7 @@ The message of an `UnexpectedStatusError` says what failed and why, such as `Wor
 import { resourceFromError } from '@kibotos/sdk';
 
 try {
-  await kibotos.workspaces.create({ template: 'python-3.12' });
+  await kibotos.workspaces.create({ template: 'kibotos-coding' });
 } catch (error) {
   const resource = resourceFromError(error);
   if (resource?.failure) {
@@ -94,14 +94,14 @@ What failed in a way that can pass is repeated, up to three times, with a growin
 
 Set `maxRetries` of the client to change how often. `0` turns retries off.
 
-No change is made twice, except that a second set of [registry credentials](./templates-and-zones#registry) can be created, which expires by itself:
+No change is made twice, except that a second set of [registry credentials](./templates-and-packs#push-an-image-yourself) can be created, which expires by itself:
 
 - Changes through the API carry an `Idempotency-Key`, which is the same for every attempt. Pass your own `idempotencyKey` to repeat a call safely from another run of your program.
 - The output of a process and its input go on where the connection broke, if it comes back within two minutes. Large uploads do if it comes back within 30 seconds.
 - `exec`, `spawn`, `makeDir`, `move`, `remove` and the actions on the desktop are not repeated, because the workspace may have done them before the connection broke. You get the error, and decide.
 
 ```ts
-await kibotos.workspaces.create({ template: 'python-3.12', name: 'job-42' }, { idempotencyKey: 'create-job-42' });
+await kibotos.workspaces.create({ template: 'kibotos-coding', name: 'job-42' }, { idempotencyKey: 'create-job-42' });
 ```
 
 ## Time Limits

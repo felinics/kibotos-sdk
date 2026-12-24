@@ -27,7 +27,6 @@ class BuildSourceInput:
                 `Dockerfile` at its root. Only for an archive. Example: deploy/Containerfile.
             image (None | str): Reference of the image to convert. Required for an image. Example:
                 docker.io/library/python:3.12-slim.
-            no_cache (bool | None): Whether to run every step again. Only for an archive.
             target (None | str): Stage of the Containerfile to build. Defaults to the last one. Only for an archive.
                 Example: runtime.
             type_ (BuildSourceType | str):
@@ -37,7 +36,6 @@ class BuildSourceInput:
     build_args: BuildSourceBuildArgsInput | None = None
     containerfile: None | str = None
     image: None | str = None
-    no_cache: bool | None = None
     target: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -57,9 +55,6 @@ class BuildSourceInput:
 
         image: None | str
         image = self.image
-
-        no_cache: bool | None
-        no_cache = self.no_cache
 
         target: None | str
         target = self.target
@@ -83,8 +78,6 @@ class BuildSourceInput:
             field_dict["containerfile"] = containerfile
         if image is not None:
             field_dict["image"] = image
-        if no_cache is not None:
-            field_dict["no_cache"] = no_cache
         if target is not None:
             field_dict["target"] = target
 
@@ -127,13 +120,6 @@ class BuildSourceInput:
 
         image = _parse_image(d.pop("image", None))
 
-        def _parse_no_cache(data: object) -> bool | None:
-            if data is None:
-                return data
-            return cast(bool | None, data)
-
-        no_cache = _parse_no_cache(d.pop("no_cache", None))
-
         def _parse_target(data: object) -> None | str:
             if data is None:
                 return data
@@ -158,7 +144,6 @@ class BuildSourceInput:
             build_args=build_args,
             containerfile=containerfile,
             image=image,
-            no_cache=no_cache,
             target=target,
             type_=type_,
         )

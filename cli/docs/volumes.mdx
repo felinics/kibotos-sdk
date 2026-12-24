@@ -1,0 +1,70 @@
+---
+title: Volumes
+description: Create, find, resize, and delete persistent volumes with the kibo CLI.
+---
+
+A volume is storage that outlives a workspace. `kibo volume` has the aliases `vol` and `volumes`.
+
+## Create a Volume
+
+`-s`/`--size` accepts GiB integers (`50`) or units (`50Gi`, `1Ti`), and is prompted interactively in a TTY if omitted. Waits until status reaches `available` by default (`--no-wait` returns immediately; `--wait-timeout` defaults to `5m`):
+
+```bash
+kibo vol create \
+  -s 50Gi \
+  -n datasets-cache \
+  -z nrt-1 \
+  -l team=ml \
+  --json
+```
+
+## List and Inspect Volumes
+
+```bash
+# List unattached volumes in a zone
+kibo vol list --zone nrt-1 --attached false --label team=ml
+
+# Single page with explicit pagination
+kibo vol list --limit 25 --page-token "$PAGE_TOKEN" --json
+
+# Get full volume details
+kibo vol get vol_01j9...
+```
+
+## Update a Volume
+
+```bash
+kibo vol update vol_01j9... \
+  --name datasets-v2 \
+  --label tier=hot \
+  --unset-label legacy
+
+# Clear the volume name
+kibo vol update vol_01j9... --clear-name
+```
+
+## Resize a Volume
+
+Grows an `available` volume to a larger size (accepts bare GiB or `100Gi`/`1Ti`). In a terminal, the size prompt shows the current size, for example `New size (current 50 GiB):`. Waits until status returns to `available` by default (`--no-wait` to skip):
+
+```bash
+kibo vol resize datasets-cache -s 100Gi
+```
+
+## Delete and Wait on a Volume
+
+A volume has one of the statuses `creating`, `available`, `resizing`, `deleting`, `failed`, `lost`, and `unknown`. Whether a workspace uses it is not a status: `workspace_id` names the workspace it is bound to, and `kibo vol list --attached true` lists the bound ones. `lost` means the underlying storage pool was lost (read/delete only).
+
+```bash
+# Wait explicitly for target status(es) (default --status: available, default --wait-timeout: 5m)
+kibo vol wait vol_01j9... --status available,failed --wait-timeout 2m
+
+# Delete an unbound volume (waits until removed by default; prompts confirmation in TTY unless -y)
+kibo vol delete vol_01j9...
+```
+
+Without an argument, `kibo vol delete` lists only volumes that are not attached and not already deleting. Naming a volume that is still attached fails before any confirmation with `volume_attached` and the hint `kibo ws volume detach <workspace> <volume>`. Detach it first, then delete it.
+
+`kibo vol wait` follows the same rules as `kibo ws wait`: `--status` defaults to `available`, `--wait-timeout` defaults to `5m`, and `--timeout` is not accepted. A volume that enters `failed` produces an error with the volume's details and a hint to inspect or delete it. A wait that runs out of time exits 1 with `wait_timeout`.
+
+Bind volumes to a workspace with `kibo ws create --volume`, `kibo ws volume attach`, or `kibo ws volume set` (`ws volumes` is an alias of `ws volume`). The mount path flag is `--mount`. [Attach and detach persistent volumes](workspaces#attach-and-detach-persistent-volumes)

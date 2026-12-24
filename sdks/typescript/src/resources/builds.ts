@@ -135,8 +135,9 @@ export class BuildsResource {
 
   /**
    * Starts a build, after its archive was uploaded if it has one. Waits until the build is ready
-   * for it. The secrets are only for this build, and the log has a `*` for each of their
-   * characters. A build that was started before is returned as it is, with the secrets it has.
+   * for it. The secrets are only for this build. Each needs a line of at least four characters,
+   * and the log has a `*` for every character of such lines. A build that was started before is
+   * returned as it is, with the secrets it has.
    */
   start(id: string, body: StartBuildRequest = {}, opts?: RequestOptions): Promise<Build> {
     return this.#whenPrepared((base) => startBuild({ ...base, path: { id }, body }), opts);
@@ -177,7 +178,7 @@ export class BuildsResource {
 
   /** @internal All steps of a build, up to its result. */
   async run(kind: BuildKind, params: BuildParams, { onBuild, onLog, signal }: BuildOptions = {}): Promise<Build> {
-    const { directory, archive, image, build_args, containerfile, target, no_cache, secrets, registry_logins, ...rest } =
+    const { directory, archive, image, build_args, containerfile, target, secrets, registry_logins, ...rest } =
       params;
     let build = await this.create(
       {
@@ -185,7 +186,7 @@ export class BuildsResource {
         kind,
         source:
           image === undefined
-            ? { type: 'archive', build_args, containerfile, target, no_cache }
+            ? { type: 'archive', build_args, containerfile, target }
             : { type: 'image', image },
       },
       { signal },

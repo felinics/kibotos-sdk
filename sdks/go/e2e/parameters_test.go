@@ -108,11 +108,11 @@ func TestEveryParameter(t *testing.T) {
 	sent(err)
 
 	// Builds.
-	archive := kibotos.CreateBuildSource{Type: kibotos.BuildSourceTypeArchive, Containerfile: "Containerfile", Target: "x", BuildArgs: map[string]string{"A": "b"}, NoCache: true}
+	archive := kibotos.CreateBuildSource{Type: kibotos.BuildSourceTypeArchive, Containerfile: "Containerfile", Target: "x", BuildArgs: map[string]string{"A": "b"}}
 	for _, source := range []kibotos.CreateBuildSource{archive, {Type: kibotos.BuildSourceTypeImage, Image: "x"}} {
 		_, err = client.Builds.Create(ctx, kibotos.CreateBuildRequest{
 			Kind: kibotos.BuildKindTemplate, Source: source, DisplayName: "x", Description: "x", RevisionOf: "tpl_none", Tags: []string{"a"}, Zone: "x",
-			User: "app", AddUser: true, Shell: "/bin/sh", BuilderResources: resources,
+			User: "app", Shell: "/bin/sh", BuilderResources: resources,
 		})
 		sent(err)
 	}

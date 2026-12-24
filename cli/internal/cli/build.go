@@ -282,16 +282,14 @@ func buildFailureHint(build *kibotos.Build) string {
 		return logs + ". Make the build shorter, or give it more resources with --builder-vcpus and --builder-memory."
 	case kibotos.BuildFailureCodeImageInvalid:
 		if kind == "template" {
-			return logs + ". An image that runs as root needs another USER, or --add-user."
+			return "Fix the image and build again."
 		}
-		return logs + ". A Pack image needs the " + packLabels + "; see `kibo pack build --help`."
+		return "Fix the image and build again. A Pack image needs the " + packLabels + "; see `kibo pack build --help`."
 	case kibotos.BuildFailureCodeRegistrationRejected:
 		if of := deref(build.RevisionOf); of != "" {
 			return fmt.Sprintf("Check that it still exists with `kibo %s get %s`.", kind, of)
 		}
 		return logs + "."
-	case kibotos.BuildFailureCodeQuotaExceeded:
-		return "A build runs in a workspace that counts against the limits of the organization. Delete workspaces you no longer need, or ask for a smaller one with --builder-vcpus, --builder-memory and --builder-disk."
 	case kibotos.BuildFailureCodeCapacityUnavailable:
 		if build.RevisionOf != nil {
 			return fmt.Sprintf("Zone %s is out of capacity. Build again later.", build.Zone)

@@ -19,14 +19,17 @@ T = TypeVar("T", bound="StartBuildRequest")
 @_attrs_define(kw_only=True)
 class StartBuildRequest:
     """What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build
-    only, which is deleted when the build ends. Until then, members who can write to workspaces can open that workspace.
+    only, which is deleted when the build ends. Until then, it can be reached by callers with `workspaces:write`, who
+    can open that workspace, and by callers who may create such a build, who can replace the archive before the build
+    starts.
 
         Attributes:
             registry_logins (list[BuildRegistryLoginInput] | None): Up to 16 accounts of private registries that images are
                 pulled from.
             secrets (None | StartBuildRequestSecretsType0): Up to 32 secret values, by name, available to `RUN
-                --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned and are masked in the
-                log. With the passwords of `registry_logins`, they have at most 64 KiB together.
+                --mount=type=secret,id=NAME`. A value has a line of at least 4 characters. Values are never returned. They are
+                masked in the log line by line, except for lines of fewer than 4 characters. With the passwords of
+                `registry_logins`, they have at most 64 KiB together.
     """
 
     registry_logins: list[BuildRegistryLoginInput] | None = None

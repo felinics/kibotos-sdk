@@ -17,7 +17,6 @@ const (
 	CapacityUnavailable  BuildFailureCode = "capacity_unavailable"
 	ImageInvalid         BuildFailureCode = "image_invalid"
 	PlatformError        BuildFailureCode = "platform_error"
-	QuotaExceeded        BuildFailureCode = "quota_exceeded"
 	RegistrationRejected BuildFailureCode = "registration_rejected"
 	SourceInvalid        BuildFailureCode = "source_invalid"
 	StartTimeout         BuildFailureCode = "start_timeout"
@@ -35,8 +34,6 @@ func (e BuildFailureCode) Valid() bool {
 	case ImageInvalid:
 		return true
 	case PlatformError:
-		return true
-	case QuotaExceeded:
 		return true
 	case RegistrationRejected:
 		return true
@@ -738,19 +735,6 @@ type Build struct {
 	Zone string `json:"zone"`
 }
 
-// BuildBaseImage An image a build started from, as its registry resolved it.
-type BuildBaseImage struct {
-	// Digest Digest the reference resolved to.
-	//
-	// Example: sha256:5f8c1b1e0d3c4a6e8b7f9a2d1c0b3e4f5a6978877665544332211000ffeeddcc
-	Digest string `json:"digest"`
-
-	// Reference Reference of the image.
-	//
-	// Example: docker.io/library/debian:13
-	Reference string `json:"reference"`
-}
-
 // BuildFailure Why a build failed.
 type BuildFailure struct {
 	// Code What failed.
@@ -767,7 +751,7 @@ type BuildFailure struct {
 	Retryable bool `json:"retryable"`
 }
 
-// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone had no room for that workspace for 5 minutes. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
+// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
 type BuildFailureCode string
 
 // BuildKind What a build produces: a `template` or a `pack`. The image of a `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`, which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
@@ -824,9 +808,6 @@ type BuildRegistryLoginInput struct {
 
 // BuildResult What a build registered.
 type BuildResult struct {
-	// BaseImages Images the build started from.
-	BaseImages []BuildBaseImage `json:"base_images"`
-
 	// ID ID of the template or Pack.
 	//
 	// Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
@@ -852,11 +833,6 @@ type BuildSource struct {
 	//
 	// Example: docker.io/library/python:3.12-slim
 	Image *string `json:"image"`
-
-	// NoCache Whether every step runs again.
-	//
-	// Example: false
-	NoCache bool `json:"no_cache"`
 
 	// Target Stage to build. Null for the last one.
 	//
@@ -884,9 +860,6 @@ type BuildSourceInput struct {
 	// Example: docker.io/library/python:3.12-slim
 	Image *string `json:"image,omitempty"`
 
-	// NoCache Whether to run every step again. Only for an archive.
-	NoCache *bool `json:"no_cache,omitempty"`
-
 	// Target Stage of the Containerfile to build. Defaults to the last one. Only for an archive.
 	//
 	// Example: runtime
@@ -901,7 +874,7 @@ type BuildSourceInput struct {
 // BuildSourceType Where the content of a build comes from. `archive`: a tar archive you upload. `image`: an existing image in a registry.
 type BuildSourceType string
 
-// BuildStatus Status of a build. `preparing`: its workspace is starting, or the zone has no room for it yet. `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and start the build. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
+// BuildStatus Status of a build. `preparing`: its workspace is starting. `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and start the build. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
 type BuildStatus string
 
 // BuildUpload Where to upload the archive of a build. Send it as the body of a PUT request to `url`, with the header `Authorization: Bearer <credential>`. Any HTTP client can do that, for example `curl -T`.
@@ -924,18 +897,15 @@ type CatalogOwner string
 
 // CreateBuildRequest What to build and where the content comes from.
 type CreateBuildRequest struct {
-	// AddUser Whether to add the account `user` to an image that would run as root, which a template cannot. An image that names another account is left as it is. Only for a template.
-	AddUser *bool `json:"add_user,omitempty"`
-
 	// BuilderResources Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
 	BuilderResources *WorkspaceResourcesInput `json:"builder_resources,omitempty"`
 
-	// Description Description of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+	// Description Description of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: Runs my app
 	Description *string `json:"description,omitempty"`
 
-	// DisplayName Display name of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+	// DisplayName Display name of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: My app
 	DisplayName *string `json:"display_name,omitempty"`
@@ -963,7 +933,7 @@ type CreateBuildRequest struct {
 	// Example: ["latest"]
 	Tags *[]string `json:"tags,omitempty"`
 
-	// User Account processes run as in the template. Defaults to the account the image names. An image that would run as root needs `add_user` even if you set this. Only for a template.
+	// User Account processes run as in the template. It cannot be root. Defaults to the account the image names. An image that would run as root gets the account `user`. Only for a template.
 	//
 	// Example: user
 	User *string `json:"user,omitempty"`
@@ -2006,12 +1976,12 @@ type SetWorkspaceVolumesRequest struct {
 // ShadowsocksMethod Encryption method of a Shadowsocks 2022 server.
 type ShadowsocksMethod string
 
-// StartBuildRequest What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build only, which is deleted when the build ends. Until then, members who can write to workspaces can open that workspace.
+// StartBuildRequest What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build only, which is deleted when the build ends. Until then, it can be reached by callers with `workspaces:write`, who can open that workspace, and by callers who may create such a build, who can replace the archive before the build starts.
 type StartBuildRequest struct {
 	// RegistryLogins Up to 16 accounts of private registries that images are pulled from.
 	RegistryLogins *[]BuildRegistryLoginInput `json:"registry_logins,omitempty"`
 
-	// Secrets Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned and are masked in the log. With the passwords of `registry_logins`, they have at most 64 KiB together.
+	// Secrets Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has a line of at least 4 characters. Values are never returned. They are masked in the log line by line, except for lines of fewer than 4 characters. With the passwords of `registry_logins`, they have at most 64 KiB together.
 	Secrets *map[string]string `json:"secrets,omitempty"`
 }
 
@@ -2910,12 +2880,6 @@ type CreateBuildParams struct {
 	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 }
 
-// CancelBuildParams defines parameters for CancelBuild.
-type CancelBuildParams struct {
-	// IdempotencyKey Idempotency key
-	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
-}
-
 // GetBuildLogsParams defines parameters for GetBuildLogs.
 type GetBuildLogsParams struct {
 	// Offset Where to start, in bytes (default 0)
@@ -2923,12 +2887,6 @@ type GetBuildLogsParams struct {
 
 	// Timeout Maximum seconds to wait for new text (default 0, max 60)
 	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
-}
-
-// StartBuildParams defines parameters for StartBuild.
-type StartBuildParams struct {
-	// IdempotencyKey Idempotency key
-	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 }
 
 // CreateBuildUploadParams defines parameters for CreateBuildUpload.

@@ -21,14 +21,12 @@ class CreateBuildRequest:
     """What to build and where the content comes from.
 
     Attributes:
-        add_user (bool | None): Whether to add the account `user` to an image that would run as root, which a template
-            cannot. An image that names another account is left as it is. Only for a template.
         builder_resources (None | WorkspaceResourcesInput): Resources of the workspace the build runs in. Defaults to 2
             vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
-        description (None | str): Description of the template or Pack. Required for a new one. With `revision_of`, omit
-            it to keep the current one. Example: Runs my app.
-        display_name (None | str): Display name of the template or Pack. Required for a new one. With `revision_of`,
-            omit it to keep the current one. Example: My app.
+        description (None | str): Description of the template or Pack, a single line. Required for a new one. With
+            `revision_of`, omit it to keep the current one. Example: Runs my app.
+        display_name (None | str): Display name of the template or Pack, a single line. Required for a new one. With
+            `revision_of`, omit it to keep the current one. Example: My app.
         kind (BuildKind | str):
         revision_of (None | str): ID of a template or Pack of the organization that gets a new revision. Omit it to
             create a new template or Pack. Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5.
@@ -38,15 +36,14 @@ class CreateBuildRequest:
             contains a Containerfile before you start the build. With `image`, an existing image is converted.
         tags (list[str] | None): Up to 16 tags that move to the new revision once it is registered. The first revision
             of a template or Pack always gets the tag `latest`. Example: ['latest'].
-        user (None | str): Account processes run as in the template. Defaults to the account the image names. An image
-            that would run as root needs `add_user` even if you set this. Only for a template. Example: user.
+        user (None | str): Account processes run as in the template. It cannot be root. Defaults to the account the
+            image names. An image that would run as root gets the account `user`. Only for a template. Example: user.
         zone (None | str): Zone where the template or Pack is created. Defaults to the default zone of the organization,
             or to the zone of `revision_of`. Example: nrt-1.
     """
 
     kind: BuildKind | str
     source: BuildSourceInput
-    add_user: bool | None = None
     builder_resources: None | WorkspaceResourcesInput = None
     description: None | str = None
     display_name: None | str = None
@@ -61,9 +58,6 @@ class CreateBuildRequest:
         from ..models.workspace_resources_input import (
             WorkspaceResourcesInput,  # noqa: PLC0415
         )
-
-        add_user: bool | None
-        add_user = self.add_user
 
         builder_resources: dict[str, Any] | None
         if isinstance(self.builder_resources, WorkspaceResourcesInput):
@@ -112,8 +106,6 @@ class CreateBuildRequest:
                 "source": source,
             }
         )
-        if add_user is not None:
-            field_dict["add_user"] = add_user
         if builder_resources is not None:
             field_dict["builder_resources"] = builder_resources
         if description is not None:
@@ -141,13 +133,6 @@ class CreateBuildRequest:
         )
 
         d = dict(src_dict)
-
-        def _parse_add_user(data: object) -> bool | None:
-            if data is None:
-                return data
-            return cast(bool | None, data)
-
-        add_user = _parse_add_user(d.pop("add_user", None))
 
         def _parse_builder_resources(data: object) -> None | WorkspaceResourcesInput:
             if data is None:
@@ -237,7 +222,6 @@ class CreateBuildRequest:
         zone = _parse_zone(d.pop("zone", None))
 
         create_build_request = cls(
-            add_user=add_user,
             builder_resources=builder_resources,
             description=description,
             display_name=display_name,

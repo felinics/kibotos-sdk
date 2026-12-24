@@ -7,9 +7,9 @@ T = TypeVar("T", bound="StartBuildRequestSecretsType0")
 
 
 class StartBuildRequestSecretsType0(dict[str, str]):
-    """Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters.
-    Values are never returned and are masked in the log. With the passwords of `registry_logins`, they have at most 64
-    KiB together.
+    """Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has a line of at least 4
+    characters. Values are never returned. They are masked in the log line by line, except for lines of fewer than 4
+    characters. With the passwords of `registry_logins`, they have at most 64 KiB together.
 
     """
 

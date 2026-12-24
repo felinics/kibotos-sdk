@@ -1,11 +1,11 @@
 ---
-title: Templates, Builds and Zones
-description: Find templates and zones, and build your own Kibotos templates and Packs from a Containerfile or an image in Python.
+title: Templates & Packs
+description: Find Kibotos templates and Packs, build your own from a Containerfile or an image, and manage their revisions and tags in Python.
 ---
 
-## Find a template
+A template is what a workspace starts from: an image with an operating system and tools. A Pack is read-only software that can be mounted into any workspace, on top of its template: a language runtime, an editor or a desktop. Use those of Kibotos, or [build your own](#build-a-template).
 
-Every workspace starts from a template: an image with an operating system and tools.
+## Templates
 
 ```python
 for template in client.templates.iterate():
@@ -17,11 +17,34 @@ for template in client.templates.iterate():
 A template has revisions, and tags that point to them. A workspace created with only the ID uses the tag `latest`. To choose another:
 
 ```python
-client.workspaces.create({"id": "kibotos-coding", "tag": "stable"})
+client.workspaces.create({"id": "kibotos-coding", "tag": "latest"})
 client.workspaces.create({"id": "kibotos-coding", "revision": "r1"})
 
 for revision in client.templates.iterate_revisions("kibotos-coding"):
     print(revision.id, revision.selection_state, revision.zones)
+```
+
+## Packs
+
+```python
+for pack in client.packs.iterate():
+    print(pack.id, pack.display_name, pack.version, pack.provided_capabilities)
+```
+
+### Use Packs in a workspace
+
+```python
+workspace = client.workspaces.create("kibotos-coding", packs=["node-22"])
+```
+
+A workspace has up to four Packs. An ID follows the tag `latest`; `{"id": "node-22", "tag": "stable"}` follows another one, and `{"id": "node-22", "revision": "r1"}` never changes.
+
+`set_packs` replaces the list. The next start mounts it:
+
+```python
+workspace.set_packs(["node-22", {"id": "code-editor", "tag": "stable"}])
+workspace.stop()
+workspace.start()
 ```
 
 ## Build a template
@@ -48,11 +71,10 @@ template = client.templates.build(
     image="docker.io/library/debian:13-slim",
     display_name="Debian",
     description="Debian 13",
-    add_user=True,
 )
 ```
 
-A template cannot run as root. `add_user=True` adds an account to an image that would. It is always called `user`; for another name, create the account in the `Containerfile` and choose it with `USER`.
+A template cannot run as root. An image that would gets the account `user`; for another name, create the account in the `Containerfile` and choose it with `USER`.
 
 A new version of the same template is a revision:
 
@@ -66,11 +88,10 @@ client.templates.build("./image", revision_of=template.id, tags=["latest"])
 | `display_name`, `description` | Needed unless you pass `revision_of` |
 | `revision_of` | ID of the template that gets a new revision |
 | `tags` | Tags that move to the new revision. The first revision gets `latest` |
-| `containerfile`, `target`, `build_args`, `no_cache` | As for `docker build`: `--file`, `--target`, `--build-arg`, `--no-cache` |
-| `secrets` | Values for `RUN --mount=type=secret,id=NAME`, with at least four characters each. They do not end up in the image, and the log has a `*` for each of their characters |
+| `containerfile`, `target`, `build_args` | As for `docker build`: `--file`, `--target`, `--build-arg` |
+| `secrets` | Values for `RUN --mount=type=secret,id=NAME`, each with a line of at least four characters. They do not end up in the image, and the log has a `*` for each character of such lines |
 | `registry_logins` | Accounts for private registries: `registry`, `username` and `password` |
 | `user`, `shell` | Account and shell of the template. `user` has to exist in the image |
-| `add_user` | Add the account `user` to an image that would run as root |
 | `builder_resources` | `vcpus`, `memory_mib` and `disk_mib` for the build |
 | `on_build`, `on_log` | Called with the build once it is created, and with new text of the log |
 | `timeout` | Seconds to wait for all of it, 3600 by default |
@@ -81,7 +102,7 @@ The API key needs `templates:read` besides `templates:write`, because following 
 
 ### Build a Pack
 
-`client.packs.build` makes a [Pack](./packs-and-networking) in the same way, without `user`, `shell` and `add_user`. Two labels make an image a Pack:
+`client.packs.build` makes a Pack in the same way, without `user` and `shell`. Two labels make an image a Pack:
 
 ```dockerfile
 FROM scratch
@@ -130,11 +151,9 @@ for build in client.builds.iterate(status="building"):
 
 A build from an image, `{"type": "image", "image": "..."}`, needs no `upload`, only `start`. Both wait until the build is ready for them. `start` returns a build that was started before as it is. `list` and `iterate` go zone by zone, the oldest build first.
 
-A build is `preparing`, `awaiting_start`, `building`, `publishing` and `registering`, and ends as `succeeded`, `failed` or `canceled`. One that is not started by its `start_deadline_at` fails with `start_timeout`. After the end, only the last 100 KiB of the log are left.
+A build is `preparing`, `awaiting_start`, `building`, `publishing` and `registering`, and ends as `succeeded`, `failed` or `canceled`. If the zone has no room for it, it fails with `capacity_unavailable`. One that is not started by its `start_deadline_at` fails with `start_timeout`. After the end, only the last 100 KiB of the log are left.
 
 A build runs in a workspace of your organization, `workspace_id`, which Kibotos deletes when the build ends. If you stop or delete it before, the build fails with `platform_error`. Whoever can write to workspaces can open it and read the secrets while the build runs.
-
-The number of builds that an organization can run in a zone at the same time is limited. Beyond it, `create` fails with the code `quota_exceeded`.
 
 ## Revisions and tags
 
@@ -167,16 +186,3 @@ print(template.id, template.revision.id)
 ```
 
 `create_revision` adds an image to an existing template, and `client.packs` has both, too.
-
-## Zones
-
-A zone is where workspaces, volumes, egresses and resolvers are. They work together only within one zone.
-
-```python
-for zone in client.zones.iterate():
-    print(zone.id, zone.display_name, zone.region, zone.status, zone.default)
-
-workspace = client.workspaces.create("kibotos-coding", zone="nrt-1")
-```
-
-What you create without a zone goes to the default zone of your organization.

@@ -38,7 +38,6 @@ from ._desktop import (
 )
 from ._files import EntryType, FileEntry, FileEvent, FileEventType, FileWriteResult
 from ._gen.v1.models.build import Build
-from ._gen.v1.models.build_base_image import BuildBaseImage
 from ._gen.v1.models.build_failure import BuildFailure
 from ._gen.v1.models.build_failure_code import BuildFailureCode
 from ._gen.v1.models.build_kind import BuildKind
@@ -385,7 +384,6 @@ __all__ = [
     "ShadowsocksMethod",
     # Templates, Packs and builds
     "Build",
-    "BuildBaseImage",
     "BuildFailure",
     "BuildFailureCode",
     "BuildKind",
