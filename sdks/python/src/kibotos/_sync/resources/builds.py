@@ -4,7 +4,7 @@ from __future__ import annotations
 import contextlib
 import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from typing import Any, Final
+from typing import Any, Final, TypeVar
 
 from ..._archive import directory_archive
 from ..._convert import given, model, optional, request_key
@@ -28,7 +28,9 @@ from ..._gen.v1.models.build_source_build_args_input import BuildSourceBuildArgs
 from ..._gen.v1.models.build_source_input import BuildSourceInput
 from ..._gen.v1.models.build_status import BuildStatus
 from ..._gen.v1.models.create_build_request import CreateBuildRequest
-from ..._gen.v1.models.create_build_request_secrets_type_0 import CreateBuildRequestSecretsType0
+from ..._gen.v1.models.error_response import ErrorResponse
+from ..._gen.v1.models.start_build_request import StartBuildRequest
+from ..._gen.v1.models.start_build_request_secrets_type_0 import StartBuildRequestSecretsType0
 from ..._gen.v1.models.workspace_resources_input import WorkspaceResourcesInput
 from ..._pages import Page
 from ..._retry import Deadline
@@ -41,6 +43,8 @@ from ..pages import Items
 from ..plane import Plane
 from ..upload import Upload
 from ..wait import wait_for
+
+T = TypeVar("T")
 
 DEFAULT_BUILD_WAIT: Final = 3600.0
 _LOG_SECONDS: Final = 30
@@ -69,15 +73,12 @@ class Builds:
         user: str | None = None,
         add_user: bool | None = None,
         shell: str | None = None,
-        secrets: Mapping[str, str] | None = None,
-        registry_logins: Sequence[BuildRegistryLoginInput | Mapping[str, Any]] | None = None,
         builder_resources: WorkspaceResourcesInput | Mapping[str, Any] | None = None,
         idempotency_key: str | None = None,
     ) -> Build:
         """Creates a build of a ``template`` or ``pack``.
 
-        With the source ``{"type": "archive"}`` call ``upload`` and ``start`` next. A build from an
-        image starts by itself.
+        Call ``start`` next, and ``upload`` before it if the source is ``{"type": "archive"}``.
         """
         body = CreateBuildRequest(
             kind=kind,
@@ -90,10 +91,6 @@ class Builds:
             user=user,
             add_user=add_user,
             shell=shell,
-            secrets=optional(CreateBuildRequestSecretsType0, secrets),
-            registry_logins=[model(BuildRegistryLoginInput, login) for login in registry_logins]
-            if registry_logins is not None
-            else None,
             builder_resources=optional(WorkspaceResourcesInput, builder_resources),
         )
         return self._http.call(
@@ -113,7 +110,7 @@ class Builds:
         limit: int | None = None,
         page_token: str | None = None,
     ) -> Page[Build]:
-        """Lists builds, the newest first. They are kept for 90 days."""
+        """Lists builds zone by zone, the oldest first."""
         page = self._http.call(
             list_builds._get_kwargs(
                 kind=given(kind),
@@ -124,7 +121,7 @@ class Builds:
             ),
             list_builds._parse_response,
         )
-        return Page(page.data, page.next_page_token)
+        return Page(page.data, page.next_page_token, page.unavailable_zones)
 
     def iterate(
         self,
@@ -152,11 +149,32 @@ class Builds:
             archive = directory_archive(archive)
         return Upload(_BuildPlane(self._http, id, timeout)).send(archive)
 
-    def start(self, id: str, *, idempotency_key: str | None = None) -> Build:
-        """Starts a build whose archive was uploaded."""
-        return self._http.call(
-            start_build._get_kwargs(id, idempotency_key=request_key(idempotency_key)),
+    def start(
+        self,
+        id: str,
+        *,
+        secrets: Mapping[str, str] | None = None,
+        registry_logins: Sequence[BuildRegistryLoginInput | Mapping[str, Any]] | None = None,
+        timeout: float = 300,
+        idempotency_key: str | None = None,
+    ) -> Build:
+        """Starts a build, after its archive was uploaded if it has one.
+
+        The build has to be ready for it, which this waits for up to ``timeout`` seconds. The
+        secrets are only for this build, and the log has a ``*`` for each of their characters. A
+        build that was started before is returned as it is, with the secrets it has.
+        """
+        body = StartBuildRequest(
+            secrets=optional(StartBuildRequestSecretsType0, secrets),
+            registry_logins=[model(BuildRegistryLoginInput, login) for login in registry_logins]
+            if registry_logins is not None
+            else None,
+        )
+        return _when_prepared(
+            self._http,
+            start_build._get_kwargs(id, body=body, idempotency_key=request_key(idempotency_key)),
             start_build._parse_response,
+            timeout,
         )
 
     def cancel(self, id: str, *, idempotency_key: str | None = None) -> Build:
@@ -215,6 +233,8 @@ class Builds:
         target: str | None,
         build_args: Mapping[str, str] | None,
         no_cache: bool | None,
+        secrets: Mapping[str, str] | None,
+        registry_logins: Sequence[BuildRegistryLoginInput | Mapping[str, Any]] | None,
         on_build: Callable[[Build], object] | None,
         on_log: Callable[[str], object] | None,
         timeout: float,
@@ -243,7 +263,12 @@ class Builds:
                 on_build(build)
             if archive is not None:
                 self.upload(build.id, archive, timeout=max(1.0, deadline.remaining))
-                self.start(build.id)
+            self.start(
+                build.id,
+                secrets=secrets,
+                registry_logins=registry_logins,
+                timeout=max(1.0, deadline.remaining),
+            )
             if on_log is not None:
                 for text in self.follow_logs(build.id):
                     on_log(text)
@@ -275,18 +300,28 @@ class _BuildPlane(Plane):
         self._timeout = timeout
 
     def _create(self, target: Target | None, renewed: Access | None) -> Access:
-        deadline = Deadline(self._timeout)
-        while True:
-            try:
-                upload = self.http.call(
-                    create_build_upload._get_kwargs(self._id, idempotency_key=request_key(None)),
-                    create_build_upload._parse_response,
-                    timeout=max(self.http.config.timeout, 30 + EXTRA_SECONDS),
-                )
-            except WaitTimeoutError:
-                # The build is still being prepared.
-                if deadline.remaining <= 0:
-                    raise
-                sleep(0.5)
-            else:
-                return upload_access(upload, insecure=self.insecure)
+        upload = _when_prepared(
+            self.http,
+            create_build_upload._get_kwargs(self._id, idempotency_key=request_key(None)),
+            create_build_upload._parse_response,
+            self._timeout,
+        )
+        return upload_access(upload, insecure=self.insecure)
+
+
+def _when_prepared(
+    http: HTTP,
+    request: dict[str, Any],
+    parse: Callable[..., T | ErrorResponse | None],
+    timeout: float,
+) -> T:
+    """Repeats a request until the workspace of the build is ready for it."""
+    deadline = Deadline(timeout)
+    while True:
+        try:
+            # The API waits up to 30 seconds before it answers.
+            return http.call(request, parse, timeout=max(http.config.timeout, 30 + EXTRA_SECONDS))
+        except WaitTimeoutError:
+            if deadline.remaining <= 0:
+                raise
+            sleep(0.5)

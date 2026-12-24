@@ -9,7 +9,7 @@ BuildFailureCode = Literal[
     "quota_exceeded",
     "registration_rejected",
     "source_invalid",
-    "source_timeout",
+    "start_timeout",
 ]
 
 BUILD_FAILURE_CODE_VALUES: set[BuildFailureCode] = {
@@ -21,7 +21,7 @@ BUILD_FAILURE_CODE_VALUES: set[BuildFailureCode] = {
     "quota_exceeded",
     "registration_rejected",
     "source_invalid",
-    "source_timeout",
+    "start_timeout",
 }
 
 

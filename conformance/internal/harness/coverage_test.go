@@ -41,7 +41,7 @@ func TestEveryOperation(t *testing.T) {
 		remove(http.StatusNoContent, path+"/revisions/"+second)
 		remove(http.StatusNoContent, path+"/revisions/"+first)
 	}
-	get("/templates/ubuntu-24.04/revisions")
+	get("/templates/kibotos-minimal/revisions")
 	remove(http.StatusNoContent, "/templates/"+template.ID)
 	remove(http.StatusNoContent, "/packs/"+pack.PackID)
 
@@ -67,7 +67,7 @@ func TestEveryOperation(t *testing.T) {
 	call[any](c, http.StatusAccepted, "POST", "/volumes/"+volume.ID+"/resize", object{"size_gib": 2})
 	get("/volumes/" + volume.ID + "/wait?status=available")
 
-	w := c.workspace(object{"packs": []any{"desktop", object{"id": "code-editor", "tag": "stable"}}, "timeout": object{"seconds": 600}})
+	w := c.workspace(object{"packs": []any{"kibotos-desktop-env", object{"id": "code-editor", "tag": "stable"}}, "timeout": object{"seconds": 600}})
 	path := "/workspaces/" + w.ID
 	get("/workspaces")
 	get(path)
@@ -75,7 +75,7 @@ func TestEveryOperation(t *testing.T) {
 	call[any](c, http.StatusOK, "PATCH", path, object{"name": "renamed", "labels": object{"team": "a"}})
 	call[any](c, http.StatusOK, "POST", path+"/timeout", object{"seconds": 0})
 	call[any](c, http.StatusOK, "PUT", path+"/directories", object{"directories": []string{"/srv"}, "expected_directories_revision": w.DirectoriesRevision})
-	call[any](c, http.StatusOK, "PUT", path+"/packs", object{"packs": []any{"desktop"}})
+	call[any](c, http.StatusOK, "PUT", path+"/packs", object{"packs": []any{"kibotos-desktop-env"}})
 	call[any](c, http.StatusAccepted, "PUT", path+"/network", object{
 		"mode": "public_internet", "egresses": []any{object{"egress_id": egress.ID, "destinations": []string{"0.0.0.0/0"}}},
 		"resolvers": []any{object{"resolver_id": resolver.ID, "path": object{"type": "egress", "egress_id": egress.ID}}},

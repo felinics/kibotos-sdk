@@ -2,6 +2,15 @@
 
 All notable changes to the `kibotos` Python SDK are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- `builds.start` takes `secrets` and `registry_logins`, which `builds.create` no longer has. It also starts builds from an image, and waits until the build is ready, for up to `timeout` seconds. `templates.build` and `packs.build` work as before.
+- A build waits as `awaiting_start`, and fails with `start_timeout` if it is not started in time. These replace `awaiting_source` and `source_timeout`.
+- `workspace_id` of a build is always a string.
+- `builds.list` and `builds.iterate` go zone by zone, the oldest build first, and name the zones that did not answer.
+
 ## [0.3.0] - Unreleased
 
 A new SDK on top of generated code. A workspace is now an object with methods, commands and files go straight to the workspace over connections the SDK looks after, and port forwarding, the desktop and image builds are part of it. **Most calls have changed since 0.2**, and those of 0.2 for commands, files, tunnels and the desktop use endpoints the API no longer has. The table below says what replaces what.

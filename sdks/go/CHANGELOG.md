@@ -2,6 +2,19 @@
 
 All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks/go`) are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- `Builds.Start` takes a `StartBuildRequest` with the secrets and the registry logins, which `CreateBuildRequest` no longer has. It also starts builds from an image, and waits until the build is ready. `Templates.Build` and `Packs.Build` work as before.
+- A build waits as `BuildStatusAwaitingStart`, and fails with `BuildFailureCodeStartTimeout` if it is not started in time. These replace `BuildStatusAwaitingSource` and `BuildFailureCodeSourceTimeout`.
+- `Build.WorkspaceID` is always set.
+- `Builds.List` and `Builds.Iter` go zone by zone, the oldest build first.
+
+### Added
+
+- `Builds.Pages`, whose pages name the zones that did not answer.
+
 ## [0.3.0] - Unreleased
 
 The SDK was rewritten. Requests and answers are generated from the API contracts, and commands, files and connections use the direct connection to a workspace.

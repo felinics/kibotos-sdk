@@ -13,8 +13,7 @@ import {
   startBuild,
   waitBuild,
 } from '../gen/v1/sdk.gen';
-import type { BuildUpload } from '../gen/v1/types.gen';
-import type { HttpClient } from '../http';
+import type { CallBase, HttpClient } from '../http';
 import type { RequestOptions } from '../options';
 import { PageIterator } from '../pagination';
 import { PartReader, uploadParts, type FileAccess, type WithAccess } from '../transfer';
@@ -25,8 +24,9 @@ import type {
   BuildSourceInput,
   BuildStatus,
   CreateBuildRequest,
-  Page,
+  MultiZonePage,
   PaginationParams,
+  StartBuildRequest,
 } from '../types';
 import { waitForStatus, type WaitParams } from '../wait';
 
@@ -68,7 +68,8 @@ export type BuildInput =
 
 export type BuildParams = BuildInput &
   Omit<CreateBuildRequest, 'kind' | 'source'> &
-  Omit<BuildSourceInput, 'type' | 'image'>;
+  Omit<BuildSourceInput, 'type' | 'image'> &
+  StartBuildRequest;
 
 export interface BuildOptions {
   /** Called once with the new build. With its `id` it can be followed or canceled from elsewhere. */
@@ -79,10 +80,10 @@ export interface BuildOptions {
   signal?: AbortSignal;
 }
 
-/** How long the preparation of a build may take before an upload is given up. */
+/** How long the preparation of a build may take before an upload or a start is given up. */
 const PREPARATION_MS = 10 * 60_000;
 /** The API waits up to 30 seconds for the preparation before it answers. */
-const UPLOAD_REQUEST_TIMEOUT_MS = 45_000;
+const PREPARATION_REQUEST_TIMEOUT_MS = 45_000;
 const FOLLOW_SECONDS = 30;
 /** The API ends every build in the end, so this only has to be longer. */
 const BUILD_SECONDS = 24 * 60 * 60;
@@ -105,15 +106,14 @@ export class BuildsResource {
   }
 
   /**
-   * Creates a build. One from an image starts by itself; one from an archive needs {@link upload}
-   * and {@link start}.
+   * Creates a build. {@link start} it then; one from an archive needs {@link upload} before that.
    */
   create(body: CreateBuildRequest, opts?: RequestOptions): Promise<Build> {
     return this.#http.call((base) => createBuild({ ...base, body }), opts);
   }
 
-  /** The newest builds first. */
-  list(params?: ListBuildsParams, opts?: RequestOptions): Promise<Page<Build>> {
+  /** Zone by zone, and the oldest builds of a zone first. */
+  list(params?: ListBuildsParams, opts?: RequestOptions): Promise<MultiZonePage<Build>> {
     return this.#http.call((base) => listBuilds({ ...base, query: params }), opts);
   }
 
@@ -133,9 +133,13 @@ export class BuildsResource {
     await this.#send(id, await toPartReader(archive), opts);
   }
 
-  /** Starts a build whose archive was uploaded. */
-  start(id: string, opts?: RequestOptions): Promise<Build> {
-    return this.#http.call((base) => startBuild({ ...base, path: { id } }), opts);
+  /**
+   * Starts a build, after its archive was uploaded if it has one. Waits until the build is ready
+   * for it. The secrets are only for this build, and the log has a `*` for each of their
+   * characters. A build that was started before is returned as it is, with the secrets it has.
+   */
+  start(id: string, body: StartBuildRequest = {}, opts?: RequestOptions): Promise<Build> {
+    return this.#whenPrepared((base) => startBuild({ ...base, path: { id }, body }), opts);
   }
 
   cancel(id: string, opts?: RequestOptions): Promise<Build> {
@@ -173,7 +177,8 @@ export class BuildsResource {
 
   /** @internal All steps of a build, up to its result. */
   async run(kind: BuildKind, params: BuildParams, { onBuild, onLog, signal }: BuildOptions = {}): Promise<Build> {
-    const { directory, archive, image, build_args, containerfile, target, no_cache, ...rest } = params;
+    const { directory, archive, image, build_args, containerfile, target, no_cache, secrets, registry_logins, ...rest } =
+      params;
     let build = await this.create(
       {
         ...rest,
@@ -194,8 +199,8 @@ export class BuildsResource {
             ? await toPartReader(archive!)
             : new PartReader(archiveDirectory(directory, containerfile));
         await this.#send(id, reader, { signal });
-        await this.start(id, { signal });
       }
+      await this.start(id, { secrets, registry_logins }, { signal });
       if (onLog) for await (const text of this.followLogs(id, {}, { signal })) onLog(text);
       build = await this.wait(id, { status: ENDED, timeoutSeconds: BUILD_SECONDS }, { signal });
     } catch (error) {
@@ -233,27 +238,25 @@ export class BuildsResource {
   }
 
   async #requestUpload(id: string, signal: AbortSignal | undefined): Promise<FileAccess> {
+    const upload = await this.#whenPrepared((base) => createBuildUpload({ ...base, path: { id } }), { signal });
+    // Fails unless it is safe to send the credential there.
+    endpointOrigin(upload.url);
+    return { url: upload.url, credential: upload.credential, maxRequestBodyBytes: upload.max_request_body_bytes };
+  }
+
+  /** Repeats a request until the workspace of the build is ready for it. */
+  async #whenPrepared<T>(
+    operation: (base: CallBase) => Promise<{ data: T; response: Response }>,
+    opts?: RequestOptions,
+  ): Promise<T> {
     const deadline = Date.now() + PREPARATION_MS;
     while (true) {
-      let upload: BuildUpload;
       try {
-        upload = await this.#http.call((base) => createBuildUpload({ ...base, path: { id } }), {
-          signal,
-          timeoutMs: UPLOAD_REQUEST_TIMEOUT_MS,
-        });
+        return await this.#http.call(operation, { ...opts, timeoutMs: opts?.timeoutMs ?? PREPARATION_REQUEST_TIMEOUT_MS });
       } catch (error) {
-        // The build is still being prepared.
         if (!(error instanceof WaitTimeoutError) || Date.now() >= deadline) throw error;
-        await sleep(1_000, signal);
-        continue;
+        await sleep(1_000, opts?.signal);
       }
-      // Fails unless it is safe to send the credential there.
-      endpointOrigin(upload.url);
-      return {
-        url: upload.url,
-        credential: upload.credential,
-        maxRequestBodyBytes: upload.max_request_body_bytes,
-      };
     }
   }
 }

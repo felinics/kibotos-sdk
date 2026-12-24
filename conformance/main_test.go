@@ -47,6 +47,19 @@ func TestReport(t *testing.T) {
 	if after := uncovered(t, server); after != before-1 {
 		t.Errorf("%d operations uncovered after one call, %d before", after, before)
 	}
+	if err := report([]string{"--url", server.ControlURL, "--require-all"}); err == nil || !strings.Contains(err.Error(), "2 parameters were not sent") {
+		t.Errorf("without the parameters of listZones: %v", err)
+	}
+	get("/zones?limit=1")
+	if err := report([]string{"--url", server.ControlURL, "--require-all"}); err == nil || !strings.Contains(err.Error(), "1 parameters were not sent") {
+		t.Errorf("without page_token: %v", err)
+	}
+	if err := report([]string{"--url", server.ControlURL, "--require-all", "--allow", "listZones?page_token"}); err == nil || strings.Contains(err.Error(), "parameters") {
+		t.Errorf("with page_token allowed: %v", err)
+	}
+	if err := report([]string{"--url", server.ControlURL, "--allow", "listZones?zone"}); err == nil {
+		t.Error("--allow accepts an unknown parameter")
+	}
 	get("/zones?nope=1")
 	if err := report([]string{"--url", server.ControlURL}); err == nil || !strings.Contains(err.Error(), "1 violations") {
 		t.Errorf("with a violation: %v", err)

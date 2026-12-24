@@ -39,7 +39,7 @@ class Egress:
             Example: True.
         updated_at (datetime.datetime): When the egress last changed.
         wireguard (EgressWireGuard | None): WireGuard tunnel. Present only when `protocol` is `wireguard`.
-        zone (str): Zone the egress is in. Only workspaces in this zone can use it. Example: global-1.
+        zone (str): Zone the egress is in. Only workspaces in this zone can use it. Example: nrt-1.
     """
 
     created_at: datetime.datetime

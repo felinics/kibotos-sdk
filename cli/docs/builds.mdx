@@ -20,7 +20,7 @@ The path is a directory with a `Containerfile` or `Dockerfile`, a tar file, or `
 ```text
 Template:  tpl_01j9...
 Revision:  r1
-Zone:      global-1
+Zone:      nrt-1
 Build:     bld_01j9...
 ```
 
@@ -81,7 +81,9 @@ kibo template build . --secret id=npmrc,src=./.npmrc
 | `--build-arg KEY=VALUE` | The value of an `ARG` instruction. `--build-arg KEY` takes it from the environment. It stays visible in the image, so do not use it for secrets |
 | `--secret NAME` | A secret for `RUN --mount=type=secret,id=NAME`, read from the environment variable `NAME`. Use `id=NAME,env=VAR` for another variable, `id=NAME,src=FILE` for a file, or `src=-` for stdin |
 
-`--secret` and `--registry-login` never take the value itself, and `kibo` never prints it.
+`--secret` and `--registry-login` never take the value itself, and `kibo` never prints it. A value has at least four characters. The log has a `*` for each of them.
+
+The build runs in a workspace of your organization, which `kibo ws list` shows until the build ends. Whoever can write to workspaces can open it and read the secrets meanwhile. If you stop or delete it, the build fails with `platform_error`.
 
 ## Other flags
 
@@ -107,9 +109,9 @@ kibo build logs -f bld_123
 kibo build cancel bld_123
 ```
 
-Press Ctrl-C to stop waiting. A build that has started continues, and `kibo` prints how to follow or cancel it. If the files were still being sent, `kibo` cancels the build, because nobody can complete it.
+Press Ctrl-C to stop waiting. A build that has started continues, and `kibo` prints how to follow or cancel it. If it had not started yet, for example because the files were still being sent, `kibo` cancels it.
 
-`build logs` prints to stdout. Its exit status says whether the log could be read, not whether the build succeeded. Kibotos keeps the newest 8 MiB of a log for 7 days, and builds for 90 days.
+`build logs` prints to stdout. Its exit status says whether the log could be read, not whether the build succeeded. After the build has ended, only the last 100 KiB of the log are left. `build list` goes zone by zone, the oldest build first.
 
 ## Use builds in scripts
 
@@ -131,9 +133,10 @@ A failed build exits `1`. The error has a stable code, the build in `resource`, 
 | --- | --- |
 | `build_failed` | A step failed. Read the end of the log |
 | `build_timeout` | The build took too long. Try more resources with the `--builder-*` flags |
-| `source_invalid`, `source_timeout` | The files cannot be used, or did not arrive in time |
+| `source_invalid` | The files cannot be used |
+| `start_timeout` | The build was not started in time |
 | `image_invalid` | The image cannot become a template or Pack: a template that runs as root, or a Pack without its labels |
-| `registration_rejected`, `quota_exceeded` | The result could not be registered, or a limit of your organization is reached |
+| `registration_rejected`, `quota_exceeded` | The result could not be registered, or a limit of your organization is reached, for example the number of builds in a zone at the same time |
 | `capacity_unavailable`, `platform_error` | Try again later |
 
 If you build images elsewhere and they are already in the format of Kibotos, push and register them. [Templates, registry, and zones](templates-and-zones#push-an-oci-image)

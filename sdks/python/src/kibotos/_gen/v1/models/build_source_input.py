@@ -17,12 +17,12 @@ T = TypeVar("T", bound="BuildSourceInput")
 
 @_attrs_define(kw_only=True)
 class BuildSourceInput:
-    """Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile, then
-    start the build. With `image`, an existing image is converted and the build starts by itself.
+    """Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile before
+    you start the build. With `image`, an existing image is converted.
 
         Attributes:
             build_args (BuildSourceBuildArgsInput | None): Values of `ARG` instructions. They stay visible in the image, so
-                pass secret values in `secrets` instead. Only for an archive.
+                pass secret values in `secrets` when you start the build instead. Only for an archive.
             containerfile (None | str): Path of the Containerfile in the archive. Defaults to `Containerfile` or
                 `Dockerfile` at its root. Only for an archive. Example: deploy/Containerfile.
             image (None | str): Reference of the image to convert. Required for an image. Example:

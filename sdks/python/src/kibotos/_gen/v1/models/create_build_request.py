@@ -9,11 +9,7 @@ from attrs import field as _attrs_field
 from ..models.build_kind import BuildKind, check_build_kind
 
 if TYPE_CHECKING:
-    from ..models.build_registry_login_input import BuildRegistryLoginInput
     from ..models.build_source_input import BuildSourceInput
-    from ..models.create_build_request_secrets_type_0 import (
-        CreateBuildRequestSecretsType0,
-    )
     from ..models.workspace_resources_input import WorkspaceResourcesInput
 
 
@@ -34,24 +30,18 @@ class CreateBuildRequest:
         display_name (None | str): Display name of the template or Pack. Required for a new one. With `revision_of`,
             omit it to keep the current one. Example: My app.
         kind (BuildKind | str):
-        registry_logins (list[BuildRegistryLoginInput] | None): Up to 16 accounts of private registries that images are
-            pulled from. They are erased when the build ends.
         revision_of (None | str): ID of a template or Pack of the organization that gets a new revision. Omit it to
             create a new template or Pack. Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5.
-        secrets (CreateBuildRequestSecretsType0 | None): Secret values, by name, available to `RUN
-            --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned, are masked in the
-            log and are erased when the build ends.
         shell (None | str): Absolute path of the shell of the template. Defaults to `/bin/sh`. Only for a template.
             Example: /bin/bash.
         source (BuildSourceInput): Where the content of a build comes from. With `archive`, upload a tar archive that
-            contains a Containerfile, then start the build. With `image`, an existing image is converted and the build
-            starts by itself.
+            contains a Containerfile before you start the build. With `image`, an existing image is converted.
         tags (list[str] | None): Up to 16 tags that move to the new revision once it is registered. The first revision
             of a template or Pack always gets the tag `latest`. Example: ['latest'].
         user (None | str): Account processes run as in the template. Defaults to the account the image names. An image
             that would run as root needs `add_user` even if you set this. Only for a template. Example: user.
         zone (None | str): Zone where the template or Pack is created. Defaults to the default zone of the organization,
-            or to the zone of `revision_of`. Example: global-1.
+            or to the zone of `revision_of`. Example: nrt-1.
     """
 
     kind: BuildKind | str
@@ -60,9 +50,7 @@ class CreateBuildRequest:
     builder_resources: None | WorkspaceResourcesInput = None
     description: None | str = None
     display_name: None | str = None
-    registry_logins: list[BuildRegistryLoginInput] | None = None
     revision_of: None | str = None
-    secrets: CreateBuildRequestSecretsType0 | None = None
     shell: None | str = None
     tags: list[str] | None = None
     user: None | str = None
@@ -70,9 +58,6 @@ class CreateBuildRequest:
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        from ..models.create_build_request_secrets_type_0 import (
-            CreateBuildRequestSecretsType0,  # noqa: PLC0415
-        )
         from ..models.workspace_resources_input import (
             WorkspaceResourcesInput,  # noqa: PLC0415
         )
@@ -98,24 +83,8 @@ class CreateBuildRequest:
         else:
             kind = self.kind
 
-        registry_logins: list[dict[str, Any]] | None
-        if isinstance(self.registry_logins, list):
-            registry_logins = []
-            for registry_logins_type_0_item_data in self.registry_logins:
-                registry_logins_type_0_item = registry_logins_type_0_item_data.to_dict()
-                registry_logins.append(registry_logins_type_0_item)
-
-        else:
-            registry_logins = self.registry_logins
-
         revision_of: None | str
         revision_of = self.revision_of
-
-        secrets: dict[str, Any] | None
-        if isinstance(self.secrets, CreateBuildRequestSecretsType0):
-            secrets = self.secrets.to_dict()
-        else:
-            secrets = self.secrets
 
         shell: None | str
         shell = self.shell
@@ -151,12 +120,8 @@ class CreateBuildRequest:
             field_dict["description"] = description
         if display_name is not None:
             field_dict["display_name"] = display_name
-        if registry_logins is not None:
-            field_dict["registry_logins"] = registry_logins
         if revision_of is not None:
             field_dict["revision_of"] = revision_of
-        if secrets is not None:
-            field_dict["secrets"] = secrets
         if shell is not None:
             field_dict["shell"] = shell
         if tags is not None:
@@ -170,13 +135,7 @@ class CreateBuildRequest:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.build_registry_login_input import (
-            BuildRegistryLoginInput,  # noqa: PLC0415
-        )
         from ..models.build_source_input import BuildSourceInput  # noqa: PLC0415
-        from ..models.create_build_request_secrets_type_0 import (
-            CreateBuildRequestSecretsType0,  # noqa: PLC0415
-        )
         from ..models.workspace_resources_input import (
             WorkspaceResourcesInput,  # noqa: PLC0415
         )
@@ -232,51 +191,12 @@ class CreateBuildRequest:
 
         kind = _parse_kind(d.pop("kind"))
 
-        def _parse_registry_logins(
-            data: object,
-        ) -> list[BuildRegistryLoginInput] | None:
-            if data is None:
-                return data
-            try:
-                if not isinstance(data, list):
-                    raise TypeError()
-                registry_logins_type_0 = []
-                _registry_logins_type_0 = data
-                for registry_logins_type_0_item_data in _registry_logins_type_0:
-                    registry_logins_type_0_item = BuildRegistryLoginInput.from_dict(
-                        registry_logins_type_0_item_data
-                    )
-
-                    registry_logins_type_0.append(registry_logins_type_0_item)
-
-                return registry_logins_type_0
-            except (TypeError, ValueError, AttributeError, KeyError):
-                pass
-            return cast(list[BuildRegistryLoginInput] | None, data)
-
-        registry_logins = _parse_registry_logins(d.pop("registry_logins", None))
-
         def _parse_revision_of(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
         revision_of = _parse_revision_of(d.pop("revision_of", None))
-
-        def _parse_secrets(data: object) -> CreateBuildRequestSecretsType0 | None:
-            if data is None:
-                return data
-            try:
-                if not isinstance(data, dict):
-                    raise TypeError()
-                secrets_type_0 = CreateBuildRequestSecretsType0.from_dict(data)
-
-                return secrets_type_0
-            except (TypeError, ValueError, AttributeError, KeyError):
-                pass
-            return cast(CreateBuildRequestSecretsType0 | None, data)
-
-        secrets = _parse_secrets(d.pop("secrets", None))
 
         def _parse_shell(data: object) -> None | str:
             if data is None:
@@ -322,9 +242,7 @@ class CreateBuildRequest:
             description=description,
             display_name=display_name,
             kind=kind,
-            registry_logins=registry_logins,
             revision_of=revision_of,
-            secrets=secrets,
             shell=shell,
             source=source,
             tags=tags,

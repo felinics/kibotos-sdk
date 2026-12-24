@@ -40,7 +40,7 @@ class CreateEgressRequest:
             Off by default. Example: True.
         wireguard (EgressWireGuardInput | None): WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected
             otherwise.
-        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: global-1.
+        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: nrt-1.
     """
 
     protocol: EgressProtocol | str

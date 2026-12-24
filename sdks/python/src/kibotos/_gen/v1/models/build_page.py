@@ -15,14 +15,16 @@ T = TypeVar("T", bound="BuildPage")
 
 @_attrs_define(kw_only=True)
 class BuildPage:
-    """A page of builds, newest first.
+    """A page of builds, zone by zone and oldest first.
 
     Attributes:
         data (list[Build]): The builds.
         next_page_token (None | str): The `page_token` of the next page. Null on the last one.
+        unavailable_zones (list[str]): IDs of zones that did not answer. Their builds are missing from the page.
     """
 
     data: list[Build]
+    unavailable_zones: list[str]
     next_page_token: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -35,11 +37,14 @@ class BuildPage:
         next_page_token: None | str
         next_page_token = self.next_page_token
 
+        unavailable_zones = self.unavailable_zones
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
                 "data": data,
+                "unavailable_zones": unavailable_zones,
             }
         )
         if next_page_token is not None:
@@ -66,9 +71,12 @@ class BuildPage:
 
         next_page_token = _parse_next_page_token(d.pop("next_page_token", None))
 
+        unavailable_zones = cast(list[str], d.pop("unavailable_zones"))
+
         build_page = cls(
             data=data,
             next_page_token=next_page_token,
+            unavailable_zones=unavailable_zones,
         )
 
         build_page.additional_properties = d

@@ -189,6 +189,7 @@ export type {
   UpdateEgressRequest,
   UpdateResolverRequest,
   UpdateVolumeRequest,
+  StartBuildRequest,
   StartWorkspaceRequest,
   StopWorkspaceRequest,
   UpdateWorkspaceRequest,

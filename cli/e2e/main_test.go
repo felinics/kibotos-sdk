@@ -12,7 +12,7 @@
 //
 // What a deployment may lack is skipped, and the summary says why. Set
 //
-//	KIBOTOS_E2E_TEMPLATE        the template of the workspaces, by default python-3.12
+//	KIBOTOS_E2E_TEMPLATE        the template of the workspaces, by default kibotos-coding
 //	KIBOTOS_E2E_PACK            any Pack, by default the first one of the platform
 //	KIBOTOS_E2E_DESKTOP_PACK    a Pack with a desktop, by default one of the platform
 //	KIBOTOS_E2E_TEMPLATE_IMAGE  a pushed image with an ordinary user to register as a template, as repository@digest
@@ -65,7 +65,7 @@ var (
 	apiURL     = os.Getenv("KIBOTOS_API_URL")
 	apiKey     = os.Getenv("KIBOTOS_API_KEY")
 	controlURL = strings.TrimSuffix(os.Getenv("KIBOTOS_CONTROL_URL"), "/")
-	template   = cmp.Or(os.Getenv("KIBOTOS_E2E_TEMPLATE"), "python-3.12")
+	template   = cmp.Or(os.Getenv("KIBOTOS_E2E_TEMPLATE"), "kibotos-coding")
 
 	run    = "kibo-e2e-" + randomHex(4)
 	label  = "e2e-run=" + run

@@ -112,7 +112,10 @@ async def test_step_by_step(shared: Deployment) -> None:
     await ready(shared)
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w") as tar:
-        content = b"FROM debian:13-slim\nRUN false\n"
+        content = (
+            b"FROM debian:13-slim\n"
+            b"RUN --mount=type=secret,id=token cat /run/secrets/token && echo\nRUN false\n"
+        )
         info = tarfile.TarInfo("Containerfile")
         info.size = len(content)
         tar.addfile(info, io.BytesIO(content))
@@ -125,9 +128,11 @@ async def test_step_by_step(shared: Deployment) -> None:
             description=DESCRIPTION,
         )
         await builds.upload(build.id, archive.getvalue())
-        await builds.start(build.id)
+        await builds.start(build.id, secrets={"token": "hunter22"})
         text = "".join([part async for part in builds.follow_logs(build.id)])
         assert "false" in text
+        assert "********\n" in text
+        assert "hunter22" not in text
         logs = await builds.logs(build.id, offset=1)
         assert (logs.complete, logs.offset) == (True, 1)
         with pytest.raises(UnexpectedStatusError):
@@ -135,7 +140,7 @@ async def test_step_by_step(shared: Deployment) -> None:
         ended = await builds.wait(build.id, "failed")
         assert ended.failure is not None
         assert ended.failure.code == "build_failed"
-        assert build.id in [item.id for item in await builds.list(status="failed", limit=20)]
+        assert build.id in [item.id async for item in builds.iterate(status="failed")]
 
 
 async def test_cancel(shared: Deployment) -> None:

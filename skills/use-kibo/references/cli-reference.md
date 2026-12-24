@@ -157,16 +157,16 @@ Show CLI version, Go SDK version, Go runtime, and platform. Root options `kibo -
 - `kibo template revision build [template] [path]` and `kibo pack revision build [pack] [path]` do the same for a new revision. Pass `--tag latest` to make it the one workspaces use by default.
   - `--display-name` and `--description` default to the name of the directory or image for a new template or Pack; a terminal asks for them. A tar file from stdin needs `--display-name`.
   - `-f|--file` names the Containerfile inside the directory. `--target` selects a stage. `--no-cache` runs every step again. `--build-arg KEY=VALUE` (or `KEY` from the environment) is visible in the image. `.dockerignore` is respected.
-  - `--secret NAME`, `--secret id=NAME,env=VAR` or `--secret id=NAME,src=FILE` passes a secret for `RUN --mount=type=secret`. `--registry-login registry=HOST,username=NAME,env=VAR` (or `src=FILE`, `src=-`) signs in to a private registry. Neither takes the value itself.
+  - `--secret NAME`, `--secret id=NAME,env=VAR` or `--secret id=NAME,src=FILE` passes a secret for `RUN --mount=type=secret`. `--registry-login registry=HOST,username=NAME,env=VAR` (or `src=FILE`, `src=-`) signs in to a private registry. Neither takes the value itself. A value has at least four characters, and each of them is a `*` in the log.
   - The key needs `templates:write` and `templates:read`, or `packs:write` and `packs:read`. Without the read scope, the build runs but kibo cannot follow it.
   - `--tag` is repeatable. `-z|--zone` selects the zone of a new template or Pack. `--add-user`, `--user` and `--shell` exist only for templates; an image that runs as root needs `--add-user`, even with `--user`.
-  - `--builder-vcpus`, `--builder-memory` and `--builder-disk` size the workspace the build runs in (2 vCPUs, 3Gi, 16Gi).
+  - `--builder-vcpus`, `--builder-memory` and `--builder-disk` size the workspace the build runs in (2 vCPUs, 3Gi, 16Gi). `kibo ws list` shows this workspace while the build runs. Do not stop or delete it, because the build then fails with `platform_error`.
   - The log goes to stderr. JSON is the build, with `result.id` and `result.revision`. `-q` prints the template or Pack ID (the revision ID for `revision build`) and no log. `--no-wait` returns the started build; with `-q` it prints the build ID.
-  - Ctrl-C leaves a started build running and exits `1` with a hint. If the files were still being sent, the build is cancelled.
+  - Ctrl-C leaves a started build running and exits `1` with a hint. A build that had not started yet is cancelled.
 - `kibo build` (alias `builds`):
-  - `kibo build list [--kind template|pack] [--status STATUS] [--zone ID] [--limit N] [--page-token TOKEN]`
+  - `kibo build list [--kind template|pack] [--status STATUS] [--zone ID] [--limit N] [--page-token TOKEN]` lists zone by zone, the oldest build first.
   - `kibo build get [build]`
-  - `kibo build logs [build] [-f|--follow]` prints the log to stdout. The exit status does not tell whether the build succeeded. Logs are kept for 7 days (the newest 8 MiB), builds for 90 days.
+  - `kibo build logs [build] [-f|--follow]` prints the log to stdout. The exit status does not tell whether the build succeeded. After the build has ended, only the last 100 KiB of the log are left.
   - `kibo build cancel [build]`. A build that is registering or has ended cannot be cancelled (`invalid_state`).
 
 ## Template Commands
@@ -333,6 +333,6 @@ All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a u
 | `500` | `internal_error` | Yes | Transient server error |
 | `503` | `capacity_unavailable`, `zone_unavailable`, `authentication_unavailable`, `outcome_unknown` | Yes | Transient zone/capacity issue; retry or try another zone |
 
-File commands report `not_found`, `already_exists`, `conflict`, `permission_denied` and `invalid_request`. A failed build reports `build_failed`, `build_timeout`, `source_invalid`, `source_timeout`, `image_invalid`, `registration_rejected`, `quota_exceeded`, `capacity_unavailable` or `platform_error` with the build in `error.resource`.
+File commands report `not_found`, `already_exists`, `conflict`, `permission_denied` and `invalid_request`. A failed build reports `build_failed`, `build_timeout`, `source_invalid`, `start_timeout`, `image_invalid`, `registration_rejected`, `quota_exceeded`, `capacity_unavailable` or `platform_error` with the build in `error.resource`.
 
 For `storage_full`, use the workspace's storage observations to locate the affected filesystem. Free space or grow the corresponding root disk or volume. For `capability_unavailable`, check zone support. For `template_unavailable` or `pack_unavailable`, inspect the catalog and revision in the target zone.

@@ -101,12 +101,11 @@ def sync_detailed(
 ) -> Response[Build | ErrorResponse]:
     """Create a build
 
-     Build a template or Pack in a workspace of your organization, publish it and register it. With an
-    archive as the source, wait for awaiting_source, request an upload, send the archive and start the
-    build. With an image as the source, the build starts by itself. The workspace counts against the
-    quota of the organization and is deleted when the build ends. While the zone has no room for it, the
-    build waits in preparing for up to 5 minutes. Requires templates:write for a template and
-    packs:write for a Pack.
+     Build a template or Pack in a workspace of your organization, publish it and register it. Wait for
+    awaiting_start, upload the archive if the source is one, and start the build. The workspace counts
+    against the quota of the organization and is deleted when the build ends. While the zone has no room
+    for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template
+    and packs:write for a Pack.
 
     Args:
         idempotency_key (str | Unset):
@@ -140,12 +139,11 @@ def sync(
 ) -> Build | ErrorResponse | None:
     """Create a build
 
-     Build a template or Pack in a workspace of your organization, publish it and register it. With an
-    archive as the source, wait for awaiting_source, request an upload, send the archive and start the
-    build. With an image as the source, the build starts by itself. The workspace counts against the
-    quota of the organization and is deleted when the build ends. While the zone has no room for it, the
-    build waits in preparing for up to 5 minutes. Requires templates:write for a template and
-    packs:write for a Pack.
+     Build a template or Pack in a workspace of your organization, publish it and register it. Wait for
+    awaiting_start, upload the archive if the source is one, and start the build. The workspace counts
+    against the quota of the organization and is deleted when the build ends. While the zone has no room
+    for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template
+    and packs:write for a Pack.
 
     Args:
         idempotency_key (str | Unset):
@@ -174,12 +172,11 @@ async def asyncio_detailed(
 ) -> Response[Build | ErrorResponse]:
     """Create a build
 
-     Build a template or Pack in a workspace of your organization, publish it and register it. With an
-    archive as the source, wait for awaiting_source, request an upload, send the archive and start the
-    build. With an image as the source, the build starts by itself. The workspace counts against the
-    quota of the organization and is deleted when the build ends. While the zone has no room for it, the
-    build waits in preparing for up to 5 minutes. Requires templates:write for a template and
-    packs:write for a Pack.
+     Build a template or Pack in a workspace of your organization, publish it and register it. Wait for
+    awaiting_start, upload the archive if the source is one, and start the build. The workspace counts
+    against the quota of the organization and is deleted when the build ends. While the zone has no room
+    for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template
+    and packs:write for a Pack.
 
     Args:
         idempotency_key (str | Unset):
@@ -211,12 +208,11 @@ async def asyncio(
 ) -> Build | ErrorResponse | None:
     """Create a build
 
-     Build a template or Pack in a workspace of your organization, publish it and register it. With an
-    archive as the source, wait for awaiting_source, request an upload, send the archive and start the
-    build. With an image as the source, the build starts by itself. The workspace counts against the
-    quota of the organization and is deleted when the build ends. While the zone has no room for it, the
-    build waits in preparing for up to 5 minutes. Requires templates:write for a template and
-    packs:write for a Pack.
+     Build a template or Pack in a workspace of your organization, publish it and register it. Wait for
+    awaiting_start, upload the archive if the source is one, and start the build. The workspace counts
+    against the quota of the organization and is deleted when the build ends. While the zone has no room
+    for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template
+    and packs:write for a Pack.
 
     Args:
         idempotency_key (str | Unset):

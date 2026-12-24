@@ -361,6 +361,8 @@ type (
 	CreateBuildRequest = v1.CreateBuildRequest
 	// CreateBuildSource is the source of a [CreateBuildRequest].
 	CreateBuildSource = v1.BuildSourceInput
+	// StartBuildRequest is what a build may use and nobody can read afterwards.
+	StartBuildRequest = v1.StartBuildRequest
 	// RegistryLogin is an account of a registry a build pulls images from.
 	RegistryLogin = v1.BuildRegistryLoginInput
 )
@@ -379,20 +381,20 @@ const (
 
 // The statuses of a build.
 const (
-	BuildStatusPreparing      = v1.BuildStatusPreparing
-	BuildStatusAwaitingSource = v1.BuildStatusAwaitingSource
-	BuildStatusBuilding       = v1.BuildStatusBuilding
-	BuildStatusPublishing     = v1.BuildStatusPublishing
-	BuildStatusRegistering    = v1.BuildStatusRegistering
-	BuildStatusSucceeded      = v1.BuildStatusSucceeded
-	BuildStatusFailed         = v1.BuildStatusFailed
-	BuildStatusCanceled       = v1.BuildStatusCanceled
+	BuildStatusPreparing     = v1.BuildStatusPreparing
+	BuildStatusAwaitingStart = v1.BuildStatusAwaitingStart
+	BuildStatusBuilding      = v1.BuildStatusBuilding
+	BuildStatusPublishing    = v1.BuildStatusPublishing
+	BuildStatusRegistering   = v1.BuildStatusRegistering
+	BuildStatusSucceeded     = v1.BuildStatusSucceeded
+	BuildStatusFailed        = v1.BuildStatusFailed
+	BuildStatusCanceled      = v1.BuildStatusCanceled
 )
 
 // Why a build failed.
 const (
 	BuildFailureCodeSourceInvalid        = v1.BuildFailureCodeSourceInvalid
-	BuildFailureCodeSourceTimeout        = v1.BuildFailureCodeSourceTimeout
+	BuildFailureCodeStartTimeout         = v1.BuildFailureCodeStartTimeout
 	BuildFailureCodeBuildFailed          = v1.BuildFailureCodeBuildFailed
 	BuildFailureCodeBuildTimeout         = v1.BuildFailureCodeBuildTimeout
 	BuildFailureCodeImageInvalid         = v1.BuildFailureCodeImageInvalid

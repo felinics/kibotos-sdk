@@ -67,7 +67,7 @@ client.templates.build("./image", revision_of=template.id, tags=["latest"])
 | `revision_of` | ID of the template that gets a new revision |
 | `tags` | Tags that move to the new revision. The first revision gets `latest` |
 | `containerfile`, `target`, `build_args`, `no_cache` | As for `docker build`: `--file`, `--target`, `--build-arg`, `--no-cache` |
-| `secrets` | Values for `RUN --mount=type=secret,id=NAME`. They do not end up in the image or the log |
+| `secrets` | Values for `RUN --mount=type=secret,id=NAME`, with at least four characters each. They do not end up in the image, and the log has a `*` for each of their characters |
 | `registry_logins` | Accounts for private registries: `registry`, `username` and `password` |
 | `user`, `shell` | Account and shell of the template. `user` has to exist in the image |
 | `add_user` | Add the account `user` to an image that would run as root |
@@ -92,7 +92,7 @@ LABEL app.kibotos.pack.mount=my-tools
 
 ```python
 revision = client.packs.build("./pack", display_name="My tools", description="Our tools")
-workspace = client.workspaces.create("python-3.12", packs=[revision.pack_id])
+workspace = client.workspaces.create("kibotos-coding", packs=[revision.pack_id])
 result = workspace.exec(["/opt/kibotos/packs/my-tools/bin/hello"])
 print(result.stdout)
 ```
@@ -101,9 +101,11 @@ A workspace has the content of the image, read-only, in `/opt/kibotos/packs/NAME
 
 ### Step by step
 
-`client.builds` has the single steps, and finds builds that are running or have ended:
+`client.builds` has the single steps, and finds builds that are running or have ended. An archive is uploaded before the start, and the secrets are part of the start:
 
 ```python
+import os
+
 build = client.builds.create(
     "template",
     {"type": "archive", "build_args": {"VERSION": "1.2"}},
@@ -111,7 +113,7 @@ build = client.builds.create(
     description="Python with our tools",
 )
 client.builds.upload(build.id, "./image")
-client.builds.start(build.id)
+client.builds.start(build.id, secrets={"pip_token": os.environ["PIP_TOKEN"]})
 for text in client.builds.follow_logs(build.id):
     print(text, end="")
 
@@ -125,6 +127,14 @@ for build in client.builds.iterate(status="building"):
     print(build.id, build.kind, build.created_at)
     client.builds.cancel(build.id)
 ```
+
+A build from an image, `{"type": "image", "image": "..."}`, needs no `upload`, only `start`. Both wait until the build is ready for them. `start` returns a build that was started before as it is. `list` and `iterate` go zone by zone, the oldest build first.
+
+A build is `preparing`, `awaiting_start`, `building`, `publishing` and `registering`, and ends as `succeeded`, `failed` or `canceled`. One that is not started by its `start_deadline_at` fails with `start_timeout`. After the end, only the last 100 KiB of the log are left.
+
+A build runs in a workspace of your organization, `workspace_id`, which Kibotos deletes when the build ends. If you stop or delete it before, the build fails with `platform_error`. Whoever can write to workspaces can open it and read the secrets while the build runs.
+
+The number of builds that an organization can run in a zone at the same time is limited. Beyond it, `create` fails with the code `quota_exceeded`.
 
 ## Revisions and tags
 

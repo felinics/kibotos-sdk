@@ -1,7 +1,7 @@
 from typing import Literal
 
 BuildStatus = Literal[
-    "awaiting_source",
+    "awaiting_start",
     "building",
     "canceled",
     "failed",
@@ -12,7 +12,7 @@ BuildStatus = Literal[
 ]
 
 BUILD_STATUS_VALUES: set[BuildStatus] = {
-    "awaiting_source",
+    "awaiting_start",
     "building",
     "canceled",
     "failed",

@@ -20,7 +20,6 @@ from .build_status import BuildStatus
 from .build_upload import BuildUpload
 from .catalog_owner import CatalogOwner
 from .create_build_request import CreateBuildRequest
-from .create_build_request_secrets_type_0 import CreateBuildRequestSecretsType0
 from .create_egress_request import CreateEgressRequest
 from .create_egress_request_labels_type_0 import CreateEgressRequestLabelsType0
 from .create_exposure_request import CreateExposureRequest
@@ -94,6 +93,8 @@ from .set_workspace_directories_request import SetWorkspaceDirectoriesRequest
 from .set_workspace_packs_request import SetWorkspacePacksRequest
 from .set_workspace_volumes_request import SetWorkspaceVolumesRequest
 from .shadowsocks_method import ShadowsocksMethod
+from .start_build_request import StartBuildRequest
+from .start_build_request_secrets_type_0 import StartBuildRequestSecretsType0
 from .start_workspace_request import StartWorkspaceRequest
 from .stop_workspace_request import StopWorkspaceRequest
 from .storage_observation import StorageObservation
@@ -174,7 +175,6 @@ __all__ = (
     "BuildUpload",
     "CatalogOwner",
     "CreateBuildRequest",
-    "CreateBuildRequestSecretsType0",
     "CreateEgressRequest",
     "CreateEgressRequestLabelsType0",
     "CreateExposureRequest",
@@ -248,6 +248,8 @@ __all__ = (
     "SetWorkspacePacksRequest",
     "SetWorkspaceVolumesRequest",
     "ShadowsocksMethod",
+    "StartBuildRequest",
+    "StartBuildRequestSecretsType0",
     "StartWorkspaceRequest",
     "StopWorkspaceRequest",
     "StorageObservation",

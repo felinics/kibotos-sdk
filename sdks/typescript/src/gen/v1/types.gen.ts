@@ -77,7 +77,7 @@ export type Build = {
      */
     source: BuildSource;
     /**
-     * When the build fails with `source_timeout` unless it has been started. It is set again once the build reaches `awaiting_source`, so that `preparing` takes none of the time. Null for a build from an image.
+     * When the build fails with `start_timeout` unless you start it. Null once it was started or has ended.
      */
     start_deadline_at: string | null;
     /**
@@ -85,7 +85,7 @@ export type Build = {
      */
     started_at: string | null;
     /**
-     * Status of the build. A build from an archive waits in `awaiting_source` until it is started.
+     * Status of the build. It waits in `awaiting_start` until you start it.
      */
     status: BuildStatus;
     /**
@@ -93,9 +93,9 @@ export type Build = {
      */
     tags: Array<string>;
     /**
-     * Workspace the build runs in. It is deleted when the build ends. Null while the build is `preparing`.
+     * Workspace the build runs in. It is deleted when the build ends, or an hour later if the build is never started. Stopping or deleting it ends the build.
      */
-    workspace_id: string | null;
+    workspace_id: string;
     /**
      * Zone of the build and of the template or Pack.
      */
@@ -135,9 +135,9 @@ export type BuildFailure = {
 };
 
 /**
- * Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `source_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed; its log has all output until then. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone had no room for that workspace for 5 minutes. `platform_error`: Kibotos failed.
+ * Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone had no room for that workspace for 5 minutes. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
  */
-export type BuildFailureCode = 'source_invalid' | 'source_timeout' | 'build_failed' | 'build_timeout' | 'image_invalid' | 'registration_rejected' | 'quota_exceeded' | 'capacity_unavailable' | 'platform_error';
+export type BuildFailureCode = 'source_invalid' | 'start_timeout' | 'build_failed' | 'build_timeout' | 'image_invalid' | 'registration_rejected' | 'quota_exceeded' | 'capacity_unavailable' | 'platform_error';
 
 /**
  * What a build produces: a `template` or a `pack`. The image of a `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`, which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
@@ -153,7 +153,7 @@ export type BuildLogs = {
      */
     complete: boolean;
     /**
-     * Text of the log from `offset` on. Empty when there is nothing new.
+     * Text of the log from `offset` on, whole lines where possible. Empty when there is nothing new. Every byte of a secret is replaced with `*`.
      */
     data: string;
     /**
@@ -161,13 +161,13 @@ export type BuildLogs = {
      */
     next_offset: number;
     /**
-     * Where `data` starts, in bytes of UTF-8 from the beginning of the log. It is larger than the requested offset when that part of the log is no longer kept.
+     * Where `data` starts, in bytes from the beginning of the log. It is larger than the requested offset when that part of the log is no longer kept.
      */
     offset: number;
 };
 
 /**
- * A page of builds, newest first.
+ * A page of builds, zone by zone and oldest first.
  */
 export type BuildPage = {
     /**
@@ -178,6 +178,10 @@ export type BuildPage = {
      * The `page_token` of the next page. Null on the last one.
      */
     next_page_token: string | null;
+    /**
+     * IDs of zones that did not answer. Their builds are missing from the page.
+     */
+    unavailable_zones: Array<string>;
 };
 
 /**
@@ -249,11 +253,11 @@ export type BuildSource = {
 };
 
 /**
- * Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile, then start the build. With `image`, an existing image is converted and the build starts by itself.
+ * Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile before you start the build. With `image`, an existing image is converted.
  */
 export type BuildSourceInput = {
     /**
-     * Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` instead. Only for an archive.
+     * Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
      */
     build_args?: {
         [key: string]: string;
@@ -286,9 +290,9 @@ export type BuildSourceInput = {
 export type BuildSourceType = 'archive' | 'image';
 
 /**
- * Status of a build. `preparing`: its workspace is starting, or the zone has no room for it yet. `awaiting_source`: it waits for the archive and for the request to start. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
+ * Status of a build. `preparing`: its workspace is starting, or the zone has no room for it yet. `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and start the build. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
  */
-export type BuildStatus = 'preparing' | 'awaiting_source' | 'building' | 'publishing' | 'registering' | 'succeeded' | 'failed' | 'canceled';
+export type BuildStatus = 'preparing' | 'awaiting_start' | 'building' | 'publishing' | 'registering' | 'succeeded' | 'failed' | 'canceled';
 
 /**
  * Where to upload the archive of a build. Send it as the body of a PUT request to `url`, with the header `Authorization: Bearer <credential>`. Any HTTP client can do that, for example `curl -T`.
@@ -342,19 +346,9 @@ export type CreateBuildRequest = {
      */
     kind: BuildKind;
     /**
-     * Up to 16 accounts of private registries that images are pulled from. They are erased when the build ends.
-     */
-    registry_logins?: Array<BuildRegistryLoginInput>;
-    /**
      * ID of a template or Pack of the organization that gets a new revision. Omit it to create a new template or Pack.
      */
     revision_of?: string;
-    /**
-     * Secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned, are masked in the log and are erased when the build ends.
-     */
-    secrets?: {
-        [key: string]: string;
-    };
     /**
      * Absolute path of the shell of the template. Defaults to `/bin/sh`. Only for a template.
      */
@@ -1733,6 +1727,22 @@ export type SetWorkspaceVolumesRequest = {
 export type ShadowsocksMethod = '2022-blake3-aes-128-gcm' | '2022-blake3-aes-256-gcm' | '2022-blake3-chacha20-poly1305';
 
 /**
+ * What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build only, which is deleted when the build ends. Until then, members who can write to workspaces can open that workspace.
+ */
+export type StartBuildRequest = {
+    /**
+     * Up to 16 accounts of private registries that images are pulled from.
+     */
+    registry_logins?: Array<BuildRegistryLoginInput>;
+    /**
+     * Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned and are masked in the log. With the passwords of `registry_logins`, they have at most 64 KiB together.
+     */
+    secrets?: {
+        [key: string]: string;
+    };
+};
+
+/**
  * Options for a start.
  */
 export type StartWorkspaceRequest = {
@@ -3080,7 +3090,7 @@ export type CreateBuildData = {
     body: CreateBuildRequest;
     headers?: {
         /**
-         * Reuse only to retry this request. The values of secrets and passwords are not compared.
+         * Reuse only to retry this request.
          */
         'Idempotency-Key'?: string;
     };
@@ -3281,7 +3291,10 @@ export type GetBuildLogsResponses = {
 export type GetBuildLogsResponse = GetBuildLogsResponses[keyof GetBuildLogsResponses];
 
 export type StartBuildData = {
-    body?: never;
+    /**
+     * Request payload
+     */
+    body?: StartBuildRequest;
     headers?: {
         /**
          * Idempotency key
@@ -3300,23 +3313,31 @@ export type StartBuildData = {
 
 export type StartBuildErrors = {
     /**
-     * Unauthorized
+     * Bad Request
+     */
+    400: ErrorResponse;
+    /**
+     * Bad Request
      */
     401: ErrorResponse;
     /**
-     * Unauthorized
+     * Bad Request
      */
     403: ErrorResponse;
     /**
-     * Unauthorized
+     * Bad Request
      */
     404: ErrorResponse;
     /**
-     * Unauthorized
+     * Bad Request
+     */
+    408: ErrorResponse;
+    /**
+     * Bad Request
      */
     409: ErrorResponse;
     /**
-     * Unauthorized
+     * Bad Request
      */
     503: ErrorResponse;
 };

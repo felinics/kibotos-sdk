@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
@@ -61,10 +62,11 @@ func (f *buildFlags) register(cmd *cobra.Command, kind *catalogKind, revision bo
 	flags.BoolVar(&f.noWait, "no-wait", false, "Return once the build has started and print the build")
 }
 
-// buildPlan is a build that is ready to be sent: a request, and the source
-// unless it is an image.
+// buildPlan is a build that is ready to be sent: the requests that create and
+// start it, and the source unless it is an image.
 type buildPlan struct {
 	request kibotos.CreateBuildRequest
+	start   kibotos.StartBuildRequest
 	dir     string // a directory to send
 	archive string // or a tar file, "-" for stdin
 	name    string // what a new template or Pack is called by default
@@ -110,10 +112,10 @@ func (f *buildFlags) plan(a *App, cmd *cobra.Command, kind *catalogKind, source 
 		return nil, err
 	}
 	stdin := &stdinUse{taken: plan.archive == "-"}
-	if plan.request.Secrets, err = f.buildSecrets(a, stdin); err != nil {
+	if plan.start.Secrets, err = f.buildSecrets(a, stdin); err != nil {
 		return nil, err
 	}
-	if plan.request.RegistryLogins, err = f.registryLogins(a, stdin); err != nil {
+	if plan.start.RegistryLogins, err = f.registryLogins(a, stdin); err != nil {
 		return nil, err
 	}
 	if plan.archive == "-" && a.stdinIsTerminal() {
@@ -292,6 +294,9 @@ func (f *buildFlags) buildSecrets(a *App, stdin *stdinUse) (map[string]string, e
 			fields["env"] = id
 		}
 		value, err := a.secretFrom("secret "+id, fields["env"], fields["src"], stdin)
+		if err == nil {
+			err = checkSecret("secret "+id, value)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -324,6 +329,9 @@ func (f *buildFlags) registryLogins(a *App, stdin *stdinUse) ([]kibotos.Registry
 			err = hiddenInputError(err, "--registry-login", "Add env=VAR or src=FILE to --registry-login.")
 		default:
 			err = usageErrorWithHint("Add env=VAR, src=FILE or src=- (stdin) to --registry-login.", "--registry-login %s needs a password", login.Registry)
+		}
+		if err == nil {
+			err = checkSecret("registry-login "+login.Registry, login.Password)
 		}
 		if err != nil {
 			return nil, err
@@ -360,10 +368,18 @@ func (a *App) secretFrom(flag, env, src string, stdin *stdinUse) (string, error)
 	if err != nil {
 		return "", usageError("--%s: %v", flag, err)
 	}
-	if len(raw) == 0 {
-		return "", usageError("--%s: the value is empty", flag)
-	}
 	return string(raw), nil
+}
+
+// checkSecret refuses what Kibotos would refuse, before the build is created.
+func checkSecret(flag, value string) error {
+	if value == "" {
+		return usageError("--%s: the value is empty", flag)
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(value)) < 4 {
+		return usageErrorWithHint("Kibotos hides secrets in the log, which needs at least 4 characters.", "--%s: the value is too short", flag)
+	}
+	return nil
 }
 
 // open returns the archive to upload.

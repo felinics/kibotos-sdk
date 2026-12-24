@@ -34,7 +34,7 @@ class Resolver:
         tls (None | ResolverAddress): DNS-over-TLS server. Present only when `protocol` is `tls`.
         udp (None | ResolverAddress): DNS server for queries over UDP. Present only when `protocol` is `udp`.
         updated_at (datetime.datetime): When the resolver last changed.
-        zone (str): Zone the resolver is in. Only workspaces in this zone can use it. Example: global-1.
+        zone (str): Zone the resolver is in. Only workspaces in this zone can use it. Example: nrt-1.
     """
 
     created_at: datetime.datetime

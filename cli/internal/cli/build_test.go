@@ -23,6 +23,9 @@ func buildJSON(status, more string) string {
 	return `{"id":"bld_1","kind":"template","zone":"z1","status":"` + status + `","tags":[],"source":{"type":"image","image":"python:3.12"},"created_at":"2026-01-02T03:04:05Z"` + more + `}`
 }
 
+// buildStarted starts the build without secrets.
+var buildStarted = expectedRequest{"POST", buildURI + "/start", "{}", buildJSON("building", "")}
+
 func logJSON(data string, complete bool) string {
 	raw, _ := json.Marshal(map[string]any{"data": data, "offset": 0, "next_offset": len(data), "complete": complete})
 	return string(raw)
@@ -45,16 +48,17 @@ func buildDir(t *testing.T, names ...string) string {
 }
 
 func TestBuildImage(t *testing.T) {
-	const create = `{"kind":"template","display_name":"python","description":"python","source":{"type":"image","image":"docker.io/library/python:3.12"},"tags":["stable"],"add_user":true,"builder_resources":{"memory_mib":4096},
-		"registry_logins":[{"registry":"docker.io","username":"me","password":"hunter22"}]}`
+	const create = `{"kind":"template","display_name":"python","description":"python","source":{"type":"image","image":"docker.io/library/python:3.12"},"tags":["stable"],"add_user":true,"builder_resources":{"memory_mib":4096}}`
+	const start = `{"registry_logins":[{"registry":"docker.io","username":"me","password":"hunter22"}]}`
 	const result = `,"result":{"id":"tpl_1","revision":"r1","base_images":[]}`
 	args := []string{"template", "build", "--image", "docker.io/library/python:3.12", "--display-name", "python", "--tag", "stable", "--add-user",
 		"--builder-memory", "4Gi", "--registry-login", "registry=docker.io,username=me,env=HUB_TOKEN"}
-	created := expectedRequest{"POST", buildsURI, create, buildJSON("building", "")}
+	created := expectedRequest{"POST", buildsURI, create, buildJSON("preparing", "")}
+	started := expectedRequest{"POST", buildURI + "/start", start, buildJSON("building", "")}
 	log := expectedRequest{"GET", buildURI + "/logs?timeout=60", "", logJSON("STEP 1/1\n", true)}
 	get := expectedRequest{"GET", buildURI, "", buildJSON("succeeded", result)}
 
-	h := wave3Harness(t, created, log, get)
+	h := wave3Harness(t, created, started, log, get)
 	h.env["HUB_TOKEN"] = "hunter22"
 	code, stdout, stderr := h.run(append(args, "--no-input", "--json")...)
 	var build kibotos.Build
@@ -64,13 +68,13 @@ func TestBuildImage(t *testing.T) {
 	requireText(t, stderr, "STEP 1/1")
 	rejectText(t, stdout+stderr, "hunter22")
 
-	h = wave3Harness(t, created, expectedRequest{"GET", buildEnd, "", buildJSON("succeeded", result)})
+	h = wave3Harness(t, created, started, expectedRequest{"GET", buildEnd, "", buildJSON("succeeded", result)})
 	h.env["HUB_TOKEN"] = "hunter22"
 	if code, stdout, stderr = h.run(append(args, "-q")...); code != ExitOK || stdout != "tpl_1\n" || stderr != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 
-	h = wave3Harness(t, created)
+	h = wave3Harness(t, created, started)
 	h.env["HUB_TOKEN"] = "hunter22"
 	if code, stdout, stderr = h.run(append(args, "-q", "--no-wait")...); code != ExitOK || stdout != "bld_1\n" || stderr != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -79,7 +83,8 @@ func TestBuildImage(t *testing.T) {
 
 func TestBuildAsksForNames(t *testing.T) {
 	h := wave3Harness(t,
-		expectedRequest{"POST", buildsURI, `{"kind":"pack","display_name":"Tools","description":"Tools","source":{"type":"image","image":"acme/tools:2"}}`, buildJSON("building", "")},
+		expectedRequest{"POST", buildsURI, `{"kind":"pack","display_name":"Tools","description":"Tools","source":{"type":"image","image":"acme/tools:2"}}`, buildJSON("preparing", "")},
+		buildStarted,
 		expectedRequest{"GET", buildURI + "/logs?timeout=60", "", logJSON("", true)},
 		expectedRequest{"GET", buildURI, "", buildJSON("succeeded", `,"result":{"id":"pck_1","revision":"r1","base_images":[]}`)})
 	stdout, stderr := guidedResult(t, h, "Tools\n\n", ExitOK, "pack", "build", "--image", "acme/tools:2")
@@ -108,7 +113,8 @@ func TestBuildWithoutReadScope(t *testing.T) {
 
 func TestRevisionBuild(t *testing.T) {
 	h := wave3Harness(t,
-		expectedRequest{"POST", buildsURI, `{"kind":"template","revision_of":"tpl_1","source":{"type":"image","image":"python:3.13"}}`, buildJSON("building", "")},
+		expectedRequest{"POST", buildsURI, `{"kind":"template","revision_of":"tpl_1","source":{"type":"image","image":"python:3.13"}}`, buildJSON("preparing", "")},
+		buildStarted,
 		expectedRequest{"GET", buildEnd, "", buildJSON("succeeded", `,"result":{"id":"tpl_1","revision":"r2","base_images":[]}`)})
 	if code, stdout, stderr := h.run("template", "revision", "build", "tpl_1", "--image", "python:3.13", "-q"); code != ExitOK || stdout != "r2\n" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -118,13 +124,14 @@ func TestRevisionBuild(t *testing.T) {
 func TestBuildFailureHints(t *testing.T) {
 	const logs = "kibo build logs bld_1"
 	for code, hint := range map[string]string{
-		"source_invalid": ".dockerignore", "source_timeout": "Run the command again", "build_failed": logs, "build_timeout": "--builder-vcpus",
+		"source_invalid": ".dockerignore", "start_timeout": "Run the command again", "build_failed": logs, "build_timeout": "--builder-vcpus",
 		"image_invalid": "--add-user", "registration_rejected": logs, "quota_exceeded": "limits of the organization",
 		"capacity_unavailable": "--zone", "platform_error": "few minutes", "something_new": logs,
 	} {
 		t.Run(code, func(t *testing.T) {
 			h := wave3Harness(t,
-				expectedRequest{"POST", buildsURI, "", buildJSON("building", "")},
+				expectedRequest{"POST", buildsURI, "", buildJSON("preparing", "")},
+				buildStarted,
 				expectedRequest{"GET", buildURI + "/logs?timeout=60", "", logJSON("last line\n", true)},
 				expectedRequest{"GET", buildURI, "", buildJSON("failed", `,"failure":{"code":"`+code+`","message":"It broke.","retryable":false}`)})
 			status, stdout, stderr := h.run("template", "build", "--image", "python:3.12", "--display-name", "x", "--json")
@@ -178,7 +185,8 @@ func TestImageHints(t *testing.T) {
 	}
 
 	h := wave3Harness(t,
-		expectedRequest{"POST", buildsURI, "", strings.Replace(buildJSON("building", ""), "template", "pack", 1)},
+		expectedRequest{"POST", buildsURI, "", strings.Replace(buildJSON("preparing", ""), "template", "pack", 1)},
+		buildStarted,
 		expectedRequest{"GET", buildURI + "/logs?timeout=60", "", logJSON("", true)},
 		expectedRequest{"GET", buildURI, "", strings.Replace(buildJSON("failed", `,"failure":{"code":"image_invalid","message":"No Pack.","retryable":false}`), "template", "pack", 1)})
 	_, _, stderr := h.run("pack", "build", "--image", "python:3.12", "--display-name", "x")
@@ -187,14 +195,16 @@ func TestImageHints(t *testing.T) {
 
 func TestBuildCommands(t *testing.T) {
 	h := wave3Harness(t,
-		expectedRequest{"GET", buildsURI + "?kind=template&status=failed&zone=z1", "", `{"data":[` + buildJSON("failed", `,"display_name":"App"`) + `],"next_page_token":null}`},
+		expectedRequest{"GET", buildsURI + "?kind=template&status=failed&zone=z1", "", `{"data":[` + buildJSON("failed", `,"display_name":"App"`) + `],"next_page_token":null,"unavailable_zones":["z2"]}`},
 		expectedRequest{"GET", buildURI, "", buildJSON("failed", `,"failure":{"code":"build_failed","message":"It broke.","retryable":false}`)},
 		expectedRequest{"GET", buildURI + "/logs", "", logJSON("one\n", false)},
 		expectedRequest{"GET", buildURI + "/logs?offset=4", "", `{"data":"","offset":4,"next_offset":4,"complete":false}`},
 		expectedRequest{"POST", buildURI + "/cancel", "", buildJSON("canceled", "")})
-	requireText(t, expectSuccess(t, h, "build", "list", "--kind", "template", "--status", "failed", "--zone", "z1"), "bld_1", "App", "failed", "z1")
+	stdout, stderr := guidedResult(t, h, "", ExitOK, "build", "list", "--kind", "template", "--status", "failed", "--zone", "z1")
+	requireText(t, stdout, "bld_1", "App", "failed", "z1")
+	requireText(t, stderr, "their builds are not listed: z2")
 	requireText(t, expectSuccess(t, h, "builds", "get", "bld_1"), "It broke. (build_failed)", "python:3.12")
-	stdout, stderr := guidedResult(t, h, "", ExitOK, "build", "logs", "bld_1")
+	stdout, stderr = guidedResult(t, h, "", ExitOK, "build", "logs", "bld_1")
 	if stdout != "one\n" {
 		t.Fatalf("stdout %q, stderr %q", stdout, stderr)
 	}
@@ -214,6 +224,9 @@ func TestBuildCommands(t *testing.T) {
 // and that a secret on the command line is not repeated.
 func TestBuildUsageBeforeAuth(t *testing.T) {
 	dir := buildDir(t, "Containerfile", "empty/x")
+	if err := os.WriteFile(filepath.Join(dir, "short"), []byte("s3c"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	tar := filepath.Join(dir, "Containerfile")
 	for _, tc := range []struct{ args, message string }{
 		{"template build DIR/missing", "does not exist"},
@@ -232,6 +245,8 @@ func TestBuildUsageBeforeAuth(t *testing.T) {
 		{"template build DIR --secret TOKEN=s3cr3t", "does not take the value itself"},
 		{"template build DIR --secret id=TOKEN,value=s3cr3t", "unknown field"},
 		{"template build DIR --secret id=TOKEN,env=A,src=B", "two sources"},
+		{"template build DIR --secret id=TOKEN,src=DIR/short", "too short"},
+		{"template build DIR --registry-login registry=ghcr.io,username=me,src=DIR/short", "too short"},
 		{"template build DIR --secret id=TOKEN,src=" + filepath.Join(dir, "nothing"), "TOKEN"},
 		{"template build DIR --secret id=TOKEN,src=TAR --secret id=TOKEN,src=TAR", "given twice"},
 		{"template build DIR --registry-login ghcr.io:me:s3cr3t", "unknown field"},
@@ -262,18 +277,18 @@ func TestBuildUsageBeforeAuth(t *testing.T) {
 			if !strings.Contains(envelope.Error.Message, tc.message) {
 				t.Errorf("message %q, want %q", envelope.Error.Message, tc.message)
 			}
-			rejectText(t, stderr, "s3cr3t")
+			rejectText(t, stderr, "s3c")
 		})
 	}
 }
 
 func TestBuildSecrets(t *testing.T) {
 	dir := buildDir(t, "npmrc")
-	env := map[string]string{"TOKEN": "one", "OTHER": "two"}
+	env := map[string]string{"TOKEN": "first", "OTHER": "second"}
 	app := &App{stdin: strings.NewReader("from stdin"), envLookup: func(key string) string { return env[key] }}
 	flags := buildFlags{secrets: []string{"TOKEN", "id=b,env=OTHER", "id=c,src=" + filepath.Join(dir, "npmrc"), "id=d,src=-"}}
 	got, err := flags.buildSecrets(app, &stdinUse{})
-	want := map[string]string{"TOKEN": "one", "b": "two", "c": "npmrc", "d": "from stdin"}
+	want := map[string]string{"TOKEN": "first", "b": "second", "c": "npmrc", "d": "from stdin"}
 	if err != nil || len(got) != len(want) {
 		t.Fatal(got, err)
 	}

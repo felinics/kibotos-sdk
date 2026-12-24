@@ -8,12 +8,14 @@ from ... import errors
 from ...client import AuthenticatedClient, Client
 from ...models.build import Build
 from ...models.error_response import ErrorResponse
+from ...models.start_build_request import StartBuildRequest
 from ...types import UNSET, Response, Unset
 
 
 def _get_kwargs(
     id: str,
     *,
+    body: StartBuildRequest | Unset = UNSET,
     idempotency_key: str | Unset = UNSET,
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
@@ -27,6 +29,11 @@ def _get_kwargs(
         ),
     }
 
+    if not isinstance(body, Unset):
+        _kwargs["json"] = body.to_dict()
+
+    headers["Content-Type"] = "application/json"
+
     _kwargs["headers"] = headers
     return _kwargs
 
@@ -38,6 +45,11 @@ def _parse_response(
         response_202 = Build.from_dict(response.json())
 
         return response_202
+
+    if response.status_code == 400:
+        response_400 = ErrorResponse.from_dict(response.json())
+
+        return response_400
 
     if response.status_code == 401:
         response_401 = ErrorResponse.from_dict(response.json())
@@ -53,6 +65,11 @@ def _parse_response(
         response_404 = ErrorResponse.from_dict(response.json())
 
         return response_404
+
+    if response.status_code == 408:
+        response_408 = ErrorResponse.from_dict(response.json())
+
+        return response_408
 
     if response.status_code == 409:
         response_409 = ErrorResponse.from_dict(response.json())
@@ -85,16 +102,23 @@ def sync_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    body: StartBuildRequest | Unset = UNSET,
     idempotency_key: str | Unset = UNSET,
 ) -> Response[Build | ErrorResponse]:
     """Start a build
 
-     Start the build with the uploaded archive. A build that was started before is returned as it is.
+     Start the build, with the archive uploaded before if the source is one. Secrets and registry logins
+    belong here: they are never stored outside of the workspace of the build. While the build is
+    preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A
+    build that was started before is returned as it is, and keeps the secrets it was started with.
     Requires templates:write for a template and packs:write for a Pack.
 
     Args:
         id (str):
         idempotency_key (str | Unset):
+        body (StartBuildRequest | Unset): What the build may use and nobody can read afterwards.
+            Kibotos keeps it in the memory of the workspace of the build only, which is deleted when
+            the build ends. Until then, members who can write to workspaces can open that workspace.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -106,6 +130,7 @@ def sync_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        body=body,
         idempotency_key=idempotency_key,
     )
 
@@ -120,16 +145,23 @@ def sync(
     id: str,
     *,
     client: AuthenticatedClient,
+    body: StartBuildRequest | Unset = UNSET,
     idempotency_key: str | Unset = UNSET,
 ) -> Build | ErrorResponse | None:
     """Start a build
 
-     Start the build with the uploaded archive. A build that was started before is returned as it is.
+     Start the build, with the archive uploaded before if the source is one. Secrets and registry logins
+    belong here: they are never stored outside of the workspace of the build. While the build is
+    preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A
+    build that was started before is returned as it is, and keeps the secrets it was started with.
     Requires templates:write for a template and packs:write for a Pack.
 
     Args:
         id (str):
         idempotency_key (str | Unset):
+        body (StartBuildRequest | Unset): What the build may use and nobody can read afterwards.
+            Kibotos keeps it in the memory of the workspace of the build only, which is deleted when
+            the build ends. Until then, members who can write to workspaces can open that workspace.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -142,6 +174,7 @@ def sync(
     return sync_detailed(
         id=id,
         client=client,
+        body=body,
         idempotency_key=idempotency_key,
     ).parsed
 
@@ -150,16 +183,23 @@ async def asyncio_detailed(
     id: str,
     *,
     client: AuthenticatedClient,
+    body: StartBuildRequest | Unset = UNSET,
     idempotency_key: str | Unset = UNSET,
 ) -> Response[Build | ErrorResponse]:
     """Start a build
 
-     Start the build with the uploaded archive. A build that was started before is returned as it is.
+     Start the build, with the archive uploaded before if the source is one. Secrets and registry logins
+    belong here: they are never stored outside of the workspace of the build. While the build is
+    preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A
+    build that was started before is returned as it is, and keeps the secrets it was started with.
     Requires templates:write for a template and packs:write for a Pack.
 
     Args:
         id (str):
         idempotency_key (str | Unset):
+        body (StartBuildRequest | Unset): What the build may use and nobody can read afterwards.
+            Kibotos keeps it in the memory of the workspace of the build only, which is deleted when
+            the build ends. Until then, members who can write to workspaces can open that workspace.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -171,6 +211,7 @@ async def asyncio_detailed(
 
     kwargs = _get_kwargs(
         id=id,
+        body=body,
         idempotency_key=idempotency_key,
     )
 
@@ -183,16 +224,23 @@ async def asyncio(
     id: str,
     *,
     client: AuthenticatedClient,
+    body: StartBuildRequest | Unset = UNSET,
     idempotency_key: str | Unset = UNSET,
 ) -> Build | ErrorResponse | None:
     """Start a build
 
-     Start the build with the uploaded archive. A build that was started before is returned as it is.
+     Start the build, with the archive uploaded before if the source is one. Secrets and registry logins
+    belong here: they are never stored outside of the workspace of the build. While the build is
+    preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A
+    build that was started before is returned as it is, and keeps the secrets it was started with.
     Requires templates:write for a template and packs:write for a Pack.
 
     Args:
         id (str):
         idempotency_key (str | Unset):
+        body (StartBuildRequest | Unset): What the build may use and nobody can read afterwards.
+            Kibotos keeps it in the memory of the workspace of the build only, which is deleted when
+            the build ends. Until then, members who can write to workspaces can open that workspace.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -206,6 +254,7 @@ async def asyncio(
         await asyncio_detailed(
             id=id,
             client=client,
+            body=body,
             idempotency_key=idempotency_key,
         )
     ).parsed

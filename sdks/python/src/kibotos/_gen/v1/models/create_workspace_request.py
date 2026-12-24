@@ -44,7 +44,7 @@ class CreateWorkspaceRequest:
             existing clients; use `volumes` instead.
         volumes (list[WorkspaceVolumeInput] | None): Volumes to bind, at most four. They must be in the same zone and
             not bound to another workspace.
-        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: global-1.
+        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: nrt-1.
     """
 
     template: WorkspaceTemplateInput

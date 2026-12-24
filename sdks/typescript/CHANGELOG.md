@@ -2,6 +2,15 @@
 
 All notable changes to `@kibotos/sdk` are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- `builds.start(id, { secrets, registry_logins })` takes the secrets and the registry logins, which `builds.create` no longer has. The request options are the third argument now. It also starts builds from an image, and waits until the build is ready. `templates.build` and `packs.build` work as before.
+- A build waits as `awaiting_start`, and fails with `start_timeout` if it is not started in time. These replace `awaiting_source` and `source_timeout`.
+- `workspace_id` of a build is always a string.
+- `builds.list` and `builds.iterate` go zone by zone, the oldest build first, and name the zones that did not answer.
+
 ## [0.3.0] - Unreleased
 
 A new SDK for the same platform. Commands, files, ports and the desktop are now on the workspace itself, and everything goes on after a broken connection. Code for 0.2 has to be changed: the endpoints it used for commands, files, tunnels and the desktop no longer exist.

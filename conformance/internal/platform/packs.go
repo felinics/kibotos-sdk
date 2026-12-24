@@ -35,7 +35,7 @@ func (s *Server) platformPacks() []*pack {
 	var packs []*pack
 	for _, seed := range []struct{ id, name, capability string }{
 		{"code-editor", "Code editor", "editor.v1"},
-		{"desktop", "Desktop", "desktop.v1"},
+		{"kibotos-desktop-env", "Desktop", "desktop.v1"},
 		{"document-tools", "Document tools", "documents.v1"},
 	} {
 		p := &pack{sequence: s.next(), Pack: v1.Pack{

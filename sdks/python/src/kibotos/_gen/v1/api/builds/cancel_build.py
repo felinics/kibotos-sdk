@@ -89,9 +89,9 @@ def sync_detailed(
 ) -> Response[Build | ErrorResponse]:
     """Cancel a build
 
-     The build is canceled at once; its workspace is deleted shortly after. A build that is registering
-    or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires
-    templates:write for a template and packs:write for a Pack.
+     The build is canceled at once and its workspace is deleted. A build that is registering or has ended
+    cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write
+    for a template and packs:write for a Pack.
 
     Args:
         id (str):
@@ -125,9 +125,9 @@ def sync(
 ) -> Build | ErrorResponse | None:
     """Cancel a build
 
-     The build is canceled at once; its workspace is deleted shortly after. A build that is registering
-    or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires
-    templates:write for a template and packs:write for a Pack.
+     The build is canceled at once and its workspace is deleted. A build that is registering or has ended
+    cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write
+    for a template and packs:write for a Pack.
 
     Args:
         id (str):
@@ -156,9 +156,9 @@ async def asyncio_detailed(
 ) -> Response[Build | ErrorResponse]:
     """Cancel a build
 
-     The build is canceled at once; its workspace is deleted shortly after. A build that is registering
-    or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires
-    templates:write for a template and packs:write for a Pack.
+     The build is canceled at once and its workspace is deleted. A build that is registering or has ended
+    cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write
+    for a template and packs:write for a Pack.
 
     Args:
         id (str):
@@ -190,9 +190,9 @@ async def asyncio(
 ) -> Build | ErrorResponse | None:
     """Cancel a build
 
-     The build is canceled at once; its workspace is deleted shortly after. A build that is registering
-    or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires
-    templates:write for a template and packs:write for a Pack.
+     The build is canceled at once and its workspace is deleted. A build that is registering or has ended
+    cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write
+    for a template and packs:write for a Pack.
 
     Args:
         id (str):

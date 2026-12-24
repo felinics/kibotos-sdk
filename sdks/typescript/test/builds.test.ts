@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, readlink, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { promisify } from 'node:util';
+import { inspect, promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { archiveDirectory, isIgnored, parseIgnoreFile } from '../src/build-context';
 import { Kibotos, UnexpectedStatusError, type Build, type BuildOptions } from '../src/index';
@@ -114,14 +114,14 @@ describe('builds', () => {
   interface Script {
     ended?: Response;
     uploads?: Response[];
+    starts?: Response[];
     /** What the API says about the build when it is read. */
     current?: Response;
   }
 
   /** The API and the storage for one build. */
-  function fake({ ended, uploads = [], current }: Script = {}) {
+  function fake({ ended, uploads = [], starts = [], current }: Script = {}) {
     const archive: Uint8Array[] = [];
-    let started = false;
     const mock = createMockFetch(async ({ method, parsedUrl, init, headers }) => {
       const path = parsedUrl.pathname;
       if (parsedUrl.hostname === 'storage.example.com') {
@@ -130,7 +130,7 @@ describe('builds', () => {
         return jsonResponse({ path: '/a', size_bytes: archive.at(-1)!.byteLength, sha256: '' });
       }
       expect(headers.get('Authorization')).toBe('Bearer kb_test');
-      if (path === '/v1/builds' && method === 'POST') return build('pending');
+      if (path === '/v1/builds' && method === 'POST') return build('preparing');
       if (path === '/v1/builds/bld_1' && method === 'GET') return current?.clone() ?? build('preparing');
       if (path.endsWith('/upload')) {
         return (
@@ -143,10 +143,7 @@ describe('builds', () => {
           })
         );
       }
-      if (path.endsWith('/start')) {
-        started = true;
-        return build('running');
-      }
+      if (path.endsWith('/start')) return starts.shift() ?? build('building');
       if (path.endsWith('/cancel')) return build('canceled');
       if (path.endsWith('/logs')) {
         const offset = Number(parsedUrl.searchParams.get('offset') ?? 0);
@@ -161,7 +158,7 @@ describe('builds', () => {
     });
     const kibotos = new Kibotos({ apiKey: 'kb_test', baseUrl: 'https://api.example.com', fetch: mock.fetch });
     const calls = () => mock.requests.map(({ method, parsedUrl }) => `${method} ${parsedUrl.pathname}`);
-    return { ...mock, kibotos, archive, calls, wasStarted: () => started };
+    return { ...mock, kibotos, archive, calls };
   }
 
   it('go from a directory to a template', async () => {
@@ -169,11 +166,11 @@ describe('builds', () => {
     const { kibotos, archive, calls, requests } = fake();
     const log: string[] = [];
     const template = await kibotos.templates.build(
-      { directory, name: 'tools', build_args: { A: '1' }, target: 'final' } as never,
+      { directory, name: 'tools', build_args: { A: '1' }, target: 'final', secrets: { token: 'hunter22' } } as never,
       { onLog: (text) => log.push(text), onBuild: ({ id, status }) => log.push(`${id} ${status}`) },
     );
     expect(template).toMatchObject({ id: 'tpl_1', name: 'tools', revision: { id: 'rev_1' } });
-    expect(log).toEqual(['bld_1 pending', 'step 1\n', 'step 2\n']);
+    expect(log).toEqual(['bld_1 preparing', 'step 1\n', 'step 2\n']);
     expect(calls()).toEqual([
       'POST /v1/builds',
       'POST /v1/builds/bld_1/upload',
@@ -190,6 +187,7 @@ describe('builds', () => {
       name: 'tools',
       source: { type: 'archive', build_args: { A: '1' }, target: 'final' },
     });
+    expect(requests[3]!.body).toEqual({ secrets: { token: 'hunter22' } });
     const { names, target } = await unpack((async function* () { yield archive[0]!; })());
     expect(names).toEqual(['Containerfile']);
     await rm(target, { recursive: true });
@@ -197,26 +195,33 @@ describe('builds', () => {
 
   it('from an image need no upload', async () => {
     const { kibotos, calls, requests } = fake();
-    await kibotos.packs.build({ image: 'alpine:3', name: 'tools' } as never);
+    const registry_logins = [{ registry: 'ghcr.io', username: 'octocat', password: 'hunter22' }];
+    await kibotos.packs.build({ image: 'alpine:3', name: 'tools', registry_logins } as never);
     expect(requests[0]!.body).toEqual({ kind: 'pack', name: 'tools', source: { type: 'image', image: 'alpine:3' } });
+    expect(requests[1]!.body).toEqual({ registry_logins });
     expect(calls().slice(1)).toEqual([
+      'POST /v1/builds/bld_1/start',
       'GET /v1/builds/bld_1/wait',
       'GET /v1/packs/tpl_1',
       'GET /v1/packs/tpl_1/revisions/rev_1',
     ]);
   });
 
-  it('wait until they are ready for the archive', async () => {
+  it('wait until they are ready for the archive and the start', async () => {
     vi.useFakeTimers();
     try {
-      const { kibotos, archive, calls } = fake({
-        uploads: [errorResponse(408, 'wait_timeout', 'Not ready'), errorResponse(408, 'wait_timeout', 'Not ready')],
-      });
+      // More often than a request is repeated.
+      const notReady = () => Array.from({ length: 6 }, () => errorResponse(408, 'wait_timeout', 'Not ready'));
+      const { kibotos, archive, calls } = fake({ uploads: notReady(), starts: notReady() });
       const uploading = kibotos.builds.upload('bld_1', new Blob(['archive']));
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       await uploading;
-      expect(calls()).toEqual([...Array(3).fill('POST /v1/builds/bld_1/upload'), 'PUT /upload']);
+      expect(calls()).toEqual([...Array<string>(7).fill('POST /v1/builds/bld_1/upload'), 'PUT /upload']);
       expect(new TextDecoder().decode(archive[0])).toBe('archive');
+      const starting = kibotos.builds.start('bld_1');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect((await starting).status).toBe('building');
+      expect(calls().slice(8)).toEqual(Array(7).fill('POST /v1/builds/bld_1/start'));
     } finally {
       vi.useRealTimers();
     }
@@ -280,6 +285,16 @@ describe('builds', () => {
       expect(await thrown.error).toMatchObject({ message: 'a mistake in the callback' });
       for (const { calls } of [aborted, thrown]) expect(calls()).toEqual(['POST /v1/builds', 'POST /v1/builds/bld_1/cancel']);
     });
+  });
+
+  it('do not show the secrets when they cannot start', async () => {
+    const { kibotos, calls } = fake({ starts: [errorResponse(400, 'invalid_request', 'A secret is too short')] });
+    const error: unknown = await kibotos.templates
+      .build({ image: 'a', secrets: { token: 'hunter22' } } as never)
+      .catch((error: unknown) => error);
+    expect(error).toMatchObject({ code: 'invalid_request' });
+    expect(inspect(error, { depth: 20, showHidden: true }) + JSON.stringify(error)).not.toContain('hunter22');
+    expect(calls().at(-1)).toBe('POST /v1/builds/bld_1/cancel');
   });
 
   it('are canceled when the caller aborts or the upload fails', async () => {

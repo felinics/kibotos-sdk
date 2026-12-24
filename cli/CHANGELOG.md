@@ -2,6 +2,16 @@
 
 All notable changes to the `kibo` CLI are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- `kibo build list` goes zone by zone, the oldest build first, and warns about zones that did not answer.
+- `kibo build logs` prints only the last 100 KiB of a build that has ended.
+- Ctrl-C cancels a build from an image that has not started yet, as it does for one from a directory.
+- A secret or registry password with less than four characters is a usage error.
+- A build that is not started in time fails with `start_timeout` instead of `source_timeout`.
+
 ## [0.3.0] - Unreleased
 
 Commands, files, tunnels and the desktop use the direct connection to a workspace. Building `kibo` from source needs Go 1.26 or later.

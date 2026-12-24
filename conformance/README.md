@@ -28,7 +28,13 @@ When the server is ready it prints one line of JSON and writes it to the file:
 go -C conformance run . report --url "$CONTROL_URL" --require-all --allow getOpenAPIJSON,getOpenAPIYAML
 ```
 
-The command fails when an operation was never answered with success, or when there is a violation (`--ignore-violations` turns that off). Operations are named by operationId (`createWorkspace`, `readFile`), RPC (`ProcessService/Start`), and for the WebSocket `service`, `receiveData`, `receiveHalfClose`, `sendData` and `sendEof`.
+With `--require-all` the command fails when an operation was never answered with success, and when no request had one of the parameters of the contracts. It always fails when there is a violation, unless you pass `--ignore-violations`.
+
+- Operations are named by operationId (`createWorkspace`, `readFile`), RPC (`ProcessService/Start`), and for the WebSocket `service`, `receiveData`, `receiveHalfClose`, `sendData` and `sendEof`.
+- Parameters are the query parameters and the properties of a body, at any depth: `listBuilds?zone`, `createBuild.source.target`. A list adds nothing to the name. A parameter counts in every request that follows the contract, also in one that fails, for example with a 404. So a test can send all of them without creating what they refer to.
+- `--allow` takes the operations and parameters that a client leaves out on purpose. One that is allowed covers what is in it: `createWorkspace.network` covers `createWorkspace.network.allow`.
+
+Each SDK has one test that sends the parameters the others leave out. When a new one appears in the contracts, that report names it until a method of each SDK can send it.
 
 ## Control API
 
@@ -36,7 +42,7 @@ All bodies are JSON. Errors answer 400 with `{"error": "..."}`.
 
 | Request | Effect |
 | --- | --- |
-| `GET /report` | Coverage of each operation, `uncovered` and `violations` |
+| `GET /report` | Coverage of each operation and its parameters, `uncovered`, `unsent` and `violations` |
 | `GET /requests` | Each request with its headers, status and kind of credential |
 | `POST /reset` | Removes all resources, settings, faults and requests. The report stays unless `?report=true` |
 | `GET`, `PATCH /settings` | See below |
@@ -45,7 +51,7 @@ All bodies are JSON. Errors answer 400 with `{"error": "..."}`.
 | `POST /workspaces/{id}/restart` | Starts a new execution, as after a crash: new generation, old sessions revoked |
 | `POST /workspaces/{id}/fail` | Status `failed` with an optional `{"code", "message"}` |
 | `GET /workspaces/{id}/desktop/actions` | The desktop actions that were performed |
-| `POST /builds/fail` | The next build that is created fails in the status `preparing`, before it takes an archive. Optional `{"code", "message", "retryable"}`; the default is a retryable `capacity_unavailable`. Call it several times for several builds |
+| `POST /builds/fail` | The next build that is created fails in the status `preparing`, before it takes an archive or a start. Optional `{"code", "message", "retryable"}`; the default is a retryable `capacity_unavailable`. Call it several times for several builds |
 | `POST /builds/{id}/fail` | Ends a build that exists, in any status, with an optional `{"code", "message", "retryable"}` |
 | `GET /builds/{id}/content` | The entries of the archive a build was started with |
 
@@ -60,7 +66,8 @@ All bodies are JSON. Errors answer 400 with `{"error": "..."}`.
 | `heartbeat_ms`, `ping_ms` | 1000, 30000 | Idle time before a stream heartbeat or a WebSocket ping |
 | `replay_bytes` | 1 MiB | Output kept for a resumed `Attach`, per channel |
 | `disk_bytes` | 256 MiB | File content a workspace holds before writes fail with `STORAGE_FULL` |
-| `build_start_seconds`, `build_log_bytes` | 3600, 8 MiB | Deadline to start a build, and how much of its log is kept |
+| `build_start_seconds` | 3600 | Time from the creation of a build until it fails with `start_timeout` |
+| `build_log_bytes` | 100 KiB | How much of the log is left after a build has ended |
 | `unavailable_zones` | `[]` | Lists skip these zones and name them; their resources answer 503 |
 | `future` | `false` | Answers contain what the contracts do not have: unknown fields and stream events, unknown enum values, empty strings in some enums and Packs without a default revision. This is not a violation |
 
@@ -110,10 +117,11 @@ Two more rules refuse a request without a violation:
 
 ## What a workspace has
 
-- Accounts `user` (home `/home/user`) and `root`. Zones `global-1` (default), `global-2` and `global-3`, which is draining. Workspaces of the template `broken` fail to start. An image digest of zeros does not exist in the registry.
+- Accounts `user` (home `/home/user`) and `root`. Zones `nrt-1` (default), `nrt-2` and `nrt-3`, which is draining. Templates `kibotos-coding` and `kibotos-minimal`. Workspaces of the template `broken` fail to start. An image digest of zeros does not exist in the registry.
 - Commands: `echo`, `printf`, `cat`, `head -c`, `wc -c`, `wc -l`, `seq`, `true`, `false`, `exit`, `sleep`, `env`, `export`, `pwd`, `cd`, `id`, `whoami`, `tty`, `stty size`, `stty watch`, `trap '' TERM`, `kill`, `command -v`, `ln -s` with `-f` and `-n`, `sh` and `bash`. `lines COUNT SECONDS` writes to stdout and stderr with pauses. The shell knows `;`, `&&`, `||`, `|`, `if`, `exec`, quotes, variables and redirections. On a terminal `sh` and `bash` show the prompt `$ ` and run one line at a time, so an `if` has to fit on one line.
 - Services: echo on TCP 7, HTTP on 8080 (`/`, `/echo`, `/bytes/{count}`), 9000 greets first and then half-closes, 9001 answers size and SHA-256 after the client half-closes, 9002 sends 4 MiB. They also listen on `/run/kibotos/services/{echo,http,greeter,digest,large}.sock`.
-- Builds read tar archives, plain or with gzip, and run `RUN` lines in the fake shell. A command it does not know succeeds; `RUN false` fails the build. Instructions other than `FROM`, `ARG`, `USER`, `LABEL` and `RUN` are accepted and do nothing: `COPY` copies no files and `WORKDIR` makes no directory, so a `RUN` line cannot use them. A template needs an image with an account other than root in `USER`, or `add_user`; `user` alone is not enough. A Pack needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<directory name>`. A base image counts as one that runs as root and has no labels. Archives with xz or zstd are accepted unread. The server cannot look into an image: a Pack built from one and everything registered by digest are accepted without these checks.
+- A build has an ordinary workspace from the beginning, which is in the list of workspaces while the build runs. To stop or delete it ends the build with `platform_error`. An upload and a start wait up to 30 seconds while the build is `preparing`. A start takes the secrets. The log has a `*` for each of their bytes, so offsets stay the same, and holds only the output of the build: why a check of the image failed is in `failure`. The limit of builds at the same time is not enforced.
+- Builds read tar archives, plain or with gzip, and run `RUN` lines in the fake shell, with the secrets in `/run/secrets` as `RUN --mount=type=secret` has them. A command it does not know succeeds; `RUN false` fails the build. Instructions other than `FROM`, `ARG`, `USER`, `LABEL` and `RUN` are accepted and do nothing: `COPY` copies no files and `WORKDIR` makes no directory, so a `RUN` line cannot use them. A template needs an image with an account other than root in `USER`, or `add_user`; `user` alone is not enough. A Pack needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<directory name>`. A base image counts as one that runs as root and has no labels. Archives with xz or zstd are accepted unread. The server cannot look into an image: a Pack built from one and everything registered by digest are accepted without these checks.
 
 ## Add an operation
 

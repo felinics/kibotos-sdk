@@ -36,7 +36,8 @@ type Settings struct {
 	DiskBytes int64 `json:"disk_bytes"`
 	// BuildStartSeconds is how long a build waits to be started.
 	BuildStartSeconds float64 `json:"build_start_seconds"`
-	// BuildLogBytes is how much of the end of a build log is kept.
+	// BuildLogBytes is how much of the end of its log is kept once a build has
+	// ended.
 	BuildLogBytes int `json:"build_log_bytes"`
 	// UnavailableZones cannot be reached: lists leave them out and name them.
 	UnavailableZones []string `json:"unavailable_zones"`
@@ -52,7 +53,7 @@ func Defaults() Settings {
 	return Settings{
 		PageSize: 2, TransitionMillis: 30, SessionSeconds: 600, MaxRequestBodyBytes: 1 << 20,
 		HeartbeatMillis: 1000, PingMillis: 30000, ReplayBytes: 1 << 20, DiskBytes: 256 << 20,
-		BuildStartSeconds: 3600, BuildLogBytes: 8 << 20,
+		BuildStartSeconds: 3600, BuildLogBytes: 100 << 10,
 		UnavailableZones: []string{},
 	}
 }

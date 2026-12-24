@@ -143,7 +143,7 @@ type object = map[string]any
 func (c *client) workspace(body object) v1.Workspace {
 	c.t.Helper()
 	if body["template"] == nil {
-		body["template"] = object{"id": "ubuntu-24.04"}
+		body["template"] = object{"id": "kibotos-coding"}
 	}
 	created := call[v1.Workspace](c, http.StatusAccepted, "POST", "/workspaces", body)
 	return call[v1.Workspace](c, http.StatusOK, "GET", "/workspaces/"+created.ID+"/wait?status=available", nil)
