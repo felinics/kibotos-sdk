@@ -297,7 +297,7 @@ export class WorkspaceDesktop {
 
   /**
    * Types text of any length, character by character. Long text takes time: a thousand characters
-   * need 12 seconds or more. Pasting is faster: {@link writeClipboard}, then `press('ctrl', 'v')`.
+   * take about 15 seconds. Pasting is faster: {@link writeClipboard}, then `press('ctrl', 'v')`.
    *
    * Text of more than 666 characters is sent in several requests, one after the other. If one of
    * them fails, it is not repeated, and what was typed until then stays.

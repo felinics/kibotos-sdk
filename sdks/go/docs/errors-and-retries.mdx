@@ -36,7 +36,7 @@ default:
 | `IsConflict` | The state does not allow the request, or somebody else was faster. |
 | `IsInvalidState`, `IsOperationInProgress`, `IsResourceInUse` | Certain conflicts. |
 | `IsRateLimited` | Too many requests. |
-| `IsResourceExhausted`, `IsCapacityUnavailable` | A quota is used up, or the zone has no room. |
+| `IsResourceExhausted`, `IsCapacityUnavailable` | A limit is reached, or the zone has no room. |
 | `IsTemplateUnavailable`, `IsPackUnavailable`, `IsCapabilityUnavailable` | The workspace cannot get what it asked for. |
 | `IsStorageFull` | A disk is full. |
 | `IsWaitTimeout`, `IsUnexpectedStatus` | Waiting took too long, or became pointless. |

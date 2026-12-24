@@ -152,7 +152,7 @@ class Packs:
         return Items(lambda token: self.list(zone=zone, limit=page_size, page_token=token))
 
     def delete(self, id: str, *, idempotency_key: str | None = None) -> None:
-        """Deletes a Pack of your organization that no workspace uses."""
+        """Deletes a Pack of your organization. All of its revisions must be deleted first."""
         self._http.call(
             delete_pack._get_kwargs(id, idempotency_key=request_key(idempotency_key)),
             delete_pack._parse_response,

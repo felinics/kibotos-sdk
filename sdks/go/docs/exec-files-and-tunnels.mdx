@@ -175,7 +175,7 @@ if errors.Is(err, fs.ErrNotExist) {
 | `Stat(ctx, path)` | Describes a file. Does not follow a symbolic link. |
 | `ReadDir(ctx, path)` | Lists a directory. |
 | `ReadTree(ctx, path, depth)` | Lists a directory and those in it, up to 64 levels deep. |
-| `MkdirAll(ctx, path, mode)` | Creates a directory and its parents. |
+| `MkdirAll(ctx, path, mode)` | Creates a directory and its parents. It is no error if the directory exists. |
 | `Rename(ctx, old, new)` | Moves a file or directory. |
 | `Remove(ctx, path)` | Removes a file, or a directory with everything in it. |
 | `Watch(ctx, path)` | Reports changes in a directory. |

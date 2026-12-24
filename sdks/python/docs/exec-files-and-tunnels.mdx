@@ -135,7 +135,7 @@ with files.open("app/model.bin") as file:
 ### Directories
 
 ```python
-files.make_dir("app/data")
+files.make_dir("app/data")  # raises ConflictError if it exists
 for entry in files.list("app", depth=2):
     print(entry.type, entry.path, entry.size_bytes, entry.modified_at)
 

@@ -138,10 +138,11 @@ class AsyncBuilds:
     async def upload(
         self, id: str, archive: AsyncSource, *, timeout: float = 300
     ) -> FileWriteResult:
-        """Sends the archive of a build from an archive.
+        """Sends the files of a build that has a Containerfile.
 
         ``archive`` is the path of a directory or tar file, a file opened in binary mode, or an
-        iterable of bytes. The build has to be ready for it, which this waits for up to ``timeout``
+        iterable of bytes. Of a directory, all but the files that ``.containerignore`` or
+        ``.dockerignore`` names are sent. The build has to be ready for it, which this waits for up to ``timeout``
         seconds.
         """
         if isinstance(archive, (str, os.PathLike)) and await blocking(os.path.isdir, archive):

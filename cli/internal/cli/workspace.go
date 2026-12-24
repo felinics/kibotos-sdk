@@ -453,9 +453,9 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	f.StringVar(&revision, "revision", "", "Specific template revision ID")
 	f.StringVarP(&name, "name", "n", "", "Human-readable workspace name")
 	f.StringVarP(&zone, "zone", "z", "", "Target zone ID (defaults to organization default zone)")
-	f.IntVar(&vcpus, "vcpus", 0, "vCPU count override")
-	f.StringVar(&memoryRaw, "memory", "", "Memory allocation (e.g. 4Gi, 4096; bare integer is MiB)")
-	f.StringVar(&diskRaw, "disk", "", "Root disk size (e.g. 20Gi, 20480; bare integer is MiB)")
+	f.IntVar(&vcpus, "vcpus", 0, "Number of vCPUs (default 1)")
+	f.StringVar(&memoryRaw, "memory", "", "Memory allocation (e.g. 4Gi, 4096; bare integer is MiB; default 1Gi)")
+	f.StringVar(&diskRaw, "disk", "", "Root disk size (e.g. 20Gi, 20480; bare integer is MiB; default of the zone)")
 	f.StringVar(&networkMode, "network", "", "Outbound network mode: public_internet or deny_all")
 	f.StringArrayVar(&volumeRefs, "volume", nil, "Volume ID and mount as vol_id:/path (repeatable), or one volume ID or name")
 	f.StringArrayVar(&packIDs, "pack", nil, "Pack selector ID, ID:tag or ID@revision (repeatable, at most four)")
@@ -464,8 +464,8 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	f.StringVar(&consoleURL, "console-url", "", "Override Kibotos console URL used for desktop links")
 	f.StringVar(&mountPath, "mount", "", "Mount path for the attached volume (e.g. /data)")
 	f.BoolVar(&deleteWithWorkspace, "delete-with-workspace", false, "Delete the attached volume when this workspace is deleted")
-	f.StringVar(&timeoutRaw, "timeout", "", "Auto-timeout duration (e.g. 1h, 30m, 3600; bare integer is seconds)")
-	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop or delete")
+	f.StringVar(&timeoutRaw, "timeout", "", "Time until the workspace expires (e.g. 1h, 30m, 3600; bare integer is seconds; default 1h, or less if the organization has a shorter limit)")
+	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop (default) or delete")
 	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration so the workspace does not auto-stop")
 	f.StringArrayVarP(&labels, "label", "l", nil, "Workspace label (key=value, repeatable)")
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the workspace reaches available")
@@ -710,8 +710,8 @@ func (a *App) newWorkspaceStartCmd() *cobra.Command {
 	}
 
 	f := cmd.Flags()
-	f.StringVar(&timeoutRaw, "timeout", "", "Auto-timeout duration (e.g. 1h, 30m, 3600; bare integer is seconds)")
-	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop or delete")
+	f.StringVar(&timeoutRaw, "timeout", "", "Time until the workspace expires (e.g. 1h, 30m, 3600; bare integer is seconds; default 1h, or less if the organization has a shorter limit)")
+	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop (default) or delete")
 	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration so the workspace does not auto-stop")
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the workspace reaches available")
 	return cmd
@@ -785,8 +785,8 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.BoolVar(&force, "force", false, "Force immediate power-off before starting again")
-	f.StringVar(&timeoutRaw, "timeout", "", "Auto-timeout after starting (e.g. 1h, 30m, 3600)")
-	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop or delete")
+	f.StringVar(&timeoutRaw, "timeout", "", "Time until the workspace expires after starting (e.g. 1h, 30m, 3600; default 1h, or less if the organization has a shorter limit)")
+	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop (default) or delete")
 	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration after starting")
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the workspace reaches available again")
 	return cmd
@@ -950,7 +950,7 @@ func (a *App) newWorkspaceTimeoutCmd() *cobra.Command {
 
 	f := cmd.Flags()
 	f.StringVar(&timeoutRaw, "timeout", "", "New timeout duration from now (e.g. 2h, 30m, 7200; bare integer is seconds)")
-	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop or delete")
+	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop (default) or delete")
 	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration so the workspace does not auto-stop")
 	return cmd
 }

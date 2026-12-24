@@ -155,7 +155,7 @@ Use the `url` field when the workspace is available and `restart_required` is fa
 
 ## Workflow 9. Build and promote an organization template
 
-Use a Kibotos key with `templates:write`. Build the first revision from a directory with a Containerfile, or from an image with `--image`. Kibotos runs the build; the log goes to stderr.
+Use a Kibotos key with `templates:write` and `templates:read`. Build the first revision from a directory with a Containerfile, or from an image with `--image`. Kibotos runs the build; the log goes to stderr.
 
 ```bash
 TEMPLATE_ID=$(kibo template build ./tools --zone nrt-1 --display-name Tools \

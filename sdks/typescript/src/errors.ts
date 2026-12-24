@@ -140,7 +140,7 @@ export class KibotosAPIError extends KibotosError {
 export class AuthenticationError extends KibotosAPIError {}
 
 /**
- * Thrown on HTTP 403 responses (e.g. `permission_denied`, `zone_not_permitted`, `quota_exceeded`).
+ * Thrown on HTTP 403 responses (e.g. `permission_denied`, `zone_not_permitted`, `organization_suspended`).
  */
 export class PermissionDeniedError extends KibotosAPIError {}
 
@@ -184,7 +184,7 @@ export class WaitTimeoutError extends KibotosAPIError {
 }
 
 /**
- * Thrown on HTTP 409 responses (e.g. `invalid_state`, `operation_in_progress`, `volume_attached`).
+ * Thrown on HTTP 409 responses (e.g. `invalid_state`, `volume_attached`, or `resource_exhausted` for a limit of the organization).
  */
 export class ConflictError extends KibotosAPIError {}
 

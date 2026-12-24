@@ -174,7 +174,7 @@ class Templates:
         )
 
     def delete(self, id: str, *, idempotency_key: str | None = None) -> None:
-        """Deletes a template of your organization that no workspace uses."""
+        """Deletes a template of your organization. All of its revisions must be deleted first."""
         self._http.call(
             delete_template._get_kwargs(id, idempotency_key=request_key(idempotency_key)),
             delete_template._parse_response,

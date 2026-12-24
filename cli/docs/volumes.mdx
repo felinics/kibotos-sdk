@@ -53,7 +53,7 @@ kibo vol resize datasets-cache -s 100Gi
 
 ## Delete and Wait on a Volume
 
-A volume has one of the statuses `creating`, `available`, `resizing`, `deleting`, `failed`, `lost`, and `unknown`. Whether a workspace uses it is not a status: `workspace_id` names the workspace it is bound to, and `kibo vol list --attached true` lists the bound ones. `lost` means the underlying storage pool was lost (read/delete only).
+A volume has one of the statuses `creating`, `available`, `resizing`, `deleting`, `failed`, `lost`, and `unknown`. A volume that a running workspace uses can also be reported as `attached`. Do not wait for that status: `workspace_id` names the workspace a volume is bound to, and `kibo vol list --attached true` lists the bound ones. `lost` means the underlying storage pool was lost (read/delete only).
 
 ```bash
 # Wait explicitly for target status(es) (default --status: available, default --wait-timeout: 5m)

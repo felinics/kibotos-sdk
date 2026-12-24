@@ -269,7 +269,7 @@ await ws.desktop.press('enter');
 | `move(x, y)` | Moves the pointer. |
 | `drag(from, to, { button? })` | Moves from one `{ x, y }` to another with a button held. |
 | `scroll(direction, { amount?, x?, y? })` | Turns the wheel `'up'`, `'down'`, `'left'` or `'right'`. |
-| `type(text)` | Types text of any length, character by character. A thousand characters need 12 seconds or more, so [paste](#keys) long text. |
+| `type(text)` | Types text of any length, character by character. A thousand characters take about 15 seconds, so [paste](#keys) long text. |
 | `press(...keys)` | Presses up to 8 keys together. |
 | `writeClipboard(text)` | Puts up to 64 KiB of text on the clipboard. |
 | `wait(durationMs)` | Waits in the workspace. |

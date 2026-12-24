@@ -187,7 +187,10 @@ class AsyncFiles:
     async def make_dir(
         self, path: str, *, mode: Mode | None = None, user: str | None = None
     ) -> FileEntry:
-        """Creates a directory, with the permissions ``0o755`` unless ``mode`` says otherwise."""
+        """Creates a directory and those above it. Raises a ``ConflictError`` if it exists.
+
+        The permissions are ``0o755`` unless ``mode`` says otherwise.
+        """
         request: rpc.MakeDirRequest = {
             "path": remote_path(path),
             "mode": mode_bits(mode),

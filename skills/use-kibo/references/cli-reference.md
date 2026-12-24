@@ -35,7 +35,7 @@ Config file location (first match wins):
 Credential & URL precedence (highest to lowest):
 
 - **Profile**: `--profile` > `KIBO_PROFILE` > `KIBOTOS_PROFILE` > `current_profile` > `default`
-- **API Key**: `--api-key` > `KIBOTOS_API_KEY` > `KIBO_API_KEY` > active profile `api_key`
+- **API Key**: `--api-key` > `KIBOTOS_API_KEY` > `KIBO_API_KEY` > active profile `access_token` (from `kibo login`) > active profile `api_key`
 - **API URL**: `--api-url` > `KIBOTOS_API_URL` > `KIBO_API_URL` > active profile `api_url` > `https://api.kibo.to/v1`
 - **Console URL**: `--console-url` > `KIBOTOS_CONSOLE_URL` > `KIBO_CONSOLE_URL` > active profile `console_url` > `https://dash.kibo.to`
 
@@ -88,7 +88,7 @@ Credential & URL precedence (highest to lowest):
 | `capacity_unavailable` | HTTP `503` from a create or start request. | Yes | The hint names the zone when known. With `--zone` on the command: ``Zone nrt-1 is out of capacity. Retry later, or create it in another zone with `--zone` (see `kibo zone list`).`` Without it: ``Zone nrt-1 is out of capacity. Retry later, or recreate it in another zone (see `kibo zone list`).`` (zone is an example). |
 | `resource_exhausted` | Standalone error, retryable. | Yes | Hint: `This error is retryable. Retry the command in a few seconds.` Advice (not emitted): if it keeps failing, try another `--zone` (`kibo zone list`). |
 | `resource_exhausted` | Standalone error, not retryable (409). | No | Hint: `The request exceeds a Kibotos resource limit. Request fewer resources, or delete workspaces and volumes you no longer need.` |
-| `resource_in_use` | A workspace network policy still references the resource. | No | Remove the reference first (`kibo workspace network <workspace>`), then retry. |
+| `resource_in_use` | Something still refers to the resource: tags or workspaces to a template or Pack, a workspace network policy to an egress or resolver. | No | Move or delete the tags and delete the workspaces, or change the policy (`kibo workspace network <workspace>`), then retry. |
 
 ## Authentication & Profile Commands
 
@@ -204,9 +204,9 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
   - `--revision <rev>` pins a revision. Alternatively, use `--template-tag <tag>` to select the revision bound to a tag.
   - `-n, --name <name>`: Human-readable workspace name
   - `-z, --zone <zone>`: Target zone ID (defaults to org default zone)
-  - `--vcpus <n>`: vCPU count override
-  - `--memory <size>`: Memory allocation (`4Gi`, `4096`; bare integer is MiB)
-  - `--disk <size>`: Root disk size (`20Gi`, `20480`; bare integer is MiB)
+  - `--vcpus <n>`: Number of vCPUs (default `1`)
+  - `--memory <size>`: Memory allocation (`4Gi`, `4096`; bare integer is MiB; default `1Gi`)
+  - `--disk <size>`: Root disk size (`20Gi`, `20480`; bare integer is MiB; default of the zone)
   - `--network <mode>`: `public_internet` or `deny_all`
   - `--volume <vol_id:/path>` binds an existing volume at creation. Repeat it for each mount or pass one volume ID or name with `--mount`.
   - `--pack <pack_id>` accepts a bare ID (follow latest), `id:tag` (follow a named tag), or `id@revision` (pin). Pass up to four unique IDs.
@@ -215,8 +215,8 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
   - `--console-url <url>` overrides the HTTP or HTTPS base for desktop links. JSON and quiet mode produce the workspace object and workspace ID, respectively.
   - `--mount <path>`: Mount path for `--volume` (e.g. `/data`)
   - `--delete-with-workspace`: Delete the attached volume when the workspace is deleted (requires `--volume`)
-  - `--timeout <dur>`: Auto-timeout duration (`1h`, `30m`, `3600`; bare integer is seconds)
-  - `--timeout-action <action>`: `stop` or `delete` (requires `--timeout`)
+  - `--timeout <dur>`: When the workspace expires (`1h`, `30m`, `3600`; bare integer is seconds). Without it, the workspace stops one hour after the start, or earlier if the limit of the organization is shorter.
+  - `--timeout-action <action>`: `stop` (default) or `delete` (requires `--timeout`)
   - `--no-timeout`: Disable automatic expiration. Cannot be combined with `--timeout` or `--timeout-action`
   - `-l, --label k=v`: Workspace label (repeatable)
   - `--wait` *(default `true`)* / `--no-wait`: Block until status reaches `available` (default) or return immediately
@@ -228,6 +228,7 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 - `kibo workspace start [id-or-name] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-wait] [--wait-timeout <dur>]`
 - `kibo workspace stop [id-or-name] [--force] [--no-wait] [--wait-timeout <dur>] [-y]`
 - `kibo workspace restart [id-or-name] [--force] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-wait] [--wait-timeout <dur>]`
+  - Every start sets a new timeout: one hour, unless `--timeout` or `--no-timeout` says otherwise.
   - Pickers list workspaces in states the API accepts: `start` lists stopped or failed, and `stop` and `restart` list available. Restarting a stopped or failed workspace starts it without a stop. Always waits for `stopped` before starting again. `--no-wait` skips the final wait for `available`. In a terminal, `--force` asks a default-no confirmation unless `-y` is set.
 - `kibo workspace timeout [workspace] [duration] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-timeout]`
   - Pass the duration as an argument or with `--timeout`, not both. `--no-timeout` cannot be combined with a duration. Automation requires a duration or `--no-timeout`. In a terminal the duration prompt defaults to `1h`. The flags are `--timeout`, `--timeout-action`, and `--no-timeout`.
@@ -252,10 +253,10 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 ### `kibo desktop [workspace]` (also `kibo ws desktop`)
 
 - Choose a workspace in a terminal or pass an ID or unique name. Attaches a Pack that provides `desktop.v1` if needed, preserving existing Pack bindings.
-- `--start` starts a stopped workspace. A starting or creating workspace is waited on without a question; a stopping workspace fails with `invalid_state`. `--restart` restarts an available workspace when the command just attached the Pack. In a terminal, the command asks one `[Y/n]` question for the applicable action if its flag is omitted (`--yes` does not answer it). Without a flag in automation, a stopped workspace is not started and the command warns on stderr (also under `-q` and `--json`).
+- `--start` starts a stopped workspace. A starting or creating workspace is waited on without a question; a stopping workspace fails with `invalid_state`. `--restart` restarts an available workspace that was started without the Pack. In a terminal, the command asks one `[Y/n]` question for the applicable action if its flag is omitted (`--yes` does not answer it). Without a flag in automation, a stopped workspace is not started and the command warns on stderr (also under `-q` and `--json`).
 - `--wait` is enabled by default, with `--wait-timeout` set to `5m`. `--no-wait` skips waiting for the workspace to become available. A restart always waits for the stop before sending the start request.
 - In a terminal with human output, the browser opens when the workspace is available and any required restart has been performed; `--no-open` skips it. `--console-url <url>` overrides the HTTP or HTTPS base. The link includes `?org=<id>` when the CLI has an organization ID.
-- `--json` returns `workspace_id`, `status`, `desktop_enabled`, `pack_id`, `restart_required`, and `url`. `-q` prints the URL alone. When `restart_required` is true, stop and start the workspace to apply the Pack.
+- `--json` returns `workspace_id`, `status`, `desktop_enabled`, `pack_id`, `restart_required`, and `url`. `-q` prints the URL alone. When `restart_required` is true, run the command again with `--restart` to apply the Pack.
 - `kibo desktop screenshot [workspace] [local-file|-]` saves a PNG. `kibo desktop click [workspace] [x] [y] [--button left|middle|right] [--double]`, `kibo desktop type [workspace] [text]` and `kibo desktop press [workspace] [key...]` send input. Positions are pixels of the screenshot; join keys with `+` (`ctrl+c`). A character is its own name and `plus` is the key `+`; the other names are `shift`, `ctrl`, `alt`, `super`, `enter`, `tab`, `escape`, `backspace`, `delete`, `insert`, `space`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`, `f1` to `f12`. They need an available workspace with a running desktop, which takes a few seconds to appear after the start. A workspace named like one of these commands needs its ID.
 
 ## Execution, file transfers, and tunnels
@@ -293,7 +294,7 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a unique volume name (or prompt in TTY). Async mutations (`create`, `resize`, `delete`) **wait by default**; pass `--no-wait` to return immediately.
 
 - `kibo volume list [-z|--zone <z>] [--attached <true|false>] [-l|--label k=v] [--limit <n>] [--page-token <tok>]`
-  - Status values: `creating`, `available`, `resizing`, `deleting`, `failed`, `lost` (its data is gone), `unknown`. Binding is not a status: `workspace_id` names the workspace a volume is bound to.
+  - Status values: `creating`, `available`, `resizing`, `deleting`, `failed`, `lost` (its data is gone), `unknown`. A volume that a running workspace uses can also be reported as `attached`. Do not wait for that status: `workspace_id` names the workspace a volume is bound to.
 - `kibo volume get [id-or-name]`
 - `kibo volume create -s|--size <size> [-n|--name <n>] [-z|--zone <z>] [-l|--label k=v] [--no-wait] [--wait-timeout <dur>]`
   - `--size` accepts bare GiB (`50`) or units (`50Gi`, `1Ti`). Waits for `available` by default.
@@ -311,7 +312,7 @@ All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a u
 ### `kibo exposure` (aliases: `exp`, `exposures`)
 
 - `kibo exposure list [workspace] [--include-revoked] [--limit <n>] [--page-token <tok>]`
-  - Status values: `active`, `revoked`, `expired`.
+  - Status values: `active`, `revoked` (also after it expired).
 - `kibo exposure get [workspace] [exposure_id|port]`
   - A lone `exp_...` is the exposure (workspace picked in a terminal; pass the workspace first non-interactively). A port matches active, unexpired exposures only; several matches are `ambiguous_name` (exit 2) when non-interactive.
 - `kibo exposure create [workspace] [port] [--ttl <dur>]`
@@ -324,12 +325,12 @@ All volume commands accepting `[id-or-name]` accept either a `vol_...` ID or a u
 | --- | --- | --- | --- |
 | `400` | `invalid_request`, `template_unavailable_in_zone`, `zone_mismatch` | No | Fix parameters (e.g., match volume and workspace zone) |
 | `401` | `unauthenticated` | No | Exit `3`: re-authenticate via `kibo login` or `KIBOTOS_API_KEY` |
-| `403` | `zone_not_permitted`, `permission_denied`, `organization_suspended`, `quota_exceeded` | No | Insufficient permissions or org quota reached |
+| `403` | `zone_not_permitted`, `permission_denied`, `organization_suspended` | No | Not allowed for this key or organization |
 | `404` | `workspace_not_found`, `volume_not_found`, `exposure_not_found`, `template_not_found`, `template_revision_not_found` | No | Resource ID does not exist or was deleted |
 | `408` | `wait_timeout` | Yes | Wait window elapsed before target state; inspect `details` and re-wait unless the resource has settled in another status |
 | `409` | `operation_in_progress` | Yes | Another async transition is active; wait briefly and retry |
-| `409` | `invalid_state`, `unexpected_status`, `volume_attached`, `template_not_ready`, `zone_draining`, `idempotency_key_reused` | No | Precondition failed (e.g., stop workspace before attaching/detaching volume) |
-| `429` | `rate_limited` | Yes | Back off and retry |
+| `409` | `invalid_state`, `unexpected_status`, `volume_attached`, `resource_exhausted`, `zone_draining`, `idempotency_key_reused` | No | Precondition failed (e.g., stop workspace before attaching/detaching volume) |
+| `429` | `rate_limited`, `resource_exhausted` | Yes | Back off and retry |
 | `500` | `internal_error` | Yes | Transient server error |
 | `503` | `capacity_unavailable`, `zone_unavailable`, `authentication_unavailable`, `outcome_unknown` | Yes | Transient zone/capacity issue; retry or try another zone |
 

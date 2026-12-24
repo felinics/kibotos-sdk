@@ -13,9 +13,9 @@ KibotosError
 ├── CommandError                    exec(check=True) and the command failed
 └── APIError                        the API or the workspace answered with an error
     ├── AuthenticationError         401  the API key is missing or wrong
-    ├── PermissionDeniedError       403  not allowed, or a quota is used up
+    ├── PermissionDeniedError       403  not allowed
     ├── NotFoundError               404  no such resource, file or process
-    ├── ConflictError               409  the current state does not allow this
+    ├── ConflictError               409  the current state or a limit does not allow this
     │   └── UnexpectedStatusError        a resource ended in another status, such as failed
     ├── RateLimitError              429  too many requests, or too many things at once
     ├── CapabilityUnavailableError  501  not supported here
@@ -108,3 +108,5 @@ workspace = client.workspaces.create("kibotos-coding", idempotency_key="job-42")
 `timeout` of the client is for one attempt, 30 seconds by default. Input for the desktop has more time, depending on how much there is to type and to wait. Methods that wait have an argument of their own: `create`, `start` and `stop` of a workspace `wait_timeout` (300 seconds), `workspace.wait` and `volumes.wait` `timeout` (300), and builds `timeout` (3600). A command runs until it ends, or for the `timeout` you give it.
 
 When the connection to a process breaks, the SDK tries for up to two minutes to continue reading its output. The process itself goes on in the meantime.
+
+Uploading the archive of a build and starting it wait until the build is ready. `builds.upload` and `builds.start` do so for up to `timeout` seconds, 300 by default.

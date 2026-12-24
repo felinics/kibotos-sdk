@@ -150,7 +150,7 @@ class AuthenticationError(APIError):
 
 
 class PermissionDeniedError(APIError):
-    """The API key may not do this, or a quota is used up (403)."""
+    """The API key or the organization may not do this (403)."""
 
 
 class NotFoundError(APIError):
@@ -158,7 +158,7 @@ class NotFoundError(APIError):
 
 
 class ConflictError(APIError):
-    """The current state does not allow this (409)."""
+    """The current state, or a limit of the organization, does not allow this (409)."""
 
 
 class UnexpectedStatusError(ConflictError):

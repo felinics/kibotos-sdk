@@ -92,7 +92,8 @@ kibo ws create
 kibo exec
 
 # Or create directly with human-friendly flags (waits until available by default!)
-kibo ws create -t kibotos-coding -n devbox --memory 4Gi --timeout 1h
+# Without --timeout or --no-timeout, a workspace stops one hour after it was created or started
+kibo ws create -t kibotos-coding -n devbox --memory 4Gi --timeout 4h
 
 # Expose port 8080 over a temporary HTTPS URL (supports workspace names as well as IDs)
 kibo open devbox 8080 --ttl 1h
@@ -117,7 +118,7 @@ kibo ws create -t kibotos-coding -n desktop-dev --desktop
 kibo desktop desktop-dev --no-open
 ```
 
-`kibo desktop` opens a workspace picker in a terminal. It attaches the `desktop.v1` Pack if needed and asks one `[Y/n]` question before starting a stopped workspace or restarting a running workspace when it has just attached the Pack (`--yes` does not answer it). In a terminal it opens the URL in your browser unless you pass `--no-open`. For automation, pass the workspace and use `--start` or `--restart` to authorize that lifecycle step.
+`kibo desktop` opens a workspace picker in a terminal. It attaches the `desktop.v1` Pack if needed and asks one `[Y/n]` question before starting a stopped workspace or restarting a running workspace that was started without the Pack (`--yes` does not answer it). In a terminal it opens the URL in your browser unless you pass `--no-open`. For automation, pass the workspace and use `--start` or `--restart` to authorize that lifecycle step.
 
 ```bash
 kibo ws create -t kibotos-coding --desktop --no-input --json

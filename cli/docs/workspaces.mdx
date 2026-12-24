@@ -25,14 +25,14 @@ kibo workspace create \
 
 | Flag | Required | Default | Description |
 | --- | --- | --- | --- |
-| `-t`, `--template <id>` | Yes (prompted in TTY) | — | Template ID (also accepts `template@revision`). In a terminal, the prompt lists templates with a usable revision in the zone (`--zone`, else the default zone); with `--template-tag`, only templates that have that tag. Resources are not prompted; pass `--vcpus`, `--memory`, and `--disk` to override the template. |
+| `-t`, `--template <id>` | Yes (prompted in TTY) | — | Template ID (also accepts `template@revision`). In a terminal, the prompt lists templates with a usable revision in the zone (`--zone`, else the default zone); with `--template-tag`, only templates that have that tag. Resources are not prompted; pass `--vcpus`, `--memory`, and `--disk` to choose them. |
 | `--template-tag <tag>` | No | template default | Select the revision bound to this tag at creation. Mutually exclusive with any revision selector. |
 | `--revision <rev>` | No | template default | Specific template revision ID. |
 | `-n`, `--name <name>` | No | — | Human-readable workspace name. |
 | `-z`, `--zone <zone>` | No | org default zone | Target zone ID. |
-| `--vcpus <n>` | No | template default | vCPU count override. |
-| `--memory <size>` | No | template default | Memory allocation (`4Gi`, `4096`; bare integer is MiB). |
-| `--disk <size>` | No | template default | Root disk size (`20Gi`, `20480`; bare integer is MiB). |
+| `--vcpus <n>` | No | `1` | Number of vCPUs. |
+| `--memory <size>` | No | `1Gi` | Memory allocation (`4Gi`, `4096`; bare integer is MiB). |
+| `--disk <size>` | No | zone default | Root disk size (`20Gi`, `20480`; bare integer is MiB). |
 | `--network <mode>` | No | API default | Outbound network mode: `public_internet` or `deny_all`. Add allow, deny, egress, and resolver rules after creation with [`kibo ws network`](networking#network-policy). |
 | `--volume <vol_id:/path>` | No | — | Repeat for multiple bindings. A single volume ID or name can be paired with `--mount`. |
 | `--pack <pack_id>` | No | — | Use `id` to follow latest, `id:tag` to follow a named tag, or `id@revision` to pin. Repeat for up to four unique IDs. |
@@ -41,8 +41,8 @@ kibo workspace create \
 | `--console-url <url>` | No | resolved console URL | Override the HTTP or HTTPS base URL for the Desktop link. |
 | `--mount <path>` | No | — | Mount path inside the workspace (e.g. `/data`; requires `--volume`). |
 | `--delete-with-workspace` | No | `false` | Delete the attached volume when this workspace is deleted (requires `--volume`). |
-| `--timeout <dur>` | No | — | Auto-timeout duration (`1h`, `30m`, `3600`; bare integer is seconds). |
-| `--timeout-action <action>` | No | — | Action on timeout expiration: `stop` or `delete` (requires `--timeout`). |
+| `--timeout <dur>` | No | `1h` | When the workspace expires (`1h`, `30m`, `3600`; bare integer is seconds). The default is shorter if the limit of the organization is. |
+| `--timeout-action <action>` | No | `stop` | Action on timeout expiration: `stop` or `delete` (requires `--timeout`). |
 | `--no-timeout` | No | `false` | Disable automatic expiration so the workspace does not auto-stop. Cannot be combined with `--timeout` or `--timeout-action`. |
 | `-l`, `--label <key=value>` | No | — | Workspace label (repeatable). |
 | `--wait` | No | `true` | Block until workspace status reaches `available` (default `true`). |
@@ -164,7 +164,7 @@ kibo ws stop agent-sandbox
 # Force immediate power-off (asks confirmation in TTY unless -y is passed)
 kibo ws stop agent-sandbox --force -y
 
-# Start a stopped workspace with a fresh 2-hour auto-stop timeout
+# Start a stopped workspace for 2 hours instead of the default 1 hour
 kibo ws start agent-sandbox --timeout 2h --timeout-action stop
 
 # Restart with a new timeout for the start
@@ -185,6 +185,8 @@ Resize and volume changes require an offline workspace. On a running workspace, 
 For scripts, pass `--restart` to opt in explicitly. Without it, these commands leave the power state alone. The API rejects running resize and volume changes with `invalid_state`, and the next start activates saved Pack changes. `--wait-timeout` sets the limit for each transition and defaults to five minutes. Resize and volume commands accept `--no-wait` to skip the final wait for `available`; the wait for `stopped` always happens. `--restart --yes` skips the question for a clearing change. If a step fails after stopping the workspace, the command returns the API error with a hint that states the current status and the recovery command (`kibo ws start` or `kibo ws restart`), and does not start the workspace after a failed change.
 
 ## Update Timeout Policy
+
+A workspace stops one hour after it was created or started, unless you pass `--timeout` or `--no-timeout`. The time is shorter if the limit of the organization is. Processes end with the stop, and files stay.
 
 Extend, change, or disable the auto-timeout on a workspace. Pass `[workspace] [duration]` positionally or the duration with `--timeout` (`2h`, or bare seconds like `7200`), not both. A terminal prompts for the duration (default `1h`) when omitted, and `--timeout-action` given alone applies to that prompted duration. Without a terminal, pass a duration or `--no-timeout`. The workspace picker lists available workspaces:
 
