@@ -9,14 +9,14 @@
     <a href="./cli"><img src="https://img.shields.io/badge/CLI-kibo-111827?style=flat-square" alt="kibo CLI" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" alt="MIT License" /></a>
   </p>
-  <p>Official Community and Developer Ecosystem for Kibotos v1 API</p>
+  <p>Official Community and Developer Ecosystem for Kibotos</p>
 </div>
 
 ---
 
 ## SDK
 
-Install the official Kibotos v1 SDK for your language:
+Install the official Kibotos SDK for your language:
 
 **Python**
 
@@ -36,7 +36,7 @@ go get github.com/felinics/kibotos-sdk/sdks/go
 npm install @kibotos/sdk
 ```
 
-For quickstarts, full method references, versioned guides, and v1 API documentation, visit the [Kibotos Documentation](https://docs.kibo.to/en/docs/sdk) (or jump straight to [TypeScript](https://docs.kibo.to/en/docs/sdk/typescript) · [Python](https://docs.kibo.to/en/docs/sdk/python) · [Go](https://docs.kibo.to/en/docs/sdk/go) · [API Reference](https://docs.kibo.to/en/docs/api)).
+For quickstarts, full method references, versioned guides, and API documentation, visit the [Kibotos Documentation](https://docs.kibo.to/en/docs/sdk) (or jump straight to [TypeScript](https://docs.kibo.to/en/docs/sdk/typescript) · [Python](https://docs.kibo.to/en/docs/sdk/python) · [Go](https://docs.kibo.to/en/docs/sdk/go) · [API Reference](https://docs.kibo.to/en/docs/api)).
 
 ## Kibotos Client
 
@@ -44,10 +44,14 @@ For quickstarts, full method references, versioned guides, and v1 API documentat
 
 ### Use Kibotos with your agent
 
-Copy and paste the following prompt to your AI coding agent (Claude Code, Codex, Cursor, Antigravity, etc.) to install the **`use-kibo`** skill from this repository:
+Copy and paste the following prompt to your AI coding agent (Claude Code, Codex, Cursor, Antigravity, etc.) to install the **`use-kibo`** skill from this repository. Use it again to update the skill:
 
 ```text
-Please install the `use-kibo` agent skill from https://github.com/felinics/kibotos-sdk (located at `skills/use-kibo/`). After installing the skill, check whether the `kibo` CLI is installed and authenticated by running `kibo whoami --json`, and guide me through installing or logging in if needed.
+Please install or update the `use-kibo` agent skill from https://github.com/felinics/kibotos-sdk by running:
+
+npx skills add felinics/kibotos-sdk --skill use-kibo -g -y
+
+If an older copy of `use-kibo` is left in your own skills directory, delete it. Then check whether the `kibo` CLI is installed and authenticated by running `kibo whoami --json`, and guide me through installing or logging in if needed.
 ```
 
 ### Install and use `kibo` manually
