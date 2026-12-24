@@ -31,10 +31,11 @@ type fakeBuilds struct {
 
 	mu        sync.Mutex
 	created   v1.CreateBuildRequest
+	started   []string // the bodies
 	keys      []string // idempotency keys of the uploads
 	build     Build
 	log       string
-	preparing int    // upload requests that are answered with 408
+	preparing int    // requests that are answered with 408
 	origin    string // of the upload, instead of the server
 	outcome   BuildStatus
 	canceled  int
@@ -60,9 +61,6 @@ func newFakeBuilds(t *testing.T) *fakeBuilds {
 			t.Error(err)
 		}
 		b.build = Build{ID: "bld_1", Kind: b.created.Kind, Status: BuildStatusPreparing}
-		if b.created.Source.Type == BuildSourceTypeImage {
-			b.end()
-		}
 		writeJSON(w, 202, b.build)
 	})
 	handle("GET /v1/builds/bld_1", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, b.build) })
@@ -73,7 +71,7 @@ func newFakeBuilds(t *testing.T) *fakeBuilds {
 			writeError(w, 408, "wait_timeout", "the build is preparing")
 			return
 		}
-		b.build.Status = BuildStatusAwaitingSource
+		b.build.Status = BuildStatusAwaitingStart
 		b.grants++
 		credential := fmt.Sprintf("upload-%d", b.grants)
 		f.mu.Lock()
@@ -88,8 +86,15 @@ func newFakeBuilds(t *testing.T) *fakeBuilds {
 		})
 	})
 	handle("POST /v1/builds/bld_1/start", func(w http.ResponseWriter, r *http.Request) {
+		if b.preparing > 0 {
+			b.preparing--
+			writeError(w, 408, "wait_timeout", "the build is preparing")
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		b.started = append(b.started, string(body))
 		b.end()
-		writeJSON(w, 200, b.build)
+		writeJSON(w, 202, b.build)
 	})
 	handle("POST /v1/builds/bld_1/cancel", func(w http.ResponseWriter, r *http.Request) {
 		b.canceled++
@@ -169,8 +174,15 @@ func TestBuildFromADirectory(t *testing.T) {
 
 func TestBuildFromAnImage(t *testing.T) {
 	b := newFakeBuilds(t)
-	if _, err := b.client.Packs.Build(t.Context(), BuildRequest{Image: "python:3.12"}); err != nil {
+	b.preparing = 2
+	if _, err := b.client.Packs.Build(t.Context(), BuildRequest{
+		Image: "python:3.12", Secrets: map[string]string{"token": "hunter22"},
+		RegistryLogins: []RegistryLogin{{Registry: "ghcr.io", Username: "octocat", Password: "swordfish"}},
+	}); err != nil {
 		t.Fatal(err)
+	}
+	if want := `{"registry_logins":[{"password":"swordfish","registry":"ghcr.io","username":"octocat"}],"secrets":{"token":"hunter22"}}`; len(b.started) != 1 || b.started[0] != want {
+		t.Errorf("started with %v", b.started)
 	}
 	if b.created.Kind != BuildKindPack || b.created.Source.Image != "python:3.12" || b.created.Source.Type != BuildSourceTypeImage || b.grants != 0 {
 		t.Errorf("created with %+v, %d uploads", b.created, b.grants)

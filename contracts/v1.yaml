@@ -82,7 +82,7 @@ components:
           $ref: '#/components/schemas/BuildSource'
           description: Where the content comes from.
         start_deadline_at:
-          description: When the build fails with `source_timeout` unless it has been started. It is set again once the build reaches `awaiting_source`, so that `preparing` takes none of the time. Null for a build from an image.
+          description: When the build fails with `start_timeout` unless you start it. Null once it was started or has ended.
           format: date-time
           type:
             - string
@@ -95,7 +95,7 @@ components:
             - "null"
         status:
           $ref: '#/components/schemas/BuildStatus'
-          description: Status of the build. A build from an archive waits in `awaiting_source` until it is started.
+          description: Status of the build. It waits in `awaiting_start` until you start it.
           example: building
         tags:
           description: Tags that move to the new revision.
@@ -106,14 +106,12 @@ components:
           type: array
           uniqueItems: false
         workspace_id:
-          description: Workspace the build runs in. It is deleted when the build ends. Null while the build is `preparing`.
+          description: Workspace the build runs in. It is deleted when the build ends, or an hour later if the build is never started. Stopping or deleting it ends the build.
           example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
-          type:
-            - string
-            - "null"
+          type: string
         zone:
           description: Zone of the build and of the template or Pack.
-          example: global-1
+          example: nrt-1
           type: string
       required:
         - created_at
@@ -131,21 +129,6 @@ components:
         - tags
         - workspace_id
         - zone
-      type: object
-    BuildBaseImage:
-      description: An image a build started from, as its registry resolved it.
-      properties:
-        digest:
-          description: Digest the reference resolved to.
-          example: sha256:5f8c1b1e0d3c4a6e8b7f9a2d1c0b3e4f5a6978877665544332211000ffeeddcc
-          type: string
-        reference:
-          description: Reference of the image.
-          example: docker.io/library/debian:13
-          type: string
-      required:
-        - digest
-        - reference
       type: object
     BuildFailure:
       description: Why a build failed.
@@ -167,15 +150,14 @@ components:
         - retryable
       type: object
     BuildFailureCode:
-      description: 'Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `source_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed; its log has all output until then. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone had no room for that workspace for 5 minutes. `platform_error`: Kibotos failed.'
+      description: 'Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.'
       enum:
         - source_invalid
-        - source_timeout
+        - start_timeout
         - build_failed
         - build_timeout
         - image_invalid
         - registration_rejected
-        - quota_exceeded
         - capacity_unavailable
         - platform_error
       type: string
@@ -193,7 +175,7 @@ components:
           example: false
           type: boolean
         data:
-          description: Text of the log from `offset` on. Empty when there is nothing new.
+          description: Text of the log from `offset` on, whole lines where possible. Empty when there is nothing new. Every byte of a secret is replaced with `*`.
           type: string
         next_offset:
           description: The offset to request next.
@@ -201,7 +183,7 @@ components:
           minimum: 0
           type: integer
         offset:
-          description: Where `data` starts, in bytes of UTF-8 from the beginning of the log. It is larger than the requested offset when that part of the log is no longer kept.
+          description: Where `data` starts, in bytes from the beginning of the log. It is larger than the requested offset when that part of the log is no longer kept.
           example: 0
           minimum: 0
           type: integer
@@ -212,7 +194,7 @@ components:
         - offset
       type: object
     BuildPage:
-      description: A page of builds, newest first.
+      description: A page of builds, zone by zone and oldest first.
       properties:
         data:
           description: The builds.
@@ -225,9 +207,16 @@ components:
           type:
             - string
             - "null"
+        unavailable_zones:
+          description: IDs of zones that did not answer. Their builds are missing from the page.
+          items:
+            type: string
+          type: array
+          uniqueItems: false
       required:
         - data
         - next_page_token
+        - unavailable_zones
       type: object
     BuildRegistryLoginInput:
       description: An account of a registry that images are pulled from.
@@ -255,12 +244,6 @@ components:
     BuildResult:
       description: What a build registered.
       properties:
-        base_images:
-          description: Images the build started from.
-          items:
-            $ref: '#/components/schemas/BuildBaseImage'
-          type: array
-          uniqueItems: false
         id:
           description: ID of the template or Pack.
           example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
@@ -270,7 +253,6 @@ components:
           example: tmplrev-01jd8k3m9qv7x2n4p6r8t0w2y6
           type: string
       required:
-        - base_images
         - id
         - revision
       type: object
@@ -294,10 +276,6 @@ components:
           type:
             - string
             - "null"
-        no_cache:
-          description: Whether every step runs again.
-          example: false
-          type: boolean
         target:
           description: Stage to build. Null for the last one.
           example: runtime
@@ -312,17 +290,16 @@ components:
         - build_args
         - containerfile
         - image
-        - no_cache
         - target
         - type
       type: object
     BuildSourceInput:
-      description: Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile, then start the build. With `image`, an existing image is converted and the build starts by itself.
+      description: Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile before you start the build. With `image`, an existing image is converted.
       properties:
         build_args:
           additionalProperties:
             type: string
-          description: Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` instead. Only for an archive.
+          description: Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
           type: object
         containerfile:
           description: Path of the Containerfile in the archive. Defaults to `Containerfile` or `Dockerfile` at its root. Only for an archive.
@@ -332,10 +309,6 @@ components:
           description: Reference of the image to convert. Required for an image.
           example: docker.io/library/python:3.12-slim
           type: string
-        no_cache:
-          default: false
-          description: Whether to run every step again. Only for an archive.
-          type: boolean
         target:
           description: Stage of the Containerfile to build. Defaults to the last one. Only for an archive.
           example: runtime
@@ -354,10 +327,10 @@ components:
         - image
       type: string
     BuildStatus:
-      description: 'Status of a build. `preparing`: its workspace is starting, or the zone has no room for it yet. `awaiting_source`: it waits for the archive and for the request to start. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.'
+      description: 'Status of a build. `preparing`: its workspace is starting. `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and start the build. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.'
       enum:
         - preparing
-        - awaiting_source
+        - awaiting_start
         - building
         - publishing
         - registering
@@ -399,21 +372,17 @@ components:
     CreateBuildRequest:
       description: What to build and where the content comes from.
       properties:
-        add_user:
-          default: false
-          description: Whether to add the account `user` to an image that would run as root, which a template cannot. An image that names another account is left as it is. Only for a template.
-          type: boolean
         builder_resources:
           $ref: '#/components/schemas/WorkspaceResourcesInput'
           description: Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
         description:
-          description: Description of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+          description: Description of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
           example: Runs my app
           maxLength: 1024
           minLength: 1
           type: string
         display_name:
-          description: Display name of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+          description: Display name of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
           example: My app
           maxLength: 63
           minLength: 1
@@ -422,22 +391,10 @@ components:
           $ref: '#/components/schemas/BuildKind'
           description: What the build produces.
           example: template
-        registry_logins:
-          description: Up to 16 accounts of private registries that images are pulled from. They are erased when the build ends.
-          items:
-            $ref: '#/components/schemas/BuildRegistryLoginInput'
-          maxItems: 16
-          type: array
-          uniqueItems: false
         revision_of:
           description: ID of a template or Pack of the organization that gets a new revision. Omit it to create a new template or Pack.
           example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
           type: string
-        secrets:
-          additionalProperties:
-            type: string
-          description: Secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned, are masked in the log and are erased when the build ends.
-          type: object
         shell:
           description: Absolute path of the shell of the template. Defaults to `/bin/sh`. Only for a template.
           example: /bin/bash
@@ -455,12 +412,12 @@ components:
           type: array
           uniqueItems: false
         user:
-          description: Account processes run as in the template. Defaults to the account the image names. An image that would run as root needs `add_user` even if you set this. Only for a template.
+          description: Account processes run as in the template. It cannot be root. Defaults to the account the image names. An image that would run as root gets the account `user`. Only for a template.
           example: user
           type: string
         zone:
           description: Zone where the template or Pack is created. Defaults to the default zone of the organization, or to the zone of `revision_of`.
-          example: global-1
+          example: nrt-1
           type: string
       required:
         - kind
@@ -500,7 +457,7 @@ components:
           description: WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
         zone:
           description: Zone to create it in. Defaults to the default zone of the organization.
-          example: global-1
+          example: nrt-1
           type: string
       required:
         - protocol
@@ -635,7 +592,7 @@ components:
           description: DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected otherwise.
         zone:
           description: Zone to create it in. Defaults to the default zone of the organization.
-          example: global-1
+          example: nrt-1
           type: string
       required:
         - protocol
@@ -735,7 +692,7 @@ components:
           type: integer
         zone:
           description: Zone to create it in. Defaults to the default zone of the organization.
-          example: global-1
+          example: nrt-1
           type: string
       required:
         - size_gib
@@ -789,7 +746,7 @@ components:
           uniqueItems: false
         zone:
           description: Zone to create it in. Defaults to the default zone of the organization.
-          example: global-1
+          example: nrt-1
           type: string
       required:
         - template
@@ -872,7 +829,7 @@ components:
           description: WireGuard tunnel. Present only when `protocol` is `wireguard`.
         zone:
           description: Zone the egress is in. Only workspaces in this zone can use it.
-          example: global-1
+          example: nrt-1
           type: string
       required:
         - created_at
@@ -1810,7 +1767,7 @@ components:
           type: string
         zone:
           description: Zone the resolver is in. Only workspaces in this zone can use it.
-          example: global-1
+          example: nrt-1
           type: string
       required:
         - created_at
@@ -1996,6 +1953,22 @@ components:
         - 2022-blake3-aes-256-gcm
         - 2022-blake3-chacha20-poly1305
       type: string
+    StartBuildRequest:
+      description: What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build only, which is deleted when the build ends. Until then, it can be reached by callers with `workspaces:write`, who can open that workspace, and by callers who may create such a build, who can replace the archive before the build starts.
+      properties:
+        registry_logins:
+          description: Up to 16 accounts of private registries that images are pulled from.
+          items:
+            $ref: '#/components/schemas/BuildRegistryLoginInput'
+          maxItems: 16
+          type: array
+          uniqueItems: false
+        secrets:
+          additionalProperties:
+            type: string
+          description: Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has a line of at least 4 characters. Values are never returned. They are masked in the log line by line, except for lines of fewer than 4 characters. With the passwords of `registry_logins`, they have at most 64 KiB together.
+          type: object
+      type: object
     StartWorkspaceRequest:
       description: Options for a start.
       properties:
@@ -2494,7 +2467,7 @@ components:
             - "null"
         zone:
           description: Zone the volume is in. Only workspaces in this zone can use it.
-          example: global-1
+          example: nrt-1
           type: string
       required:
         - created_at
@@ -2645,7 +2618,7 @@ components:
           uniqueItems: false
         zone:
           description: Zone the workspace is in. It cannot change.
-          example: global-1
+          example: nrt-1
           type: string
       required:
         - created_at
@@ -3311,11 +3284,11 @@ components:
             - "null"
         display_name:
           description: Name to show to people.
-          example: Global 1
+          example: NRT-1
           type: string
         id:
           description: Identifier of the zone, as used in every `zone` field and parameter.
-          example: global-1
+          example: nrt-1
           type: string
         region:
           description: Region the zone belongs to.
@@ -3372,7 +3345,7 @@ openapi: 3.1.0
 paths:
   /v1/builds:
     get:
-      description: List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+      description: List the builds of the organization, zone by zone and oldest first. Shows templates with templates:read and Packs with packs:read. Builds stay listed after they have ended, but not for a guaranteed time.
       operationId: listBuilds
       parameters:
         - description: Filter by kind
@@ -3437,10 +3410,10 @@ paths:
       tags:
         - Builds
     post:
-      description: Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
+      description: Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
       operationId: createBuild
       parameters:
-        - description: Reuse only to retry this request. The values of secrets and passwords are not compared.
+        - description: Reuse only to retry this request.
           in: header
           name: Idempotency-Key
           schema:
@@ -3559,7 +3532,7 @@ paths:
         - Builds
   /v1/builds/{id}/cancel:
     post:
-      description: The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+      description: The build is canceled at once and its workspace is deleted. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
       operationId: cancelBuild
       parameters:
         - description: Build ID
@@ -3567,13 +3540,6 @@ paths:
           name: id
           required: true
           schema:
-            type: string
-        - description: Idempotency key
-          in: header
-          name: Idempotency-Key
-          schema:
-            maxLength: 255
-            minLength: 1
             type: string
       responses:
         "200":
@@ -3619,7 +3585,7 @@ paths:
         - Builds
   /v1/builds/{id}/logs:
     get:
-      description: Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the organization has another limit, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+      description: Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The whole log can be read while the build runs, and its last 100 KiB after that. It has the output of the build; why the check or push of the image failed is in failure. Requires templates:read for a template and packs:read for a Pack.
       operationId: getBuildLogs
       parameters:
         - description: Build ID
@@ -3682,7 +3648,7 @@ paths:
         - Builds
   /v1/builds/{id}/start:
     post:
-      description: Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+      description: 'Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.'
       operationId: startBuild
       parameters:
         - description: Build ID
@@ -3691,13 +3657,14 @@ paths:
           required: true
           schema:
             type: string
-        - description: Idempotency key
-          in: header
-          name: Idempotency-Key
-          schema:
-            maxLength: 255
-            minLength: 1
-            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartBuildRequest'
+              description: Request payload
+              summary: body
+        description: Request payload
       responses:
         "202":
           content:
@@ -3705,36 +3672,48 @@ paths:
               schema:
                 $ref: '#/components/schemas/Build'
           description: Accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Bad Request
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Bad Request
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Bad Request
+        "408":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Bad Request
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Bad Request
       security:
         - BearerAuth: []
       summary: Start a build

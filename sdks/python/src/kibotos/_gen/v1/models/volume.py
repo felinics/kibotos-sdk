@@ -31,7 +31,7 @@ class Volume:
         status (str | VolumeStatus):
         updated_at (datetime.datetime): When the volume last changed.
         workspace_id (None | str): Workspace the volume is bound to, running or not. Null when it is free.
-        zone (str): Zone the volume is in. Only workspaces in this zone can use it. Example: global-1.
+        zone (str): Zone the volume is in. Only workspaces in this zone can use it. Example: nrt-1.
     """
 
     created_at: datetime.datetime

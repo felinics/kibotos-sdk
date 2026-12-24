@@ -74,15 +74,15 @@ kibo template revision list kibotos-coding --json
 
 ```bash
 # A directory with a Containerfile or Dockerfile. The log goes to stderr, the build to stdout
-kibo template build ./app --display-name App --description 'Runs my app' --add-user --no-input --json
+kibo template build ./app --display-name App --description 'Runs my app' --no-input --json
 # An existing image
-kibo template build --image docker.io/library/python:3.12 --display-name Python --add-user --no-input --json
+kibo template build --image docker.io/library/python:3.12 --display-name Python --no-input --json
 kibo pack build ./tools --display-name Tools --tag stable --no-input --json
 # A new revision that workspaces use by default
 kibo template revision build "$TEMPLATE_ID" ./app --tag latest --no-input --json
 ```
 
-Kibotos runs the build, so Docker is not needed. Read `result.id` and `result.revision` of the JSON object; `-q` prints the ID of the template or Pack. The image of a Pack is `FROM scratch` with its files and `LABEL app.kibotos.pack.schema=v1 app.kibotos.pack.mount=NAME app.kibotos.pack.path=bin`; `path` is optional and names the directories added to `PATH`. Without the other two the build fails with `image_invalid`. A template cannot run as root: use `USER` in the Containerfile or pass `--add-user`. Pass secrets as `--secret NAME` (from the environment) or `--secret id=NAME,src=FILE`, never with `--build-arg`, which stays visible in the image. A failed build exits `1` with a code such as `build_failed`, `image_invalid` or `build_timeout`; read the end of the log on stderr or with `kibo build logs <build>`.
+Kibotos runs the build, so Docker is not needed. Read `result.id` and `result.revision` of the JSON object; `-q` prints the ID of the template or Pack. The image of a Pack is `FROM scratch` with its files and `LABEL app.kibotos.pack.schema=v1 app.kibotos.pack.mount=NAME app.kibotos.pack.path=bin`; `path` is optional and names the directories added to `PATH`. Without the other two the build fails with `image_invalid`. A template cannot run as root: an image without a `USER` gets the account `user`. Pass secrets as `--secret NAME` (from the environment) or `--secret id=NAME,src=FILE`, never with `--build-arg`, which stays visible in the image. A failed build exits `1` with a code such as `build_failed`, `image_invalid` or `build_timeout`; read the end of the log on stderr or with `kibo build logs <build>`.
 
 If your tool limits how long a command may run, start the build with `--no-wait -q`, which prints the build ID, and check `kibo build get <build> --json` until `status` is `succeeded`, `failed` or `canceled`. [Build workflow](references/workflows.md#workflow-9-build-and-promote-an-organization-template)
 

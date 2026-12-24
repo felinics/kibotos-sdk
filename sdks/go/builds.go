@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	// uploadGrantWait is how long the server waits until a build is ready for
-	// its archive.
-	uploadGrantWait = 30 * time.Second
+	// prepareWait is how long the server waits until the workspace of a build
+	// is ready, when a request needs it.
+	prepareWait = 30 * time.Second
 	// followWait is how long one request waits for new text of a log.
 	followWait = time.Minute
 )
@@ -73,9 +73,9 @@ type BuildRequest struct {
 	Target string
 	// Args are the values of ARG instructions. They stay visible in the image.
 	Args map[string]string
-	// NoCache runs every step again.
-	NoCache bool
-	// Secrets are available to RUN --mount=type=secret,id=NAME.
+	// Secrets are available to RUN --mount=type=secret,id=NAME. A value has a
+	// line of at least four characters. The log has a * for every character of
+	// such lines.
 	Secrets map[string]string
 	// RegistryLogins are accounts of private registries.
 	RegistryLogins []RegistryLogin
@@ -93,13 +93,10 @@ type BuildRequest struct {
 	// Zone is where the template or Pack is created.
 	Zone string
 
-	// User is the account processes of a template run as. The default is the
-	// one the image names. An image that would run as root needs AddUser, even
-	// if User is set.
+	// User is the account processes of a template run as, which cannot be
+	// root. The default is the one the image names. An image that would run as
+	// root gets the account "user".
 	User string
-	// AddUser adds an account to an image that would run as root, which a
-	// template cannot. The account is always called "user".
-	AddUser bool
 	// Shell is the shell of a template.
 	Shell string
 
@@ -125,13 +122,13 @@ func (e *BuildError) Error() string {
 	return msg
 }
 
-// Create creates a build. A build from an image starts by itself. For one from
-// an archive go on with [BuildsService.Upload] and [BuildsService.Start].
+// Create creates a build. Go on with [BuildsService.Upload], unless the source
+// is an image, and [BuildsService.Start].
 func (s *BuildsService) Create(ctx context.Context, req CreateBuildRequest, opts ...RequestOption) (*Build, error) {
 	return fetch[Build](ctx, s.client, opts)(v1.NewCreateBuildRequest(s.client.server, nil, req))
 }
 
-// List returns one page of builds, the newest first.
+// List returns one page of builds, zone by zone and the oldest first.
 func (s *BuildsService) List(ctx context.Context, req ListBuildsRequest, opts ...RequestOption) (*Page[Build], error) {
 	return fetch[Page[Build]](ctx, s.client, opts)(v1.NewListBuildsRequest(s.client.server, &v1.ListBuildsParams{
 		Kind: optional(req.Kind), Status: optional(req.Status), Zone: optional(req.Zone),
@@ -139,13 +136,18 @@ func (s *BuildsService) List(ctx context.Context, req ListBuildsRequest, opts ..
 	}))
 }
 
-// Iter iterates over all builds, the newest first.
-func (s *BuildsService) Iter(ctx context.Context, req ListBuildsRequest, opts ...RequestOption) iter.Seq2[Build, error] {
-	return items(pages(req.PageToken, func(token string) (*Page[Build], error) {
-		req := req
+// Pages iterates over all pages. Use it instead of Iter to see which zones
+// did not answer.
+func (s *BuildsService) Pages(ctx context.Context, req ListBuildsRequest, opts ...RequestOption) iter.Seq2[*Page[Build], error] {
+	return pages(req.PageToken, func(token string) (*Page[Build], error) {
 		req.PageToken = token
 		return s.List(ctx, req, opts...)
-	}))
+	})
+}
+
+// Iter iterates over all builds, zone by zone and the oldest first.
+func (s *BuildsService) Iter(ctx context.Context, req ListBuildsRequest, opts ...RequestOption) iter.Seq2[Build, error] {
+	return items(s.Pages(ctx, req, opts...))
 }
 
 // Get returns a build.
@@ -187,33 +189,50 @@ func (s *BuildsService) Upload(ctx context.Context, id string, archive io.Reader
 	return u.run(ctx, archive)
 }
 
-// uploadTarget asks where to send the archive, until the build is ready.
+// uploadTarget asks where to send the archive.
 func (s *BuildsService) uploadTarget(ctx context.Context, id string, options requestOptions) (*uploadTarget, error) {
-	options.attemptTimeout, options.waiting = uploadGrantWait+s.client.waitGrace, true
+	grant, err := whenPrepared[v1.BuildUpload](ctx, s.client, options, func() (*http.Request, error) {
+		return v1.NewCreateBuildUploadRequest(s.client.server, id, nil)
+	})
+	if err != nil {
+		return nil, err
+	}
+	address, err := url.Parse(grant.URL)
+	if err != nil || address.Host == "" || address.User != nil || address.Scheme != "https" && (address.Scheme != "http" || !strings.HasPrefix(s.client.server, "http://")) {
+		return nil, errors.New("kibotos: the API returned an invalid address for the upload")
+	}
+	return &uploadTarget{url: address, credential: grant.Credential, maxBody: int64(grant.MaxRequestBodyBytes)}, nil
+}
+
+// whenPrepared repeats a request that needs the workspace of a build until the
+// workspace is ready.
+func whenPrepared[T any](ctx context.Context, c *Client, options requestOptions, request func() (*http.Request, error)) (*T, error) {
+	options.attemptTimeout, options.waiting = prepareWait+c.waitGrace, true
 	for {
-		grant, err := doRequest[v1.BuildUpload](ctx, s.client, options)(v1.NewCreateBuildUploadRequest(s.client.server, id, nil))
-		if err == nil {
-			address, err := url.Parse(grant.URL)
-			if err != nil || address.Host == "" || address.User != nil || address.Scheme != "https" && (address.Scheme != "http" || !strings.HasPrefix(s.client.server, "http://")) {
-				return nil, errors.New("kibotos: the API returned an invalid address for the upload")
-			}
-			return &uploadTarget{url: address, credential: grant.Credential, maxBody: int64(grant.MaxRequestBodyBytes)}, nil
+		answer, err := doRequest[T](ctx, c, options)(request())
+		if err == nil || ctx.Err() != nil || !IsWaitTimeout(err) && !errors.Is(err, context.DeadlineExceeded) {
+			return answer, err
 		}
-		if ctx.Err() != nil || !IsWaitTimeout(err) && !errors.Is(err, context.DeadlineExceeded) {
-			return nil, err
-		}
-		if err := s.client.pause(ctx, 0, err); err != nil {
+		if err := c.pause(ctx, 0, err); err != nil {
 			return nil, err
 		}
 	}
 }
 
-// Start starts a build whose archive was uploaded.
-func (s *BuildsService) Start(ctx context.Context, id string, opts ...RequestOption) (*Build, error) {
+// Start starts a build, after its archive was uploaded if it has one. It waits
+// until the build is ready for it. A build that was started before is returned
+// as it is, and keeps the secrets it has.
+func (s *BuildsService) Start(ctx context.Context, id string, req StartBuildRequest, opts ...RequestOption) (*Build, error) {
 	if err := needID(id); err != nil {
 		return nil, err
 	}
-	return fetch[Build](ctx, s.client, opts)(v1.NewStartBuildRequest(s.client.server, id, nil))
+	options, err := collect(opts)
+	if err != nil {
+		return nil, err
+	}
+	return whenPrepared[Build](ctx, s.client, options, func() (*http.Request, error) {
+		return v1.NewStartBuildRequest(s.client.server, id, req)
+	})
 }
 
 // Cancel cancels a build that has not ended.
@@ -221,7 +240,7 @@ func (s *BuildsService) Cancel(ctx context.Context, id string, opts ...RequestOp
 	if err := needID(id); err != nil {
 		return nil, err
 	}
-	return fetch[Build](ctx, s.client, opts)(v1.NewCancelBuildRequest(s.client.server, id, nil))
+	return fetch[Build](ctx, s.client, opts)(v1.NewCancelBuildRequest(s.client.server, id))
 }
 
 // Wait waits until a build has one of the statuses, by default
@@ -261,8 +280,8 @@ func (s *BuildsService) Logs(ctx context.Context, id string, req BuildLogsReques
 	}))
 }
 
-// FollowLogs writes the log to w until the build has ended. The server keeps
-// only the end of a very long log; what is gone already is left out.
+// FollowLogs writes the log to w until the build has ended. Of a build that has
+// ended before, only the last 100 KiB are left.
 func (s *BuildsService) FollowLogs(ctx context.Context, id string, w io.Writer) error {
 	offset := 0
 	for {
@@ -315,15 +334,15 @@ func (s *BuildsService) run(ctx context.Context, kind BuildKind, req BuildReques
 		containerfile = found
 	}
 	source := CreateBuildSource{
-		Type: BuildSourceTypeArchive, Containerfile: containerfile, Target: req.Target, BuildArgs: req.Args, NoCache: req.NoCache,
+		Type: BuildSourceTypeArchive, Containerfile: containerfile, Target: req.Target, BuildArgs: req.Args,
 	}
 	if req.Image != "" {
 		source.Type, source.Image = BuildSourceTypeImage, req.Image
 	}
 	build, err := s.Create(ctx, CreateBuildRequest{
 		Kind: kind, Source: source, DisplayName: req.DisplayName, Description: req.Description, RevisionOf: req.RevisionOf,
-		Tags: req.Tags, Zone: req.Zone, User: req.User, AddUser: req.AddUser, Shell: req.Shell,
-		Secrets: req.Secrets, RegistryLogins: req.RegistryLogins, BuilderResources: req.Resources,
+		Tags: req.Tags, Zone: req.Zone, User: req.User, Shell: req.Shell,
+		BuilderResources: req.Resources,
 	}, opts...)
 	if err != nil {
 		return nil, err
@@ -336,6 +355,9 @@ func (s *BuildsService) run(ctx context.Context, kind BuildKind, req BuildReques
 		if err := s.send(ctx, build.ID, req.Archive, dir, containerfile); err != nil {
 			return nil, s.abandon(ctx, build.ID, err)
 		}
+	}
+	if _, err := s.Start(ctx, build.ID, StartBuildRequest{Secrets: req.Secrets, RegistryLogins: req.RegistryLogins}); err != nil {
+		return nil, s.abandon(ctx, build.ID, err)
 	}
 	var logErr error
 	if req.Log != nil {
@@ -360,8 +382,7 @@ func (s *BuildsService) run(ctx context.Context, kind BuildKind, req BuildReques
 	return ended.Result, nil
 }
 
-// send uploads the archive, or the directory if there is none, and starts the
-// build.
+// send uploads the archive, or the directory if there is none.
 func (s *BuildsService) send(ctx context.Context, id string, archive io.Reader, dir fs.FS, containerfile string) error {
 	if archive == nil {
 		reader, writer := io.Pipe()
@@ -376,11 +397,7 @@ func (s *BuildsService) send(ctx context.Context, id string, archive io.Reader, 
 		}()
 		archive = reader
 	}
-	if err := s.Upload(ctx, id, archive); err != nil {
-		return err
-	}
-	_, err := s.Start(ctx, id)
-	return err
+	return s.Upload(ctx, id, archive)
 }
 
 // abandon returns why a build has no result. A build that still runs is

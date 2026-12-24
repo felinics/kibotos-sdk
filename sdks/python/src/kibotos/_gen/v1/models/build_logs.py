@@ -15,10 +15,11 @@ class BuildLogs:
 
     Attributes:
         complete (bool): True when the build has ended and the log has nothing after `next_offset`. Example: False.
-        data (str): Text of the log from `offset` on. Empty when there is nothing new.
+        data (str): Text of the log from `offset` on, whole lines where possible. Empty when there is nothing new. Every
+            byte of a secret is replaced with `*`.
         next_offset (int): The offset to request next. Example: 4096.
-        offset (int): Where `data` starts, in bytes of UTF-8 from the beginning of the log. It is larger than the
-            requested offset when that part of the log is no longer kept. Example: 0.
+        offset (int): Where `data` starts, in bytes from the beginning of the log. It is larger than the requested
+            offset when that part of the log is no longer kept. Example: 0.
     """
 
     complete: bool

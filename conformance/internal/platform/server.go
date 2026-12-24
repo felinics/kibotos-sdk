@@ -83,6 +83,7 @@ func New(document *contract.Document, apiKey string, ctl *control.Control, rec *
 	var missing []string
 	for _, operation := range document.Operations {
 		rec.Declare(contract.V1, operation.ID)
+		rec.DeclareParameters(operation.ID, operation.Parameters)
 		handle := handlers[operation.ID]
 		if handle == nil {
 			missing = append(missing, operation.ID)
@@ -156,7 +157,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, operation *contra
 	fault.Delay(r)
 	body, err := io.ReadAll(http.MaxBytesReader(w, c.Request.Body, maxBody))
 	if errors.Is(err, control.ErrBroken) {
-		s.finish(entry, operation.ID, 0)
+		s.finish(entry, c, 0)
 		control.Drop()
 	}
 	c.body = body
@@ -169,14 +170,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, operation *contra
 		status, header, answer = s.run(c, handle)
 	}
 	if fault.Fails() || fault != nil && fault.Disconnect {
-		s.finish(entry, operation.ID, fault.Status)
+		s.finish(entry, c, fault.Status)
 		if fault.Disconnect {
 			control.Drop()
 		}
 		s.injected(w, c, fault)
 		return
 	}
-	s.finish(entry, operation.ID, status)
+	s.finish(entry, c, status)
 	if status < 400 {
 		answer = s.adjust(answer, fault)
 	}
@@ -203,6 +204,7 @@ func (s *Server) run(c *call, handle handler) (int, http.Header, []byte) {
 		status, body := s.failure(c, invalid("", "The request does not follow the contract: "+err.Error()))
 		return status, header, body
 	}
+	s.record.Sent(c.operation.ID, contract.Sent(c.URL.Query(), c.body))
 	status, body := s.call(c, handle)
 	if c.operation.ID == "createWorkspaceSession" || c.operation.ID == "createBuildUpload" {
 		header.Set("Cache-Control", "no-store")
@@ -239,6 +241,9 @@ func (s *Server) call(c *call, handle handler) (int, []byte) {
 			if !earlier.matches(c) {
 				return s.failure(c, fail(http.StatusConflict, "idempotency_key_reused", "The Idempotency-Key was already used with another request."))
 			}
+			if earlier.build != nil {
+				earlier.answer, _ = json.Marshal(earlier.build)
+			}
 			return earlier.status, earlier.answer
 		}
 	}
@@ -257,7 +262,9 @@ func (s *Server) call(c *call, handle handler) (int, []byte) {
 		}
 	}
 	if key != "" {
-		s.idempotency[key] = newReplay(c, result.status, answer)
+		again := newReplay(c, result.status, answer)
+		again.build, _ = result.body.(*v1.Build)
+		s.idempotency[key] = again
 	}
 	return result.status, answer
 }
@@ -295,12 +302,12 @@ func (s *Server) begin(w http.ResponseWriter, c *call, workspaceID string) *reco
 	return entry
 }
 
-func (s *Server) finish(entry *record.Request, operation string, status int) {
+func (s *Server) finish(entry *record.Request, c *call, status int) {
 	s.record.Update(func() { entry.Status = status })
 	if status >= 200 && status < 400 {
-		s.record.Hit(operation)
+		s.record.Hit(c.operation.ID)
 	} else {
-		s.record.Fail(operation)
+		s.record.Fail(c.operation.ID)
 	}
 }
 

@@ -39,7 +39,7 @@ func TestTemplateBuild(t *testing.T) {
 	lacking(t, "online builds", err)
 	cleanup(t, func(ctx context.Context) error { return deleteTemplate(ctx, result.ID) })
 	check(t, strings.Contains(log.String(), "hello from the build"), "log %q", &log)
-	check(t, len(result.BaseImages) == 1 && result.Revision != "", "result %+v", result)
+	check(t, result.Revision != "", "result %+v", result)
 
 	build, err := client.Builds.Get(ctx, created.ID)
 	need(t, err)
@@ -68,18 +68,18 @@ func TestPackBuildSteps(t *testing.T) {
 		}
 	})
 	files := fstest.MapFS{
-		"deploy/Containerfile": {Data: []byte("FROM " + base + "\nRUN echo building\n")},
+		"deploy/Containerfile": {Data: []byte("FROM " + base + "\nRUN echo building\nRUN --mount=type=secret,id=token cat /run/secrets/token && echo\n")},
 		"noise":                {Data: make([]byte, 3<<20)}, // more than one request takes
 	}
 	var archive bytes.Buffer
 	need(t, kibotos.ArchiveDir(ctx, &archive, files, "deploy/Containerfile"))
 	need(t, client.Builds.Upload(ctx, build.ID, bytes.NewReader(archive.Bytes())))
-	build, err = client.Builds.Start(ctx, build.ID)
+	build, err = client.Builds.Start(ctx, build.ID, kibotos.StartBuildRequest{Secrets: map[string]string{"token": "hunter22"}})
 	need(t, err)
 	check(t, build.StartedAt != nil, "started %+v", build)
 	var log strings.Builder
 	need(t, client.Builds.FollowLogs(ctx, build.ID, &log))
-	check(t, strings.Contains(log.String(), "building"), "log %q", &log)
+	check(t, strings.Contains(log.String(), "building\n") && strings.Contains(log.String(), "********\n") && !strings.Contains(log.String(), "hunter22"), "log %q", &log)
 	// The image lacks the labels of a Pack.
 	build, err = client.Builds.Wait(ctx, build.ID, kibotos.BuildStatusFailed)
 	need(t, err)
@@ -149,7 +149,7 @@ func TestBuildCancel(t *testing.T) {
 func TestImageBuild(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	result, err := client.Templates.Build(ctx, kibotos.BuildRequest{Image: base, AddUser: true, DisplayName: run, Description: "Converted by a test"})
+	result, err := client.Templates.Build(ctx, kibotos.BuildRequest{Image: base, DisplayName: run, Description: "Converted by a test"})
 	lacking(t, "online builds", err)
 	cleanup(t, func(ctx context.Context) error { return deleteTemplate(ctx, result.ID) })
 	template, err := client.Templates.Get(ctx, result.ID)

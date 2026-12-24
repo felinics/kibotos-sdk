@@ -60,7 +60,7 @@ class Workspace:
         volume (None | WorkspaceVolume): The first entry of `volumes`, or null when there is none. Kept for existing
             clients; read `volumes` instead.
         volumes (list[WorkspaceVolume]): Volumes bound to the workspace.
-        zone (str): Zone the workspace is in. It cannot change. Example: global-1.
+        zone (str): Zone the workspace is in. It cannot change. Example: nrt-1.
     """
 
     created_at: datetime.datetime

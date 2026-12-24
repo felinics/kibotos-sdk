@@ -36,17 +36,20 @@ func TestPaging(t *testing.T) {
 	}
 	c.refused(http.StatusBadRequest, "invalid_request", "GET", "/volumes?label.set=b"+token, nil) // a token of another list
 
-	// Builds come newest first.
+	// Builds come in the order of their creation, too.
 	image := object{"kind": "pack", "display_name": "A", "description": "A", "source": object{"type": "image", "image": "a"}}
 	first := call[v1.Build](c, http.StatusAccepted, "POST", "/builds", image)
 	second := call[v1.Build](c, http.StatusAccepted, "POST", "/builds", image)
-	if page := call[v1.BuildPage](c, http.StatusOK, "GET", "/builds", nil); page.Data[0].ID != second.ID || page.Data[1].ID != first.ID {
-		t.Error("builds are not listed newest first")
+	if page := call[v1.BuildPage](c, http.StatusOK, "GET", "/builds", nil); page.Data[0].ID != first.ID || page.Data[1].ID != second.ID {
+		t.Error("builds are not listed oldest first")
 	}
-	c.steer("PATCH", "/settings", object{"unavailable_zones": []string{"global-1"}})
+	c.steer("PATCH", "/settings", object{"unavailable_zones": []string{"nrt-1"}})
 	page := call[v1.VolumePage](c, http.StatusOK, "GET", "/volumes", nil)
 	if len(page.Data) != 0 || len(page.UnavailableZones) != 1 {
 		t.Errorf("with an unavailable zone: %+v", page)
+	}
+	if page := call[v1.BuildPage](c, http.StatusOK, "GET", "/builds", nil); len(page.Data) != 0 || len(page.UnavailableZones) != 1 {
+		t.Errorf("builds with an unavailable zone: %+v", page)
 	}
 	if problem := c.refused(http.StatusServiceUnavailable, "zone_unavailable", "GET", "/volumes/"+created[0], nil); !problem.Retryable {
 		t.Error("zone_unavailable is not retryable")
@@ -99,7 +102,7 @@ func TestValidation(t *testing.T) {
 		{"POST", "/volumes", object{"size_gib": 1, "sizeGib": 1}, "sizeGib"},
 		{"POST", "/volumes", object{}, "size_gib"},
 		{"POST", "/volumes", object{"size_gib": "1"}, "size_gib"},
-		{"POST", "/workspaces", object{"template": object{"id": "ubuntu-24.04", "version": "1"}}, "version"},
+		{"POST", "/workspaces", object{"template": object{"id": "kibotos-minimal", "version": "1"}}, "version"},
 		{"PUT", "/workspaces/" + w.ID + "/network", object{"mode": "open"}, "mode"},
 		{"GET", "/workspaces?state=available", nil, "state"},
 		{"GET", "/workspaces?status=running", nil, "status"},
@@ -152,7 +155,9 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	if second.Generation != first.Generation+1 {
 		t.Errorf("generation %d after %d", second.Generation, first.Generation)
 	}
-	c.refused(http.StatusConflict, "conflict", "POST", path+"/sessions", object{"expected_generation": first.Generation})
+	if refused := c.refused(http.StatusConflict, "invalid_state", "POST", path+"/sessions", object{"expected_generation": first.Generation}); refused.Details["current_status"] != "available" {
+		t.Errorf("a session of an earlier generation: %+v", refused)
+	}
 	patched := call[v1.Workspace](c, http.StatusOK, "PATCH", path, object{"labels": object{"a": nil, "c": "3"}})
 	if len(patched.Labels) != 2 || patched.Labels["c"] != "3" {
 		t.Errorf("labels %v", patched.Labels)
@@ -236,7 +241,7 @@ func TestTagsAreCompareAndSet(t *testing.T) {
 	call[any](c, http.StatusOK, "PUT", path+"/tags/latest", object{"revision": next.ID, "expected_revision": created.Revision.ID})
 	call[any](c, http.StatusNoContent, "DELETE", path+"/revisions/"+created.Revision.ID, nil)
 	c.refused(http.StatusConflict, "template_unavailable", "POST", path+"/revisions", object{"repository": "a", "digest": "sha256:" + strings.Repeat("0", 64)})
-	c.refused(http.StatusForbidden, "permission_denied", "DELETE", "/templates/node-24", nil)
+	c.refused(http.StatusForbidden, "permission_denied", "DELETE", "/templates/kibotos-minimal", nil)
 }
 
 // TestRevisionInUse deletes revisions that a tag or a workspace refers to. The

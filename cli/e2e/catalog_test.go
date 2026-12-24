@@ -216,10 +216,10 @@ func TestTemplateBuild(t *testing.T) {
 	tags(t, "template", item, first, second)
 }
 
-// packSource is the Containerfile of a Pack with one program. It checks that
-// the secret "token" is there.
+// packSource is the Containerfile of a Pack with one program. It prints the
+// secret "token".
 const packSource = "FROM " + base + ` AS build
-RUN --mount=type=secret,id=token test -s /run/secrets/token && echo the secret is there
+RUN --mount=type=secret,id=token cat /run/secrets/token && echo " is the secret"
 RUN mkdir -p /out/bin && printf '#!/bin/sh\necho from the Pack\n' > /out/bin/e2e-tool && chmod 0755 /out/bin/e2e-tool
 FROM scratch
 COPY --from=build /out/ /
@@ -231,6 +231,7 @@ func TestPackBuild(t *testing.T) {
 	needsBuilds(t)
 	secret := randomHex(12)
 	env := []string{"E2E_TOKEN=" + secret}
+	masked := strings.Repeat("*", len(secret)) + " is the secret"
 
 	// From a directory, without waiting.
 	dir := t.TempDir()
@@ -244,7 +245,7 @@ func TestPackBuild(t *testing.T) {
 	log := kibo(t, "build", "logs", "--follow", build)
 	built := asJSON(t, "build", "get", build)
 	check(t, built["status"] == "succeeded", "built %v\n%s", built, log)
-	check(t, strings.Contains(log, "the secret is there") && !strings.Contains(log, secret), "log %q", log)
+	check(t, strings.Contains(log, masked) && !strings.Contains(log, secret), "log %q", log)
 	item, first := fmt.Sprint(built.at("result", "id")), fmt.Sprint(built.at("result", "revision"))
 	t.Cleanup(func() {
 		if err := deleteCatalogItem("pack", item); err != nil {
@@ -267,9 +268,9 @@ func TestPackBuild(t *testing.T) {
 	_, err := files.Write([]byte(packSource))
 	need(t, err)
 	need(t, files.Close())
-	args = []string{"pack", "revision", "build", item, "-", "--secret", "id=token,env=E2E_TOKEN", "--no-cache", "--json"}
+	args = []string{"pack", "revision", "build", item, "-", "--secret", "id=token,env=E2E_TOKEN", "--json"}
 	r := call{args: args, stdin: &archive, env: env}.try(t)
-	check(t, r.code == 0 && strings.Contains(r.stderr, "the secret is there") && !strings.Contains(r.stdout+r.stderr, secret), "result %+v", r)
+	check(t, r.code == 0 && strings.Contains(r.stderr, masked) && !strings.Contains(r.stdout+r.stderr, secret), "result %+v", r)
 	covered(args)
 	second := fmt.Sprint(parse(t, args, r.stdout).at("result", "revision"))
 	check(t, second != first, "the second revision is %s again", second)
@@ -289,8 +290,7 @@ func TestPackImage(t *testing.T) {
 	check(t, r.code == 1 && strings.Contains(r.stderr, `"image_invalid"`) && strings.Contains(r.stderr, "app.kibotos.pack.schema=v1"), "result %+v", r)
 }
 
-// buildSlots keeps the parallel tests below the number of builds that an
-// organization may run at the same time, which is 3 unless it was changed.
+// buildSlots keeps the parallel tests from starting many workspaces at once.
 var buildSlots = make(chan struct{}, 2)
 
 // needsBuilds skips the test when the deployment has no online builds, and

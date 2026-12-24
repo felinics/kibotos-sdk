@@ -2,6 +2,21 @@
 
 All notable changes to the `kibo` CLI are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- `kibo build list` goes zone by zone, the oldest build first, and warns about zones that did not answer.
+- `kibo build logs` prints only the last 100 KiB of a build that has ended.
+- Ctrl-C cancels a build from an image that has not started yet, as it does for one from a directory.
+- A secret or registry password without a line of at least four characters is a usage error, and so is a display name or description of several lines.
+- An image that would run as root gets the account `user` when it becomes a template.
+- A build that is not started in time fails with `start_timeout` instead of `source_timeout`.
+
+### Removed
+
+- `--add-user` and `--no-cache`. The account is added when it is needed, and a build has no cache.
+
 ## [0.3.1] - 2026-12-24
 
 ### Fixed

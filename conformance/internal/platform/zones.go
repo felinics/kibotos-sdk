@@ -7,12 +7,12 @@ import (
 	v1 "github.com/felinics/kibotos-sdk/conformance/internal/gen/v1"
 )
 
-const defaultZone = "global-1"
+const defaultZone = "nrt-1"
 
 var zones = []v1.Zone{
-	{ID: defaultZone, Region: "global", DisplayName: "Global 1", Country: pointer("JP"), Description: pointer("Tokyo, Japan"), Default: true, Status: "available"},
-	{ID: "global-2", Region: "global", DisplayName: "Global 2", Country: pointer("DE"), Description: nil, Status: "available"},
-	{ID: "global-3", Region: "global", DisplayName: "Global 3", Status: "draining"},
+	{ID: defaultZone, Region: "nrt", DisplayName: "NRT-1", Country: pointer("JP"), Description: pointer("Tokyo, Japan"), Default: true, Status: "available"},
+	{ID: "nrt-2", Region: "nrt", DisplayName: "NRT-2", Country: pointer("JP"), Description: nil, Status: "available"},
+	{ID: "nrt-3", Region: "nrt", DisplayName: "NRT-3", Status: "draining"},
 }
 
 func (s *Server) zoneOperations() map[string]handler {

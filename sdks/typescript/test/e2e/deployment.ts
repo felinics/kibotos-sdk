@@ -33,7 +33,7 @@ if (!env['KIBOTOS_API_URL'] || !env['KIBOTOS_API_KEY']) {
 export const controlUrl = env['KIBOTOS_CONTROL_URL'];
 
 export const settings = {
-  template: env['KIBOTOS_E2E_TEMPLATE'] ?? 'python-3.12',
+  template: env['KIBOTOS_E2E_TEMPLATE'] ?? 'kibotos-coding',
   /** An image in the registry of the default zone for a template, as `<repository>@sha256:<digest>`. */
   templateImage: env['KIBOTOS_E2E_TEMPLATE_IMAGE'] ?? (controlUrl ? `prefix/app@sha256:${'ab'.repeat(32)}` : undefined),
   /**

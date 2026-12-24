@@ -80,8 +80,8 @@ func TestLargeFiles(t *testing.T) {
 		"seekable": bytes.NewReader(content), "stream": io.MultiReader(bytes.NewReader(content)),
 	} {
 		file := path.Join(dir, name)
-		need(t, ws.Files.Upload(ctx, file, source))
-		got, err := ws.Files.ReadFile(ctx, file)
+		need(t, ws.Files.Upload(ctx, file, source, kibotos.WithMode(0o640), kibotos.WithCreateOnly()))
+		got, err := ws.Files.As("root").ReadFile(ctx, file)
 		check(t, err == nil && bytes.Equal(got, content), "%s: read %d bytes, %v", name, len(got), err)
 	}
 	// An upload whose source breaks leaves nothing behind.

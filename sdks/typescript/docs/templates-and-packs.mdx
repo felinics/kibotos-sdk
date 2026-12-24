@@ -78,7 +78,6 @@ const template = await kibotos.templates.build(
     directory: './my-template',
     display_name: 'My template',
     description: 'Python with our packages',
-    add_user: true,
   },
   { onLog: (text) => process.stdout.write(text) },
 );
@@ -99,11 +98,10 @@ Instead of `directory`, pass one of these:
 | `display_name`, `description` | Required for a new template. |
 | `revision_of` | The ID of a template of your organization that gets a new revision, instead of a new template. |
 | `tags` | Tags that move to the new revision. |
-| `user` | The account that processes run as, which the image must have. Defaults to the one that `USER` names. |
-| `add_user` | Processes of a template cannot run as root. If the image would run as root, `true` adds an account with the name `user` for them. Such an image needs this even if you set `user`. |
+| `user` | The account that processes run as, which the image must have and which cannot be root. Defaults to the one that `USER` names. An image that would run as root gets the account `user`. |
 | `shell` | Defaults to `/bin/sh`. |
-| `containerfile`, `target`, `build_args`, `no_cache` | The path of the Containerfile, the stage to build, values for `ARG`, and whether to run every step again. Not for an `image`. |
-| `secrets` | Values for `RUN --mount=type=secret,id=NAME`, by name. They do not end up in the image or the log. |
+| `containerfile`, `target`, `build_args` | The path of the Containerfile, the stage to build, and values for `ARG`. Not for an `image`. |
+| `secrets` | Values for `RUN --mount=type=secret,id=NAME`, by name, each with a line of at least four characters. They do not end up in the image, and the log has a `*` for each character of such lines. |
 | `registry_logins` | Accounts of private registries that images are pulled from. |
 | `builder_resources` | The CPUs, memory and disk of the build. A large image needs more disk than the default of 16 GiB. |
 | `zone` | Defaults to the default zone of the organization. |
@@ -167,11 +165,11 @@ A workspace has the content of the image, read-only, in `/opt/kibotos/packs/` an
 
 The API key needs the scopes `packs:write` and `packs:read`, because waiting for a build and following its log read it.
 
-Otherwise it works the same as [for a template](#build-a-template), except that a Pack has no `user`, `shell` or `add_user`. The other methods, from `create` for an image that you pushed to `deleteTag`, are also [those of templates](#revisions-and-tags). Only the revisions of a Pack cannot be listed: its `tags` name them.
+Otherwise it works the same as [for a template](#build-a-template), except that a Pack has no `user` or `shell`. The other methods, from `create` for an image that you pushed to `deleteTag`, are also [those of templates](#revisions-and-tags). Only the revisions of a Pack cannot be listed: its `tags` name them.
 
 ### Step by Step
 
-`kibotos.builds` has the single steps, for a build that one program starts and another follows:
+`kibotos.builds` has the single steps, for a build that one program starts and another follows. An archive is uploaded before the start, and the secrets are part of the start:
 
 ```ts
 const { id } = await kibotos.builds.create({
@@ -181,7 +179,7 @@ const { id } = await kibotos.builds.create({
   source: { type: 'archive' },
 });
 await kibotos.builds.upload(id, './my-template.tar.gz');
-await kibotos.builds.start(id);
+await kibotos.builds.start(id, { secrets: { NPM_TOKEN: process.env.NPM_TOKEN! } });
 
 for await (const text of kibotos.builds.followLogs(id)) process.stdout.write(text);
 const build = await kibotos.builds.get(id);
@@ -190,16 +188,18 @@ console.log(build.status, build.result?.id, build.result?.revision);
 
 | Method | Description |
 | --- | --- |
-| `create(body)` | Creates a build. One from an image (`source: { type: 'image', image }`) starts by itself. |
-| `upload(id, archive)` | Sends the archive: a local path, a `Blob` or a stream. |
-| `start(id)` | Starts a build whose archive was uploaded. |
-| `get(id)`, `list(params?)`, `iterate(params?)` | Find builds, the newest first. Filters are `kind`, `status` and `zone`. |
+| `create(body)` | Creates a build. One from an image (`source: { type: 'image', image }`) needs no upload, only `start`. |
+| `upload(id, archive)` | Sends the archive: a local path, a `Blob` or a stream. Waits until the build is ready for it. |
+| `start(id, { secrets?, registry_logins? })` | Starts the build. Waits until it is ready for it. A build that was started before is returned as it is. |
+| `get(id)`, `list(params?)`, `iterate(params?)` | Find builds, zone by zone and the oldest first. Filters are `kind`, `status` and `zone`. |
 | `logs(id, { offset?, timeoutSeconds? })` | A part of the log. Continue at its `next_offset`. |
 | `followLogs(id, { offset? })` | The log piece by piece, until the build has ended. |
 | `wait(id, { status, timeoutSeconds? })` | Waits for one of the statuses. |
 | `cancel(id)` | |
 
-A build is `'preparing'`, `'awaiting_source'`, `'building'`, `'publishing'` and `'registering'`, and ends as `'succeeded'`, `'failed'` or `'canceled'`. If the zone has no room for it, it stays `'preparing'` for up to five minutes and then fails with `capacity_unavailable`. The log is kept for 7 days.
+A build is `'preparing'`, `'awaiting_start'`, `'building'`, `'publishing'` and `'registering'`, and ends as `'succeeded'`, `'failed'` or `'canceled'`. If the zone has no room for it, it fails with `capacity_unavailable`. One that is not started by its `start_deadline_at` fails with `start_timeout`. After the end, only the last 100 KiB of the log are left.
+
+A build runs in a workspace of your organization, `workspace_id`, which Kibotos deletes when the build ends. If you stop or delete it before, the build fails with `platform_error`. Whoever can write to workspaces can open it and read the secrets while the build runs.
 
 ## Revisions and Tags
 

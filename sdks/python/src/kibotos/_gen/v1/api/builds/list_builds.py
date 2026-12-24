@@ -108,18 +108,19 @@ def sync_detailed(
 ) -> Response[BuildPage | ErrorResponse]:
     """List builds
 
-     List the builds of the organization, newest first. Shows templates with templates:read and Packs
-    with packs:read. A build is kept for 90 days after it ended.
+     List the builds of the organization, zone by zone and oldest first. Shows templates with
+    templates:read and Packs with packs:read. Builds stay listed after they have ended, but not for a
+    guaranteed time.
 
     Args:
         kind (BuildKind | Unset): What a build produces: a `template` or a `pack`. The image of a
             `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`,
             which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
-        status (BuildStatus | Unset): Status of a build. `preparing`: its workspace is starting,
-            or the zone has no room for it yet. `awaiting_source`: it waits for the archive and for
-            the request to start. `building`: the image is being built. `publishing`: the image is
-            being checked and pushed. `registering`: the template or Pack is being registered.
-            `succeeded`, `failed` and `canceled` are final.
+        status (BuildStatus | Unset): Status of a build. `preparing`: its workspace is starting.
+            `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and
+            start the build. `building`: the image is being built. `publishing`: the image is being
+            checked and pushed. `registering`: the template or Pack is being registered. `succeeded`,
+            `failed` and `canceled` are final.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):
@@ -158,18 +159,19 @@ def sync(
 ) -> BuildPage | ErrorResponse | None:
     """List builds
 
-     List the builds of the organization, newest first. Shows templates with templates:read and Packs
-    with packs:read. A build is kept for 90 days after it ended.
+     List the builds of the organization, zone by zone and oldest first. Shows templates with
+    templates:read and Packs with packs:read. Builds stay listed after they have ended, but not for a
+    guaranteed time.
 
     Args:
         kind (BuildKind | Unset): What a build produces: a `template` or a `pack`. The image of a
             `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`,
             which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
-        status (BuildStatus | Unset): Status of a build. `preparing`: its workspace is starting,
-            or the zone has no room for it yet. `awaiting_source`: it waits for the archive and for
-            the request to start. `building`: the image is being built. `publishing`: the image is
-            being checked and pushed. `registering`: the template or Pack is being registered.
-            `succeeded`, `failed` and `canceled` are final.
+        status (BuildStatus | Unset): Status of a build. `preparing`: its workspace is starting.
+            `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and
+            start the build. `building`: the image is being built. `publishing`: the image is being
+            checked and pushed. `registering`: the template or Pack is being registered. `succeeded`,
+            `failed` and `canceled` are final.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):
@@ -203,18 +205,19 @@ async def asyncio_detailed(
 ) -> Response[BuildPage | ErrorResponse]:
     """List builds
 
-     List the builds of the organization, newest first. Shows templates with templates:read and Packs
-    with packs:read. A build is kept for 90 days after it ended.
+     List the builds of the organization, zone by zone and oldest first. Shows templates with
+    templates:read and Packs with packs:read. Builds stay listed after they have ended, but not for a
+    guaranteed time.
 
     Args:
         kind (BuildKind | Unset): What a build produces: a `template` or a `pack`. The image of a
             `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`,
             which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
-        status (BuildStatus | Unset): Status of a build. `preparing`: its workspace is starting,
-            or the zone has no room for it yet. `awaiting_source`: it waits for the archive and for
-            the request to start. `building`: the image is being built. `publishing`: the image is
-            being checked and pushed. `registering`: the template or Pack is being registered.
-            `succeeded`, `failed` and `canceled` are final.
+        status (BuildStatus | Unset): Status of a build. `preparing`: its workspace is starting.
+            `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and
+            start the build. `building`: the image is being built. `publishing`: the image is being
+            checked and pushed. `registering`: the template or Pack is being registered. `succeeded`,
+            `failed` and `canceled` are final.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):
@@ -251,18 +254,19 @@ async def asyncio(
 ) -> BuildPage | ErrorResponse | None:
     """List builds
 
-     List the builds of the organization, newest first. Shows templates with templates:read and Packs
-    with packs:read. A build is kept for 90 days after it ended.
+     List the builds of the organization, zone by zone and oldest first. Shows templates with
+    templates:read and Packs with packs:read. Builds stay listed after they have ended, but not for a
+    guaranteed time.
 
     Args:
         kind (BuildKind | Unset): What a build produces: a `template` or a `pack`. The image of a
             `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`,
             which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
-        status (BuildStatus | Unset): Status of a build. `preparing`: its workspace is starting,
-            or the zone has no room for it yet. `awaiting_source`: it waits for the archive and for
-            the request to start. `building`: the image is being built. `publishing`: the image is
-            being checked and pushed. `registering`: the template or Pack is being registered.
-            `succeeded`, `failed` and `canceled` are final.
+        status (BuildStatus | Unset): Status of a build. `preparing`: its workspace is starting.
+            `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and
+            start the build. `building`: the image is being built. `publishing`: the image is being
+            checked and pushed. `registering`: the template or Pack is being registered. `succeeded`,
+            `failed` and `canceled` are final.
         zone (str | Unset):
         limit (int | Unset):
         page_token (str | Unset):

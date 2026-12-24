@@ -3,6 +3,7 @@
 package record
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -18,6 +19,10 @@ type Operation struct {
 	Hits int `json:"hits"`
 	// Failures counts the calls that ended in an error, injected ones included.
 	Failures int `json:"failures"`
+	// Parameters counts for each query parameter and each property of the body
+	// the requests that sent it and followed the contract. They need not have
+	// had success.
+	Parameters map[string]int `json:"parameters,omitempty"`
 }
 
 // Violation is one thing that does not follow a contract.
@@ -73,11 +78,35 @@ func (r *Recorder) Declare(contract string, names ...string) {
 	}
 }
 
+// DeclareParameters adds what a client can send to a declared operation.
+func (r *Recorder) DeclareParameters(operation string, names []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	parameters := map[string]int{}
+	for _, name := range names {
+		parameters[name] = 0
+	}
+	r.operations[operation].Parameters = parameters
+}
+
 // Knows reports whether an operation of that name was declared.
 func (r *Recorder) Knows(name string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.operations[name] != nil
+}
+
+// Sent counts the parameters of a request that follows the contract. Names that
+// were not declared do not count.
+func (r *Recorder) Sent(name string, parameters []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	declared := r.operations[name].Parameters
+	for _, parameter := range parameters {
+		if _, ok := declared[parameter]; ok {
+			declared[parameter]++
+		}
+	}
 }
 
 // Hit counts a call the operation answered with success.
@@ -129,7 +158,9 @@ func (r *Recorder) Report() Report {
 		report.Violations = []Violation{}
 	}
 	for _, name := range r.order {
-		report.Operations = append(report.Operations, *r.operations[name])
+		operation := *r.operations[name]
+		operation.Parameters = maps.Clone(operation.Parameters)
+		report.Operations = append(report.Operations, operation)
 	}
 	return report
 }
@@ -159,6 +190,9 @@ func (r *Recorder) ForgetReport() {
 	r.violations = nil
 	for _, operation := range r.operations {
 		operation.Hits, operation.Failures = 0, 0
+		for name := range operation.Parameters {
+			operation.Parameters[name] = 0
+		}
 	}
 }
 

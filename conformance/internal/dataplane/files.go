@@ -128,6 +128,7 @@ func (s *Server) runFile(e *exchange, operation *contract.Operation) error {
 		}
 		return guest.Fail(connect.CodeInvalidArgument, validating, err.Error())
 	}
+	s.record.Sent(e.operation, contract.Sent(e.URL.Query(), nil))
 	return s.files[operation.ID](e)
 }
 

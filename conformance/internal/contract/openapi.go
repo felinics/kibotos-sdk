@@ -35,6 +35,10 @@ type Operation struct {
 	Method string
 	Path   string // the path template, which net/http's ServeMux understands
 	Tags   []string
+	// Parameters are what a client can send apart from the path and the
+	// headers: "?name" is a query parameter, and ".name.name" a property of the
+	// JSON body. A list adds nothing to the name of what is in it.
+	Parameters []string
 
 	spec  *openapi3.Operation
 	item  *openapi3.PathItem
@@ -93,10 +97,67 @@ func newOperation(method, path string, item *openapi3.PathItem, spec *openapi3.O
 		for _, parameter := range parameters {
 			if parameter.Value.In == openapi3.ParameterInQuery {
 				operation.query[parameter.Value.Name] = parameter.Value.Schema.Value.Type.Is("array")
+				operation.Parameters = append(operation.Parameters, "?"+parameter.Value.Name)
 			}
 		}
 	}
+	if operation.label {
+		operation.Parameters = append(operation.Parameters, "?label")
+	}
+	if spec.RequestBody != nil {
+		if media := spec.RequestBody.Value.Content.Get("application/json"); media != nil {
+			properties(media.Schema.Value, "", func(name string) { operation.Parameters = append(operation.Parameters, name) })
+		}
+	}
+	slices.Sort(operation.Parameters)
+	operation.Parameters = slices.Compact(operation.Parameters)
 	return operation
+}
+
+// properties names the properties of a schema and of what is in it.
+func properties(schema *openapi3.Schema, prefix string, add func(string)) {
+	for _, alternative := range slices.Concat(schema.OneOf, schema.AnyOf, schema.AllOf) {
+		properties(alternative.Value, prefix, add)
+	}
+	if schema.Items != nil {
+		properties(schema.Items.Value, prefix, add)
+	}
+	for name, property := range schema.Properties {
+		name = prefix + "." + name
+		add(name)
+		properties(property.Value, name, add)
+	}
+}
+
+// Sent names what a request sends in the way of Parameters. It may name more:
+// the keys of a map look like properties.
+func Sent(query url.Values, body []byte) []string {
+	var sent []string
+	for name := range query {
+		if strings.HasPrefix(name, "label.") {
+			name = "label"
+		}
+		sent = append(sent, "?"+name)
+	}
+	var collect func(value any, prefix string)
+	collect = func(value any, prefix string) {
+		switch value := value.(type) {
+		case map[string]any:
+			for name, property := range value {
+				sent = append(sent, prefix+"."+name)
+				collect(property, prefix+"."+name)
+			}
+		case []any:
+			for _, item := range value {
+				collect(item, prefix)
+			}
+		}
+	}
+	var value any
+	if json.Unmarshal(body, &value) == nil {
+		collect(value, "")
+	}
+	return sent
 }
 
 // closeSchemas forbids unlisted properties in every object schema below node.

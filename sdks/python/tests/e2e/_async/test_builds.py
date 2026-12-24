@@ -52,7 +52,6 @@ async def test_a_template_from_a_directory(shared: Deployment, tmp_path: pathlib
             tmp_path,
             display_name=RUN,
             description=DESCRIPTION,
-            add_user=True,
             build_args={"GREETING": RUN},
             on_build=created.append,
             on_log=log.append,
@@ -63,9 +62,7 @@ async def test_a_template_from_a_directory(shared: Deployment, tmp_path: pathlib
         assert build.result is not None
         assert (build.result.id, build.result.revision) == (template.id, template.revision.id)
 
-        again = await client.templates.build(
-            tmp_path, revision_of=template.id, add_user=True, tags=["latest"]
-        )
+        again = await client.templates.build(tmp_path, revision_of=template.id, tags=["latest"])
         assert (again.id, again.tags["latest"]) == (template.id, again.revision.id)
         listed = [item.id async for item in client.templates.iterate(owner="organization")]
         assert template.id in listed
@@ -112,7 +109,10 @@ async def test_step_by_step(shared: Deployment) -> None:
     await ready(shared)
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w") as tar:
-        content = b"FROM debian:13-slim\nRUN false\n"
+        content = (
+            b"FROM debian:13-slim\n"
+            b"RUN --mount=type=secret,id=token cat /run/secrets/token && echo\nRUN false\n"
+        )
         info = tarfile.TarInfo("Containerfile")
         info.size = len(content)
         tar.addfile(info, io.BytesIO(content))
@@ -125,9 +125,11 @@ async def test_step_by_step(shared: Deployment) -> None:
             description=DESCRIPTION,
         )
         await builds.upload(build.id, archive.getvalue())
-        await builds.start(build.id)
+        await builds.start(build.id, secrets={"token": "hunter22"})
         text = "".join([part async for part in builds.follow_logs(build.id)])
         assert "false" in text
+        assert "********\n" in text
+        assert "hunter22" not in text
         logs = await builds.logs(build.id, offset=1)
         assert (logs.complete, logs.offset) == (True, 1)
         with pytest.raises(UnexpectedStatusError):
@@ -135,7 +137,7 @@ async def test_step_by_step(shared: Deployment) -> None:
         ended = await builds.wait(build.id, "failed")
         assert ended.failure is not None
         assert ended.failure.code == "build_failed"
-        assert build.id in [item.id for item in await builds.list(status="failed", limit=20)]
+        assert build.id in [item.id async for item in builds.iterate(status="failed")]
 
 
 async def test_cancel(shared: Deployment) -> None:

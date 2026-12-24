@@ -6,10 +6,9 @@ BuildFailureCode = Literal[
     "capacity_unavailable",
     "image_invalid",
     "platform_error",
-    "quota_exceeded",
     "registration_rejected",
     "source_invalid",
-    "source_timeout",
+    "start_timeout",
 ]
 
 BUILD_FAILURE_CODE_VALUES: set[BuildFailureCode] = {
@@ -18,10 +17,9 @@ BUILD_FAILURE_CODE_VALUES: set[BuildFailureCode] = {
     "capacity_unavailable",
     "image_invalid",
     "platform_error",
-    "quota_exceeded",
     "registration_rejected",
     "source_invalid",
-    "source_timeout",
+    "start_timeout",
 }
 
 

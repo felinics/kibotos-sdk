@@ -7,8 +7,8 @@ T = TypeVar("T", bound="BuildSourceBuildArgsInput")
 
 
 class BuildSourceBuildArgsInput(dict[str, str]):
-    """Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` instead. Only for
-    an archive.
+    """Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` when you start the
+    build instead. Only for an archive.
 
     """
 

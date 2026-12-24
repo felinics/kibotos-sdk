@@ -6,7 +6,6 @@ import type { CreateWorkspaceRequest as GeneratedCreateWorkspaceRequest, Workspa
 
 export type {
   Build,
-  BuildBaseImage,
   BuildFailure,
   BuildFailureCode,
   BuildKind,
@@ -82,6 +81,7 @@ export type {
   UpdateEgressRequest,
   UpdateResolverRequest,
   UpdateVolumeRequest,
+  StartBuildRequest,
   StartWorkspaceRequest,
   StopWorkspaceRequest,
   UpdateWorkspaceRequest,

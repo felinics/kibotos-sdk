@@ -26,12 +26,12 @@ ONE = f"{BUILDS}/bld_1"
 
 
 def build(status: str = "preparing", **more: Any) -> dict[str, Any]:
-    source = {"type": "archive", "build_args": {}, "no_cache": False}
+    source = {"type": "archive", "build_args": {}}
     return {
         "id": "bld_1",
         "kind": "template",
         "status": status,
-        "zone": "global-1",
+        "zone": "nrt-1",
         "source": {**source, "containerfile": None, "image": None, "target": None},
         "display_name": "n",
         "revision_of": None,
@@ -42,7 +42,7 @@ def build(status: str = "preparing", **more: Any) -> dict[str, Any]:
         "ended_at": None,
         "failure": None,
         "result": None,
-        "workspace_id": None,
+        "workspace_id": "wks_1",
         **more,
     }
 
@@ -73,7 +73,7 @@ TEMPLATE = {
     "default_revision": "r1",
     "latest_revision": None,
     "zone": None,
-    "zones": ["global-1"],
+    "zones": ["nrt-1"],
     "created_at": "2026-01-01T00:00:00Z",
     "updated_at": "2026-01-01T00:00:00Z",
 }
@@ -93,9 +93,9 @@ REVISION: dict[str, Any] = {
     "source": None,
     "status": "ready",
     "template_id": "tpl_1",
-    "zones": ["global-1"],
+    "zones": ["nrt-1"],
 }
-DONE = build("succeeded", result={"id": "tpl_1", "revision": "r1", "base_images": []})
+DONE = build("succeeded", result={"id": "tpl_1", "revision": "r1"})
 
 
 def test_build_a_directory(fake: Fake, tmp_path: pathlib.Path) -> None:
@@ -119,7 +119,7 @@ def test_build_a_directory(fake: Fake, tmp_path: pathlib.Path) -> None:
         description="d",
         tags=["latest"],
         build_args={"A": "1"},
-        secrets={"TOKEN": "t"},
+        secrets={"TOKEN": "hunter22"},
         on_build=created.append,
         on_log=text.append,
     )
@@ -132,8 +132,8 @@ def test_build_a_directory(fake: Fake, tmp_path: pathlib.Path) -> None:
         "display_name": "n",
         "description": "d",
         "tags": ["latest"],
-        "secrets": {"TOKEN": "t"},
     }
+    assert fake.received(f"{ONE}/start")[0].json == {"secrets": {"TOKEN": "hunter22"}}
     sent = fake.received(FILES, "PUT")[0]
     assert sent.headers["authorization"] == "Bearer secret-upload"
     assert sent.query == {}
@@ -158,22 +158,53 @@ def test_an_archive_that_nobody_can_take(fake: Fake) -> None:
         client_for(fake).builds.upload("bld_1", b"tar", timeout=0.1)
 
 
+def test_a_start_waits_until_the_build_is_ready(fake: Fake) -> None:
+    preparing = Reply(408, failure("wait_timeout", details={"build": build()}))
+    fake.on("POST", f"{ONE}/start", preparing, preparing, Reply(202, build("building")))
+    assert (client_for(fake).builds.start("bld_1")).status == "building"
+    assert [request.json for request in fake.received(f"{ONE}/start")] == [{}, {}, {}]
+    fake.always("POST", f"{ONE}/start", preparing)
+    with pytest.raises(WaitTimeoutError):
+        client_for(fake).builds.start("bld_1", timeout=0.1)
+
+
+def test_an_error_does_not_show_the_secrets(fake: Fake) -> None:
+    fake.on("POST", BUILDS, Reply(202, build()))
+    fake.on("POST", f"{ONE}/start", Reply(400, failure("invalid_request")))
+    fake.on("GET", ONE, Reply(200, build("awaiting_start")))
+    fake.on("POST", f"{ONE}/cancel", Reply(200, build("canceled")))
+    login = {"registry": "ghcr.io", "username": "octocat", "password": "hunter22"}
+    with pytest.raises(KibotosError) as error:
+        client_for(fake).templates.build(
+            image="x", secrets={"TOKEN": "hunter22"}, registry_logins=[login]
+        )
+    text = f"{error.value} {error.value!r} {vars(error.value)}"
+    assert "hunter22" not in text
+    assert len(fake.received(f"{ONE}/cancel")) == 1
+
+
 def test_build_an_image(fake: Fake) -> None:
-    fake.on("POST", BUILDS, Reply(202, build("queued")))
+    login = {"registry": "ghcr.io", "username": "octocat", "password": "hunter22"}
+    fake.on("POST", BUILDS, Reply(202, build()))
+    fake.on("POST", f"{ONE}/start", Reply(202, build("building")))
     fake.on("GET", f"{ONE}/wait", Reply(200, DONE))
     fake.on("GET", "/v1/templates/tpl_1", Reply(200, TEMPLATE))
     fake.on("GET", "/v1/templates/tpl_1/revisions/r1", Reply(200, REVISION))
-    client_for(fake).templates.build(image="docker.io/library/debian", revision_of="tpl_1")
+    client_for(fake).templates.build(
+        image="docker.io/library/debian", revision_of="tpl_1", registry_logins=[login]
+    )
     assert fake.received(BUILDS)[0].json == {
         "kind": "template",
         "source": {"type": "image", "image": "docker.io/library/debian"},
         "revision_of": "tpl_1",
     }
+    assert fake.received(f"{ONE}/start")[0].json == {"registry_logins": [login]}
 
 
 def test_a_build_that_fails(fake: Fake) -> None:
     why = {"code": "build_failed", "message": "RUN false failed", "retryable": False}
-    fake.on("POST", BUILDS, Reply(202, build("queued")))
+    fake.on("POST", BUILDS, Reply(202, build()))
+    fake.on("POST", f"{ONE}/start", Reply(202, build("building")))
     fake.on("GET", f"{ONE}/wait", Reply(200, build("failed", failure=why)))
     with pytest.raises(UnexpectedStatusError, match="RUN false failed"):
         client_for(fake).packs.build(image="x", display_name="n", description="d")
@@ -204,6 +235,7 @@ def test_a_build_that_fails_before_it_starts(
 @pytest.mark.parametrize("found", [Reply(200, build("building")), Reply(404, failure("not_found"))])
 def test_a_step_that_fails_cancels_the_build(fake: Fake, found: Reply) -> None:
     fake.on("POST", BUILDS, Reply(202, build()))
+    fake.on("POST", f"{ONE}/start", Reply(202, build("building")))
     fake.on("GET", f"{ONE}/wait", Reply(403, failure("permission_denied")))
     fake.on("GET", ONE, found)
     fake.on("POST", f"{ONE}/cancel", Reply(200, build("canceled")))

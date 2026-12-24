@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/felinics/kibotos-sdk/conformance/internal/control"
 	"github.com/felinics/kibotos-sdk/conformance/internal/record"
@@ -15,6 +17,9 @@ type Report struct {
 	record.Report
 	// Uncovered names the operations no call reached with success.
 	Uncovered []string `json:"uncovered"`
+	// Unsent names the parameters no request sent, such as
+	// "listBuilds?zone" and "createBuild.source.target".
+	Unsent []string `json:"unsent"`
 }
 
 // controlAPI is what tests use to change the server and to see what it saw.
@@ -134,10 +139,15 @@ func (f *failure) read(body []byte) error {
 }
 
 func (h *Harness) report() Report {
-	report := Report{Report: h.record.Report(), Uncovered: []string{}}
+	report := Report{Report: h.record.Report(), Uncovered: []string{}, Unsent: []string{}}
 	for _, operation := range report.Operations {
 		if operation.Hits == 0 {
 			report.Uncovered = append(report.Uncovered, operation.Name)
+		}
+		for _, parameter := range slices.Sorted(maps.Keys(operation.Parameters)) {
+			if operation.Parameters[parameter] == 0 {
+				report.Unsent = append(report.Unsent, operation.Name+parameter)
+			}
 		}
 	}
 	return report

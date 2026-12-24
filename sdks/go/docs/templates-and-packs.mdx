@@ -104,12 +104,11 @@ result, err := client.Templates.Build(ctx, kibotos.BuildRequest{
 | Field | Meaning |
 | --- | --- |
 | `Dir`, `FS`, `Archive`, `Image` | What to build: a local directory, an `fs.FS`, a tar file, or an existing image to convert. Set exactly one. |
-| `Containerfile`, `Target`, `Args`, `NoCache` | As for other build tools. The values of `Args` stay visible in the image. |
-| `Secrets` | Values for `RUN --mount=type=secret,id=NAME`. They are erased when the build ends. |
+| `Containerfile`, `Target`, `Args` | As for other build tools. The values of `Args` stay visible in the image. |
+| `Secrets` | Values for `RUN --mount=type=secret,id=NAME`, each with a line of at least four characters. They do not end up in the image, and the log has a `*` for each character of such lines. |
 | `RegistryLogins` | Accounts of private registries to pull images from. |
 | `Resources` | Resources of the workspace the build runs in. A large image needs more `DiskMib`. |
-| `AddUser` | Add an account to an image that would run as `root`, which a template cannot. It is always called `user`. |
-| `User`, `Shell` | Account and shell of a template. `User` alone is not enough for an image that would run as `root`: set `AddUser`, or create the account in the Containerfile and name it with `USER`. |
+| `User`, `Shell` | Account and shell of a template. A template cannot run as `root`: an image that names no other account with `USER` gets the account `user`. |
 | `Log` | Receives the log while the build runs. |
 | `OnCreate` | Is called with the new build, for example to remember its ID. |
 
@@ -119,7 +118,7 @@ A build that fails returns a `*kibotos.BuildError`:
 
 ```go
 _, err := client.Templates.Build(ctx, kibotos.BuildRequest{
-	Image: "docker.io/library/python:3.12", AddUser: true,
+	Image: "docker.io/library/python:3.12",
 	DisplayName: "Python", Description: "Python from Docker Hub",
 })
 var failed *kibotos.BuildError
@@ -164,10 +163,29 @@ The API key needs `packs:read` besides `packs:write`.
 
 ### Step by step
 
-`client.Builds` has the single steps, and works with builds that another program started:
+`client.Builds` has the single steps. An archive is uploaded before the start, and the secrets are part of the start:
 
 ```go
-build, err := client.Builds.Get(ctx, "bld_01j9...")
+build, err := client.Builds.Create(ctx, kibotos.CreateBuildRequest{
+	Kind:        kibotos.BuildKindTemplate,
+	Source:      kibotos.CreateBuildSource{Type: kibotos.BuildSourceTypeArchive},
+	DisplayName: "Training",
+	Description: "Python with our libraries",
+})
+if err != nil {
+	return err
+}
+archive, err := os.Open("image.tar.gz")
+if err != nil {
+	return err
+}
+defer archive.Close()
+if err := client.Builds.Upload(ctx, build.ID, archive); err != nil {
+	return err
+}
+build, err = client.Builds.Start(ctx, build.ID, kibotos.StartBuildRequest{
+	Secrets: map[string]string{"pip_token": os.Getenv("PIP_TOKEN")},
+})
 if err != nil {
 	return err
 }
@@ -181,7 +199,19 @@ if err != nil {
 fmt.Println(build.Result.ID, build.Result.Revision)
 ```
 
-The methods are `Create`, `Upload`, `Start`, `Cancel`, `Get`, `List`, `Iter`, `Wait`, `Logs` and `FollowLogs`. Without a deadline in the context, `Wait` waits as long as the build takes. `kibotos.ArchiveDir` writes the tar file that `Build` would send.
+| Method | What it does |
+| --- | --- |
+| `Create` | Creates a build. One from an image needs no upload, only `Start`. |
+| `Upload` | Sends the archive, and waits until the build is ready for it. `kibotos.ArchiveDir` writes the tar file that `Build` would send. |
+| `Start` | Starts the build with `Secrets` and `RegistryLogins`, and waits until it is ready for it. A build that was started before is returned as it is. |
+| `Get`, `List`, `Iter`, `Pages` | Find builds, also those of other programs: zone by zone, the oldest first. |
+| `Logs`, `FollowLogs` | Read a part of the log, or all of it until the build has ended. |
+| `Wait` | Waits for a status. Without a deadline in the context, it waits as long as the build takes. |
+| `Cancel` | Ends a build. |
+
+A build is `preparing`, `awaiting_start`, `building`, `publishing` and `registering`, and ends as `succeeded`, `failed` or `canceled`. If the zone has no room for it, it fails with `capacity_unavailable`. One that is not started by its `StartDeadlineAt` fails with `start_timeout`. After the end, only the last 100 KiB of the log are left.
+
+A build runs in a workspace of your organization, `WorkspaceID`, which Kibotos deletes when the build ends. If you stop or delete it before, the build fails with `platform_error`. Whoever can write to workspaces can open it and read the secrets while the build runs.
 
 ## Revisions and tags
 

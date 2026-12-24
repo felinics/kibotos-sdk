@@ -85,6 +85,7 @@ func New(contracts *contract.Contracts, apiKey string, ctl *control.Control, rec
 			return nil, fmt.Errorf("contracts/dataplane/openapi.yaml has the operation %s, which the conformance server does not implement; add it to conformance/internal/dataplane", operation.ID)
 		}
 		rec.Declare(contract.Files, operation.ID)
+		rec.DeclareParameters(operation.ID, operation.Parameters)
 	}
 	rpc, err := s.newRPC()
 	if err != nil {

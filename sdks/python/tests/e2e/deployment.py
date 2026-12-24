@@ -4,7 +4,7 @@ KIBOTOS_API_URL and KIBOTOS_API_KEY say where it is. Optional:
 
 - KIBOTOS_CONTROL_URL: the control API of the conformance server. Without it tests that inject
   faults are skipped.
-- KIBOTOS_E2E_TEMPLATE: the template of the workspaces, by default python-3.12. It needs python3,
+- KIBOTOS_E2E_TEMPLATE: the template of the workspaces, by default kibotos-coding. It needs python3,
   except on the conformance server.
 - KIBOTOS_E2E_TEMPLATE_IMAGE: <repository>@sha256:<digest>, an image in the registry of the default
   zone to register as a template.
@@ -34,7 +34,7 @@ from kibotos import ConflictError, Kibotos, KibotosError, NotFoundError, Workspa
 from .services import missing_socket, start_services
 
 CONTROL_URL = os.environ.get("KIBOTOS_CONTROL_URL")
-TEMPLATE = os.environ.get("KIBOTOS_E2E_TEMPLATE", "python-3.12")
+TEMPLATE = os.environ.get("KIBOTOS_E2E_TEMPLATE", "kibotos-coding")
 
 
 def _image(variable: str, simulated: str) -> str | None:

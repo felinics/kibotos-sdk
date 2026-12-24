@@ -143,8 +143,8 @@ kibo desktop press wks_123 ctrl+s --no-input
 Kibotos builds a Containerfile or converts an existing image. You need neither Docker nor Linux.
 
 ```bash
-kibo template build ./app --display-name App --add-user
-kibo template build --image docker.io/library/python:3.12 --add-user
+kibo template build ./app --display-name App
+kibo template build --image docker.io/library/python:3.12
 kibo template revision build tpl_123 ./app --tag latest
 kibo pack build ./tools --secret NPM_TOKEN --build-arg VERSION=2
 kibo build list

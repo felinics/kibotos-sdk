@@ -159,14 +159,14 @@ Use a Kibotos key with `templates:write`. Build the first revision from a direct
 
 ```bash
 TEMPLATE_ID=$(kibo template build ./tools --zone nrt-1 --display-name Tools \
-  --description 'Build environment' --add-user --tag stable --no-input -q)
+  --description 'Build environment' --tag stable --no-input -q)
 ```
 
 For the next version, build a revision with a tag of its own and check it before the promotion.
 
 ```bash
 current=$(kibo template get "$TEMPLATE_ID" --no-input --json | jq -er .tags.stable)
-next=$(kibo template revision build "$TEMPLATE_ID" ./tools --add-user --tag candidate --no-input -q)
+next=$(kibo template revision build "$TEMPLATE_ID" ./tools --tag candidate --no-input -q)
 kibo template revision get "$TEMPLATE_ID" "$next" --no-input --json |
   jq '{selection_state, selection_reason, delivery_state, delivery_reason}'
 ```
@@ -174,7 +174,7 @@ kibo template revision get "$TEMPLATE_ID" "$next" --no-input --json |
 A build can take several minutes. To avoid a long-running command, start it, keep its ID, and check it later:
 
 ```bash
-BUILD_ID=$(kibo template revision build "$TEMPLATE_ID" ./tools --add-user --no-wait --no-input -q)
+BUILD_ID=$(kibo template revision build "$TEMPLATE_ID" ./tools --no-wait --no-input -q)
 kibo build get "$BUILD_ID" --no-input --json | jq '{status, result, failure}'
 kibo build logs "$BUILD_ID" --no-input | tail -n 50
 kibo build cancel "$BUILD_ID" --no-input --json
@@ -245,7 +245,7 @@ kibo volume resize "$VOL_ID" --size "$NEW_VOLUME_SIZE" --no-input --json
 | `invalid_state` (`409`) | Operation requires another status (e.g. attach/detach volume while `available`) | Check `kibo workspace get <id> --json`, stop or start with `--wait` first |
 | `operation_in_progress` (`409`, retryable) | Workspace/volume is mid-transition | Wait for current transition (`kibo workspace wait <id> --status available,stopped,failed`) then retry |
 | `build_failed` | A step of the Containerfile failed | Read the end of the log (`kibo build logs <build>`), fix the step and build again |
-| `image_invalid` after a template build | Usually the image runs as root | Add `USER` to the Containerfile or pass `--add-user` |
+| `image_invalid` after a template build | The image cannot be a template, as the message explains | Fix the image and build again |
 | `image_invalid` after a Pack build | The image lacks the labels of a Pack | Add `LABEL app.kibotos.pack.schema=v1 app.kibotos.pack.mount=NAME app.kibotos.pack.path=bin` |
 | `invalid_request` from `template register` | The image is not in the registry of the zone, or it runs as root | Push it to the zone. Set `USER` in the image or pass `--user` |
 | `build_timeout` | The build took too long | Pass more `--builder-vcpus` or `--builder-memory`, or do less work in the build |

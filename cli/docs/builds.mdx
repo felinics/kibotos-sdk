@@ -24,7 +24,7 @@ Zone:      nrt-1
 Build:     bld_01j9...
 ```
 
-A template cannot run as root. If the image names no other account, add a `USER` instruction, or pass `--add-user` to add the account `user`. `--user` chooses among the accounts of the image and does not replace either of them.
+A template cannot run as root. An image that names no other account with `USER` gets the account `user`. `--user` chooses another account of the image.
 
 ## Write the Containerfile of a Pack
 
@@ -43,6 +43,7 @@ LABEL app.kibotos.pack.schema=v1 \
 | `app.kibotos.pack.schema` | Always `v1` |
 | `app.kibotos.pack.mount` | Name of the directory the Pack is mounted at: lowercase letters, digits and hyphens. It has to be the same in every revision of the Pack |
 | `app.kibotos.pack.path` | Optional. Directories of the image that are added to `PATH`, separated by commas |
+| `app.kibotos.pack.version` | Optional. Version of the software, shown as the version of the Pack |
 
 A workspace has the content of the image, read-only, in `/opt/kibotos/packs/` and the name from the `mount` label, here `/opt/kibotos/packs/tools`.
 
@@ -51,7 +52,7 @@ To compile the files first, do it in an earlier stage and copy the result with `
 ## Convert an existing image
 
 ```bash
-kibo template build --image docker.io/library/python:3.12 --add-user
+kibo template build --image docker.io/library/python:3.12
 kibo pack build --image ghcr.io/acme/tools:2 \
   --registry-login registry=ghcr.io,username=acme,env=GHCR_TOKEN
 ```
@@ -81,7 +82,9 @@ kibo template build . --secret id=npmrc,src=./.npmrc
 | `--build-arg KEY=VALUE` | The value of an `ARG` instruction. `--build-arg KEY` takes it from the environment. It stays visible in the image, so do not use it for secrets |
 | `--secret NAME` | A secret for `RUN --mount=type=secret,id=NAME`, read from the environment variable `NAME`. Use `id=NAME,env=VAR` for another variable, `id=NAME,src=FILE` for a file, or `src=-` for stdin |
 
-`--secret` and `--registry-login` never take the value itself, and `kibo` never prints it.
+`--secret` and `--registry-login` never take the value itself, and `kibo` never prints it. A value has a line of at least four characters. The log has a `*` for each character of such lines.
+
+The build runs in a workspace of your organization, which `kibo ws list` shows until the build ends. Whoever can write to workspaces can open it and read the secrets meanwhile. If you stop or delete it, the build fails with `platform_error`.
 
 ## Other flags
 
@@ -90,7 +93,6 @@ kibo template build . --secret id=npmrc,src=./.npmrc
 | `--display-name`, `--description` | Shown in the lists. For a new template or Pack they default to the name of the directory or image, and a terminal asks for them. An archive from stdin needs `--display-name` |
 | `-z`, `--zone` | Zone to build in and to create the template or Pack in |
 | `--target` | Stage of the Containerfile to build |
-| `--no-cache` | Run every step again |
 | `--tag` | Tag to move to the new revision (repeatable) |
 | `--user`, `--shell` | Account and shell of the processes (templates only) |
 | `--builder-vcpus`, `--builder-memory`, `--builder-disk` | Size of the workspace the build runs in, by default 2 vCPUs, 3Gi and 16Gi. Large images need more disk |
@@ -107,16 +109,16 @@ kibo build logs -f bld_123
 kibo build cancel bld_123
 ```
 
-Press Ctrl-C to stop waiting. A build that has started continues, and `kibo` prints how to follow or cancel it. If the files were still being sent, `kibo` cancels the build, because nobody can complete it.
+Press Ctrl-C to stop waiting. A build that has started continues, and `kibo` prints how to follow or cancel it. If it had not started yet, for example because the files were still being sent, `kibo` cancels it.
 
-`build logs` prints to stdout. Its exit status says whether the log could be read, not whether the build succeeded. Kibotos keeps the newest 8 MiB of a log for 7 days, and builds for 90 days.
+`build logs` prints to stdout. Its exit status says whether the log could be read, not whether the build succeeded. After the build has ended, only the last 100 KiB of the log are left. `build list` goes zone by zone, the oldest build first.
 
 ## Use builds in scripts
 
 ```bash
-TEMPLATE_ID=$(kibo template build ./app --display-name App --add-user --no-input -q)
-kibo template build ./app --display-name App --add-user --no-input --json 2>build.log
-BUILD_ID=$(kibo template build ./app --display-name App --add-user --no-wait --no-input -q)
+TEMPLATE_ID=$(kibo template build ./app --display-name App --no-input -q)
+kibo template build ./app --display-name App --no-input --json 2>build.log
+BUILD_ID=$(kibo template build ./app --display-name App --no-wait --no-input -q)
 ```
 
 | Output | Content |
@@ -131,9 +133,11 @@ A failed build exits `1`. The error has a stable code, the build in `resource`, 
 | --- | --- |
 | `build_failed` | A step failed. Read the end of the log |
 | `build_timeout` | The build took too long. Try more resources with the `--builder-*` flags |
-| `source_invalid`, `source_timeout` | The files cannot be used, or did not arrive in time |
-| `image_invalid` | The image cannot become a template or Pack: a template that runs as root, or a Pack without its labels |
-| `registration_rejected`, `quota_exceeded` | The result could not be registered, or a limit of your organization is reached |
-| `capacity_unavailable`, `platform_error` | Try again later |
+| `source_invalid` | The files cannot be used |
+| `start_timeout` | The build was not started in time |
+| `image_invalid` | The image cannot become a template or Pack, for example because the labels of a Pack are missing |
+| `registration_rejected` | The result could not be registered, for example because the template was deleted meanwhile |
+| `capacity_unavailable` | The zone has no room for the workspace of the build. Try again later or in another zone |
+| `platform_error` | Kibotos failed, or the workspace of the build was stopped or deleted. Build again |
 
 If you build images elsewhere and they are already in the format of Kibotos, push and register them. [Push an image yourself](templates-and-packs#push-an-image-yourself)

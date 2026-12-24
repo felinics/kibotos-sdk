@@ -230,13 +230,13 @@ describe.concurrent('files', () => {
     const remote = `/tmp/${run}-model.bin`;
     await writeFile(source, content);
     expect(await ws.files.upload(source, remote)).toEqual({ path: remote, size: content.length, sha256: sha256(content) });
-    await ws.files.download(remote, target);
+    await ws.files.download(remote, target, { user: 'root' });
     expect(sha256(await readFile(target))).toBe(sha256(content));
     // From a stream whose length nobody knows.
     const chunks = async function* () {
       for (let start = 0; start < content.length; start += 700_001) yield content.subarray(start, start + 700_001);
     };
-    expect((await ws.files.upload(chunks(), remote)).sha256).toBe(sha256(content));
+    expect((await ws.files.upload(chunks(), `${remote}-root`, { user: 'root', mode: 0o600, createOnly: true })).sha256).toBe(sha256(content));
     expect((await ws.files.upload(new Blob([content.subarray(0, 5 * MiB)]), remote)).size).toBe(5 * MiB);
     // From memory, above what one request may carry in many deployments.
     expect((await ws.files.write(remote, content)).sha256).toBe(sha256(content));
@@ -692,7 +692,7 @@ describe.concurrent('builds', () => {
     const { templates } = kibotos;
     let output = '';
     const template = await templates.build(
-      { directory: context, display_name: run, description: 'Made by a test of the SDK', add_user: true, build_args: { GREETING: run } },
+      { directory: context, display_name: run, description: 'Made by a test of the SDK', build_args: { GREETING: run } },
       { onLog: (text) => (output += text) },
     );
     atTheEnd(`template ${template.id}`, () => removeCatalogItem('templates', template.id));
@@ -702,7 +702,7 @@ describe.concurrent('builds', () => {
     for await (const { id } of templates.iterate({ owner: 'organization' })) listed.push(id);
     expect(listed).toContain(template.id);
 
-    const { revision } = await templates.build({ directory: context, revision_of: template.id, add_user: true });
+    const { revision } = await templates.build({ directory: context, revision_of: template.id });
     await templates.setTag(template.id, 'beta', { revision: revision.id, expect_absent: true });
     expect((await templates.get(template.id)).tags).toMatchObject({ latest: template.revision.id, beta: revision.id });
     await templates.deleteTag(template.id, 'beta', revision.id);
@@ -757,7 +757,7 @@ describe.concurrent('builds', () => {
     expect((await builds.get(build.id)).status).not.toBe('succeeded');
 
     // A tar archive without any library: one file whose command fails.
-    const containerfile = Buffer.from('FROM debian:13-slim\nRUN false\n');
+    const containerfile = Buffer.from('FROM debian:13-slim\nRUN --mount=type=secret,id=token cat /run/secrets/token && echo\nRUN false\n');
     const header = Buffer.alloc(512);
     header.write('Containerfile', 0);
     header.write('0000644\0' + '0000000\0' + '0000000\0' + containerfile.length.toString(8).padStart(11, '0') + '\0' + '00000000000\0', 100);
@@ -767,14 +767,18 @@ describe.concurrent('builds', () => {
     const archive = Buffer.concat([header, containerfile, Buffer.alloc(512 - containerfile.length), Buffer.alloc(1024)]);
 
     await builds.upload(build.id, new Blob([archive]));
-    await builds.start(build.id);
+    await builds.start(build.id, { secrets: { token: 'hunter22' } });
     let output = '';
     for await (const text of builds.followLogs(build.id)) output += text;
     expect(output).toContain('false');
+    expect(output).toContain('********\n');
+    expect(output).not.toContain('hunter22');
     expect((await builds.logs(build.id, { offset: 0 })).data.length).toBeGreaterThan(0);
     const ended: Build = await builds.wait(build.id, { status: ['failed', 'succeeded'], timeoutSeconds: 600 });
     expect(ended.failure?.code).toBe('build_failed');
-    expect((await builds.list({ status: 'failed' })).data.map(({ id }) => id)).toContain(build.id);
+    const failed: string[] = [];
+    for await (const { id } of builds.iterate({ status: 'failed' })) failed.push(id);
+    expect(failed).toContain(build.id);
   });
 
   it('can be canceled', async () => {

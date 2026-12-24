@@ -25,13 +25,11 @@ class BuildSource:
             Example: deploy/Containerfile.
         image (None | str): Reference of the image that is converted. Null for an archive. Example:
             docker.io/library/python:3.12-slim.
-        no_cache (bool): Whether every step runs again. Example: False.
         target (None | str): Stage to build. Null for the last one. Example: runtime.
         type_ (BuildSourceType | str):
     """
 
     build_args: BuildSourceBuildArgs
-    no_cache: bool
     type_: BuildSourceType | str
     containerfile: None | str = None
     image: None | str = None
@@ -47,8 +45,6 @@ class BuildSource:
         image: None | str
         image = self.image
 
-        no_cache = self.no_cache
-
         target: None | str
         target = self.target
 
@@ -63,7 +59,6 @@ class BuildSource:
         field_dict.update(
             {
                 "build_args": build_args,
-                "no_cache": no_cache,
                 "type": type_,
             }
         )
@@ -99,8 +94,6 @@ class BuildSource:
 
         image = _parse_image(d.pop("image", None))
 
-        no_cache = d.pop("no_cache")
-
         def _parse_target(data: object) -> None | str:
             if data is None:
                 return data
@@ -125,7 +118,6 @@ class BuildSource:
             build_args=build_args,
             containerfile=containerfile,
             image=image,
-            no_cache=no_cache,
             target=target,
             type_=type_,
         )

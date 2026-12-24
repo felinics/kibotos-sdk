@@ -7,7 +7,7 @@
 // Everything it creates carries a label or a name of this run and is deleted
 // at the end. What a deployment may lack is skipped with the reason. Set
 //
-//	KIBOTOS_E2E_TEMPLATE        the template of the workspaces, by default python-3.12
+//	KIBOTOS_E2E_TEMPLATE        the template of the workspaces, by default kibotos-coding
 //	KIBOTOS_E2E_DESKTOP_PACK    a Pack with a desktop, by default one of the platform
 //	KIBOTOS_E2E_TEMPLATE_IMAGE  a pushed image to register as a template, as repository@digest
 //	KIBOTOS_E2E_PACK_IMAGE      the same for a Pack
@@ -35,7 +35,7 @@ import (
 var (
 	client     *kibotos.Client
 	controlURL = strings.TrimSuffix(os.Getenv("KIBOTOS_CONTROL_URL"), "/")
-	template   = cmp.Or(os.Getenv("KIBOTOS_E2E_TEMPLATE"), "python-3.12")
+	template   = cmp.Or(os.Getenv("KIBOTOS_E2E_TEMPLATE"), "kibotos-coding")
 	run        = "sdk-go-e2e-" + randomHex(4)
 	labels     = map[string]string{"e2e-run": run}
 )

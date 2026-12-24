@@ -42,7 +42,7 @@ func (s *Server) templateOperations() map[string]handler {
 
 func (s *Server) platformTemplates() []*template {
 	var templates []*template
-	for id, name := range map[string]string{"python-3.12": "Python 3.12", "node-24": "Node.js 24", "ubuntu-24.04": "Ubuntu 24.04", brokenTemplate: "A template that never starts"} {
+	for id, name := range map[string]string{"kibotos-coding": "Coding", builder: "Minimal", brokenTemplate: "A template that never starts"} {
 		t := &template{Template: v1.Template{
 			ID: id, DisplayName: name, Description: pointer("A template of the conformance server."), Owner: platformOwner,
 			Tags: map[string]string{}, Zones: allZones, CreatedAt: pointer(started), UpdatedAt: pointer(started),

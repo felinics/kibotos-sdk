@@ -21,16 +21,12 @@ import (
 	"github.com/felinics/kibotos-sdk/conformance/internal/guest"
 )
 
-// image is what a build produced, as far as anyone can tell.
+// image is what a build produced, as far as anyone can tell. It is also what a
+// stage of a Containerfile hands on to a stage that starts from it. The labels
+// are nil if this server cannot know them.
 type image struct {
-	imageConfig
-	bases []v1.BuildBaseImage
-}
-
-// imageConfig is what a stage of a Containerfile hands on to a stage that
-// starts from it. The labels are nil if this server cannot know them.
-type imageConfig struct {
 	user   string
+	empty  bool // it has no files at all
 	labels map[string]string
 }
 
@@ -44,8 +40,8 @@ var mountName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // refusal says why the image cannot become a template or Pack, if it cannot.
 func (i *image) refusal(request v1.CreateBuildRequest) string {
 	switch {
-	case request.Kind == "template" && runsAsRoot(i.user) && !value(request.AddUser, false):
-		return fmt.Sprintf("its User is %q, but commands in a Workspace need an account other than root; name one with USER, or set add_user to true", i.user)
+	case request.Kind == "template" && runsAsRoot(i.user) && i.empty:
+		return "it has no regular file /etc/passwd to add an account to"
 	case request.Kind != "pack" || i.labels == nil:
 		return ""
 	case i.labels[packSchema] != "v1":
@@ -82,26 +78,44 @@ func digestOf(text string) string { return fmt.Sprintf("sha256:%x", sha256.Sum25
 
 // logf adds a line to the log. Server.mu is held.
 func (s *Server) logf(b *build, format string, arguments ...any) {
-	b.log = append(b.log, b.mask(fmt.Sprintf(format, arguments...)+"\n")...)
-	if excess := len(b.log) - s.control.Settings().BuildLogBytes; excess > 0 {
-		for excess < len(b.log) && b.log[excess]&0xc0 == 0x80 { // the middle of a character
-			excess++
-		}
-		b.log = slices.Clone(b.log[excess:])
-		b.logStart += excess
-	}
+	b.log = append(b.log, b.mask(strings.ToValidUTF8(fmt.Sprintf(format, arguments...), "?")+"\n")...)
 	s.notify()
 }
 
-// mask hides the secret values of the build.
+// trimLog keeps at most the last size bytes of the log, whole lines only.
+func (b *build) trimLog(size int) {
+	drop := len(b.log) - size
+	if drop <= 0 {
+		return
+	}
+	if b.log[drop-1] != '\n' {
+		drop += bytes.IndexByte(b.log[drop:], '\n') + 1
+	}
+	b.log, b.logStart = slices.Clone(b.log[drop:]), b.logStart+drop
+}
+
+// mask replaces every byte of a secret with an asterisk, so that the text keeps
+// its length. A secret of several lines is looked for line by line.
 func (b *build) mask(text string) string {
-	for _, secret := range labelsOf(b.request.Secrets) {
-		text = strings.ReplaceAll(text, secret, "***")
+	hidden := slices.Collect(maps.Values(labelsOf(b.secrets.Secrets)))
+	for _, login := range list(b.secrets.RegistryLogins) {
+		hidden = append(hidden, login.Password)
 	}
-	for _, login := range list(b.request.RegistryLogins) {
-		text = strings.ReplaceAll(text, login.Password, "***")
+	masked := []byte(text)
+	for line := range strings.Lines(strings.Join(hidden, "\n")) {
+		if line = strings.TrimSpace(line); len(line) < minSecret {
+			continue
+		}
+		for from := 0; ; from++ {
+			at := strings.Index(text[from:], line)
+			if at < 0 {
+				break
+			}
+			from += at
+			copy(masked[from:], strings.Repeat("*", len(line)))
+		}
 	}
-	return text
+	return string(masked)
 }
 
 func (s *Server) line(b *build, format string, arguments ...any) {
@@ -116,7 +130,7 @@ func (s *Server) line(b *build, format string, arguments ...any) {
 func (s *Server) buildImage(b *build) (*image, *buildFailure) {
 	if b.Source.Type == "image" {
 		s.line(b, "pulling %s", *b.Source.Image)
-		return &image{bases: []v1.BuildBaseImage{baseImage(*b.Source.Image)}}, nil
+		return &image{}, nil
 	}
 	archive, err := b.workspace.guest.Files.Open(archivePath, "root")
 	if err != nil {
@@ -125,7 +139,7 @@ func (s *Server) buildImage(b *build) (*image, *buildFailure) {
 	content, files, err := readArchive(archive.Content)
 	if errors.Is(err, errOpaque) {
 		s.line(b, "the archive is compressed with xz or zstd, which this server does not read; the build succeeds")
-		return &image{imageConfig: imageConfig{user: guest.User}, bases: []v1.BuildBaseImage{}}, nil
+		return &image{user: guest.User}, nil
 	}
 	if err != nil {
 		return nil, &buildFailure{"source_invalid", "The archive cannot be extracted: " + err.Error()}
@@ -191,14 +205,6 @@ func readArchive(data []byte) ([]Entry, map[string][]byte, error) {
 	}
 }
 
-func baseImage(reference string) v1.BuildBaseImage {
-	digest := digestOf(reference)
-	if _, pinned, ok := strings.Cut(reference, "@"); ok {
-		digest = pinned
-	}
-	return v1.BuildBaseImage{Reference: reference, Digest: digest}
-}
-
 // instructions splits a Containerfile. Lines that end in a backslash go on in
 // the next one.
 func instructions(text string) []string {
@@ -232,9 +238,9 @@ var (
 // counts as a success, so that ordinary Containerfiles build; RUN false fails.
 func (s *Server) runContainerfile(b *build, text string) (*image, *buildFailure) {
 	steps := instructions(text)
-	result := &image{bases: []v1.BuildBaseImage{}}
+	result := image{}
 	arguments := map[string]string{}
-	stages := map[string]imageConfig{}
+	stages := map[string]image{}
 	stage, started := "", false
 	for i, step := range steps {
 		name, rest, _ := strings.Cut(step, " ")
@@ -267,15 +273,14 @@ func (s *Server) runContainerfile(b *build, text string) (*image, *buildFailure)
 			if len(words) == 0 {
 				return nil, buildFailed("FROM needs an image.")
 			}
-			earlier, isStage := stages[words[0]]
-			if !isStage && words[0] != "scratch" {
-				result.bases = append(result.bases, baseImage(words[0]))
-			}
-			started, result.imageConfig = true, imageConfig{user: earlier.user, labels: map[string]string{}}
+			earlier := stages[words[0]]
+			started, result = true, image{user: earlier.user, empty: earlier.empty || words[0] == "scratch", labels: map[string]string{}}
 			maps.Copy(result.labels, earlier.labels)
 			if stage = ""; len(words) == 3 && strings.EqualFold(words[1], "AS") {
 				stage = words[2]
 			}
+		case "COPY", "ADD":
+			result.empty = false
 		case "USER":
 			result.user = expanded
 		case "LABEL":
@@ -288,7 +293,7 @@ func (s *Server) runContainerfile(b *build, text string) (*image, *buildFailure)
 			}
 		}
 		if stage != "" {
-			stages[stage] = result.imageConfig
+			stages[stage] = result
 		}
 	}
 	if target := b.Source.Target; target != nil && stage != *target {
@@ -297,7 +302,7 @@ func (s *Server) runContainerfile(b *build, text string) (*image, *buildFailure)
 	if !started {
 		return nil, buildFailed("The Containerfile has no FROM.")
 	}
-	return result, nil
+	return &result, nil
 }
 
 // runCommand runs one RUN instruction and copies its output to the log.
@@ -310,7 +315,7 @@ func (s *Server) runCommand(b *build, command string) *buildFailure {
 		return &buildFailure{"platform_error", "The workspace of the build is gone."}
 	}
 	s.mu.Lock()
-	secrets := labelsOf(b.request.Secrets)
+	secrets := labelsOf(b.secrets.Secrets)
 	s.mu.Unlock()
 	for name, secret := range secrets {
 		_, _ = b.workspace.guest.Files.Put(guest.Write{Path: "/run/secrets/" + name, User: "root"}, []byte(secret))

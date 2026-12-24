@@ -21,7 +21,7 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 /**
  * List builds
  *
- * List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+ * List the builds of the organization, zone by zone and oldest first. Shows templates with templates:read and Packs with packs:read. Builds stay listed after they have ended, but not for a guaranteed time.
  */
 export const listBuilds = <ThrowOnError extends boolean = false>(options?: Options<ListBuildsData, ThrowOnError>): RequestResult<ListBuildsResponses, ListBuildsErrors, ThrowOnError> => (options?.client ?? client).get<ListBuildsResponses, ListBuildsErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -32,7 +32,7 @@ export const listBuilds = <ThrowOnError extends boolean = false>(options?: Optio
 /**
  * Create a build
  *
- * Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
+ * Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
  */
 export const createBuild = <ThrowOnError extends boolean = false>(options: Options<CreateBuildData, ThrowOnError>): RequestResult<CreateBuildResponses, CreateBuildErrors, ThrowOnError> => (options.client ?? client).post<CreateBuildResponses, CreateBuildErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -58,7 +58,7 @@ export const getBuild = <ThrowOnError extends boolean = false>(options: Options<
 /**
  * Cancel a build
  *
- * The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+ * The build is canceled at once and its workspace is deleted. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
  */
 export const cancelBuild = <ThrowOnError extends boolean = false>(options: Options<CancelBuildData, ThrowOnError>): RequestResult<CancelBuildResponses, CancelBuildErrors, ThrowOnError> => (options.client ?? client).post<CancelBuildResponses, CancelBuildErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -69,7 +69,7 @@ export const cancelBuild = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Read the log of a build
  *
- * Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the organization has another limit, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+ * Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The whole log can be read while the build runs, and its last 100 KiB after that. It has the output of the build; why the check or push of the image failed is in failure. Requires templates:read for a template and packs:read for a Pack.
  */
 export const getBuildLogs = <ThrowOnError extends boolean = false>(options: Options<GetBuildLogsData, ThrowOnError>): RequestResult<GetBuildLogsResponses, GetBuildLogsErrors, ThrowOnError> => (options.client ?? client).get<GetBuildLogsResponses, GetBuildLogsErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
@@ -80,12 +80,16 @@ export const getBuildLogs = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Start a build
  *
- * Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+ * Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
  */
 export const startBuild = <ThrowOnError extends boolean = false>(options: Options<StartBuildData, ThrowOnError>): RequestResult<StartBuildResponses, StartBuildErrors, ThrowOnError> => (options.client ?? client).post<StartBuildResponses, StartBuildErrors, ThrowOnError>({
     security: [{ name: 'Authorization', type: 'apiKey' }],
     url: '/v1/builds/{id}/start',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

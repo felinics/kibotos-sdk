@@ -25,7 +25,7 @@ class CreateVolumeRequest:
             empty. Both start and end with a letter or digit.
         name (None | str): Display name. It does not have to be unique. Example: datasets.
         size_gib (int): Size in GiB, at least 1. Example: 50.
-        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: global-1.
+        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: nrt-1.
     """
 
     size_gib: int

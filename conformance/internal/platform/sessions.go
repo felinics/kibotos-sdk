@@ -33,7 +33,7 @@ func (s *Server) createWorkspaceSession(c *call) (reply, error) {
 		return reply{}, invalidState(w.Status)
 	}
 	if expected := request.ExpectedGeneration; expected != nil && *expected != w.generation {
-		return reply{}, conflict("The workspace has started a new execution since.").with("generation", w.generation)
+		return reply{}, invalidState(w.Status)
 	}
 	scopes := []string{dataplane.FilesRead, dataplane.FilesWrite, dataplane.Processes, dataplane.Desktop}
 	if len(targets) > 0 {

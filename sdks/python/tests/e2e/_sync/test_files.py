@@ -123,8 +123,8 @@ def test_large_files(shared: Deployment, tmp_path: pathlib.Path) -> None:
             for start in range(0, len(content), 100_000):
                 yield content[start : start + 100_000]
 
-        files.upload(pieces(), f"{root}/pieces")
-        assert files.read(f"{root}/pieces") == content
+        files.upload(pieces(), f"{root}/pieces", create_only=True, user="root")
+        assert files.read(f"{root}/pieces", user="root") == content
 
 
 def test_watch(shared: Deployment) -> None:

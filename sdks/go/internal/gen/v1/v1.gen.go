@@ -22,10 +22,9 @@ const (
 	BuildFailureCodeCapacityUnavailable  BuildFailureCode = "capacity_unavailable"
 	BuildFailureCodeImageInvalid         BuildFailureCode = "image_invalid"
 	BuildFailureCodePlatformError        BuildFailureCode = "platform_error"
-	BuildFailureCodeQuotaExceeded        BuildFailureCode = "quota_exceeded"
 	BuildFailureCodeRegistrationRejected BuildFailureCode = "registration_rejected"
 	BuildFailureCodeSourceInvalid        BuildFailureCode = "source_invalid"
-	BuildFailureCodeSourceTimeout        BuildFailureCode = "source_timeout"
+	BuildFailureCodeStartTimeout         BuildFailureCode = "start_timeout"
 )
 
 // Defines values for BuildKind.
@@ -42,14 +41,14 @@ const (
 
 // Defines values for BuildStatus.
 const (
-	BuildStatusAwaitingSource BuildStatus = "awaiting_source"
-	BuildStatusBuilding       BuildStatus = "building"
-	BuildStatusCanceled       BuildStatus = "canceled"
-	BuildStatusFailed         BuildStatus = "failed"
-	BuildStatusPreparing      BuildStatus = "preparing"
-	BuildStatusPublishing     BuildStatus = "publishing"
-	BuildStatusRegistering    BuildStatus = "registering"
-	BuildStatusSucceeded      BuildStatus = "succeeded"
+	BuildStatusAwaitingStart BuildStatus = "awaiting_start"
+	BuildStatusBuilding      BuildStatus = "building"
+	BuildStatusCanceled      BuildStatus = "canceled"
+	BuildStatusFailed        BuildStatus = "failed"
+	BuildStatusPreparing     BuildStatus = "preparing"
+	BuildStatusPublishing    BuildStatus = "publishing"
+	BuildStatusRegistering   BuildStatus = "registering"
+	BuildStatusSucceeded     BuildStatus = "succeeded"
 )
 
 // Defines values for CatalogOwner.
@@ -294,13 +293,13 @@ type Build struct {
 	// Source Where the content comes from.
 	Source BuildSource `json:"source"`
 
-	// StartDeadlineAt When the build fails with `source_timeout` unless it has been started. It is set again once the build reaches `awaiting_source`, so that `preparing` takes none of the time. Null for a build from an image.
+	// StartDeadlineAt When the build fails with `start_timeout` unless you start it. Null once it was started or has ended.
 	StartDeadlineAt *time.Time `json:"start_deadline_at"`
 
 	// StartedAt When the build was started. Null until then.
 	StartedAt *time.Time `json:"started_at"`
 
-	// Status of the build. A build from an archive waits in `awaiting_source` until it is started.
+	// Status of the build. It waits in `awaiting_start` until you start it.
 	//
 	// Example: building
 	Status BuildStatus `json:"status"`
@@ -310,28 +309,15 @@ type Build struct {
 	// Example: ["latest"]
 	Tags []string `json:"tags"`
 
-	// WorkspaceID Workspace the build runs in. It is deleted when the build ends. Null while the build is `preparing`.
+	// WorkspaceID Workspace the build runs in. It is deleted when the build ends, or an hour later if the build is never started. Stopping or deleting it ends the build.
 	//
 	// Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
-	WorkspaceID *string `json:"workspace_id"`
+	WorkspaceID string `json:"workspace_id"`
 
 	// Zone of the build and of the template or Pack.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone"`
-}
-
-// BuildBaseImage An image a build started from, as its registry resolved it.
-type BuildBaseImage struct {
-	// Digest the reference resolved to.
-	//
-	// Example: sha256:5f8c1b1e0d3c4a6e8b7f9a2d1c0b3e4f5a6978877665544332211000ffeeddcc
-	Digest string `json:"digest"`
-
-	// Reference of the image.
-	//
-	// Example: docker.io/library/debian:13
-	Reference string `json:"reference"`
 }
 
 // BuildFailure Why a build failed.
@@ -350,7 +336,7 @@ type BuildFailure struct {
 	Retryable bool `json:"retryable"`
 }
 
-// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `source_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed; its log has all output until then. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone had no room for that workspace for 5 minutes. `platform_error`: Kibotos failed.
+// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
 type BuildFailureCode string
 
 // BuildKind What a build produces: a `template` or a `pack`. The image of a `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`, which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
@@ -363,7 +349,7 @@ type BuildLogs struct {
 	// Example: false
 	Complete bool `json:"complete"`
 
-	// Data Text of the log from `offset` on. Empty when there is nothing new.
+	// Data Text of the log from `offset` on, whole lines where possible. Empty when there is nothing new. Every byte of a secret is replaced with `*`.
 	Data string `json:"data"`
 
 	// NextOffset The offset to request next.
@@ -371,19 +357,22 @@ type BuildLogs struct {
 	// Example: 4096
 	NextOffset int `json:"next_offset"`
 
-	// Offset Where `data` starts, in bytes of UTF-8 from the beginning of the log. It is larger than the requested offset when that part of the log is no longer kept.
+	// Offset Where `data` starts, in bytes from the beginning of the log. It is larger than the requested offset when that part of the log is no longer kept.
 	//
 	// Example: 0
 	Offset int `json:"offset"`
 }
 
-// BuildPage A page of builds, newest first.
+// BuildPage A page of builds, zone by zone and oldest first.
 type BuildPage struct {
 	// Data The builds.
 	Data []Build `json:"data"`
 
 	// NextPageToken The `page_token` of the next page. Null on the last one.
 	NextPageToken *string `json:"next_page_token"`
+
+	// UnavailableZones IDs of zones that did not answer. Their builds are missing from the page.
+	UnavailableZones []string `json:"unavailable_zones"`
 }
 
 // BuildRegistryLoginInput An account of a registry that images are pulled from.
@@ -404,9 +393,6 @@ type BuildRegistryLoginInput struct {
 
 // BuildResult What a build registered.
 type BuildResult struct {
-	// BaseImages Images the build started from.
-	BaseImages []BuildBaseImage `json:"base_images"`
-
 	// ID of the template or Pack.
 	//
 	// Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
@@ -433,11 +419,6 @@ type BuildSource struct {
 	// Example: docker.io/library/python:3.12-slim
 	Image *string `json:"image"`
 
-	// NoCache Whether every step runs again.
-	//
-	// Example: false
-	NoCache bool `json:"no_cache"`
-
 	// Target Stage to build. Null for the last one.
 	//
 	// Example: runtime
@@ -449,9 +430,9 @@ type BuildSource struct {
 	Type BuildSourceType `json:"type"`
 }
 
-// BuildSourceInput Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile, then start the build. With `image`, an existing image is converted and the build starts by itself.
+// BuildSourceInput Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile before you start the build. With `image`, an existing image is converted.
 type BuildSourceInput struct {
-	// BuildArgs Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` instead. Only for an archive.
+	// BuildArgs Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
 	BuildArgs map[string]string `json:"build_args,omitzero"`
 
 	// Containerfile Path of the Containerfile in the archive. Defaults to `Containerfile` or `Dockerfile` at its root. Only for an archive.
@@ -463,9 +444,6 @@ type BuildSourceInput struct {
 	//
 	// Example: docker.io/library/python:3.12-slim
 	Image string `json:"image,omitzero"`
-
-	// NoCache Whether to run every step again. Only for an archive.
-	NoCache bool `json:"no_cache,omitzero"`
 
 	// Target Stage of the Containerfile to build. Defaults to the last one. Only for an archive.
 	//
@@ -481,7 +459,7 @@ type BuildSourceInput struct {
 // BuildSourceType Where the content of a build comes from. `archive`: a tar archive you upload. `image`: an existing image in a registry.
 type BuildSourceType string
 
-// BuildStatus Status of a build. `preparing`: its workspace is starting, or the zone has no room for it yet. `awaiting_source`: it waits for the archive and for the request to start. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
+// BuildStatus Status of a build. `preparing`: its workspace is starting. `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and start the build. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
 type BuildStatus string
 
 // BuildUpload Where to upload the archive of a build. Send it as the body of a PUT request to `url`, with the header `Authorization: Bearer <credential>`. Any HTTP client can do that, for example `curl -T`.
@@ -504,18 +482,15 @@ type CatalogOwner string
 
 // CreateBuildRequest What to build and where the content comes from.
 type CreateBuildRequest struct {
-	// AddUser Whether to add the account `user` to an image that would run as root, which a template cannot. An image that names another account is left as it is. Only for a template.
-	AddUser bool `json:"add_user,omitzero"`
-
 	// BuilderResources Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
 	BuilderResources WorkspaceResourcesInput `json:"builder_resources,omitzero"`
 
-	// Description of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+	// Description of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: Runs my app
 	Description string `json:"description,omitzero"`
 
-	// DisplayName Display name of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+	// DisplayName Display name of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: My app
 	DisplayName string `json:"display_name,omitzero"`
@@ -525,16 +500,10 @@ type CreateBuildRequest struct {
 	// Example: template
 	Kind BuildKind `json:"kind"`
 
-	// RegistryLogins Up to 16 accounts of private registries that images are pulled from. They are erased when the build ends.
-	RegistryLogins []BuildRegistryLoginInput `json:"registry_logins,omitzero"`
-
 	// RevisionOf ID of a template or Pack of the organization that gets a new revision. Omit it to create a new template or Pack.
 	//
 	// Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
 	RevisionOf string `json:"revision_of,omitzero"`
-
-	// Secrets Secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned, are masked in the log and are erased when the build ends.
-	Secrets map[string]string `json:"secrets,omitzero"`
 
 	// Shell Absolute path of the shell of the template. Defaults to `/bin/sh`. Only for a template.
 	//
@@ -549,14 +518,14 @@ type CreateBuildRequest struct {
 	// Example: ["latest"]
 	Tags []string `json:"tags,omitzero"`
 
-	// User Account processes run as in the template. Defaults to the account the image names. An image that would run as root needs `add_user` even if you set this. Only for a template.
+	// User Account processes run as in the template. It cannot be root. Defaults to the account the image names. An image that would run as root gets the account `user`. Only for a template.
 	//
 	// Example: user
 	User string `json:"user,omitzero"`
 
 	// Zone where the template or Pack is created. Defaults to the default zone of the organization, or to the zone of `revision_of`.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone,omitzero"`
 }
 
@@ -594,7 +563,7 @@ type CreateEgressRequest struct {
 
 	// Zone to create it in. Defaults to the default zone of the organization.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone,omitzero"`
 }
 
@@ -693,7 +662,7 @@ type CreateResolverRequest struct {
 
 	// Zone to create it in. Defaults to the default zone of the organization.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone,omitzero"`
 }
 
@@ -765,7 +734,7 @@ type CreateVolumeRequest struct {
 
 	// Zone to create it in. Defaults to the default zone of the organization.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone,omitzero"`
 }
 
@@ -805,7 +774,7 @@ type CreateWorkspaceRequest struct {
 
 	// Zone to create it in. Defaults to the default zone of the organization.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone,omitzero"`
 }
 
@@ -873,7 +842,7 @@ type Egress struct {
 
 	// Zone the egress is in. Only workspaces in this zone can use it.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone"`
 }
 
@@ -1484,7 +1453,7 @@ type Resolver struct {
 
 	// Zone the resolver is in. Only workspaces in this zone can use it.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone"`
 }
 
@@ -1591,6 +1560,15 @@ type SetWorkspaceVolumesRequest struct {
 
 // ShadowsocksMethod Encryption method of a Shadowsocks 2022 server.
 type ShadowsocksMethod string
+
+// StartBuildRequest What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build only, which is deleted when the build ends. Until then, it can be reached by callers with `workspaces:write`, who can open that workspace, and by callers who may create such a build, who can replace the archive before the build starts.
+type StartBuildRequest struct {
+	// RegistryLogins Up to 16 accounts of private registries that images are pulled from.
+	RegistryLogins []BuildRegistryLoginInput `json:"registry_logins,omitzero"`
+
+	// Secrets Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has a line of at least 4 characters. Values are never returned. They are masked in the log line by line, except for lines of fewer than 4 characters. With the passwords of `registry_logins`, they have at most 64 KiB together.
+	Secrets map[string]string `json:"secrets,omitzero"`
+}
 
 // StartWorkspaceRequest Options for a start.
 type StartWorkspaceRequest struct {
@@ -1898,7 +1876,7 @@ type Volume struct {
 
 	// Zone the volume is in. Only workspaces in this zone can use it.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone"`
 }
 
@@ -1987,7 +1965,7 @@ type Workspace struct {
 
 	// Zone the workspace is in. It cannot change.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone"`
 }
 
@@ -2424,12 +2402,12 @@ type Zone struct {
 
 	// DisplayName Name to show to people.
 	//
-	// Example: Global 1
+	// Example: NRT-1
 	DisplayName string `json:"display_name"`
 
 	// ID Identifier of the zone, as used in every `zone` field and parameter.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	ID string `json:"id"`
 
 	// Region the zone belongs to.
@@ -2475,13 +2453,7 @@ type ListBuildsParams struct {
 
 // CreateBuildParams defines parameters for CreateBuild.
 type CreateBuildParams struct {
-	// IdempotencyKey Reuse only to retry this request. The values of secrets and passwords are not compared.
-	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
-}
-
-// CancelBuildParams defines parameters for CancelBuild.
-type CancelBuildParams struct {
-	// IdempotencyKey Idempotency key
+	// IdempotencyKey Reuse only to retry this request.
 	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 }
 
@@ -2492,12 +2464,6 @@ type GetBuildLogsParams struct {
 
 	// Timeout Maximum seconds to wait for new text (default 0, max 60)
 	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
-}
-
-// StartBuildParams defines parameters for StartBuild.
-type StartBuildParams struct {
-	// IdempotencyKey Idempotency key
-	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 }
 
 // CreateBuildUploadParams defines parameters for CreateBuildUpload.
@@ -2821,6 +2787,9 @@ type ListZonesParams struct {
 // CreateBuildJSONRequestBody defines body for CreateBuild for application/json ContentType.
 type CreateBuildJSONRequestBody = CreateBuildRequest
 
+// StartBuildJSONRequestBody defines body for StartBuild for application/json ContentType.
+type StartBuildJSONRequestBody = StartBuildRequest
+
 // CreateEgressJSONRequestBody defines body for CreateEgress for application/json ContentType.
 type CreateEgressJSONRequestBody = CreateEgressRequest
 
@@ -2981,14 +2950,14 @@ type ClientInterface interface {
 
 	// ListBuilds List builds
 	//
-	// List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+	// List the builds of the organization, zone by zone and oldest first. Shows templates with templates:read and Packs with packs:read. Builds stay listed after they have ended, but not for a guaranteed time.
 	//
 	// Corresponds with GET /v1/builds (the `ListBuilds` operationId).
 	ListBuilds(ctx context.Context, params *ListBuildsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateBuildWithBody Create a build
 	//
-	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
+	// Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2997,7 +2966,7 @@ type ClientInterface interface {
 
 	// CreateBuild Create a build
 	//
-	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
+	// Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3013,24 +2982,35 @@ type ClientInterface interface {
 
 	// CancelBuild Cancel a build
 	//
-	// The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+	// The build is canceled at once and its workspace is deleted. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Corresponds with POST /v1/builds/{id}/cancel (the `CancelBuild` operationId).
-	CancelBuild(ctx context.Context, id string, params *CancelBuildParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	CancelBuild(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetBuildLogs Read the log of a build
 	//
-	// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the organization has another limit, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+	// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The whole log can be read while the build runs, and its last 100 KiB after that. It has the output of the build; why the check or push of the image failed is in failure. Requires templates:read for a template and packs:read for a Pack.
 	//
 	// Corresponds with GET /v1/builds/{id}/logs (the `GetBuildLogs` operationId).
 	GetBuildLogs(ctx context.Context, id string, params *GetBuildLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// StartBuild Start a build
+	// StartBuildWithBody Start a build
 	//
-	// Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
-	StartBuild(ctx context.Context, id string, params *StartBuildParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	StartBuildWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartBuild Start a build
+	//
+	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
+	StartBuild(ctx context.Context, id string, body StartBuildJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateBuildUpload Request an upload for a build
 	//
@@ -3788,7 +3768,7 @@ type ClientInterface interface {
 
 // ListBuilds List builds
 //
-// List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+// List the builds of the organization, zone by zone and oldest first. Shows templates with templates:read and Packs with packs:read. Builds stay listed after they have ended, but not for a guaranteed time.
 //
 // Corresponds with GET /v1/builds (the `ListBuilds` operationId).
 func (c *Client) ListBuilds(ctx context.Context, params *ListBuildsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3805,7 +3785,7 @@ func (c *Client) ListBuilds(ctx context.Context, params *ListBuildsParams, reqEd
 
 // CreateBuildWithBody Create a build
 //
-// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
+// Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3824,7 +3804,7 @@ func (c *Client) CreateBuildWithBody(ctx context.Context, params *CreateBuildPar
 
 // CreateBuild Create a build
 //
-// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
+// Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3860,11 +3840,11 @@ func (c *Client) GetBuild(ctx context.Context, id string, reqEditors ...RequestE
 
 // CancelBuild Cancel a build
 //
-// The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+// The build is canceled at once and its workspace is deleted. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
 //
 // Corresponds with POST /v1/builds/{id}/cancel (the `CancelBuild` operationId).
-func (c *Client) CancelBuild(ctx context.Context, id string, params *CancelBuildParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCancelBuildRequest(c.Server, id, params)
+func (c *Client) CancelBuild(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelBuildRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -3877,7 +3857,7 @@ func (c *Client) CancelBuild(ctx context.Context, id string, params *CancelBuild
 
 // GetBuildLogs Read the log of a build
 //
-// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the organization has another limit, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The whole log can be read while the build runs, and its last 100 KiB after that. It has the output of the build; why the check or push of the image failed is in failure. Requires templates:read for a template and packs:read for a Pack.
 //
 // Corresponds with GET /v1/builds/{id}/logs (the `GetBuildLogs` operationId).
 func (c *Client) GetBuildLogs(ctx context.Context, id string, params *GetBuildLogsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3892,13 +3872,34 @@ func (c *Client) GetBuildLogs(ctx context.Context, id string, params *GetBuildLo
 	return c.Client.Do(req)
 }
 
-// StartBuild Start a build
+// StartBuildWithBody Start a build
 //
-// Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+//
+// Takes any type of body and a specified content type.
 //
 // Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
-func (c *Client) StartBuild(ctx context.Context, id string, params *StartBuildParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewStartBuildRequest(c.Server, id, params)
+func (c *Client) StartBuildWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartBuildRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StartBuild Start a build
+//
+// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
+func (c *Client) StartBuild(ctx context.Context, id string, body StartBuildJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartBuildRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5764,7 +5765,7 @@ func NewGetBuildRequest(server string, id string) (*http.Request, error) {
 }
 
 // NewCancelBuildRequest constructs an http.Request for the CancelBuild method
-func NewCancelBuildRequest(server string, id string, params *CancelBuildParams) (*http.Request, error) {
+func NewCancelBuildRequest(server string, id string) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -5792,21 +5793,6 @@ func NewCancelBuildRequest(server string, id string, params *CancelBuildParams) 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
-	}
-
-	if params != nil {
-
-		if params.IdempotencyKey != nil {
-			var headerParam0 string
-
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("Idempotency-Key", headerParam0)
-		}
-
 	}
 
 	return req, nil
@@ -5885,8 +5871,19 @@ func NewGetBuildLogsRequest(server string, id string, params *GetBuildLogsParams
 	return req, nil
 }
 
-// NewStartBuildRequest constructs an http.Request for the StartBuild method
-func NewStartBuildRequest(server string, id string, params *StartBuildParams) (*http.Request, error) {
+// NewStartBuildRequest calls the generic StartBuild builder with application/json body
+func NewStartBuildRequest(server string, id string, body StartBuildJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewStartBuildRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewStartBuildRequestWithBody constructs an http.Request for the StartBuild method, with any body, and a specified content type
+func NewStartBuildRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -5911,25 +5908,12 @@ func NewStartBuildRequest(server string, id string, params *StartBuildParams) (*
 		return nil, err
 	}
 
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
 
-	if params != nil {
-
-		if params.IdempotencyKey != nil {
-			var headerParam0 string
-
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("Idempotency-Key", headerParam0)
-		}
-
-	}
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -9548,7 +9532,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListBuildsWithResponse List builds
 	//
-	// List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+	// List the builds of the organization, zone by zone and oldest first. Shows templates with templates:read and Packs with packs:read. Builds stay listed after they have ended, but not for a guaranteed time.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -9557,7 +9541,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateBuildWithBodyWithResponse Create a build
 	//
-	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
+	// Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9566,7 +9550,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateBuildWithResponse Create a build
 	//
-	// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
+	// Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9584,30 +9568,39 @@ type ClientWithResponsesInterface interface {
 
 	// CancelBuildWithResponse Cancel a build
 	//
-	// The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+	// The build is canceled at once and its workspace is deleted. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /v1/builds/{id}/cancel (the `CancelBuild` operationId).
-	CancelBuildWithResponse(ctx context.Context, id string, params *CancelBuildParams, reqEditors ...RequestEditorFn) (*CancelBuildHTTPResponse, error)
+	CancelBuildWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*CancelBuildHTTPResponse, error)
 
 	// GetBuildLogsWithResponse Read the log of a build
 	//
-	// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the organization has another limit, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+	// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The whole log can be read while the build runs, and its last 100 KiB after that. It has the output of the build; why the check or push of the image failed is in failure. Requires templates:read for a template and packs:read for a Pack.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /v1/builds/{id}/logs (the `GetBuildLogs` operationId).
 	GetBuildLogsWithResponse(ctx context.Context, id string, params *GetBuildLogsParams, reqEditors ...RequestEditorFn) (*GetBuildLogsHTTPResponse, error)
 
-	// StartBuildWithResponse Start a build
+	// StartBuildWithBodyWithResponse Start a build
 	//
-	// Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
 	//
-	// Returns a wrapper object for the known response body format(s).
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
-	StartBuildWithResponse(ctx context.Context, id string, params *StartBuildParams, reqEditors ...RequestEditorFn) (*StartBuildHTTPResponse, error)
+	StartBuildWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartBuildHTTPResponse, error)
+
+	// StartBuildWithResponse Start a build
+	//
+	// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
+	StartBuildWithResponse(ctx context.Context, id string, body StartBuildJSONRequestBody, reqEditors ...RequestEditorFn) (*StartBuildHTTPResponse, error)
 
 	// CreateBuildUploadWithResponse Request an upload for a build
 	//
@@ -10818,12 +10811,16 @@ type StartBuildHTTPResponse struct {
 	HTTPResponse *http.Response
 	// JSON202 the response for an HTTP 202 `application/json` response
 	JSON202 *Build
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *ErrorResponse
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *ErrorResponse
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *ErrorResponse
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *ErrorResponse
+	// JSON408 the response for an HTTP 408 `application/json` response
+	JSON408 *ErrorResponse
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *ErrorResponse
 	// JSON503 the response for an HTTP 503 `application/json` response
@@ -10833,6 +10830,11 @@ type StartBuildHTTPResponse struct {
 // GetJSON202 returns the response for an HTTP 202 `application/json` response
 func (r StartBuildHTTPResponse) GetJSON202() *Build {
 	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r StartBuildHTTPResponse) GetJSON400() *ErrorResponse {
+	return r.JSON400
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
@@ -10848,6 +10850,11 @@ func (r StartBuildHTTPResponse) GetJSON403() *ErrorResponse {
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
 func (r StartBuildHTTPResponse) GetJSON404() *ErrorResponse {
 	return r.JSON404
+}
+
+// GetJSON408 returns the response for an HTTP 408 `application/json` response
+func (r StartBuildHTTPResponse) GetJSON408() *ErrorResponse {
+	return r.JSON408
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
@@ -16401,7 +16408,7 @@ func (r ListZonesHTTPResponse) ContentType() string {
 
 // ListBuildsWithResponse List builds
 //
-// List the builds of the organization, newest first. Shows templates with templates:read and Packs with packs:read. A build is kept for 90 days after it ended.
+// List the builds of the organization, zone by zone and oldest first. Shows templates with templates:read and Packs with packs:read. Builds stay listed after they have ended, but not for a guaranteed time.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -16416,7 +16423,7 @@ func (c *ClientWithResponses) ListBuildsWithResponse(ctx context.Context, params
 
 // CreateBuildWithBodyWithResponse Create a build
 //
-// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
+// Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -16431,7 +16438,7 @@ func (c *ClientWithResponses) CreateBuildWithBodyWithResponse(ctx context.Contex
 
 // CreateBuildWithResponse Create a build
 //
-// Build a template or Pack in a workspace of your organization, publish it and register it. With an archive as the source, wait for awaiting_source, request an upload, send the archive and start the build. With an image as the source, the build starts by itself. The workspace counts against the quota of the organization and is deleted when the build ends. While the zone has no room for it, the build waits in preparing for up to 5 minutes. Requires templates:write for a template and packs:write for a Pack.
+// Build a template or Pack in a workspace of your organization, publish it and register it. Wait for awaiting_start, upload the archive if the source is one, and start the build. The workspace is deleted when the build ends. Requires templates:write for a template and packs:write for a Pack.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -16461,13 +16468,13 @@ func (c *ClientWithResponses) GetBuildWithResponse(ctx context.Context, id strin
 
 // CancelBuildWithResponse Cancel a build
 //
-// The build is canceled at once; its workspace is deleted shortly after. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+// The build is canceled at once and its workspace is deleted. A build that is registering or has ended cannot be canceled and answers 409. A canceled build is returned as it is. Requires templates:write for a template and packs:write for a Pack.
 //
 // Returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /v1/builds/{id}/cancel (the `CancelBuild` operationId).
-func (c *ClientWithResponses) CancelBuildWithResponse(ctx context.Context, id string, params *CancelBuildParams, reqEditors ...RequestEditorFn) (*CancelBuildHTTPResponse, error) {
-	rsp, err := c.CancelBuild(ctx, id, params, reqEditors...)
+func (c *ClientWithResponses) CancelBuildWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*CancelBuildHTTPResponse, error) {
+	rsp, err := c.CancelBuild(ctx, id, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -16476,7 +16483,7 @@ func (c *ClientWithResponses) CancelBuildWithResponse(ctx context.Context, id st
 
 // GetBuildLogsWithResponse Read the log of a build
 //
-// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The newest 8 MiB of a log are kept unless the organization has another limit, for 7 days after the build ended. Requires templates:read for a template and packs:read for a Pack.
+// Returns the log from offset on, at most 256 KiB at once. To follow a build, pass next_offset as the next offset and a timeout, until complete is true. The whole log can be read while the build runs, and its last 100 KiB after that. It has the output of the build; why the check or push of the image failed is in failure. Requires templates:read for a template and packs:read for a Pack.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -16489,15 +16496,30 @@ func (c *ClientWithResponses) GetBuildLogsWithResponse(ctx context.Context, id s
 	return ParseGetBuildLogsHTTPResponse(rsp)
 }
 
-// StartBuildWithResponse Start a build
+// StartBuildWithBodyWithResponse Start a build
 //
-// Start the build with the uploaded archive. A build that was started before is returned as it is. Requires templates:write for a template and packs:write for a Pack.
+// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
 //
-// Returns a wrapper object for the known response body format(s).
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
-func (c *ClientWithResponses) StartBuildWithResponse(ctx context.Context, id string, params *StartBuildParams, reqEditors ...RequestEditorFn) (*StartBuildHTTPResponse, error) {
-	rsp, err := c.StartBuild(ctx, id, params, reqEditors...)
+func (c *ClientWithResponses) StartBuildWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*StartBuildHTTPResponse, error) {
+	rsp, err := c.StartBuildWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartBuildHTTPResponse(rsp)
+}
+
+// StartBuildWithResponse Start a build
+//
+// Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/builds/{id}/start (the `StartBuild` operationId).
+func (c *ClientWithResponses) StartBuildWithResponse(ctx context.Context, id string, body StartBuildJSONRequestBody, reqEditors ...RequestEditorFn) (*StartBuildHTTPResponse, error) {
+	rsp, err := c.StartBuild(ctx, id, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -18199,6 +18221,13 @@ func ParseStartBuildHTTPResponse(rsp *http.Response) (*StartBuildHTTPResponse, e
 		}
 		response.JSON202 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest ErrorResponse
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
@@ -18219,6 +18248,13 @@ func ParseStartBuildHTTPResponse(rsp *http.Response) (*StartBuildHTTPResponse, e
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 408:
+		var dest ErrorResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON408 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
 		var dest ErrorResponse

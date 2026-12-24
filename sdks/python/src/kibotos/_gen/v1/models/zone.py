@@ -22,8 +22,8 @@ class Zone:
             then. Example: True.
         description (None | str): Short description, such as the location. Null when there is none. Example: Tokyo,
             Japan.
-        display_name (str): Name to show to people. Example: Global 1.
-        id (str): Identifier of the zone, as used in every `zone` field and parameter. Example: global-1.
+        display_name (str): Name to show to people. Example: NRT-1.
+        id (str): Identifier of the zone, as used in every `zone` field and parameter. Example: nrt-1.
         region (str): Region the zone belongs to. Example: global.
         status (str | ZoneStatus):
     """

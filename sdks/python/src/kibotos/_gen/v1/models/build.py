@@ -35,15 +35,14 @@ class Build:
         revision_of (None | str): Template or Pack that gets a new revision. Null when the build creates a new one.
             Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5.
         source (BuildSource): Where the content of a build comes from.
-        start_deadline_at (datetime.datetime | None): When the build fails with `source_timeout` unless it has been
-            started. It is set again once the build reaches `awaiting_source`, so that `preparing` takes none of the time.
-            Null for a build from an image.
+        start_deadline_at (datetime.datetime | None): When the build fails with `start_timeout` unless you start it.
+            Null once it was started or has ended.
         started_at (datetime.datetime | None): When the build was started. Null until then.
         status (BuildStatus | str):
         tags (list[str]): Tags that move to the new revision. Example: ['latest'].
-        workspace_id (None | str): Workspace the build runs in. It is deleted when the build ends. Null while the build
-            is `preparing`. Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4.
-        zone (str): Zone of the build and of the template or Pack. Example: global-1.
+        workspace_id (str): Workspace the build runs in. It is deleted when the build ends, or an hour later if the
+            build is never started. Stopping or deleting it ends the build. Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4.
+        zone (str): Zone of the build and of the template or Pack. Example: nrt-1.
     """
 
     created_at: datetime.datetime
@@ -52,6 +51,7 @@ class Build:
     source: BuildSource
     status: BuildStatus | str
     tags: list[str]
+    workspace_id: str
     zone: str
     display_name: None | str = None
     ended_at: datetime.datetime | None = None
@@ -60,7 +60,6 @@ class Build:
     revision_of: None | str = None
     start_deadline_at: datetime.datetime | None = None
     started_at: datetime.datetime | None = None
-    workspace_id: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -123,7 +122,6 @@ class Build:
 
         tags = self.tags
 
-        workspace_id: None | str
         workspace_id = self.workspace_id
 
         zone = self.zone
@@ -138,6 +136,7 @@ class Build:
                 "source": source,
                 "status": status,
                 "tags": tags,
+                "workspace_id": workspace_id,
                 "zone": zone,
             }
         )
@@ -155,8 +154,6 @@ class Build:
             field_dict["start_deadline_at"] = start_deadline_at
         if started_at is not None:
             field_dict["started_at"] = started_at
-        if workspace_id is not None:
-            field_dict["workspace_id"] = workspace_id
 
         return field_dict
 
@@ -290,12 +287,7 @@ class Build:
 
         tags = cast(list[str], d.pop("tags"))
 
-        def _parse_workspace_id(data: object) -> None | str:
-            if data is None:
-                return data
-            return cast(None | str, data)
-
-        workspace_id = _parse_workspace_id(d.pop("workspace_id", None))
+        workspace_id = d.pop("workspace_id")
 
         zone = d.pop("zone")
 

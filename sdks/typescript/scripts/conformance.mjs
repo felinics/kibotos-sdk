@@ -1,5 +1,5 @@
 // Runs the end-to-end tests against the conformance server of this repository and checks that they
-// reached every operation of the contracts. Arguments go to vitest.
+// reached every operation of the contracts, with every parameter. Arguments go to vitest.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

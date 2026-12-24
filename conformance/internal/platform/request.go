@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	v1 "github.com/felinics/kibotos-sdk/conformance/internal/gen/v1"
 )
 
 // newID returns an ID that looks like the ones in the contract.
@@ -49,6 +51,7 @@ type replay struct {
 	request [sha256.Size]byte
 	status  int
 	answer  []byte
+	build   *v1.Build // answered as it is by then
 }
 
 func newReplay(c *call, status int, answer []byte) *replay {
@@ -62,28 +65,9 @@ func (c *call) fingerprint() [sha256.Size]byte {
 	canonical := c.body
 	var value any
 	if json.Unmarshal(c.body, &value) == nil {
-		if c.operation.ID == "createBuild" {
-			withoutSecrets(value)
-		}
 		canonical, _ = json.Marshal(value)
 	}
 	return sha256.Sum256([]byte(c.URL.RequestURI() + "\x00" + string(canonical)))
-}
-
-// withoutSecrets blanks the values of createBuild that are not compared.
-func withoutSecrets(body any) {
-	request, _ := body.(map[string]any)
-	if secrets, ok := request["secrets"].(map[string]any); ok {
-		for name := range secrets {
-			secrets[name] = nil
-		}
-	}
-	logins, _ := request["registry_logins"].([]any)
-	for _, login := range logins {
-		if login, ok := login.(map[string]any); ok {
-			login["password"] = nil
-		}
-	}
 }
 
 // idempotencyKey returns the key under which the answer is kept, or nothing

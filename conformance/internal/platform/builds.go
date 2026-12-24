@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -16,10 +17,13 @@ import (
 )
 
 const (
-	archivePath    = "/var/lib/build/source"
-	maxLogPart     = 256 << 10
-	uploadPatience = 30 * time.Second
-	minSecret      = 4
+	archivePath   = "/var/lib/build/source"
+	builder       = "kibotos-minimal" // the template of the workspaces builds run in
+	maxLogPart    = 256 << 10
+	buildPatience = 30 * time.Second // of a request that needs the workspace
+	minSecret     = 4
+	maxSecrets    = 32
+	maxSecretSize = 64 << 10
 )
 
 // build is a build and the workspace it runs in.
@@ -27,6 +31,7 @@ type build struct {
 	v1.Build
 	sequence  int64
 	request   v1.CreateBuildRequest
+	secrets   v1.StartBuildRequest // what it was started with, until it ends
 	workspace *workspace
 	content   []Entry          // what the archive held
 	doomed    *v1.BuildFailure // how a test makes it fail while it prepares
@@ -65,7 +70,7 @@ func (s *Server) createBuild(c *call) (reply, error) {
 			return reply{}, err
 		}
 		if requested != nil && *requested != zone {
-			return reply{}, fail(http.StatusBadRequest, "zone_mismatch", "The build must run in the zone of revision_of.")
+			return reply{}, invalid("zone", "revision_of is in another zone.")
 		}
 		requested = &zone
 	} else if request.DisplayName == nil || request.Description == nil {
@@ -75,25 +80,44 @@ func (s *Server) createBuild(c *call) (reply, error) {
 	if err != nil {
 		return reply{}, err
 	}
-	source, now := request.Source, time.Now().UTC()
-	b := &build{sequence: s.next(), request: request, Build: v1.Build{
+	w := s.newWorkspace(zone, builder, "r2")
+	w.Name = pointer(map[v1.BuildKind]string{"template": "Template build", "pack": "Pack build"}[request.Kind])
+	w.Resources = v1.WorkspaceResources{Vcpus: 2, MemoryMib: 3072, DiskMib: 16384}
+	if err := w.resize(request.BuilderResources); err != nil {
+		return reply{}, err
+	}
+	source, now, patience := request.Source, time.Now().UTC(), s.startPatience()
+	b := &build{sequence: s.next(), request: request, workspace: w, Build: v1.Build{
 		ID: newID("bld"), Kind: request.Kind, Status: "preparing", Zone: zone, CreatedAt: now, Tags: list(request.Tags),
-		DisplayName: request.DisplayName, RevisionOf: request.RevisionOf,
+		DisplayName: request.DisplayName, RevisionOf: request.RevisionOf, WorkspaceID: w.ID, StartDeadlineAt: pointer(now.Add(patience)),
 		Source: v1.BuildSource{
 			Type: source.Type, Image: source.Image, Containerfile: source.Containerfile, Target: source.Target,
-			NoCache: value(source.NoCache, false), BuildArgs: labelsOf(source.BuildArgs),
+			BuildArgs: labelsOf(source.BuildArgs),
 		},
 	}}
 	b.ctx, b.stop = context.WithCancel(context.Background())
-	if source.Type == "archive" {
-		b.StartDeadlineAt = pointer(now.Add(s.startPatience()))
-	}
 	if len(s.failures) > 0 {
 		b.doomed, s.failures = &s.failures[0], s.failures[1:]
 	}
 	s.builds = append(s.builds, b)
-	go s.prepare(b)
-	return reply{http.StatusAccepted, b.Build}, nil
+	w.Timeout = &v1.WorkspaceTimeout{Action: "delete", ExpiresAt: *b.StartDeadlineAt}
+	s.setStatus(w, "creating")
+	s.later(w, func() {
+		if b.doomed != nil {
+			s.failBuild(b, b.doomed.Code, b.doomed.Message, b.doomed.Retryable)
+			return
+		}
+		s.boot(w)
+		s.setBuild(b, "awaiting_start")
+	})
+	time.AfterFunc(patience, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if b.StartedAt == nil {
+			s.failBuild(b, "start_timeout", "The build was not started in time.", false)
+		}
+	})
+	return reply{http.StatusAccepted, &b.Build}, nil
 }
 
 // checkBuild applies the rules the contract states in prose.
@@ -104,16 +128,25 @@ func checkBuild(request v1.CreateBuildRequest) error {
 		if value(source.Image, "") == "" {
 			return invalid("source.image", "An image source needs image.")
 		}
-		if source.Containerfile != nil || source.Target != nil || source.BuildArgs != nil || value(source.NoCache, false) {
-			return invalid("source", "containerfile, target, build_args and no_cache are only for an archive.")
+		if source.Containerfile != nil || source.Target != nil || source.BuildArgs != nil {
+			return invalid("source", "containerfile, target and build_args are for an archive only.")
 		}
 	case "archive":
 		if source.Image != nil {
 			return invalid("source.image", "image is only for an image source.")
 		}
 	}
-	if request.Kind != "template" && (request.Shell != nil || request.User != nil || value(request.AddUser, false)) {
-		return invalid("kind", "shell, user and add_user are only for a template.")
+	if request.Kind != "template" && (request.Shell != nil || request.User != nil) {
+		return invalid("kind", "user and shell are for a template only.")
+	}
+	for _, text := range []struct {
+		field string
+		value *string
+		limit int
+	}{{"display_name", request.DisplayName, 63}, {"description", request.Description, 1024}} {
+		if s := value(text.value, "-"); s == "" || s != strings.TrimSpace(s) || strings.ContainsAny(s, "\x00\r\n") || utf8.RuneCountInString(s) > text.limit {
+			return invalid(text.field, fmt.Sprintf("%s must be one line of 1 to %d characters without spaces around it.", text.field, text.limit))
+		}
 	}
 	if request.User != nil && runsAsRoot(*request.User) {
 		return invalid("user", "user must name an account other than root.")
@@ -121,12 +154,40 @@ func checkBuild(request v1.CreateBuildRequest) error {
 	if shell := value(request.Shell, "/bin/sh"); !strings.HasPrefix(shell, "/") {
 		return invalid("shell", "shell must be an absolute path.")
 	}
-	for name, secret := range labelsOf(request.Secrets) {
-		if len(secret) < minSecret {
-			return invalid("secrets", "The value of the secret "+name+" has fewer than 4 characters.")
+	return nil
+}
+
+// checkStart applies the rules for what a build is started with.
+func checkStart(request v1.StartBuildRequest) error {
+	secrets, size := labelsOf(request.Secrets), 0
+	if len(secrets) > maxSecrets {
+		return invalid("secrets", "At most 32 secrets are allowed.")
+	}
+	for _, secret := range secrets {
+		if size += len(secret); !maskable(secret) {
+			return invalid("secrets", "The value of a secret must have a line of at least 4 characters.")
 		}
 	}
+	for _, login := range list(request.RegistryLogins) {
+		if size += len(login.Password); !maskable(login.Password) {
+			return invalid("registry_logins", "password must have at least 4 characters.")
+		}
+	}
+	if size > maxSecretSize {
+		return invalid("secrets", "Secrets and passwords may have 64 KiB together.")
+	}
 	return nil
+}
+
+// maskable reports whether the log can hide a secret, which it does line by
+// line.
+func maskable(secret string) bool {
+	for line := range strings.Lines(secret) {
+		if len(strings.TrimSpace(line)) >= minSecret {
+			return true
+		}
+	}
+	return false
 }
 
 // zoneOfRevision finds the template or Pack that gets a new revision.
@@ -152,21 +213,16 @@ func (s *Server) zoneOfRevision(request v1.CreateBuildRequest) (string, error) {
 }
 
 func (s *Server) listBuilds(c *call) (reply, error) {
-	query := c.URL.Query()
-	zone := query.Get("zone")
-	if zone != "" {
-		if zoneByID(zone) == nil {
-			return reply{}, invalid("zone", "The zone does not exist.")
-		}
-		if err := s.reachable(zone); err != nil {
-			return reply{}, err
-		}
+	zone, unavailable, err := s.listZonesOf(c)
+	if err != nil {
+		return reply{}, err
 	}
+	query := c.URL.Query()
 	matching := slices.DeleteFunc(slices.Clone(s.builds), func(b *build) bool {
 		return !s.listed(b.Zone, zone) || query.Get("kind") != "" && query.Get("kind") != string(b.Kind) ||
 			query.Get("status") != "" && query.Get("status") != string(b.Status)
 	})
-	matching, next, err := page(s, c, matching, func(b *build) string { return fmt.Sprintf("%016d", newest-b.sequence) })
+	matching, next, err := page(s, c, matching, func(b *build) string { return byZone(b.Zone, b.sequence) })
 	if err != nil {
 		return reply{}, err
 	}
@@ -174,7 +230,7 @@ func (s *Server) listBuilds(c *call) (reply, error) {
 	for _, b := range matching {
 		data = append(data, b.Build)
 	}
-	return reply{http.StatusOK, v1.BuildPage{Data: data, NextPageToken: next}}, nil
+	return reply{http.StatusOK, v1.BuildPage{Data: data, NextPageToken: next, UnavailableZones: unavailable}}, nil
 }
 
 func (s *Server) getBuild(c *call) (reply, error) {
@@ -190,14 +246,14 @@ func (s *Server) createBuildUpload(c *call) (reply, error) {
 	if err != nil {
 		return reply{}, err
 	}
-	ready, err := s.awaitFor(c, uploadPatience, func() bool { return b.Status != "preparing" })
-	switch {
-	case err != nil:
+	if b.Source.Type != "archive" {
+		return reply{}, buildState(b, "A build from an image takes no archive.")
+	}
+	if err := s.awaitPrepared(c, b); err != nil {
 		return reply{}, err
-	case !ready:
-		return reply{}, fail(http.StatusRequestTimeout, "wait_timeout", "The build is still preparing.").with("build", b.Build)
-	case b.Status != "awaiting_source":
-		return reply{}, fail(http.StatusConflict, "invalid_state", "The build no longer takes an archive.").with("current_status", b.Status)
+	}
+	if b.Status != "awaiting_start" {
+		return reply{}, buildState(b, "The build no longer takes an archive.")
 	}
 	settings := s.control.Settings()
 	session := s.sessions.Issue(dataplane.Grant{
@@ -209,17 +265,42 @@ func (s *Server) createBuildUpload(c *call) (reply, error) {
 	}}, nil
 }
 
+// awaitPrepared waits for the workspace of the build.
+func (s *Server) awaitPrepared(c *call, b *build) error {
+	ready, err := s.awaitFor(c, buildPatience, func() bool { return b.Status != "preparing" })
+	if err == nil && !ready {
+		return fail(http.StatusRequestTimeout, "wait_timeout", "The workspace of the build is not ready yet.").with("build", b.Build)
+	}
+	return err
+}
+
+func buildState(b *build, message string) *problem {
+	return fail(http.StatusConflict, "invalid_state", message).with("current_status", b.Status)
+}
+
 func (s *Server) startBuild(c *call) (reply, error) {
+	request, err := read[v1.StartBuildRequest](c)
+	if err != nil {
+		return reply{}, err
+	}
+	if err := checkStart(request); err != nil {
+		return reply{}, err
+	}
 	b, err := s.build(c)
 	if err != nil {
 		return reply{}, err
 	}
-	if b.StartedAt == nil {
-		if b.Status != "awaiting_source" {
-			return reply{}, invalidState(b.Status)
-		}
-		s.begun(b)
+	if err := s.awaitPrepared(c, b); err != nil {
+		return reply{}, err
+	}
+	switch {
+	case b.Status == "awaiting_start":
+		b.secrets, b.StartedAt, b.StartDeadlineAt = request, pointer(time.Now().UTC()), nil
+		b.workspace.Timeout = &v1.WorkspaceTimeout{Action: "delete", ExpiresAt: b.StartedAt.Add(90 * time.Minute)}
+		s.setBuild(b, "building")
 		go s.work(b)
+	case b.StartedAt == nil || b.Status == "canceled":
+		return reply{}, buildState(b, "The build cannot be started in its current state.")
 	}
 	return reply{http.StatusAccepted, b.Build}, nil
 }
@@ -240,7 +321,7 @@ func (s *Server) cancelBuild(c *call) (reply, error) {
 }
 
 // buildOrder is the way of a build that succeeds.
-var buildOrder = []v1.BuildStatus{"preparing", "awaiting_source", "building", "publishing", "registering", "succeeded"}
+var buildOrder = []v1.BuildStatus{"preparing", "awaiting_start", "building", "publishing", "registering", "succeeded"}
 
 // canReach reports whether the build has or may still get a status.
 func (b *build) canReach(status v1.BuildStatus) bool {
@@ -253,8 +334,6 @@ func (b *build) canReach(status v1.BuildStatus) bool {
 		return true
 	case status == "canceled":
 		return b.Status != "registering"
-	case status == "awaiting_source" && b.Source.Type == "image":
-		return false
 	}
 	return slices.Index(buildOrder, status) > slices.Index(buildOrder, b.Status)
 }
@@ -288,26 +367,31 @@ func (s *Server) getBuildLogs(c *call) (reply, error) {
 	query := c.URL.Query()
 	offset, _ := strconv.Atoi(query.Get("offset"))
 	timeout, _ := strconv.Atoi(query.Get("timeout"))
-	end := func() int { return b.logStart + len(b.log) }
 	switch {
-	case offset < 0 || offset > end():
-		return reply{}, invalid("offset", "offset is not a position in the log.")
+	case offset < 0:
+		return reply{}, invalid("offset", "offset must be a non-negative integer.")
 	case timeout < 0 || timeout > 60:
 		return reply{}, invalid("timeout", "timeout must be between 0 and 60 seconds.")
 	}
+	end := func() int { return b.logStart + len(b.log) }
 	if _, err := s.awaitFor(c, time.Duration(timeout)*time.Second, func() bool { return end() > offset || b.EndedAt != nil }); err != nil {
 		return reply{}, err
 	}
-	offset = max(offset, b.logStart)
-	data := b.log[offset-b.logStart:]
+	data := []byte{}
+	if offset < end() {
+		offset = max(offset, b.logStart)
+		data = b.log[offset-b.logStart:]
+	}
 	if len(data) > maxLogPart {
-		data = data[:maxLogPart]
-		for len(data) > 0 && !utf8.Valid(data[max(0, len(data)-utf8.UTFMax):]) && !utf8.RuneStart(b.log[offset-b.logStart+len(data)]) {
-			data = data[:len(data)-1]
+		size := bytes.LastIndexByte(data[:maxLogPart], '\n') + 1
+		if size == 0 {
+			for size = maxLogPart; !utf8.RuneStart(data[size]); size-- { // the middle of a character
+			}
 		}
+		data = data[:size]
 	}
 	next := offset + len(data)
-	return reply{http.StatusOK, v1.BuildLogs{Offset: offset, Data: string(data), NextOffset: next, Complete: b.EndedAt != nil && next == end()}}, nil
+	return reply{http.StatusOK, v1.BuildLogs{Offset: offset, Data: string(data), NextOffset: next, Complete: b.EndedAt != nil && next >= end()}}, nil
 }
 
 func (s *Server) build(c *call) (*build, error) {
@@ -351,61 +435,8 @@ func (s *Server) step(b *build, next func()) bool {
 	return b.EndedAt == nil
 }
 
-// prepare starts the workspace of the build.
-func (s *Server) prepare(b *build) {
-	s.step(b, func() {
-		if b.doomed != nil {
-			s.failBuild(b, b.doomed.Code, b.doomed.Message, b.doomed.Retryable)
-			return
-		}
-		w := s.newWorkspace(b.Zone, "ubuntu-24.04", "r2")
-		w.Name = pointer("Build " + b.ID)
-		w.Resources = v1.WorkspaceResources{Vcpus: 2, MemoryMib: 3072, DiskMib: 16384}
-		if err := w.resize(b.request.BuilderResources); err != nil {
-			s.failBuild(b, "quota_exceeded", err.Error(), false)
-			return
-		}
-		b.workspace = w
-		s.setStatus(w, "creating")
-		s.later(w, func() {
-			s.boot(w)
-			if b.EndedAt != nil {
-				return
-			}
-			b.WorkspaceID = &w.ID
-			if b.Source.Type == "archive" {
-				s.awaitSource(b)
-				return
-			}
-			s.begun(b)
-			go s.work(b)
-		})
-		s.notify()
-	})
-}
-
 func (s *Server) startPatience() time.Duration {
 	return time.Duration(s.control.Settings().BuildStartSeconds * float64(time.Second))
-}
-
-// awaitSource lets the build take its archive. The deadline to start it counts
-// from here, however long it was preparing.
-func (s *Server) awaitSource(b *build) {
-	patience := s.startPatience()
-	b.StartDeadlineAt = pointer(time.Now().UTC().Add(patience))
-	s.setBuild(b, "awaiting_source")
-	time.AfterFunc(patience, func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if b.StartedAt == nil {
-			s.failBuild(b, "source_timeout", "The build was not started in time.", false)
-		}
-	})
-}
-
-func (s *Server) begun(b *build) {
-	b.StartedAt = pointer(time.Now().UTC())
-	s.setBuild(b, "building")
 }
 
 // work builds the image, publishes it and registers the result.
@@ -414,13 +445,13 @@ func (s *Server) work(b *build) {
 	if failure != nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		if failure.code == "build_failed" && b.EndedAt == nil {
+			s.logf(b, "error: %s", failure.message)
+		}
 		s.failBuild(b, failure.code, failure.message, false)
 		return
 	}
-	if !s.step(b, func() {
-		s.setBuild(b, "publishing")
-		s.logf(b, "publishing the image")
-	}) {
+	if !s.step(b, func() { s.setBuild(b, "publishing") }) {
 		return
 	}
 	if !s.step(b, func() {
@@ -438,8 +469,7 @@ func (s *Server) work(b *build) {
 			s.failBuild(b, "registration_rejected", err.Error(), false)
 			return
 		}
-		s.logf(b, "registered %s revision %s", id, revision)
-		b.Result = &v1.BuildResult{ID: id, Revision: revision, BaseImages: image.bases}
+		b.Result = &v1.BuildResult{ID: id, Revision: revision}
 		s.endBuild(b, "succeeded")
 	})
 }
@@ -475,19 +505,28 @@ func (s *Server) register(b *build, image *image) (id, revision string, err erro
 
 func (s *Server) failBuild(b *build, code v1.BuildFailureCode, message string, retryable bool) {
 	if b.EndedAt == nil {
-		s.logf(b, "error: %s", message)
 		b.Failure = &v1.BuildFailure{Code: code, Message: b.mask(message), Retryable: retryable}
 		s.endBuild(b, "failed")
 	}
 }
 
-// endBuild sets the last status, forgets the secrets and deletes the
-// workspace.
+// loseBuild fails the build that runs in w, whose execution has ended.
+func (s *Server) loseBuild(w *workspace) {
+	for _, b := range s.builds {
+		if b.workspace == w {
+			s.failBuild(b, "platform_error", "The workspace of the build was stopped or deleted.", true)
+		}
+	}
+}
+
+// endBuild sets the last status, forgets the secrets, cuts the log and deletes
+// the workspace.
 func (s *Server) endBuild(b *build, status v1.BuildStatus) {
-	b.EndedAt = pointer(time.Now().UTC())
-	b.request.Secrets, b.request.RegistryLogins = nil, nil
+	b.EndedAt, b.StartDeadlineAt = pointer(time.Now().UTC()), nil
+	b.secrets = v1.StartBuildRequest{}
+	b.trimLog(s.control.Settings().BuildLogBytes)
 	b.stop()
-	if b.workspace != nil && b.workspace.Status != "deleting" && !b.workspace.deleted {
+	if b.workspace.Status != "deleting" && !b.workspace.deleted {
 		s.remove(b.workspace)
 	}
 	s.setBuild(b, status)
@@ -526,6 +565,3 @@ func (s *Server) BuildContent(id string) ([]Entry, error) {
 	}
 	return append([]Entry{}, b.content...), nil
 }
-
-// newest is above every sequence number, so that a list can count down from it.
-const newest = 1e15

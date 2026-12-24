@@ -20,7 +20,7 @@ import (
 var buildEnds = []kibotos.BuildStatus{kibotos.BuildStatusSucceeded, kibotos.BuildStatusFailed, kibotos.BuildStatusCanceled}
 
 var buildStatuses = append([]kibotos.BuildStatus{
-	kibotos.BuildStatusPreparing, kibotos.BuildStatusAwaitingSource, kibotos.BuildStatusBuilding,
+	kibotos.BuildStatusPreparing, kibotos.BuildStatusAwaitingStart, kibotos.BuildStatusBuilding,
 	kibotos.BuildStatusPublishing, kibotos.BuildStatusRegistering,
 }, buildEnds...)
 
@@ -44,8 +44,8 @@ The path is a directory with a Containerfile or Dockerfile (default: the current
 or - for a tar file on stdin. What a .dockerignore file names is not sent. With --image, an
 existing image is converted instead.
 
-The log goes to stderr while the build runs. After Ctrl-C the build continues, unless its files
-were still being sent; follow it with ` + "`kibo build logs -f <build>` or end it with `kibo build cancel <build>`."
+The log goes to stderr while the build runs. After Ctrl-C the build continues, unless it had not
+started yet; follow it with ` + "`kibo build logs -f <build>` or end it with `kibo build cancel <build>`."
 	about := long
 	if kind == packKind {
 		about = packFormat + "\n\n" + long
@@ -103,7 +103,7 @@ were still being sent; follow it with ` + "`kibo build logs -f <build>` or end i
 	return cmd
 }
 
-// runBuild creates the build, sends its source and follows it to the end.
+// runBuild creates the build, starts it and follows it to the end.
 func (a *App) runBuild(ctx context.Context, client *kibotos.Client, kind *catalogKind, plan *buildPlan, noWait bool, opts []kibotos.RequestOption) error {
 	p := a.printer()
 	build, err := client.Builds.Create(ctx, plan.request, opts...)
@@ -111,13 +111,11 @@ func (a *App) runBuild(ctx context.Context, client *kibotos.Client, kind *catalo
 		return err
 	}
 	p.Statusf("Created build %s in %s.", build.ID, build.Zone)
-	if plan.request.Source.Type == kibotos.BuildSourceTypeArchive {
-		started, err := a.sendSource(ctx, client, plan, build.ID)
-		if err != nil {
-			return a.abandonBuild(ctx, client, build, err)
-		}
-		build = started
+	started, err := a.startBuild(ctx, client, plan, build.ID)
+	if err != nil {
+		return a.abandonBuild(ctx, client, build, err)
 	}
+	build = started
 	if noWait {
 		p.Hintf("Follow it with `kibo build logs -f %s`.", build.ID)
 		return a.renderBuild(build)
@@ -155,13 +153,25 @@ func (a *App) runBuild(ctx context.Context, client *kibotos.Client, kind *catalo
 	return nil
 }
 
-// sendSource uploads the source of a build and starts it.
-func (a *App) sendSource(ctx context.Context, client *kibotos.Client, plan *buildPlan, id string) (*kibotos.Build, error) {
+// startBuild sends the source of a build, unless it is an image, and starts it.
+func (a *App) startBuild(ctx context.Context, client *kibotos.Client, plan *buildPlan, id string) (*kibotos.Build, error) {
+	if plan.request.Source.Type == kibotos.BuildSourceTypeArchive {
+		if err := a.sendSource(ctx, client, plan, id); err != nil {
+			return nil, err
+		}
+	}
+	stop := a.printer().StartSpinner("Starting the build...")
+	defer stop("", false)
+	return client.Builds.Start(ctx, id, plan.start)
+}
+
+// sendSource uploads the source of a build.
+func (a *App) sendSource(ctx context.Context, client *kibotos.Client, plan *buildPlan, id string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // ends the goroutine that reads the directory
 	archive, err := plan.open(ctx, a)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer archive.Close()
 	from := plan.archive
@@ -177,18 +187,14 @@ func (a *App) sendSource(ctx context.Context, client *kibotos.Client, plan *buil
 	defer stop("", false)
 	counted := &countingReader{Reader: archive}
 	if err := client.Builds.Upload(ctx, id, counted); err != nil {
-		return nil, err
-	}
-	build, err := client.Builds.Start(ctx, id)
-	if err != nil {
-		return nil, err
+		return err
 	}
 	stop("Sent "+formatBytes(counted.n)+" from "+from+".", true)
-	return build, nil
+	return nil
 }
 
-// abandonBuild cancels a build whose source could not be sent. If the build
-// itself had ended, that is the error to report.
+// abandonBuild cancels a build that could not be started. If the build itself
+// had ended, that is the error to report.
 func (a *App) abandonBuild(ctx context.Context, client *kibotos.Client, build *kibotos.Build, cause error) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
@@ -265,8 +271,8 @@ func buildFailureHint(build *kibotos.Build) string {
 	switch build.Failure.Code {
 	case kibotos.BuildFailureCodeSourceInvalid:
 		return "Send a directory, or a tar file that is plain or compressed with gzip, xz or zstd. If it is too large, name what the build does not need in a .dockerignore file."
-	case kibotos.BuildFailureCodeSourceTimeout:
-		return "The files of the build did not arrive in time. Run the command again."
+	case kibotos.BuildFailureCodeStartTimeout:
+		return "The build was not started in time. Run the command again."
 	case kibotos.BuildFailureCodeBuildFailed:
 		if build.Source.Type == kibotos.BuildSourceTypeImage {
 			return logs + ". Check the image reference, and pass --registry-login for a private registry."
@@ -276,16 +282,14 @@ func buildFailureHint(build *kibotos.Build) string {
 		return logs + ". Make the build shorter, or give it more resources with --builder-vcpus and --builder-memory."
 	case kibotos.BuildFailureCodeImageInvalid:
 		if kind == "template" {
-			return logs + ". An image that runs as root needs another USER, or --add-user."
+			return "Fix the image and build again."
 		}
-		return logs + ". A Pack image needs the " + packLabels + "; see `kibo pack build --help`."
+		return "Fix the image and build again. A Pack image needs the " + packLabels + "; see `kibo pack build --help`."
 	case kibotos.BuildFailureCodeRegistrationRejected:
 		if of := deref(build.RevisionOf); of != "" {
 			return fmt.Sprintf("Check that it still exists with `kibo %s get %s`.", kind, of)
 		}
 		return logs + "."
-	case kibotos.BuildFailureCodeQuotaExceeded:
-		return "A build runs in a workspace that counts against the limits of the organization. Delete workspaces you no longer need, or ask for a smaller one with --builder-vcpus, --builder-memory and --builder-disk."
 	case kibotos.BuildFailureCodeCapacityUnavailable:
 		if build.RevisionOf != nil {
 			return fmt.Sprintf("Zone %s is out of capacity. Build again later.", build.Zone)
@@ -323,7 +327,7 @@ func (a *App) newBuildsCmd() *cobra.Command {
 func (a *App) newBuildListCmd() *cobra.Command {
 	var req kibotos.ListBuildsRequest
 	var kind, status string
-	cmd := &cobra.Command{Use: "list", Short: "List builds, the newest first", Args: cobra.NoArgs,
+	cmd := &cobra.Command{Use: "list", Short: "List builds zone by zone, the oldest first", Args: cobra.NoArgs,
 		Example: "  kibo build list\n  kibo build list --kind template --status failed --json",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			flags := cmd.Flags()
@@ -348,12 +352,7 @@ func (a *App) newBuildListCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			page := &kibotos.Page[kibotos.Build]{}
-			if flags.Changed("limit") || flags.Changed("page-token") {
-				page, err = client.Builds.List(cmd.Context(), req)
-			} else {
-				page.Data, err = collectItems(client.Builds.Iter(cmd.Context(), req))
-			}
+			page, err := readPages(cmd, client.Builds.Pages(cmd.Context(), req))
 			if err != nil {
 				return err
 			}
@@ -361,6 +360,7 @@ func (a *App) newBuildListCmd() *cobra.Command {
 			if p.IsJSON() {
 				return p.JSON(page)
 			}
+			a.warnUnavailableZones("builds", page.UnavailableZones)
 			ids := make([]string, 0, len(page.Data))
 			rows := make([][]string, 0, len(page.Data))
 			for _, b := range page.Data {
@@ -406,10 +406,13 @@ func (a *App) resolveBuild(cmd *cobra.Command, args []string, title string, elig
 	if err != nil || id != "" {
 		return client, id, err
 	}
-	builds, err := collectItems(client.Builds.Iter(cmd.Context(), kibotos.ListBuildsRequest{}))
+	page, err := collectPages(client.Builds.Pages(cmd.Context(), kibotos.ListBuildsRequest{}))
 	if err != nil {
 		return nil, "", err
 	}
+	a.warnUnavailableZones("builds", page.UnavailableZones)
+	builds := page.Data
+	slices.Reverse(builds) // the newest are the likely ones
 	if eligible != nil {
 		builds = slices.DeleteFunc(builds, func(b kibotos.Build) bool { return !eligible(&b) })
 	}
@@ -497,7 +500,7 @@ func (a *App) newBuildCancelCmd() *cobra.Command {
 func (a *App) newBuildLogsCmd() *cobra.Command {
 	var follow bool
 	cmd := &cobra.Command{Use: "logs [build]", Aliases: []string{"log"}, Short: "Print the log of a build", Args: cobra.MaximumNArgs(1),
-		Long:    "Print the log of a build to stdout. Kibotos keeps the newest 8 MiB of a log, for 7 days after the build ended.\nThe exit status says whether the log could be read, not whether the build succeeded.",
+		Long:    "Print the log of a build to stdout. After the build has ended, only the last 100 KiB are left.\nThe exit status says whether the log could be read, not whether the build succeeded.",
 		Example: "  kibo build logs bld_123\n  kibo build logs -f bld_123",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, id, err := a.resolveBuild(cmd, args, "Select a build:", nil)

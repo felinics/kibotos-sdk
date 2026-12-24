@@ -17,10 +17,9 @@ const (
 	CapacityUnavailable  BuildFailureCode = "capacity_unavailable"
 	ImageInvalid         BuildFailureCode = "image_invalid"
 	PlatformError        BuildFailureCode = "platform_error"
-	QuotaExceeded        BuildFailureCode = "quota_exceeded"
 	RegistrationRejected BuildFailureCode = "registration_rejected"
 	SourceInvalid        BuildFailureCode = "source_invalid"
-	SourceTimeout        BuildFailureCode = "source_timeout"
+	StartTimeout         BuildFailureCode = "start_timeout"
 )
 
 // Valid indicates whether the value is a known member of the BuildFailureCode enum.
@@ -36,13 +35,11 @@ func (e BuildFailureCode) Valid() bool {
 		return true
 	case PlatformError:
 		return true
-	case QuotaExceeded:
-		return true
 	case RegistrationRejected:
 		return true
 	case SourceInvalid:
 		return true
-	case SourceTimeout:
+	case StartTimeout:
 		return true
 	default:
 		return false
@@ -87,20 +84,20 @@ func (e BuildSourceType) Valid() bool {
 
 // Defines values for BuildStatus.
 const (
-	BuildStatusAwaitingSource BuildStatus = "awaiting_source"
-	BuildStatusBuilding       BuildStatus = "building"
-	BuildStatusCanceled       BuildStatus = "canceled"
-	BuildStatusFailed         BuildStatus = "failed"
-	BuildStatusPreparing      BuildStatus = "preparing"
-	BuildStatusPublishing     BuildStatus = "publishing"
-	BuildStatusRegistering    BuildStatus = "registering"
-	BuildStatusSucceeded      BuildStatus = "succeeded"
+	BuildStatusAwaitingStart BuildStatus = "awaiting_start"
+	BuildStatusBuilding      BuildStatus = "building"
+	BuildStatusCanceled      BuildStatus = "canceled"
+	BuildStatusFailed        BuildStatus = "failed"
+	BuildStatusPreparing     BuildStatus = "preparing"
+	BuildStatusPublishing    BuildStatus = "publishing"
+	BuildStatusRegistering   BuildStatus = "registering"
+	BuildStatusSucceeded     BuildStatus = "succeeded"
 )
 
 // Valid indicates whether the value is a known member of the BuildStatus enum.
 func (e BuildStatus) Valid() bool {
 	switch e {
-	case BuildStatusAwaitingSource:
+	case BuildStatusAwaitingStart:
 		return true
 	case BuildStatusBuilding:
 		return true
@@ -711,13 +708,13 @@ type Build struct {
 	// Source Where the content comes from.
 	Source BuildSource `json:"source"`
 
-	// StartDeadlineAt When the build fails with `source_timeout` unless it has been started. It is set again once the build reaches `awaiting_source`, so that `preparing` takes none of the time. Null for a build from an image.
+	// StartDeadlineAt When the build fails with `start_timeout` unless you start it. Null once it was started or has ended.
 	StartDeadlineAt *time.Time `json:"start_deadline_at"`
 
 	// StartedAt When the build was started. Null until then.
 	StartedAt *time.Time `json:"started_at"`
 
-	// Status Status of the build. A build from an archive waits in `awaiting_source` until it is started.
+	// Status Status of the build. It waits in `awaiting_start` until you start it.
 	//
 	// Example: building
 	Status BuildStatus `json:"status"`
@@ -727,28 +724,15 @@ type Build struct {
 	// Example: ["latest"]
 	Tags []string `json:"tags"`
 
-	// WorkspaceID Workspace the build runs in. It is deleted when the build ends. Null while the build is `preparing`.
+	// WorkspaceID Workspace the build runs in. It is deleted when the build ends, or an hour later if the build is never started. Stopping or deleting it ends the build.
 	//
 	// Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
-	WorkspaceID *string `json:"workspace_id"`
+	WorkspaceID string `json:"workspace_id"`
 
 	// Zone Zone of the build and of the template or Pack.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone"`
-}
-
-// BuildBaseImage An image a build started from, as its registry resolved it.
-type BuildBaseImage struct {
-	// Digest Digest the reference resolved to.
-	//
-	// Example: sha256:5f8c1b1e0d3c4a6e8b7f9a2d1c0b3e4f5a6978877665544332211000ffeeddcc
-	Digest string `json:"digest"`
-
-	// Reference Reference of the image.
-	//
-	// Example: docker.io/library/debian:13
-	Reference string `json:"reference"`
 }
 
 // BuildFailure Why a build failed.
@@ -767,7 +751,7 @@ type BuildFailure struct {
 	Retryable bool `json:"retryable"`
 }
 
-// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing, too large or cannot be extracted. `source_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed; its log has all output until then. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `quota_exceeded`: the organization cannot create the workspace the build runs in. `capacity_unavailable`: the zone had no room for that workspace for 5 minutes. `platform_error`: Kibotos failed.
+// BuildFailureCode Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
 type BuildFailureCode string
 
 // BuildKind What a build produces: a `template` or a `pack`. The image of a `pack` needs the labels `app.kibotos.pack.schema=v1` and `app.kibotos.pack.mount=<name>`, which mounts it at `/opt/kibotos/packs/<name>` in a workspace.
@@ -780,7 +764,7 @@ type BuildLogs struct {
 	// Example: false
 	Complete bool `json:"complete"`
 
-	// Data Text of the log from `offset` on. Empty when there is nothing new.
+	// Data Text of the log from `offset` on, whole lines where possible. Empty when there is nothing new. Every byte of a secret is replaced with `*`.
 	Data string `json:"data"`
 
 	// NextOffset The offset to request next.
@@ -788,19 +772,22 @@ type BuildLogs struct {
 	// Example: 4096
 	NextOffset int `json:"next_offset"`
 
-	// Offset Where `data` starts, in bytes of UTF-8 from the beginning of the log. It is larger than the requested offset when that part of the log is no longer kept.
+	// Offset Where `data` starts, in bytes from the beginning of the log. It is larger than the requested offset when that part of the log is no longer kept.
 	//
 	// Example: 0
 	Offset int `json:"offset"`
 }
 
-// BuildPage A page of builds, newest first.
+// BuildPage A page of builds, zone by zone and oldest first.
 type BuildPage struct {
 	// Data The builds.
 	Data []Build `json:"data"`
 
 	// NextPageToken The `page_token` of the next page. Null on the last one.
 	NextPageToken *string `json:"next_page_token"`
+
+	// UnavailableZones IDs of zones that did not answer. Their builds are missing from the page.
+	UnavailableZones []string `json:"unavailable_zones"`
 }
 
 // BuildRegistryLoginInput An account of a registry that images are pulled from.
@@ -821,9 +808,6 @@ type BuildRegistryLoginInput struct {
 
 // BuildResult What a build registered.
 type BuildResult struct {
-	// BaseImages Images the build started from.
-	BaseImages []BuildBaseImage `json:"base_images"`
-
 	// ID ID of the template or Pack.
 	//
 	// Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
@@ -850,11 +834,6 @@ type BuildSource struct {
 	// Example: docker.io/library/python:3.12-slim
 	Image *string `json:"image"`
 
-	// NoCache Whether every step runs again.
-	//
-	// Example: false
-	NoCache bool `json:"no_cache"`
-
 	// Target Stage to build. Null for the last one.
 	//
 	// Example: runtime
@@ -866,9 +845,9 @@ type BuildSource struct {
 	Type BuildSourceType `json:"type"`
 }
 
-// BuildSourceInput Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile, then start the build. With `image`, an existing image is converted and the build starts by itself.
+// BuildSourceInput Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile before you start the build. With `image`, an existing image is converted.
 type BuildSourceInput struct {
-	// BuildArgs Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` instead. Only for an archive.
+	// BuildArgs Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
 	BuildArgs *map[string]string `json:"build_args,omitempty"`
 
 	// Containerfile Path of the Containerfile in the archive. Defaults to `Containerfile` or `Dockerfile` at its root. Only for an archive.
@@ -880,9 +859,6 @@ type BuildSourceInput struct {
 	//
 	// Example: docker.io/library/python:3.12-slim
 	Image *string `json:"image,omitempty"`
-
-	// NoCache Whether to run every step again. Only for an archive.
-	NoCache *bool `json:"no_cache,omitempty"`
 
 	// Target Stage of the Containerfile to build. Defaults to the last one. Only for an archive.
 	//
@@ -898,7 +874,7 @@ type BuildSourceInput struct {
 // BuildSourceType Where the content of a build comes from. `archive`: a tar archive you upload. `image`: an existing image in a registry.
 type BuildSourceType string
 
-// BuildStatus Status of a build. `preparing`: its workspace is starting, or the zone has no room for it yet. `awaiting_source`: it waits for the archive and for the request to start. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
+// BuildStatus Status of a build. `preparing`: its workspace is starting. `awaiting_start`: its workspace is ready. Upload the archive, if the source is one, and start the build. `building`: the image is being built. `publishing`: the image is being checked and pushed. `registering`: the template or Pack is being registered. `succeeded`, `failed` and `canceled` are final.
 type BuildStatus string
 
 // BuildUpload Where to upload the archive of a build. Send it as the body of a PUT request to `url`, with the header `Authorization: Bearer <credential>`. Any HTTP client can do that, for example `curl -T`.
@@ -921,18 +897,15 @@ type CatalogOwner string
 
 // CreateBuildRequest What to build and where the content comes from.
 type CreateBuildRequest struct {
-	// AddUser Whether to add the account `user` to an image that would run as root, which a template cannot. An image that names another account is left as it is. Only for a template.
-	AddUser *bool `json:"add_user,omitempty"`
-
 	// BuilderResources Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
 	BuilderResources *WorkspaceResourcesInput `json:"builder_resources,omitempty"`
 
-	// Description Description of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+	// Description Description of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: Runs my app
 	Description *string `json:"description,omitempty"`
 
-	// DisplayName Display name of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+	// DisplayName Display name of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: My app
 	DisplayName *string `json:"display_name,omitempty"`
@@ -942,16 +915,10 @@ type CreateBuildRequest struct {
 	// Example: template
 	Kind BuildKind `json:"kind"`
 
-	// RegistryLogins Up to 16 accounts of private registries that images are pulled from. They are erased when the build ends.
-	RegistryLogins *[]BuildRegistryLoginInput `json:"registry_logins,omitempty"`
-
 	// RevisionOf ID of a template or Pack of the organization that gets a new revision. Omit it to create a new template or Pack.
 	//
 	// Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
 	RevisionOf *string `json:"revision_of,omitempty"`
-
-	// Secrets Secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned, are masked in the log and are erased when the build ends.
-	Secrets *map[string]string `json:"secrets,omitempty"`
 
 	// Shell Absolute path of the shell of the template. Defaults to `/bin/sh`. Only for a template.
 	//
@@ -966,14 +933,14 @@ type CreateBuildRequest struct {
 	// Example: ["latest"]
 	Tags *[]string `json:"tags,omitempty"`
 
-	// User Account processes run as in the template. Defaults to the account the image names. An image that would run as root needs `add_user` even if you set this. Only for a template.
+	// User Account processes run as in the template. It cannot be root. Defaults to the account the image names. An image that would run as root gets the account `user`. Only for a template.
 	//
 	// Example: user
 	User *string `json:"user,omitempty"`
 
 	// Zone Zone where the template or Pack is created. Defaults to the default zone of the organization, or to the zone of `revision_of`.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone *string `json:"zone,omitempty"`
 }
 
@@ -1011,7 +978,7 @@ type CreateEgressRequest struct {
 
 	// Zone Zone to create it in. Defaults to the default zone of the organization.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone *string `json:"zone,omitempty"`
 }
 
@@ -1110,7 +1077,7 @@ type CreateResolverRequest struct {
 
 	// Zone Zone to create it in. Defaults to the default zone of the organization.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone *string `json:"zone,omitempty"`
 }
 
@@ -1182,7 +1149,7 @@ type CreateVolumeRequest struct {
 
 	// Zone Zone to create it in. Defaults to the default zone of the organization.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone *string `json:"zone,omitempty"`
 }
 
@@ -1222,7 +1189,7 @@ type CreateWorkspaceRequest struct {
 
 	// Zone Zone to create it in. Defaults to the default zone of the organization.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone *string `json:"zone,omitempty"`
 }
 
@@ -1290,7 +1257,7 @@ type Egress struct {
 
 	// Zone Zone the egress is in. Only workspaces in this zone can use it.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone"`
 }
 
@@ -1901,7 +1868,7 @@ type Resolver struct {
 
 	// Zone Zone the resolver is in. Only workspaces in this zone can use it.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone"`
 }
 
@@ -2008,6 +1975,15 @@ type SetWorkspaceVolumesRequest struct {
 
 // ShadowsocksMethod Encryption method of a Shadowsocks 2022 server.
 type ShadowsocksMethod string
+
+// StartBuildRequest What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build only, which is deleted when the build ends. Until then, it can be reached by callers with `workspaces:write`, who can open that workspace, and by callers who may create such a build, who can replace the archive before the build starts.
+type StartBuildRequest struct {
+	// RegistryLogins Up to 16 accounts of private registries that images are pulled from.
+	RegistryLogins *[]BuildRegistryLoginInput `json:"registry_logins,omitempty"`
+
+	// Secrets Up to 32 secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has a line of at least 4 characters. Values are never returned. They are masked in the log line by line, except for lines of fewer than 4 characters. With the passwords of `registry_logins`, they have at most 64 KiB together.
+	Secrets *map[string]string `json:"secrets,omitempty"`
+}
 
 // StartWorkspaceRequest Options for a start.
 type StartWorkspaceRequest struct {
@@ -2315,7 +2291,7 @@ type Volume struct {
 
 	// Zone Zone the volume is in. Only workspaces in this zone can use it.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone"`
 }
 
@@ -2404,7 +2380,7 @@ type Workspace struct {
 
 	// Zone Zone the workspace is in. It cannot change.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	Zone string `json:"zone"`
 }
 
@@ -2849,12 +2825,12 @@ type Zone struct {
 
 	// DisplayName Name to show to people.
 	//
-	// Example: Global 1
+	// Example: NRT-1
 	DisplayName string `json:"display_name"`
 
 	// ID Identifier of the zone, as used in every `zone` field and parameter.
 	//
-	// Example: global-1
+	// Example: nrt-1
 	ID string `json:"id"`
 
 	// Region Region the zone belongs to.
@@ -2900,13 +2876,7 @@ type ListBuildsParams struct {
 
 // CreateBuildParams defines parameters for CreateBuild.
 type CreateBuildParams struct {
-	// IdempotencyKey Reuse only to retry this request. The values of secrets and passwords are not compared.
-	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
-}
-
-// CancelBuildParams defines parameters for CancelBuild.
-type CancelBuildParams struct {
-	// IdempotencyKey Idempotency key
+	// IdempotencyKey Reuse only to retry this request.
 	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 }
 
@@ -2917,12 +2887,6 @@ type GetBuildLogsParams struct {
 
 	// Timeout Maximum seconds to wait for new text (default 0, max 60)
 	Timeout *int `form:"timeout,omitempty" json:"timeout,omitempty"`
-}
-
-// StartBuildParams defines parameters for StartBuild.
-type StartBuildParams struct {
-	// IdempotencyKey Idempotency key
-	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 }
 
 // CreateBuildUploadParams defines parameters for CreateBuildUpload.
@@ -3245,6 +3209,9 @@ type ListZonesParams struct {
 
 // CreateBuildJSONRequestBody defines body for CreateBuild for application/json ContentType.
 type CreateBuildJSONRequestBody = CreateBuildRequest
+
+// StartBuildJSONRequestBody defines body for StartBuild for application/json ContentType.
+type StartBuildJSONRequestBody = StartBuildRequest
 
 // CreateEgressJSONRequestBody defines body for CreateEgress for application/json ContentType.
 type CreateEgressJSONRequestBody = CreateEgressRequest

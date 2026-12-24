@@ -323,6 +323,7 @@ func (s *Server) stop(w *workspace, cause v1.WorkspaceStopCause) {
 		w.LastStop.Durability = pointer(v1.WorkspaceStopDurability("confirmed"))
 		s.setStatus(w, "stopped")
 	})
+	s.loseBuild(w)
 }
 
 // halt ends what runs in w and revokes its sessions.
@@ -350,6 +351,7 @@ func (s *Server) failWorkspace(w *workspace, code, message string) {
 	s.halt(w)
 	w.Failure = &v1.Failure{Code: code, Message: message}
 	s.setStatus(w, "failed")
+	s.loseBuild(w)
 }
 
 func (s *Server) remove(w *workspace) {
@@ -368,6 +370,7 @@ func (s *Server) remove(w *workspace) {
 		w.deleted = true
 		s.notify()
 	})
+	s.loseBuild(w)
 }
 
 // setTimeout replaces the expiration policy. A start without one stops the
@@ -413,6 +416,7 @@ func (s *Server) Restart(id string) error {
 	}
 	s.halt(w)
 	s.boot(w)
+	s.loseBuild(w)
 	return nil
 }
 

@@ -36,7 +36,7 @@ class CreateResolverRequest:
         tls (None | ResolverAddress): DNS-over-TLS server. Required when `protocol` is `tls`, and rejected otherwise.
         udp (None | ResolverAddress): DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected
             otherwise.
-        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: global-1.
+        zone (None | str): Zone to create it in. Defaults to the default zone of the organization. Example: nrt-1.
     """
 
     protocol: ResolverProtocol | str
