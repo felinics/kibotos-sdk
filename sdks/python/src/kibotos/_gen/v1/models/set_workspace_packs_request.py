@@ -7,33 +7,33 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 if TYPE_CHECKING:
-    from ..models.workspace_pack_selector_input_type_1 import WorkspacePackSelectorInputType1
+    from ..models.workspace_pack_selector_input import WorkspacePackSelectorInput
 
 
 T = TypeVar("T", bound="SetWorkspacePacksRequest")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class SetWorkspacePacksRequest:
     """The complete list of Packs to bind to a workspace.
 
     Attributes:
-        packs (list[str | WorkspacePackSelectorInputType1]): Up to four different Packs, in mount order. An empty array
+        packs (list[str | WorkspacePackSelectorInput]): Up to four different Packs, in mount order. An empty array
             removes all.
     """
 
-    packs: list[str | WorkspacePackSelectorInputType1]
+    packs: list[str | WorkspacePackSelectorInput]
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        from ..models.workspace_pack_selector_input_type_1 import (
-            WorkspacePackSelectorInputType1,  # noqa: PLC0415
+        from ..models.workspace_pack_selector_input import (
+            WorkspacePackSelectorInput,  # noqa: PLC0415
         )
 
         packs = []
         for packs_item_data in self.packs:
             packs_item: dict[str, Any] | str
-            if isinstance(packs_item_data, WorkspacePackSelectorInputType1):
+            if isinstance(packs_item_data, WorkspacePackSelectorInput):
                 packs_item = packs_item_data.to_dict()
             else:
                 packs_item = packs_item_data
@@ -51,8 +51,8 @@ class SetWorkspacePacksRequest:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
-        from ..models.workspace_pack_selector_input_type_1 import (
-            WorkspacePackSelectorInputType1,  # noqa: PLC0415
+        from ..models.workspace_pack_selector_input import (
+            WorkspacePackSelectorInput,  # noqa: PLC0415
         )
 
         d = dict(src_dict)
@@ -60,18 +60,18 @@ class SetWorkspacePacksRequest:
         _packs = d.pop("packs")
         for packs_item_data in _packs:
 
-            def _parse_packs_item(data: object) -> str | WorkspacePackSelectorInputType1:
+            def _parse_packs_item(data: object) -> str | WorkspacePackSelectorInput:
                 try:
                     if not isinstance(data, dict):
                         raise TypeError()
                     componentsschemas_workspace_pack_selector_input_type_1 = (
-                        WorkspacePackSelectorInputType1.from_dict(data)
+                        WorkspacePackSelectorInput.from_dict(data)
                     )
 
                     return componentsschemas_workspace_pack_selector_input_type_1
                 except (TypeError, ValueError, AttributeError, KeyError):
                     pass
-                return cast(str | WorkspacePackSelectorInputType1, data)
+                return cast(str | WorkspacePackSelectorInput, data)
 
             packs_item = _parse_packs_item(packs_item_data)
 

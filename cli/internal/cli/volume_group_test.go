@@ -94,6 +94,7 @@ func TestWorkspaceVolumeMountSuggestion(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", vgStopped},
 			expectedRequest{"GET", "/v1/volumes/vol_second", "", vgCacheVol},
+			expectedRequest{"GET", wave3Workspace, "", vgStopped},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + vgBound + `,` + vgSecond + `]}`, both},
 		)
 		_, stderr := guidedResult(t, h, "\n", ExitOK, "ws", "volume", "attach", "wks_test", "vol_second")
@@ -103,6 +104,7 @@ func TestWorkspaceVolumeMountSuggestion(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", vgStopped},
 			expectedRequest{"GET", "/v1/volumes/vol_second", "", vgCacheVol},
+			expectedRequest{"GET", wave3Workspace, "", vgStopped},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + vgBound + `,{"id":"vol_second","mount_path":"/more"}]}`, both},
 		)
 		_, stderr := guidedResult(t, h, "/data\n/more\n", ExitOK, "ws", "volume", "attach", "wks_test", "vol_second")
@@ -112,7 +114,8 @@ func TestWorkspaceVolumeMountSuggestion(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", vgNoVolumes},
 			expectedRequest{"GET", "/v1/volumes/vol_second", "", vgCacheVol},
-			expectedRequest{"PUT", wave3Workspace + "/volume", `{"id":"vol_second"}`, both},
+			expectedRequest{"GET", wave3Workspace, "", vgNoVolumes},
+			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_second"}]}`, both},
 		)
 		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "volume", "attach", "wks_test", "vol_second")
 		rejectText(t, stderr, "Mount path")
@@ -179,14 +182,15 @@ func TestLooksLikeVolumeBinding(t *testing.T) {
 func TestMergeVolumeBindings(t *testing.T) {
 	t.Parallel()
 	current := []kibotos.WorkspaceVolume{{ID: "vol_a", MountPath: "/a", DeleteWithWorkspace: true}, {ID: "vol_b", MountPath: "/b"}}
-	got := mergeVolumeBindings(current, []kibotos.WorkspaceVolumeInput{{ID: "vol_a", MountPath: "/moved"}, {ID: "vol_c", MountPath: "/c"}})
-	want := []kibotos.WorkspaceVolumeInput{{ID: "vol_a", MountPath: "/moved", DeleteWithWorkspace: true}, {ID: "vol_c", MountPath: "/c"}}
+	got := mergeVolumeBindings(current, []kibotos.VolumeMount{{ID: "vol_a", MountPath: "/moved"}, {ID: "vol_c", MountPath: "/c"}})
+	want := []kibotos.VolumeMount{{ID: "vol_a", MountPath: "/moved", DeleteWithWorkspace: true}, {ID: "vol_c", MountPath: "/c"}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("merge = %+v, want %+v", got, want)
 	}
 }
 
 func TestWorkspaceVolumeSoleDetachConfirms(t *testing.T) {
+	reload := expectedRequest{"GET", wave3Workspace, "", vgStopped}
 	mutation := expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, vgStopping}
 	t.Run("stopped asks", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", vgStopped})
@@ -194,12 +198,12 @@ func TestWorkspaceVolumeSoleDetachConfirms(t *testing.T) {
 		requireText(t, stderr, "Detach the last volume from dev (wks_test)? [y/N]:", "operation cancelled")
 	})
 	t.Run("stopped accepted", func(t *testing.T) {
-		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", vgStopped}, mutation)
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", vgStopped}, reload, mutation)
 		_, stderr := guidedResult(t, h, "y\n", ExitOK, "ws", "volume", "detach", "wks_test", "vol_first")
 		requireText(t, stderr, "[y/N]")
 	})
 	t.Run("stopped with -y", func(t *testing.T) {
-		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", vgStopped}, mutation)
+		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", vgStopped}, reload, mutation)
 		_, stderr := guidedResult(t, h, "", ExitOK, "ws", "volume", "detach", "wks_test", "vol_first", "-y")
 		rejectText(t, stderr, "[y/N]", "[Y/n]")
 	})
@@ -220,6 +224,7 @@ func TestWorkspaceVolumeSoleDetachConfirms(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", vgRunning},
 			expectedRequest{"POST", wave3Workspace + "/stop", "", vgStopping},
+			reload,
 			mutation,
 			expectedRequest{"POST", wave3Workspace + "/start", "", availableWorkspace},
 		)
@@ -232,6 +237,7 @@ func TestWorkspaceVolumeSoleDetachConfirms(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", vgRunning},
 			expectedRequest{"POST", wave3Workspace + "/stop", "", vgStopping},
+			reload,
 			mutation,
 			expectedRequest{"POST", wave3Workspace + "/start", "", availableWorkspace},
 		)
@@ -297,7 +303,7 @@ func TestWorkspaceVolumeSetGuided(t *testing.T) {
 
 func TestWorkspaceVolumeExplicitClear(t *testing.T) {
 	t.Run("detach --all", func(t *testing.T) {
-		h := wave3Harness(t, expectedRequest{"DELETE", wave3Workspace + "/volume", "", vgStopping})
+		h := wave3Harness(t, expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, vgStopping})
 		expectSuccess(t, h, "ws", "volume", "detach", "wks_test", "--all", "--json")
 	})
 	t.Run("set --clear", func(t *testing.T) {
@@ -356,6 +362,7 @@ func TestSingleNameMatchIgnoresStateFilter(t *testing.T) {
 	h := wave3Harness(t,
 		expectedRequest{"GET", workspaceListPath, "", `{"data":[{"id":"wks_test","name":"dev","status":"creating","zone":"global-1"}]}`},
 		expectedRequest{"GET", "/v1/volumes/vol_1", "", `{"id":"vol_1","zone":"global-1","status":"available"}`},
+		expectedRequest{"GET", wave3Workspace, "", `{"id":"wks_test","name":"dev","status":"creating","zone":"global-1"}`},
 		expectedRequest{"PUT", wave3Workspace + "/volumes", "", `{"id":"wks_test","name":"dev","status":"creating"}`},
 	)
 	if code, _, stderr := h.run("ws", "volume", "attach", "dev", "vol_1", "--mount", "/data", "--json"); code != ExitOK {

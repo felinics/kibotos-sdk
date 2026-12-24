@@ -6,45 +6,48 @@ from typing import Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..types import UNSET, Unset
-
 T = TypeVar("T", bound="CreatePackRevisionRequest")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class CreatePackRevisionRequest:
     """Describes a new revision of a Pack. Push the image first.
 
     Attributes:
+        description (None | str): New description of the Pack, at most 1024 characters. Omit it or leave it empty to
+            keep the current one.
         digest (str): Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+        display_name (None | str): New name of the Pack, at most 63 characters. Omit it or leave it empty to keep the
+            current one.
         repository (str): Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>`
             from the registry credential.
-        description (str | Unset): New description of the Pack, at most 1024 characters. Omit it or leave it empty to
-            keep the current one.
-        display_name (str | Unset): New name of the Pack, at most 63 characters. Omit it or leave it empty to keep the
-            current one.
-        tags (list[str] | Unset): Tags to point at the new revision. `latest` is added when the Pack does not have it
+        tags (list[str] | None): Tags to point at the new revision. `latest` is added when the Pack does not have it
             yet.
     """
 
     digest: str
     repository: str
-    description: str | Unset = UNSET
-    display_name: str | Unset = UNSET
-    tags: list[str] | Unset = UNSET
+    description: None | str = None
+    display_name: None | str = None
+    tags: list[str] | None = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        description: None | str
+        description = self.description
+
         digest = self.digest
+
+        display_name: None | str
+        display_name = self.display_name
 
         repository = self.repository
 
-        description = self.description
+        tags: list[str] | None
+        if isinstance(self.tags, list):
+            tags = self.tags
 
-        display_name = self.display_name
-
-        tags: list[str] | Unset = UNSET
-        if not isinstance(self.tags, Unset):
+        else:
             tags = self.tags
 
         field_dict: dict[str, Any] = {}
@@ -55,11 +58,11 @@ class CreatePackRevisionRequest:
                 "repository": repository,
             }
         )
-        if description is not UNSET:
+        if description is not None:
             field_dict["description"] = description
-        if display_name is not UNSET:
+        if display_name is not None:
             field_dict["display_name"] = display_name
-        if tags is not UNSET:
+        if tags is not None:
             field_dict["tags"] = tags
 
         return field_dict
@@ -67,21 +70,45 @@ class CreatePackRevisionRequest:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
+
+        def _parse_description(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        description = _parse_description(d.pop("description", None))
+
         digest = d.pop("digest")
+
+        def _parse_display_name(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        display_name = _parse_display_name(d.pop("display_name", None))
 
         repository = d.pop("repository")
 
-        description = d.pop("description", UNSET)
+        def _parse_tags(data: object) -> list[str] | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                tags_type_0 = cast(list[str], data)
 
-        display_name = d.pop("display_name", UNSET)
+                return tags_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[str] | None, data)
 
-        tags = cast(list[str], d.pop("tags", UNSET))
+        tags = _parse_tags(d.pop("tags", None))
 
         create_pack_revision_request = cls(
-            digest=digest,
-            repository=repository,
             description=description,
+            digest=digest,
             display_name=display_name,
+            repository=repository,
             tags=tags,
         )
 

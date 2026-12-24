@@ -174,6 +174,47 @@ const (
 	keyEnd
 )
 
+// keyReader reads one key after the other. A single read can return several
+// keys, when they were typed quickly or pasted.
+type keyReader struct {
+	in      io.Reader
+	pending []byte
+}
+
+func (r *keyReader) next() (keyEvent, error) {
+	if len(r.pending) == 0 {
+		buf := make([]byte, 64)
+		n, err := r.in.Read(buf)
+		if n == 0 && err != nil {
+			if errors.Is(err, io.EOF) {
+				return keyCancel, nil
+			}
+			return keyUnknown, err
+		}
+		r.pending = buf[:n]
+	}
+	n := keyLength(r.pending)
+	key := r.pending[:n]
+	r.pending = r.pending[n:]
+	return decodeKey(key), nil
+}
+
+// keyLength returns how many bytes the first key of buf has.
+func keyLength(buf []byte) int {
+	if len(buf) < 2 || buf[0] != 0x1b {
+		return min(len(buf), 1)
+	}
+	if buf[1] != '[' && buf[1] != 'O' {
+		return 2 // Alt and a key
+	}
+	for i := 2; i < len(buf); i++ {
+		if buf[i] >= 0x40 && buf[i] <= 0x7e {
+			return i + 1
+		}
+	}
+	return len(buf)
+}
+
 func decodeKey(buf []byte) keyEvent {
 	if len(buf) == 0 {
 		return keyUnknown
@@ -234,19 +275,8 @@ func (p *Prompter) selectTTY(title, fieldLabel string, options []Option, default
 		_, _ = io.WriteString(p.out, "\x1b[?25h")
 	}()
 
-	buf := make([]byte, 16)
-	readKey := func() (keyEvent, error) {
-		n, rErr := p.rawIn.Read(buf)
-		if rErr != nil {
-			if errors.Is(rErr, io.EOF) {
-				return keyCancel, nil
-			}
-			return keyUnknown, rErr
-		}
-		return decodeKey(buf[:n]), nil
-	}
-
-	chosen, selErr := p.selectWithKeyReader(title, fieldLabel, options, defaultIdx, p.termWidth(), readKey)
+	keys := keyReader{in: p.rawIn}
+	chosen, selErr := p.selectWithKeyReader(title, fieldLabel, options, defaultIdx, p.termWidth(), keys.next)
 
 	// Restore cooked terminal before printing final collapsed line so \n behaves normally.
 	_ = term.Restore(inFd, oldState)

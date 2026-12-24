@@ -44,57 +44,45 @@ type OrganizationSummary struct {
 }
 
 // DeviceTokenResponse is returned by POST /api/auth/device/token on approval.
-// Modern servers issue a user-level CLI session token (access_token = kbs_...);
-// legacy api_key responses remain supported for backwards compatibility.
 type DeviceTokenResponse struct {
-	Status           string                `json:"status"`
-	TokenType        string                `json:"token_type,omitempty"`
-	AccessToken      string                `json:"access_token,omitempty"`
-	SessionID        string                `json:"session_id,omitempty"`
-	UserID           string                `json:"user_id,omitempty"`
-	UserName         string                `json:"user_name,omitempty"`
-	UserEmail        string                `json:"user_email,omitempty"`
-	APIKey           string                `json:"api_key,omitempty"`
-	KeyID            string                `json:"key_id,omitempty"`
+	Status string `json:"status"`
+	// AccessToken is a user session token (kbs_...).
+	AccessToken string `json:"access_token"`
+	TokenType   string `json:"token_type"`
+	SessionID   string `json:"session_id"`
+	UserID      string `json:"user_id"`
+	UserName    string `json:"user_name,omitempty"`
+	UserEmail   string `json:"user_email"`
+	// OrganizationID is the organization to use by default: the first active
+	// one, or the first one when none is active. It is empty without any.
 	OrganizationID   string                `json:"organization_id,omitempty"`
 	OrganizationName string                `json:"organization_name,omitempty"`
 	Organizations    []OrganizationSummary `json:"organizations,omitempty"`
-	APIURL           string                `json:"api_url,omitempty"`
+	APIURL           string                `json:"api_url"`
 }
 
-// EffectiveCredential returns the issued bearer credential and its type ("user_session" or "api_key").
-func (r *DeviceTokenResponse) EffectiveCredential() (token string, authType string) {
-	if r == nil {
-		return "", ""
-	}
-	if strings.TrimSpace(r.AccessToken) != "" {
-		tt := strings.TrimSpace(r.TokenType)
-		if tt == "" {
-			tt = "user_session"
-		}
-		return strings.TrimSpace(r.AccessToken), tt
-	}
-	if strings.TrimSpace(r.APIKey) != "" {
-		return strings.TrimSpace(r.APIKey), "api_key"
-	}
-	return "", ""
-}
-
-// DeviceAuthError represents an error returned by the device authorization endpoints.
+// DeviceAuthError is an error returned by the Console API.
 type DeviceAuthError struct {
-	Code    string
-	Message string
-	Status  int
+	// Action is what failed, by default device authorization.
+	Action    string
+	Code      string
+	Message   string
+	Status    int
+	RequestID string
 }
 
 func (e *DeviceAuthError) Error() string {
-	if e.Message != "" {
-		return fmt.Sprintf("device authorization failed (%s): %s", e.Code, e.Message)
+	action := e.Action
+	if action == "" {
+		action = "device authorization"
 	}
-	if e.Code != "" {
-		return fmt.Sprintf("device authorization failed: %s", e.Code)
+	switch {
+	case e.Message != "":
+		return fmt.Sprintf("%s failed (%s): %s", action, e.Code, e.Message)
+	case e.Code != "":
+		return fmt.Sprintf("%s failed: %s", action, e.Code)
 	}
-	return fmt.Sprintf("device authorization failed with HTTP %d", e.Status)
+	return fmt.Sprintf("%s failed with HTTP %d", action, e.Status)
 }
 
 // DeviceClient drives the Kibotos CLI Device Authorization Flow against the Console API.
@@ -144,47 +132,57 @@ func NormalizeConsoleURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
-// Start initiates a new CLI device authorization session.
-func (c *DeviceClient) Start(ctx context.Context, deviceName string) (*DeviceStartResponse, error) {
-	payload := map[string]string{
-		"client_name": ClientName,
+// call sends a request to the Console API and returns the whole answer.
+func (c *DeviceClient) call(ctx context.Context, method, path, token string, payload any) (*http.Response, []byte, error) {
+	var body io.Reader
+	if payload != nil {
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return nil, nil, err
+		}
+		body = bytes.NewReader(data)
 	}
-	if strings.TrimSpace(deviceName) != "" {
-		payload["device_name"] = strings.TrimSpace(deviceName)
-	}
-	body, err := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(ctx, method, c.ConsoleURL+path, body)
 	if err != nil {
-		return nil, fmt.Errorf("marshal device start request: %w", err)
+		return nil, nil, err
 	}
-
-	endpoint := c.ConsoleURL + "/api/auth/device/start"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("build device start request: %w", err)
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	if token = strings.TrimSpace(token); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)
 	}
-
 	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the answer: %w", err)
+	}
+	return resp, data, nil
+}
+
+// Start initiates a new CLI device authorization session.
+func (c *DeviceClient) Start(ctx context.Context, deviceName string) (*DeviceStartResponse, error) {
+	payload := map[string]string{"client_name": ClientName}
+	if name := strings.TrimSpace(deviceName); name != "" {
+		payload["device_name"] = name
+	}
+	resp, body, err := c.call(ctx, http.MethodPost, "/api/auth/device/start", "", payload)
 	if err != nil {
 		return nil, fmt.Errorf("request device start: %w", err)
 	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read device start response: %w", err)
-	}
-
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		return nil, parseDeviceError(resp.StatusCode, respBody)
+		return nil, parseDeviceError(resp.StatusCode, body)
 	}
-
 	var start DeviceStartResponse
-	if err := json.Unmarshal(respBody, &start); err != nil {
+	if err := json.Unmarshal(body, &start); err != nil {
 		return nil, fmt.Errorf("decode device start response: %w", err)
 	}
 	if start.DeviceCode == "" || start.UserCode == "" {
@@ -218,52 +216,24 @@ func (c *DeviceClient) Poll(ctx context.Context, start *DeviceStartResponse) (*D
 	pollCtx, cancel := context.WithTimeout(ctx, expiresIn)
 	defer cancel()
 
-	reqBody, err := json.Marshal(map[string]string{
-		"device_code": start.DeviceCode,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("marshal device token request: %w", err)
+	expired := &DeviceAuthError{
+		Code:    "expired_token",
+		Message: "device login code expired before authorization completed",
+		Status:  http.StatusGone,
 	}
-
-	endpoint := c.ConsoleURL + "/api/auth/device/token"
-
 	for {
 		if err := sleepWithContext(pollCtx, interval); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
-				return nil, &DeviceAuthError{
-					Code:    "expired_token",
-					Message: "device login code expired before authorization completed",
-					Status:  http.StatusGone,
-				}
+				return nil, expired
 			}
 			return nil, err
 		}
-
-		req, err := http.NewRequestWithContext(pollCtx, http.MethodPost, endpoint, bytes.NewReader(reqBody))
-		if err != nil {
-			return nil, fmt.Errorf("build device token request: %w", err)
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json")
-		if c.UserAgent != "" {
-			req.Header.Set("User-Agent", c.UserAgent)
-		}
-
-		resp, err := c.HTTPClient.Do(req)
+		resp, respBody, err := c.call(pollCtx, http.MethodPost, "/api/auth/device/token", "", map[string]string{"device_code": start.DeviceCode})
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-				return nil, &DeviceAuthError{
-					Code:    "expired_token",
-					Message: "device login code expired before authorization completed",
-					Status:  http.StatusGone,
-				}
+				return nil, expired
 			}
 			return nil, fmt.Errorf("poll device token: %w", err)
-		}
-		respBody, readErr := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if readErr != nil {
-			return nil, fmt.Errorf("read device token response: %w", readErr)
 		}
 
 		switch resp.StatusCode {
@@ -272,10 +242,7 @@ func (c *DeviceClient) Poll(ctx context.Context, start *DeviceStartResponse) (*D
 			if err := json.Unmarshal(respBody, &tok); err != nil {
 				return nil, fmt.Errorf("decode device token response: %w", err)
 			}
-			if tok.Status == "authorization_pending" {
-				continue
-			}
-			if cred, _ := tok.EffectiveCredential(); cred == "" {
+			if tok.AccessToken == "" {
 				return nil, errors.New("device authorization approved without a credential token")
 			}
 			return &tok, nil
@@ -316,107 +283,60 @@ func (c *DeviceClient) Poll(ctx context.Context, start *DeviceStartResponse) (*D
 	}
 }
 
-type apiErrorEnvelope struct {
-	Error *struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
 func parseDeviceError(status int, body []byte) *DeviceAuthError {
-	var env apiErrorEnvelope
-	if len(body) > 0 && json.Unmarshal(body, &env) == nil {
-		if env.Error != nil && (env.Error.Code != "" || env.Error.Message != "") {
-			code := env.Error.Code
-			if code == "" {
-				code = "http_error"
-			}
-			return &DeviceAuthError{
-				Code:    code,
-				Message: env.Error.Message,
-				Status:  status,
-			}
+	var envelope struct {
+		Error struct {
+			Code      string `json:"code"`
+			Message   string `json:"message"`
+			RequestID string `json:"request_id"`
+		} `json:"error"`
+	}
+	out := &DeviceAuthError{Code: "http_error", Status: status}
+	if json.Unmarshal(body, &envelope) == nil && (envelope.Error.Code != "" || envelope.Error.Message != "") {
+		if envelope.Error.Code != "" {
+			out.Code = envelope.Error.Code
 		}
-		if env.Code != "" || env.Message != "" {
-			code := env.Code
-			if code == "" {
-				code = "http_error"
-			}
-			return &DeviceAuthError{
-				Code:    code,
-				Message: env.Message,
-				Status:  status,
-			}
-		}
+		out.Message, out.RequestID = envelope.Error.Message, envelope.Error.RequestID
+		return out
 	}
-
-	msg := strings.TrimSpace(string(body))
-	if msg == "" {
-		msg = http.StatusText(status)
+	// Not an answer of the Console API, but for example of a proxy.
+	if out.Message = strings.TrimSpace(string(body)); out.Message == "" {
+		out.Message = fmt.Sprintf("server returned HTTP %d", status)
 	}
-	return &DeviceAuthError{
-		Code:    "http_error",
-		Message: msg,
-		Status:  status,
-	}
+	return out
 }
 
-// ListOrganizations fetches organizations accessible to the signed-in user session (Bearer kbs_...).
+// ListOrganizations fetches the organizations of the signed-in user.
 func (c *DeviceClient) ListOrganizations(ctx context.Context, accessToken string) ([]OrganizationSummary, error) {
-	endpoint := c.ConsoleURL + "/api/organizations"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build list organizations request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(accessToken))
-	req.Header.Set("Accept", "application/json")
-	if c.UserAgent != "" {
-		req.Header.Set("User-Agent", c.UserAgent)
-	}
-	resp, err := c.HTTPClient.Do(req)
+	resp, body, err := c.call(ctx, http.MethodGet, "/api/organizations", accessToken, nil)
 	if err != nil {
 		return nil, fmt.Errorf("list organizations: %w", err)
 	}
-	defer resp.Body.Close()
-
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read organizations response: %w", err)
-	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, parseDeviceError(resp.StatusCode, respBody)
+		err := parseDeviceError(resp.StatusCode, body)
+		err.Action = "listing organizations"
+		return nil, err
 	}
 	var orgs []OrganizationSummary
-	if err := json.Unmarshal(respBody, &orgs); err != nil {
+	if err := json.Unmarshal(body, &orgs); err != nil {
 		return nil, fmt.Errorf("decode organizations response: %w", err)
 	}
 	return orgs, nil
 }
 
-// LogoutSession revokes a CLI user session on the Console API (POST /api/auth/logout).
+// LogoutSession ends a user session. One that has already ended is no error.
 func (c *DeviceClient) LogoutSession(ctx context.Context, accessToken string) error {
-	endpoint := c.ConsoleURL + "/api/auth/logout"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
-	if err != nil {
-		return fmt.Errorf("build logout request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(accessToken))
-	req.Header.Set("Accept", "application/json")
-	if c.UserAgent != "" {
-		req.Header.Set("User-Agent", c.UserAgent)
-	}
-	resp, err := c.HTTPClient.Do(req)
+	resp, body, err := c.call(ctx, http.MethodPost, "/api/auth/logout", accessToken, nil)
 	if err != nil {
 		return fmt.Errorf("logout session: %w", err)
 	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
-	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusUnauthorized {
-		return &DeviceAuthError{Code: "logout_failed", Message: fmt.Sprintf("server returned HTTP %d", resp.StatusCode), Status: resp.StatusCode}
+	switch resp.StatusCode {
+	case http.StatusNoContent, http.StatusOK, http.StatusUnauthorized:
+		return nil
 	}
-	return nil
+	failed := parseDeviceError(resp.StatusCode, body)
+	failed.Action = "sign-out"
+	return failed
 }
 
 // OpenBrowser opens targetURL in the user's default browser on a best-effort basis.

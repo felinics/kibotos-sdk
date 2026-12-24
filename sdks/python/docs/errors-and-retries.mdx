@@ -1,214 +1,110 @@
 ---
-title: Errors & Retries
-description: Handle the KibotosError exception hierarchy, automatic retries with Retry-After backoff, and Idempotency-Key safety in Python.
+title: Errors and Retries
+description: The exceptions of the Kibotos Python SDK, and when it repeats a request.
 ---
 
-The `kibotos` Python SDK maps API and transport failures onto an exception hierarchy, retries transient failures, and attaches `Idempotency-Key` headers to `POST` mutations.
+## Exceptions
 
-## Exception Hierarchy
-
-All SDK exceptions inherit from `KibotosError`:
+One hierarchy covers the API and everything that happens in a workspace:
 
 ```text
 KibotosError
-├── APIConnectionError          (httpx.TransportError / network failure; exposes original_error)
-└── APIError                    (non-2xx HTTP response)
-    ├── AuthenticationError     (HTTP 401)
-    ├── PermissionDeniedError   (HTTP 403)
-    ├── NotFoundError           (HTTP 404)
-    ├── StorageFullError        (HTTP 507 or storage_full)
-    ├── CapabilityUnavailableError (HTTP 501 or capability_unavailable)
-    ├── ConflictError           (HTTP 409)
-    │   └── UnexpectedStatusError (code == "unexpected_status")
-    ├── RateLimitError          (HTTP 429; exposes retry_after in seconds)
-    └── WaitTimeoutError        (HTTP 408 or code == "wait_timeout")
+├── APIConnectionError              no complete answer was received
+├── CommandError                    exec(check=True) and the command failed
+└── APIError                        the API or the workspace answered with an error
+    ├── AuthenticationError         401  the API key is missing or wrong
+    ├── PermissionDeniedError       403  not allowed, or a quota is used up
+    ├── NotFoundError               404  no such resource, file or process
+    ├── ConflictError               409  the current state does not allow this
+    │   └── UnexpectedStatusError        a resource ended in another status, such as failed
+    ├── RateLimitError              429  too many requests, or too many things at once
+    ├── CapabilityUnavailableError  501  not supported here
+    ├── StorageFullError            507  no space left
+    └── WaitTimeoutError                 the status was not reached in time
 ```
 
-### `APIError` Attributes
+```python
+from kibotos import APIConnectionError, APIError, NotFoundError
 
-| Attribute | Type | Description |
-| --- | --- | --- |
-| `status` | `int` | HTTP status code returned by the API. |
-| `code` | `str` | Machine-readable error code (e.g. `"workspace_not_found"`, `"invalid_state"`). |
-| `message` | `str` | Human-readable error message. |
-| `request_id` | `str \| None` | Server `request_id` (or `Request-Id` response header) for support tracing. |
-| `retryable` | `bool` | Whether the API indicated the error is safe to retry. |
-| `details` | `dict[str, Any]` | Additional structured metadata from the error envelope (empty dict if omitted). |
+try:
+    text = workspace.files.read_text("app/config.json")
+except NotFoundError:
+    text = "{}"
+except APIError as error:
+    print(error.status, error.code, error.message, error.request_id)
+    raise
+except APIConnectionError as error:
+    print(error.timed_out, error.__cause__)
+    raise
+```
 
-`RateLimitError` adds `retry_after: float | None` (delay in seconds parsed from `Retry-After`, supporting both numeric seconds and HTTP-date values). `APIConnectionError` adds `original_error: Exception | None`.
+An `APIError` has these attributes:
 
-### Common Error Codes
-
-| Code | Exception | When |
-| --- | --- | --- |
-| `invalid_state` | `ConflictError` | The workspace is in the wrong status, such as `set_volumes` or a resize on a running workspace. |
-| `volume_attached` | `ConflictError` | Deleting a volume that is bound to a workspace. |
-| `resource_in_use` | `ConflictError` | Deleting an egress or resolver that a workspace policy still references. |
-| `file_exists` | `ConflictError` | `make_dir` on an existing path, or `write_file` with `create_only=True` on an existing file. |
-| `desktop_not_enabled` | `ConflictError` | Opening the desktop stream on a workspace without a `desktop.v1` Pack. |
-| `unexpected_status` | `UnexpectedStatusError` | `wait()` observed a terminal or unexpected status. |
-| `wait_timeout` | `WaitTimeoutError` | `wait()` ran out of time. |
-
-### Predicate Helpers
-
-Every helper accepts any exception (or `None`) and follows the `__cause__` chain, so it works on wrapped errors. Import them from `kibotos`:
-
-| Helper | Matches |
+| Attribute | Meaning |
 | --- | --- |
-| `is_not_found(err)` | HTTP `404` or a `*_not_found` code such as `workspace_not_found`. |
-| `is_unauthenticated(err)` | HTTP `401` or code `unauthenticated`. |
-| `is_permission_denied(err)` | HTTP `403` or code `permission_denied`. |
-| `is_rate_limited(err)` | HTTP `429` or code `rate_limited`. |
-| `is_wait_timeout(err)` | A `WaitTimeoutError`, HTTP `408`, or code `wait_timeout`. |
-| `is_unexpected_status(err)` | Code `unexpected_status`. |
-| `is_retryable(err)` | The API marked the error `retryable`. |
-| `is_conflict(err)` | HTTP `409`. |
-| `is_storage_full(err)` | HTTP `507` or code `storage_full`. |
-| `is_capability_unavailable(err)` | HTTP `501` or code `capability_unavailable`. |
-| `is_template_unavailable(err)` / `is_pack_unavailable(err)` | Template or Pack selection conflicts. |
-| `is_resource_in_use(err)` / `is_invalid_state(err)` / `is_resource_exhausted(err)` / `is_operation_in_progress(err)` / `is_capacity_unavailable(err)` | The matching error code. |
-| `has_error_code(err, *codes)` | The API error code equals any of `codes`. Use it for codes without a dedicated helper. |
+| `status` | HTTP status, or the one that corresponds to the error of a workspace |
+| `code` | What went wrong, for programs, such as `invalid_state` |
+| `message` | What went wrong, for people |
+| `request_id` | Tell it to support when you ask for help |
+| `retryable` | Whether the same request can succeed later |
+| `retry_after` | Seconds the server asked to wait |
+| `reason` | More precise than `code`, for errors of a workspace, such as `storage_full` |
+| `details` | More about the error, as a dictionary |
+| `resource` | The workspace, volume or build it is about, if it names one |
 
-### `WaitTimeoutError`
+Arguments that cannot be right raise `ValueError` or `TypeError` before anything is sent.
 
-`wait()` raises `WaitTimeoutError` (code `wait_timeout`, status `408`, `retryable=True`) when its time budget runs out. It adds these attributes to `APIError`:
+### When something does not start
 
-| Attribute | Type | Description |
-| --- | --- | --- |
-| `resource_kind` | `"workspace" \| "volume" \| None` | The kind of resource being waited on. |
-| `resource_id` | `str \| None` | The resource ID. |
-| `target_statuses` | `list[str]` | The statuses `wait()` was waiting for. |
-| `last_status` | `str` | The last status the server reported, or `""`. |
-| `timeout` | `float \| None` | The wait budget in seconds. |
-| `resource` | `ResourceSnapshot \| None` | The resource snapshot from `details`, when present. |
-
-`__cause__` is the last error the wait saw: the last `408` from the server, or an `APIConnectionError` when the last request timed out on the client side. It is `None` when there was neither.
+The message of an `UnexpectedStatusError` says what went wrong, for example that the zone has no capacity. It and `WaitTimeoutError` also know the resource:
 
 ```python
-from kibotos import Kibotos, WaitTimeoutError
+from kibotos import UnexpectedStatusError, WaitTimeoutError
 
-with Kibotos() as client:
-    try:
-        client.workspaces.wait("wks_01j9...", status="available", timeout=120)
-    except WaitTimeoutError as err:
-        print(f"{err.resource_kind} {err.resource_id} is still {err.last_status!r} "
-              f"after {err.timeout}s (wanted {err.target_statuses})")
-        # The change continues on the server; wait again.
+try:
+    workspace = client.workspaces.create("python-3.12", wait_timeout=120)
+except UnexpectedStatusError as error:
+    if error.resource is not None and error.resource.failure is not None:
+        print(error.resource.id, error.resource.failure.code, error.resource.failure.message)
+except WaitTimeoutError as error:
+    if error.resource is not None:
+        print(error.resource.id, "is still", error.resource.status)
 ```
 
-### Reading the Failed Resource (`resource_from_error`)
+In both cases the workspace exists. Delete it when you do not need it.
 
-When a wait ends because the resource can no longer reach the target status, the API returns `unexpected_status` with the resource in `details`. `resource_from_error(err)` returns it as a `ResourceSnapshot` (`kind`, `id`, `status`, `zone`, `failure`, plus the full `workspace` or `volume` when it validates), or `None` when the error carries none. `UnexpectedStatusError` and `WaitTimeoutError` also expose it as `err.resource`.
+### Functions
+
+`is_not_found(error)`, `is_conflict(error)`, `is_rate_limited(error)` and others say whether an error, or the one that caused it, is of a kind. `has_error_code(error, "resource_in_use", ...)` compares the code, and `resource_from_error(error)` returns the resource.
+
+## Retries
+
+A request is repeated up to `max_retries` times, 3 by default, after
+
+- a connection that failed or broke,
+- an error the server calls `retryable`, such as 429 and 503,
+- 429, 500, 502, 503 and 504 from something between you and the API.
+
+The pause between attempts doubles from 0.5 to 8 seconds, or is what the server asks for with `Retry-After`.
 
 ```python
-from kibotos import Kibotos, UnexpectedStatusError, resource_from_error
+from kibotos import Kibotos
 
-with Kibotos() as client:
-    try:
-        client.workspaces.wait("wks_01j9...", status="available", timeout=300)
-    except UnexpectedStatusError as err:
-        res = resource_from_error(err)
-        if res is not None and res.failure is not None:
-            print(f"{res.kind} {res.id} failed in {res.zone}: {res.failure.message}")
-            print("retry later or use another zone" if res.failure.retryable else "delete and recreate")
+client = Kibotos(max_retries=5, initial_backoff=0.25)
 ```
 
-### Handling Specific Errors
+What could have an effect twice is not repeated when it is unknown whether it happened: starting a process, moving or removing a file, making a directory, input for the desktop and `write` with `create_only=True`. You get an `APIConnectionError` and can look first. Input for a process carries its position, so that repeating it is safe. The output of a process and files in transfer go on where they stopped.
+
+### Idempotency keys
+
+A request to the API that creates or changes something has a key, which stays the same for all of its attempts. The server does the work once. Pass your own to be safe when your program itself starts again:
 
 ```python
-from kibotos import (
-    APIConnectionError,
-    APIError,
-    AuthenticationError,
-    ConflictError,
-    Kibotos,
-    NotFoundError,
-    PermissionDeniedError,
-    RateLimitError,
-    UnexpectedStatusError,
-    WaitTimeoutError,
-)
-
-with Kibotos() as client:
-    try:
-        ws = client.workspaces.wait("wks_01j9...", status="available", timeout=60)
-    except AuthenticationError as err:
-        print("Invalid API key:", err.request_id)
-    except PermissionDeniedError as err:
-        print("Permission or quota error:", err.code, err.details)
-    except NotFoundError as err:
-        print("Workspace not found:", err.code)
-    except UnexpectedStatusError as err:
-        print("Workspace hit unexpected status:", err.details)
-    except WaitTimeoutError as err:
-        print("Wait timed out:", err.message)
-    except ConflictError as err:
-        print("Conflict:", err.code, err.message)
-    except RateLimitError as err:
-        print("Rate limited; retry after seconds:", err.retry_after)
-    except APIError as err:
-        print(f"API error [{err.status} {err.code}]: {err.message} ({err.request_id})")
-    except APIConnectionError as err:
-        print("Network error:", err, err.original_error)
+workspace = client.workspaces.create("python-3.12", idempotency_key="job-42")
 ```
 
-## Automatic Retries & `Retry-After`
+## Time limits
 
-By default, both `Kibotos` and `AsyncKibotos` retry up to `max_retries=3` times using exponential backoff with jitter (`initial_backoff=0.5` seconds, `max_backoff=8.0` seconds, uniform jitter in `[0.5, 1.0]`).
+`timeout` of the client is for one attempt, 30 seconds by default. Input for the desktop has more time, depending on how much there is to type and to wait. Methods that wait have an argument of their own: `create`, `start` and `stop` of a workspace `wait_timeout` (300 seconds), `workspace.wait` and `volumes.wait` `timeout` (300), and builds `timeout` (3600). A command runs until it ends, or for the `timeout` you give it.
 
-Retries trigger automatically on:
-
-- `httpx.TransportError` (network disconnects, DNS/connect timeouts)
-- HTTP `429`, `500`, `502`, `503`, `504` when the envelope omits `retryable`
-- Any API response with `error.retryable == True` (except `wait_timeout`, which is managed by the `wait()` chunk loop)
-
-An explicit `retryable: false` stops retries. Storage exhaustion (507), an unavailable capability (501), and 409 conflicts with codes `template_unavailable`, `pack_unavailable`, or `resource_exhausted` always reach the caller immediately.
-
-When the server returns a `Retry-After` header (seconds or HTTP-date), the transport sleeps for that exact duration instead of the exponential backoff delay.
-
-Customize or disable retries on client initialization:
-
-```python
-client = Kibotos(
-    max_retries=5,
-    initial_backoff=0.25,
-    max_backoff=10.0,
-)
-
-no_retry_client = Kibotos(max_retries=0)
-```
-
-### Requests That Are Never Retried
-
-`exec`, `exec_stream`, `read_file`, `write_file`, `make_dir`, `move_file`, and `delete_file` are sent exactly once, regardless of `max_retries`. They can have side effects or carry a body that cannot be replayed, so decide in your own code whether a failed call is safe to repeat.
-
-## Idempotency (`Idempotency-Key`)
-
-Every control-plane `POST` mutation (`workspaces.create`, `workspaces.start`, `workspaces.stop`, `workspaces.set_timeout`, `volumes.create`, `volumes.resize`, `exposures.create`, `egresses.create`, `resolvers.create`) sends a generated UUID v4 `Idempotency-Key` header if `idempotency_key` is omitted, and **reuses that exact key across every retry attempt**.
-
-`exec`, `make_dir`, and `move_file` are not idempotent and never send an `Idempotency-Key`.
-
-Pass an explicit `idempotency_key` when retrying work across separate processes or job queues:
-
-```python
-ws = client.workspaces.create(
-    template="python-3.12",
-    name="job-42",
-    idempotency_key="job-42-workspace-create-v1",
-)
-```
-
-## Timeouts
-
-| Method | Default HTTP timeout |
-| --- | --- |
-| Most methods | `timeout` from the client (`30.0` seconds). |
-| `wait` | Each request asks the server to wait `ceil(remaining)` seconds, capped at `60`. The client-side limit for that request is the chunk (or the remaining budget, if smaller) plus `15` seconds. |
-| `exec` | `timeout_seconds` (or `30`) plus 15 seconds. |
-| `exec_stream`, `read_file`, `write_file` | None. Pass `timeout` to set one. |
-
-`exec`, `exec_stream`, `read_file`, and `write_file` accept a per-call `timeout` (`float` seconds or `httpx.Timeout`).
-
-## Streaming Errors
-
-`exec_stream` raises an `APIError` subclass when the request itself is rejected. A failure after the stream opens is delivered as an `error` event instead. `read_file(..., stream=True)` raises when the context manager is entered.
+When the connection to a process breaks, the SDK tries for up to two minutes to continue reading its output. The process itself goes on in the meantime.

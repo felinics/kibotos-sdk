@@ -2,28 +2,17 @@ package kibotos
 
 import (
 	"context"
-	"net/http"
-	"time"
+
+	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
 )
 
-type CreateRegistryCredentialRequest struct {
-	// LifetimeSeconds accepts 60 to 3600. Zero selects the server default of 3600.
-	LifetimeSeconds int    `json:"lifetime_seconds,omitempty"`
-	Zone            string `json:"zone,omitempty"`
-}
-
-type RegistryCredential struct {
-	ExpiresAt        time.Time `json:"expires_at"`
-	Password         string    `json:"password"`
-	Registry         string    `json:"registry"`
-	RepositoryPrefix string    `json:"repository_prefix"`
-	Username         string    `json:"username"`
-	Zone             string    `json:"zone"`
-}
-
-// RegistryService issues short-lived credentials for the managed OCI registry.
+// RegistryService issues credentials for the image registry of a zone.
 type RegistryService struct{ client *Client }
 
-func (s *RegistryService) CreateCredential(ctx context.Context, body CreateRegistryCredentialRequest, opts ...RequestOption) (*RegistryCredential, error) {
-	return requestJSON[RegistryCredential](ctx, s.client, http.MethodPost, "/registry/credentials", nil, body, opts)
+// CreateCredential issues a credential that allows pushing to one repository.
+// Register the pushed image with [TemplatesService.Create] or
+// [PacksService.Create]. To let Kibotos build the image, use
+// [TemplatesService.Build] or [PacksService.Build] instead.
+func (s *RegistryService) CreateCredential(ctx context.Context, req CreateRegistryCredentialRequest, opts ...RequestOption) (*RegistryCredential, error) {
+	return fetch[RegistryCredential](ctx, s.client, opts)(v1.NewCreateRegistryCredentialRequest(s.client.server, req))
 }

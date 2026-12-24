@@ -9,7 +9,7 @@ from attrs import field as _attrs_field
 T = TypeVar("T", bound="BuildBaseImage")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class BuildBaseImage:
     """An image a build started from, as its registry resolved it.
 

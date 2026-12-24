@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "authentication",
+    "builds",
     "templates-and-zones",
     "workspaces",
     "volumes-and-exposures",

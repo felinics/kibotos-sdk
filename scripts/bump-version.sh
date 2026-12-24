@@ -41,7 +41,7 @@ def sub_once(rel_path: str, pattern: str, replacement: str) -> None:
 sub_once("sdks/typescript/package.json", r'^(\s*"version":\s*")[^"]+(")', rf'\g<1>{ver}\g<2>')
 sub_once("sdks/typescript/src/http.ts", r"^(export const SDK_VERSION = ')[^']+(';)", rf"\g<1>{ver}\g<2>")
 sub_once("sdks/python/pyproject.toml", r'^(version\s*=\s*")[^"]+(")', rf'\g<1>{ver}\g<2>')
-sub_once("sdks/python/src/kibotos/_transport.py", r'^(SDK_VERSION:\s*Final\[str\]\s*=\s*")[^"]+(")', rf'\g<1>{ver}\g<2>')
+sub_once("sdks/python/src/kibotos/_config.py", r'^(__version__:\s*Final\s*=\s*")[^"]+(")', rf'\g<1>{ver}\g<2>')
 sub_once("sdks/go/client.go", r'^(\s*Version\s*=\s*")[^"]+(")', rf'\g<1>{ver}\g<2>')
 sub_once("cli/cmd/kibo/main.go", r'^(\s*version\s*=\s*")[^"]+(")', rf'\g<1>{ver}\g<2>')
 sub_once("cli/internal/cli/root.go", r'^(\s*build\.Version\s*=\s*")[^"]+(")', rf'\g<1>{ver}\g<2>')

@@ -717,8 +717,10 @@ func TestOrganizationHelpers(t *testing.T) {
 		{ID: "org_b", DisplayName: "Team", Status: "active"},
 		{ID: "org_c", DisplayName: "team", Status: "active"},
 		{ID: "org_s", DisplayName: "Sleepy", Status: "suspended"},
+		{ID: "org_p", DisplayName: "New", Status: "provisioning"},
+		{ID: "org_f", DisplayName: "Later", Status: "a status of a later version"},
 	}
-	if got := eligibleOrganizations(orgs); len(got) != 3 {
+	if got := eligibleOrganizations(orgs); len(got) != 4 || got[3].ID != "org_f" {
 		t.Fatalf("eligible = %+v", got)
 	}
 
@@ -744,6 +746,9 @@ func TestOrganizationHelpers(t *testing.T) {
 	}
 	if o, ok := selectLoginOrganization(orgs, "", "org_c"); !ok || o.ID != "org_c" {
 		t.Fatalf("preferred = %v %v", o, ok)
+	}
+	if _, ok := selectLoginOrganization(orgs, "New", ""); ok {
+		t.Fatalf("an organization that is not ready was selected by name")
 	}
 	if _, ok := selectLoginOrganization(orgs, "", "org_s"); ok {
 		t.Fatalf("suspended preferred org selected")

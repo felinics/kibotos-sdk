@@ -6,11 +6,11 @@ buf = "1.76.0"
 uv = "0.14.0"
 
 [tasks.generate]
-description = "Generate the internal code of all SDKs from contracts/"
-depends = ["generate:go", "generate:typescript", "generate:python"]
+description = "Generate the internal code of all SDKs and of the conformance server from contracts/"
+depends = ["generate:go", "generate:typescript", "generate:python", "generate:conformance"]
 
 [tasks."generate:go"]
-description = "Generate sdks/go/internal/gen"
+description = "Generate sdks/go/internal/gen and sdks/go/rpc"
 run = "codegen/generate.sh go"
 
 [tasks."generate:typescript"]
@@ -21,11 +21,20 @@ run = "codegen/generate.sh typescript"
 description = "Generate sdks/python/src/kibotos/_gen"
 run = "codegen/generate.sh python"
 
+[tasks."generate:conformance"]
+description = "Generate conformance/internal/gen"
+run = "codegen/generate.sh conformance"
+
+[tasks.conformance]
+description = "Run the conformance server the SDKs are tested against"
+dir = "{{config_root}}/conformance"
+run = "go run ."
+
 [tasks.generate-check]
 description = "Fail when the generated code does not match contracts/"
 depends = ["generate"]
 run = '''
-changes=$(git status --porcelain -- sdks/go/internal/gen sdks/typescript/src/gen sdks/python/src/kibotos/_gen)
+changes=$(git status --porcelain -- sdks/go/internal/gen sdks/go/rpc sdks/typescript/src/gen sdks/python/src/kibotos/_gen conformance/internal/gen)
 if [ -n "$changes" ]; then
   echo "$changes"
   echo "Generated code is out of date. Run: mise run generate" >&2

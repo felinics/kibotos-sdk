@@ -8,7 +8,10 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.guest_condition import GuestCondition, check_guest_condition
-from ..models.guest_memory_condition import GuestMemoryCondition, check_guest_memory_condition
+from ..models.guest_memory_condition import (
+    GuestMemoryCondition,
+    check_guest_memory_condition,
+)
 
 if TYPE_CHECKING:
     from ..models.guest_default_account import GuestDefaultAccount
@@ -20,7 +23,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="GuestObservation")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class GuestObservation:
     """Health of the system inside a workspace.
 
@@ -44,16 +47,16 @@ class GuestObservation:
     """
 
     condition: GuestCondition | str
-    default_account: GuestDefaultAccount | None
-    error: None | str
-    latest_memory_kill: GuestMemoryKill | None
-    memory_condition: GuestMemoryCondition | None | str
     memory_kill_count: int
-    memory_saturated_since: datetime.datetime | None
     observed_at: datetime.datetime
-    process_limits: GuestProcessLimits | None
     tmpfs: list[GuestTmpfsUsage]
-    unresponsive_since: datetime.datetime | None
+    default_account: GuestDefaultAccount | None = None
+    error: None | str = None
+    latest_memory_kill: GuestMemoryKill | None = None
+    memory_condition: GuestMemoryCondition | None | str = None
+    memory_saturated_since: datetime.datetime | None = None
+    process_limits: GuestProcessLimits | None = None
+    unresponsive_since: datetime.datetime | None = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -120,18 +123,25 @@ class GuestObservation:
         field_dict.update(
             {
                 "condition": condition,
-                "default_account": default_account,
-                "error": error,
-                "latest_memory_kill": latest_memory_kill,
-                "memory_condition": memory_condition,
                 "memory_kill_count": memory_kill_count,
-                "memory_saturated_since": memory_saturated_since,
                 "observed_at": observed_at,
-                "process_limits": process_limits,
                 "tmpfs": tmpfs,
-                "unresponsive_since": unresponsive_since,
             }
         )
+        if default_account is not None:
+            field_dict["default_account"] = default_account
+        if error is not None:
+            field_dict["error"] = error
+        if latest_memory_kill is not None:
+            field_dict["latest_memory_kill"] = latest_memory_kill
+        if memory_condition is not None:
+            field_dict["memory_condition"] = memory_condition
+        if memory_saturated_since is not None:
+            field_dict["memory_saturated_since"] = memory_saturated_since
+        if process_limits is not None:
+            field_dict["process_limits"] = process_limits
+        if unresponsive_since is not None:
+            field_dict["unresponsive_since"] = unresponsive_since
 
         return field_dict
 
@@ -170,14 +180,14 @@ class GuestObservation:
                 pass
             return cast(GuestDefaultAccount | None, data)
 
-        default_account = _parse_default_account(d.pop("default_account"))
+        default_account = _parse_default_account(d.pop("default_account", None))
 
         def _parse_error(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        error = _parse_error(d.pop("error"))
+        error = _parse_error(d.pop("error", None))
 
         def _parse_latest_memory_kill(data: object) -> GuestMemoryKill | None:
             if data is None:
@@ -192,7 +202,9 @@ class GuestObservation:
                 pass
             return cast(GuestMemoryKill | None, data)
 
-        latest_memory_kill = _parse_latest_memory_kill(d.pop("latest_memory_kill"))
+        latest_memory_kill = _parse_latest_memory_kill(
+            d.pop("latest_memory_kill", None)
+        )
 
         def _parse_memory_condition(data: object) -> GuestMemoryCondition | None | str:
             if data is None:
@@ -207,7 +219,7 @@ class GuestObservation:
                 pass
             return cast(GuestMemoryCondition | None | str, data)
 
-        memory_condition = _parse_memory_condition(d.pop("memory_condition"))
+        memory_condition = _parse_memory_condition(d.pop("memory_condition", None))
 
         memory_kill_count = d.pop("memory_kill_count")
 
@@ -224,7 +236,9 @@ class GuestObservation:
                 pass
             return cast(datetime.datetime | None, data)
 
-        memory_saturated_since = _parse_memory_saturated_since(d.pop("memory_saturated_since"))
+        memory_saturated_since = _parse_memory_saturated_since(
+            d.pop("memory_saturated_since", None)
+        )
 
         observed_at = datetime.datetime.fromisoformat(d.pop("observed_at"))
 
@@ -241,7 +255,7 @@ class GuestObservation:
                 pass
             return cast(GuestProcessLimits | None, data)
 
-        process_limits = _parse_process_limits(d.pop("process_limits"))
+        process_limits = _parse_process_limits(d.pop("process_limits", None))
 
         tmpfs = []
         _tmpfs = d.pop("tmpfs")
@@ -263,7 +277,9 @@ class GuestObservation:
                 pass
             return cast(datetime.datetime | None, data)
 
-        unresponsive_since = _parse_unresponsive_since(d.pop("unresponsive_since"))
+        unresponsive_since = _parse_unresponsive_since(
+            d.pop("unresponsive_since", None)
+        )
 
         guest_observation = cls(
             condition=condition,

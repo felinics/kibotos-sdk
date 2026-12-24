@@ -9,7 +9,7 @@ from attrs import field as _attrs_field
 T = TypeVar("T", bound="EgressTLS")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class EgressTLS:
     """TLS settings for the connection to an egress server.
 
@@ -19,8 +19,8 @@ class EgressTLS:
             of the address is used. Example: proxy.example.com.
     """
 
-    ca_cert: None | str
-    server_name: None | str
+    ca_cert: None | str = None
+    server_name: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -32,12 +32,11 @@ class EgressTLS:
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
-        field_dict.update(
-            {
-                "ca_cert": ca_cert,
-                "server_name": server_name,
-            }
-        )
+        field_dict.update({})
+        if ca_cert is not None:
+            field_dict["ca_cert"] = ca_cert
+        if server_name is not None:
+            field_dict["server_name"] = server_name
 
         return field_dict
 
@@ -50,14 +49,14 @@ class EgressTLS:
                 return data
             return cast(None | str, data)
 
-        ca_cert = _parse_ca_cert(d.pop("ca_cert"))
+        ca_cert = _parse_ca_cert(d.pop("ca_cert", None))
 
         def _parse_server_name(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        server_name = _parse_server_name(d.pop("server_name"))
+        server_name = _parse_server_name(d.pop("server_name", None))
 
         egress_tls = cls(
             ca_cert=ca_cert,

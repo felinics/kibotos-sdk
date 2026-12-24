@@ -225,7 +225,9 @@ func TestSessionEligible(t *testing.T) {
 		kibotos.WorkspaceStatusAvailable: true, kibotos.WorkspaceStatusStarting: true, kibotos.WorkspaceStatusStopped: true,
 		kibotos.WorkspaceStatusCreating: false, kibotos.WorkspaceStatusStopping: false, kibotos.WorkspaceStatusFailed: false,
 	} {
-		if got := sessionEligible(kibotos.Workspace{Status: status}); got != want {
+		ws := (&kibotos.WorkspacesService{}).Ref("wks_test")
+		ws.Status = status
+		if got := sessionEligible(ws); got != want {
 			t.Errorf("sessionEligible(%s) = %v, want %v", status, got, want)
 		}
 	}

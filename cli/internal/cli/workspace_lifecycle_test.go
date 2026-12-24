@@ -30,7 +30,7 @@ func TestWorkspaceCreateFailureGuidance(t *testing.T) {
 		srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces":
-				writeJSON(w, http.StatusAccepted, kibotos.Workspace{ID: "wks_test", Zone: "global-1", Status: kibotos.WorkspaceStatusCreating})
+				writeJSON(w, http.StatusAccepted, kibotos.WorkspaceData{ID: "wks_test", Zone: "global-1", Status: kibotos.WorkspaceStatusCreating})
 			case r.Method == http.MethodGet && r.URL.Path == "/v1/workspaces/wks_test/wait":
 				writeAPIErrorDetails(w, http.StatusConflict, "unexpected_status", "workspace entered failed", false, failedTestWorkspace(retryable))
 			default:
@@ -86,7 +86,7 @@ func TestWorkspaceWaitDefaults(t *testing.T) {
 			mu.Lock()
 			queries = append(queries, r.URL.RawQuery)
 			mu.Unlock()
-			writeJSON(w, http.StatusOK, kibotos.Workspace{ID: "wks_test", Zone: "global-1", Status: kibotos.WorkspaceStatusAvailable})
+			writeJSON(w, http.StatusOK, kibotos.WorkspaceData{ID: "wks_test", Zone: "global-1", Status: kibotos.WorkspaceStatusAvailable})
 			return
 		}
 		http.NotFound(w, r)
@@ -101,7 +101,7 @@ func TestWorkspaceWaitDefaults(t *testing.T) {
 		want string
 	}{
 		{[]string{"ws", "wait", "wks_test", "--no-input", "--json"}, "status=available&timeout=60"},
-		{[]string{"ws", "wait", "wks_test", "--no-input", "--json", "--wait-timeout", "4s"}, "status=available&timeout=4"},
+		{[]string{"ws", "wait", "wks_test", "--no-input", "--json", "--wait-timeout", "4s"}, "status=available&timeout=3"},
 		{[]string{"ws", "wait", "wks_test", "--no-input", "--json", "--status", "stopped"}, "status=stopped&timeout=60"},
 	}
 	for _, tc := range cases {
@@ -122,8 +122,8 @@ func TestWorkspaceWaitExplicitFailed(t *testing.T) {
 	t.Parallel()
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/workspaces/wks_test/wait" {
-			writeJSON(w, http.StatusOK, kibotos.Workspace{ID: "wks_test", Zone: "global-1", Status: kibotos.WorkspaceStatusFailed,
-				Failure: &kibotos.FailureInfo{Code: "resource_exhausted", Message: "No capacity", Retryable: true}})
+			writeJSON(w, http.StatusOK, kibotos.WorkspaceData{ID: "wks_test", Zone: "global-1", Status: kibotos.WorkspaceStatusFailed,
+				Failure: &kibotos.Failure{Code: "resource_exhausted", Message: "No capacity", Retryable: true}})
 			return
 		}
 		http.NotFound(w, r)
@@ -149,7 +149,7 @@ func TestVolumeWaitExplicitFailed(t *testing.T) {
 	srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/volumes/vol_x/wait" {
 			writeJSON(w, http.StatusOK, kibotos.Volume{ID: "vol_x", Zone: "global-1", Status: kibotos.VolumeStatusFailed,
-				Failure: &kibotos.FailureInfo{Code: "storage_error", Message: "Pool unavailable", Retryable: true}})
+				Failure: &kibotos.Failure{Code: "storage_error", Message: "Pool unavailable", Retryable: true}})
 			return
 		}
 		http.NotFound(w, r)
@@ -260,7 +260,7 @@ func TestWorkspaceDeleteConfirmation(t *testing.T) {
 		})
 	}
 	t.Run("legacy single volume", func(t *testing.T) {
-		body := `{"id":"wks_123","name":"dev","status":"available","zone":"global-1","volume":{"id":"vol_1","mount_path":"/data","delete_with_workspace":true}}`
+		body := `{"id":"wks_123","name":"dev","status":"available","zone":"global-1","volumes":[{"id":"vol_1","mount_path":"/data","delete_with_workspace":true}]}`
 		h := wave3Harness(t, expectedRequest{"GET", lifecycleBase, "", body})
 		_, stderr := guidedResult(t, h, "\n", ExitError, "ws", "delete", "wks_123")
 		requireText(t, stderr, "Delete workspace dev (wks_123) and volume vol_1 (/data)? The volume is set to delete with the workspace. [y/N]:")

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="Pack")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class Pack:
     """Read-only software that can be mounted into any workspace, on top of its template.
 

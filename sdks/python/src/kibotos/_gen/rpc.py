@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Mapping
-from typing import Any, Literal, Protocol, TypeAlias, TypedDict, cast
+from typing import Any, Final, Literal, Protocol, TypeAlias, TypedDict, cast
 
 
 class Transport(Protocol):
@@ -814,3 +814,94 @@ class AsyncProcessServiceClient:
 
     async def resize(self, request: ResizeRequest) -> ResizeResponse:
         return cast("ResizeResponse", await self._transport.unary("/kibotos.ctrl.v1.ProcessService/Resize", request))
+
+
+ERROR_DETAIL_TYPE: Final = "kibotos.ctrl.v1.ErrorDetail"
+
+ERROR_DETAIL_FIELDS: Final[Mapping[int, tuple[str, Mapping[int, str] | Literal['bool', 'str', 'int64']]]] = {
+    1: ("reason", {0: "FAILURE_REASON_UNSPECIFIED", 1: "FAILURE_REASON_INVALID_REQUEST", 2: "FAILURE_REASON_NOT_FOUND", 3: "FAILURE_REASON_CONFLICT", 4: "FAILURE_REASON_RESOURCE_EXHAUSTED", 5: "FAILURE_REASON_CAPABILITY_UNAVAILABLE", 6: "FAILURE_REASON_UNAUTHENTICATED", 7: "FAILURE_REASON_PERMISSION_DENIED", 8: "FAILURE_REASON_UNAVAILABLE", 9: "FAILURE_REASON_TIMED_OUT", 10: "FAILURE_REASON_PROTOCOL_INCOMPATIBLE", 11: "FAILURE_REASON_SESSION_EXPIRED", 12: "FAILURE_REASON_SESSION_REVOKED", 13: "FAILURE_REASON_UNSUPPORTED", 14: "FAILURE_REASON_CANCELLED", 15: "FAILURE_REASON_INTERNAL", 16: "FAILURE_REASON_VOLUME_LOST", 17: "FAILURE_REASON_PACK_CONTENT_MISMATCH", 18: "FAILURE_REASON_PACK_UNAVAILABLE", 19: "FAILURE_REASON_PACK_PREFETCH_FAILED", 21: "FAILURE_REASON_TEMPLATE_UNAVAILABLE", 22: "FAILURE_REASON_STORAGE_FULL"}),
+    2: ("stage", {0: "FAILURE_STAGE_UNSPECIFIED", 1: "FAILURE_STAGE_VALIDATING", 2: "FAILURE_STAGE_PLACING", 3: "FAILURE_STAGE_CREATING", 4: "FAILURE_STAGE_WAITING_FOR_READINESS", 5: "FAILURE_STAGE_STOPPING", 6: "FAILURE_STAGE_STARTING", 7: "FAILURE_STAGE_DELETING", 8: "FAILURE_STAGE_ISSUING_SESSION", 9: "FAILURE_STAGE_AUTHORIZING_DATA_PLANE", 10: "FAILURE_STAGE_READING_FILE", 11: "FAILURE_STAGE_WRITING_FILE", 12: "FAILURE_STAGE_DELETING_FILE", 13: "FAILURE_STAGE_STARTING_PROCESS", 14: "FAILURE_STAGE_STREAMING_PROCESS", 17: "FAILURE_STAGE_CREATING_VOLUME", 18: "FAILURE_STAGE_DELETING_VOLUME", 20: "FAILURE_STAGE_IMPORTING_TRANSFER", 22: "FAILURE_STAGE_DELETING_TRANSFER", 23: "FAILURE_STAGE_OBSERVING_CLEANUP", 29: "FAILURE_STAGE_USING_PROCESS", 30: "FAILURE_STAGE_ROTATING_DATA_PLANE", 31: "FAILURE_STAGE_INSPECTING_FILE", 32: "FAILURE_STAGE_MOVING_FILE", 33: "FAILURE_STAGE_CREATING_DIRECTORY", 34: "FAILURE_STAGE_APPLYING_NETWORK", 35: "FAILURE_STAGE_CONNECTING_SERVICE", 36: "FAILURE_STAGE_USING_SERVICE", 37: "FAILURE_STAGE_RESIZING_VOLUME", 38: "FAILURE_STAGE_RESIZING_WRITABLE_LAYER", 39: "FAILURE_STAGE_CAPTURING_SCREEN", 40: "FAILURE_STAGE_DELIVERING_INPUT", 41: "FAILURE_STAGE_CREATING_EXPOSURE", 42: "FAILURE_STAGE_REVOKING_EXPOSURE", 43: "FAILURE_STAGE_WATCHING_DIRECTORY", 44: "FAILURE_STAGE_READING_METRICS", 45: "FAILURE_STAGE_EXPORTING_VOLUME", 49: "FAILURE_STAGE_ISSUING_REGISTRY_CREDENTIAL"}),
+    3: ("retryable", "bool"),
+    4: ("message", "str"),
+    9: ("acceptedBytes", "int64"),
+    10: ("inputOffset", "int64"),
+    11: ("commandSettled", "bool"),
+    12: ("packId", "str"),
+}
+"""Number, name and kind of the fields of ErrorDetail. Connect sends it in binary form even with JSON."""
+
+
+__all__ = (
+    "AsyncDesktopServiceClient",
+    "AsyncFilesystemServiceClient",
+    "AsyncProcessServiceClient",
+    "AttachRequest",
+    "AttachResponse",
+    "ClickPointer",
+    "CloseStdinRequest",
+    "CloseStdinResponse",
+    "DesktopAction",
+    "DesktopServiceClient",
+    "EntryInfo",
+    "EntryType",
+    "ErrorDetail",
+    "FailureReason",
+    "FailureStage",
+    "FilesystemEvent",
+    "FilesystemEventType",
+    "FilesystemServiceClient",
+    "InputWriter",
+    "ListDirRequest",
+    "ListDirResponse",
+    "LookupRequest",
+    "LookupResponse",
+    "MakeDirRequest",
+    "MakeDirResponse",
+    "MovePointer",
+    "MoveRequest",
+    "MoveResponse",
+    "OutputStream",
+    "PerformActionsRequest",
+    "PerformActionsResponse",
+    "PointerButton",
+    "PressKeys",
+    "PressPointer",
+    "ProcessAttachedEvent",
+    "ProcessChannelOffset",
+    "ProcessChannelResult",
+    "ProcessExitedEvent",
+    "ProcessHeartbeatEvent",
+    "ProcessMode",
+    "ProcessOutputEvent",
+    "ProcessPipeMode",
+    "ProcessPtyMode",
+    "ProcessServiceClient",
+    "ProcessSignal",
+    "ProcessTerminationReason",
+    "ReleasePointer",
+    "RemoveRequest",
+    "RemoveResponse",
+    "ResizeRequest",
+    "ResizeResponse",
+    "ScreenPosition",
+    "ScreenshotFormat",
+    "ScreenshotRequest",
+    "ScreenshotResponse",
+    "ScrollDirection",
+    "ScrollPointer",
+    "SendInputRequest",
+    "SendInputResponse",
+    "SendSignalRequest",
+    "SendSignalResponse",
+    "StartRequest",
+    "StartResponse",
+    "StatRequest",
+    "StatResponse",
+    "TypeText",
+    "WaitInput",
+    "WatchDirHeartbeatEvent",
+    "WatchDirRequest",
+    "WatchDirResponse",
+    "WatchDirStartedEvent",
+    "WriteClipboard",
+)

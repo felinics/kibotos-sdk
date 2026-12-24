@@ -51,7 +51,7 @@ WS_ID=$(kibo workspace create \
   --mount /data \
   -q)
 
-# 3. Later, stop the workspace (volume returns to available) and grow the volume to 100 GiB
+# 3. Later, stop the workspace and grow the volume to 100 GiB
 kibo workspace stop "$WS_ID" --json
 kibo volume resize "$VOL_ID" --size 100Gi --json
 
@@ -99,13 +99,13 @@ kibo workspace list --profile prod --json
 Use an available workspace. The script sends every path and the exact remote argv.
 
 ```bash
-kibo cp ./main.py "$WS_ID:/app/" --create-only --no-input --json
-kibo exec "$WS_ID" --workdir /app --stream --timeout 900 --no-input --json -- python3 -u main.py
-kibo cp "$WS_ID:/app/output.log" ./output.log --no-input --json
+kibo cp ./src "$WS_ID:project" --no-input --json
+kibo exec "$WS_ID" --workdir project --stream --timeout 900 --no-input --json -- python3 -u main.py
+kibo cp "$WS_ID:project/output.log" ./output.log --no-input --json
 kibo ws metrics "$WS_ID" --no-input --json
 ```
 
-Check the remote process status before downloading its artifacts. Use a local file for JSON download metadata. For a service that needs a local connection, start the tunnel in a separate process, read its JSON startup line, and cancel it when finished. The local listener defaults to `127.0.0.1:<port>`; without `--listen` it falls back to a free port when that one is busy or cannot be bound, so read the `listen` field instead of assuming the port.
+`kibo cp` copies files and directories. Check the remote process status before downloading its artifacts. A command has no time limit unless you pass `--timeout`. Use a local file for JSON download metadata. For a service that needs a local connection, start the tunnel in a separate process, read its JSON startup line, and cancel it when finished. The local listener defaults to `127.0.0.1:<port>`; without `--listen` it falls back to a free port when that one is busy or cannot be bound, so read the `listen` field instead of assuming the port.
 
 ```bash
 kibo tunnel "$WS_ID" 8080 --listen 127.0.0.1:18080 --no-input --json
@@ -153,32 +153,31 @@ kibo desktop "$WS_ID" --start --restart --no-input --json
 
 Use the `url` field when the workspace is available and `restart_required` is false. If the command attached the Pack while the workspace was running and you deferred the restart, stop and start the workspace when ready. For direct browser launch from a terminal, use `kibo desktop "$WS_ID"` in a terminal (add `--no-open` to skip the browser). A stopped workspace needs `--start` in automation; `--yes` never starts it.
 
-## Workflow 9. Publish and promote an organization template
+## Workflow 9. Build and promote an organization template
 
-Use a Kibotos key with `templates:write`. With shell tracing disabled, capture one credential in Bash and authenticate Docker. Use the returned repository prefix for the image path. This example assumes a local `tools:build` image and jq.
+Use a Kibotos key with `templates:write`. Build the first revision from a directory with a Containerfile, or from an image with `--image`. Kibotos runs the build; the log goes to stderr.
 
 ```bash
-credential=$(kibo registry credential --zone global-1 --lifetime 15m --no-input --json)
-registry=$(jq -er .registry <<<"$credential")
-prefix=$(jq -er .repository_prefix <<<"$credential")
-username=$(jq -er .username <<<"$credential")
-jq -er .password <<<"$credential" | docker login "$registry" --username "$username" --password-stdin
-unset credential
-REPOSITORY="${prefix%/}/tools"
-docker tag tools:build "$registry/$REPOSITORY:build"
-docker push "$registry/$REPOSITORY:build"
+TEMPLATE_ID=$(kibo template build ./tools --zone global-1 --display-name Tools \
+  --description 'Build environment' --add-user --tag stable --no-input -q)
 ```
 
-Set `DIGEST` to the pushed manifest's SHA-256 digest, including its `sha256:` prefix. Register the template once and capture its ID. On subsequent builds, push the new image, then register its digest as a revision in the same zone.
+For the next version, build a revision with a tag of its own and check it before the promotion.
 
 ```bash
-TEMPLATE_ID=$(kibo template register --zone global-1 --display-name Tools --description 'Build environment' \
-  --image "$REPOSITORY@$DIGEST" --tag stable --no-input -q)
 current=$(kibo template get "$TEMPLATE_ID" --no-input --json | jq -er .tags.stable)
-next=$(kibo template revision register "$TEMPLATE_ID" \
-  --image "$REPOSITORY@$NEXT_DIGEST" --tag candidate --no-input -q)
+next=$(kibo template revision build "$TEMPLATE_ID" ./tools --add-user --tag candidate --no-input -q)
 kibo template revision get "$TEMPLATE_ID" "$next" --no-input --json |
   jq '{selection_state, selection_reason, delivery_state, delivery_reason}'
+```
+
+A build can take several minutes. To avoid a long-running command, start it, keep its ID, and check it later:
+
+```bash
+BUILD_ID=$(kibo template revision build "$TEMPLATE_ID" ./tools --add-user --no-wait --no-input -q)
+kibo build get "$BUILD_ID" --no-input --json | jq '{status, result, failure}'
+kibo build logs "$BUILD_ID" --no-input | tail -n 50
+kibo build cancel "$BUILD_ID" --no-input --json
 ```
 
 After checking the new revision is selectable and ready for delivery, promote it with the observed precondition. A conflict requires checking the current binding. For a new tag, supply `--expect-absent`. A workspace can select the template by tag and independently follow or pin its Packs.
@@ -202,7 +201,7 @@ kibo egress get "$WG_ID" --no-input --json | jq -r .wireguard.public_key
 kibo ws network use-egress "$WS_ID" "$WG_ID" 10.0.0.0/8 --no-input --json
 ```
 
-For a Shadowsocks upstream, choose its configured 2022 method and use the matching password environment variable. To rotate credentials, update the egress and provide the new secret again; secrets are never returned, so scripts pass `--password-env`, `--shadowsocks-uri-env` or `--private-key-env`, while a terminal prompts with hidden input. Other settings merge with the current configuration. WireGuard replacement accepts only omitted or zero drain.
+For a Shadowsocks upstream, choose its configured 2022 method and use the matching password environment variable. To rotate credentials, update the egress and provide the new secret again; secrets are never returned, so scripts pass `--password-env`, `--shadowsocks-uri-env` or `--private-key-env`, while a terminal prompts with hidden input. Other settings merge with the current configuration. A new configuration cuts the connections that use the egress.
 
 ```bash
 SS_ID=$(kibo egress create --zone "$ZONE" --protocol shadowsocks --address ss.example.com:443 \
@@ -210,7 +209,7 @@ SS_ID=$(kibo egress create --zone "$ZONE" --protocol shadowsocks --address ss.ex
 kibo ws network use-egress "$WS_ID" "$SS_ID" 10.0.0.0/8 --no-input --json
 kibo egress update "$SS_ID" --protocol shadowsocks --address ss.example.com:443 \
   --method 2022-blake3-aes-256-gcm --password-env SS_NEW_PASSWORD --udp-enabled \
-  --drain-seconds 60 --no-input --json
+  --no-input --json
 ```
 
 ## Workflow 11. Inspect an unresponsive guest or a full filesystem
@@ -245,9 +244,15 @@ kibo volume resize "$VOL_ID" --size "$NEW_VOLUME_SIZE" --no-input --json
 | `template_unavailable_in_zone` (`400`) | Template is not replicated to the requested zone | Check `kibo template get <id> --json` `.zones` and pick a supported zone |
 | `invalid_state` (`409`) | Operation requires another status (e.g. attach/detach volume while `available`) | Check `kibo workspace get <id> --json`, stop or start with `--wait` first |
 | `operation_in_progress` (`409`, retryable) | Workspace/volume is mid-transition | Wait for current transition (`kibo workspace wait <id> --status available,stopped,failed`) then retry |
+| `build_failed` | A step of the Containerfile failed | Read the end of the log (`kibo build logs <build>`), fix the step and build again |
+| `image_invalid` after a template build | Usually the image runs as root | Add `USER` to the Containerfile or pass `--add-user` |
+| `image_invalid` after a Pack build | The image lacks the labels of a Pack | Add `LABEL app.kibotos.pack.schema=v1 app.kibotos.pack.mount=NAME app.kibotos.pack.path=bin` |
+| `invalid_request` from `template register` | The image is not in the registry of the zone, or it runs as root | Push it to the zone. Set `USER` in the image or pass `--user` |
+| `build_timeout` | The build took too long | Pass more `--builder-vcpus` or `--builder-memory`, or do less work in the build |
+| `already_exists` from `kibo cp` or `kibo files put` | `--create-only` was set and the file exists | Choose another path, or drop `--create-only` if the user wants to overwrite |
 | `volume_attached` (`409`) | Deleting a volume still bound (`workspace_id != null`) to a workspace | Stop the workspace, run `kibo workspace volume detach <ws_id> <vol_id>`, then delete the volume |
 | `wait_timeout` (retryable, exit `1`) | Operation took longer than wait window; the change is still running | Do not recreate. Run the command in `error.hint`, for example `kibo workspace wait <id> --status available --wait-timeout 10m` (or `kibo volume wait`) |
-| `wait_timeout` with a settled `error.resource.status` | The workspace is `available` or `stopped`, or the volume is `available` or `attached`, and that is not the target | Do not wait again. Act as `error.hint` says: `kibo ws start`, `kibo ws stop`, `kibo ws volume attach`, or `kibo ws volume detach` (or wait with `--status attached`) |
+| `wait_timeout` with a settled `error.resource.status` | The workspace is `available` or `stopped`, or the volume is `available`, and that is not the target | Do not wait again. Act as `error.hint` says: for example `kibo ws start` or `kibo ws stop` |
 | `capacity_unavailable` (`503`, retryable) | The zone has no capacity for the request right now | Retry later, or use another zone (`kibo zone list`; pass `--zone` when the command has it) |
 | `cancelled` (exit `1`) | The command was interrupted while waiting | The change continues in Kibotos. Check it with `kibo workspace get <id>` |
 | `request_timeout` (retryable) | One request timed out, not a wait window | Check network connectivity and retry |

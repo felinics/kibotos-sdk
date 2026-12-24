@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="Build")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class Build:
     """A build of a template or Pack.
 
@@ -47,20 +47,20 @@ class Build:
     """
 
     created_at: datetime.datetime
-    display_name: None | str
-    ended_at: datetime.datetime | None
-    failure: BuildFailure | None
     id: str
     kind: BuildKind | str
-    result: BuildResult | None
-    revision_of: None | str
     source: BuildSource
-    start_deadline_at: datetime.datetime | None
-    started_at: datetime.datetime | None
     status: BuildStatus | str
     tags: list[str]
-    workspace_id: None | str
     zone: str
+    display_name: None | str = None
+    ended_at: datetime.datetime | None = None
+    failure: BuildFailure | None = None
+    result: BuildResult | None = None
+    revision_of: None | str = None
+    start_deadline_at: datetime.datetime | None = None
+    started_at: datetime.datetime | None = None
+    workspace_id: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -133,22 +133,30 @@ class Build:
         field_dict.update(
             {
                 "created_at": created_at,
-                "display_name": display_name,
-                "ended_at": ended_at,
-                "failure": failure,
                 "id": id,
                 "kind": kind,
-                "result": result,
-                "revision_of": revision_of,
                 "source": source,
-                "start_deadline_at": start_deadline_at,
-                "started_at": started_at,
                 "status": status,
                 "tags": tags,
-                "workspace_id": workspace_id,
                 "zone": zone,
             }
         )
+        if display_name is not None:
+            field_dict["display_name"] = display_name
+        if ended_at is not None:
+            field_dict["ended_at"] = ended_at
+        if failure is not None:
+            field_dict["failure"] = failure
+        if result is not None:
+            field_dict["result"] = result
+        if revision_of is not None:
+            field_dict["revision_of"] = revision_of
+        if start_deadline_at is not None:
+            field_dict["start_deadline_at"] = start_deadline_at
+        if started_at is not None:
+            field_dict["started_at"] = started_at
+        if workspace_id is not None:
+            field_dict["workspace_id"] = workspace_id
 
         return field_dict
 
@@ -166,7 +174,7 @@ class Build:
                 return data
             return cast(None | str, data)
 
-        display_name = _parse_display_name(d.pop("display_name"))
+        display_name = _parse_display_name(d.pop("display_name", None))
 
         def _parse_ended_at(data: object) -> datetime.datetime | None:
             if data is None:
@@ -181,7 +189,7 @@ class Build:
                 pass
             return cast(datetime.datetime | None, data)
 
-        ended_at = _parse_ended_at(d.pop("ended_at"))
+        ended_at = _parse_ended_at(d.pop("ended_at", None))
 
         def _parse_failure(data: object) -> BuildFailure | None:
             if data is None:
@@ -196,7 +204,7 @@ class Build:
                 pass
             return cast(BuildFailure | None, data)
 
-        failure = _parse_failure(d.pop("failure"))
+        failure = _parse_failure(d.pop("failure", None))
 
         id = d.pop("id")
 
@@ -226,14 +234,14 @@ class Build:
                 pass
             return cast(BuildResult | None, data)
 
-        result = _parse_result(d.pop("result"))
+        result = _parse_result(d.pop("result", None))
 
         def _parse_revision_of(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        revision_of = _parse_revision_of(d.pop("revision_of"))
+        revision_of = _parse_revision_of(d.pop("revision_of", None))
 
         source = BuildSource.from_dict(d.pop("source"))
 
@@ -250,7 +258,7 @@ class Build:
                 pass
             return cast(datetime.datetime | None, data)
 
-        start_deadline_at = _parse_start_deadline_at(d.pop("start_deadline_at"))
+        start_deadline_at = _parse_start_deadline_at(d.pop("start_deadline_at", None))
 
         def _parse_started_at(data: object) -> datetime.datetime | None:
             if data is None:
@@ -265,7 +273,7 @@ class Build:
                 pass
             return cast(datetime.datetime | None, data)
 
-        started_at = _parse_started_at(d.pop("started_at"))
+        started_at = _parse_started_at(d.pop("started_at", None))
 
         def _parse_status(data: object) -> BuildStatus | str:
             try:
@@ -287,7 +295,7 @@ class Build:
                 return data
             return cast(None | str, data)
 
-        workspace_id = _parse_workspace_id(d.pop("workspace_id"))
+        workspace_id = _parse_workspace_id(d.pop("workspace_id", None))
 
         zone = d.pop("zone")
 

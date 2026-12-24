@@ -73,12 +73,12 @@ func (a *App) newWorkspacePacksSetCmd() *cobra.Command {
 				}
 			}
 			if loaded && samePackSelectors(boundPackSelectors(ws), packs) {
-				_, _ = fmt.Fprintf(a.stderr, "Packs unchanged on %s.\n", resourceLabel(ws.ID, ws.Name))
+				_, _ = fmt.Fprintf(a.stderr, "Packs unchanged on %s.\n", workspaceLabel(ws))
 				return a.renderWorkspace(ws)
 			}
 			// A running workspace folds the clear into its one transition question.
 			if len(packs) == 0 && !(a.willTransition(ws, restart) && !restart) {
-				ok, err := a.confirmDestructive(fmt.Sprintf("Clear all Packs on %s?", resourceLabel(id, ws.Name)))
+				ok, err := a.confirmDestructive(fmt.Sprintf("Clear all Packs on %s?", resourceLabel(id, deref(ws.Name))))
 				if err != nil {
 					return err
 				}
@@ -97,8 +97,8 @@ func (a *App) newWorkspacePacksSetCmd() *cobra.Command {
 // promptPackSelectors lists the Packs the workspace's zone offers, then asks for
 // the whole list with the current one as the default. The bool is false when
 // the answer leaves the list unchanged.
-func (a *App) promptPackSelectors(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace) ([]kibotos.WorkspacePackSelectorInput, bool, error) {
-	page, err := collectAllPacks(ctx, client, &kibotos.PackListParams{Zone: ws.Zone})
+func (a *App) promptPackSelectors(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace) ([]kibotos.PackRef, bool, error) {
+	page, err := collectPages(client.Packs.Pages(ctx, kibotos.ListPacksRequest{Zone: ws.Zone}))
 	if err != nil {
 		return nil, false, err
 	}
@@ -132,7 +132,7 @@ func (a *App) promptPackSelectors(ctx context.Context, client *kibotos.Client, w
 	if err != nil {
 		return nil, false, err
 	}
-	next := []kibotos.WorkspacePackSelectorInput{}
+	next := []kibotos.PackRef{}
 	if !strings.EqualFold(strings.TrimSpace(raw), "none") {
 		if next, err = parsePackSelectors(splitPackCSV(raw)); err != nil {
 			return nil, false, err
@@ -143,7 +143,7 @@ func (a *App) promptPackSelectors(ctx context.Context, client *kibotos.Client, w
 
 // formatPackSelector writes a selector the way the user types it. A bare ID
 // already follows latest, so the latest tag is left out.
-func formatPackSelector(s kibotos.WorkspacePackSelectorInput) string {
+func formatPackSelector(s kibotos.PackRef) string {
 	switch {
 	case s.Tag != "" && s.Tag != packLatestTag:
 		return s.ID + ":" + s.Tag
@@ -155,8 +155,8 @@ func formatPackSelector(s kibotos.WorkspacePackSelectorInput) string {
 
 // samePackSelectors compares the ordered lists element by element. A bare ID
 // equals the same ID with the latest tag; revision pins compare exactly.
-func samePackSelectors(a, b []kibotos.WorkspacePackSelectorInput) bool {
-	return slices.EqualFunc(a, b, func(x, y kibotos.WorkspacePackSelectorInput) bool {
+func samePackSelectors(a, b []kibotos.PackRef) bool {
+	return slices.EqualFunc(a, b, func(x, y kibotos.PackRef) bool {
 		return formatPackSelector(x) == formatPackSelector(y)
 	})
 }
@@ -165,14 +165,14 @@ func (a *App) newWorkspacePackChangeCmd(add bool) *cobra.Command {
 	var restart, wait, noWait bool
 	var waitTimeout string
 	name, short := "remove", "Remove a Pack from a workspace"
-	var filter func(kibotos.Workspace) bool
+	var filter func(*kibotos.Workspace) bool
 	empty, title := "no workspaces with bound Packs found", "Select a workspace with bound Packs:"
 	if add {
 		name, short = "add", "Add a Pack to a workspace"
 		empty, title = "no workspaces with room for another Pack found", ""
-		filter = func(w kibotos.Workspace) bool { return len(w.Packs) < maxWorkspacePacks }
+		filter = func(w *kibotos.Workspace) bool { return len(w.Packs) < maxWorkspacePacks }
 	} else {
-		filter = func(w kibotos.Workspace) bool { return len(w.Packs) > 0 }
+		filter = func(w *kibotos.Workspace) bool { return len(w.Packs) > 0 }
 	}
 
 	cmd := &cobra.Command{
@@ -188,7 +188,7 @@ func (a *App) newWorkspacePackChangeCmd(add bool) *cobra.Command {
 					return missingPackRef()
 				}
 			}
-			var selection kibotos.WorkspacePackSelectorInput
+			var selection kibotos.PackRef
 			if packID != "" {
 				parsed, err := parsePackSelectors([]string{packID})
 				if err != nil {
@@ -230,7 +230,7 @@ func (a *App) newWorkspacePackChangeCmd(add bool) *cobra.Command {
 					packID, _, err = a.resolvePack(ctx, client, "", ws.Zone, "Select a Pack to add:", bound)
 					if errors.Is(err, errAllPacksExcluded) {
 						err = &CLIError{ExitCode: ExitError, Code: "no_matching_pack",
-							Message: fmt.Sprintf("every Pack available in %s is already bound to %s", output.EmptyDash(ws.Zone), resourceLabel(ws.ID, ws.Name))}
+							Message: fmt.Sprintf("every Pack available in %s is already bound to %s", output.EmptyDash(ws.Zone), workspaceLabel(ws))}
 					}
 				} else {
 					packID, err = a.pickBoundPack(ws)
@@ -285,10 +285,10 @@ func (a *App) pickBoundPack(ws *kibotos.Workspace) (string, error) {
 	return choice.Value, err
 }
 
-func boundPackSelectors(ws *kibotos.Workspace) []kibotos.WorkspacePackSelectorInput {
-	packs := make([]kibotos.WorkspacePackSelectorInput, 0, len(ws.Packs))
+func boundPackSelectors(ws *kibotos.Workspace) []kibotos.PackRef {
+	packs := make([]kibotos.PackRef, 0, len(ws.Packs))
 	for _, pack := range ws.Packs {
-		selector := kibotos.WorkspacePackSelectorInput{ID: pack.ID}
+		selector := kibotos.PackRef{ID: pack.ID}
 		if pack.Tag != nil {
 			selector.Tag = *pack.Tag
 		} else {
@@ -308,18 +308,18 @@ func packFullError(ws *kibotos.Workspace) error {
 	return usageErrorWithHint(fmt.Sprintf("Remove one first with `kibo ws pack remove %s`.", ws.ID), "a workspace can bind at most four Packs")
 }
 
-func packIndex(packs []kibotos.WorkspacePackSelectorInput, id string) int {
-	return slices.IndexFunc(packs, func(s kibotos.WorkspacePackSelectorInput) bool { return s.ID == id })
+func packIndex(packs []kibotos.PackRef, id string) int {
+	return slices.IndexFunc(packs, func(s kibotos.PackRef) bool { return s.ID == id })
 }
 
-func parsePackSelectors(values []string) ([]kibotos.WorkspacePackSelectorInput, error) {
+func parsePackSelectors(values []string) ([]kibotos.PackRef, error) {
 	if len(values) > maxWorkspacePacks {
 		return nil, packLimitError()
 	}
-	var packs []kibotos.WorkspacePackSelectorInput
+	var packs []kibotos.PackRef
 	for _, value := range values {
 		id := value
-		selector := kibotos.WorkspacePackSelectorInput{}
+		selector := kibotos.PackRef{}
 		if i := strings.IndexAny(value, ":@"); i >= 0 {
 			id = value[:i]
 			suffix := value[i+1:]
@@ -349,28 +349,28 @@ func addPackRestartFlags(cmd *cobra.Command, restart, wait, noWait *bool, waitTi
 	addWaitFlags(cmd, wait, noWait, waitTimeout, "the restarted workspace reaches available")
 }
 
-func (a *App) setWorkspacePacks(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, packs []kibotos.WorkspacePackSelectorInput, restart, shouldWait bool, timeout time.Duration) error {
+func (a *App) setWorkspacePacks(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, packs []kibotos.PackRef, restart, shouldWait bool, timeout time.Duration) error {
 	running := a.willTransition(ws, restart)
 	if running && !restart {
-		question := fmt.Sprintf("Workspace %s is running. Save the Pack changes and restart it now?", resourceLabel(ws.ID, ws.Name))
+		question := fmt.Sprintf("Workspace %s is running. Save the Pack changes and restart it now?", workspaceLabel(ws))
 		if len(packs) == 0 {
-			question = fmt.Sprintf("Workspace %s is running. Clear all Packs and restart it now?", resourceLabel(ws.ID, ws.Name))
+			question = fmt.Sprintf("Workspace %s is running. Clear all Packs and restart it now?", workspaceLabel(ws))
 		}
 		if err := a.confirmTransition(question, len(packs) == 0); err != nil {
 			return err
 		}
 	}
-	updated, err := client.Workspaces.SetPackSelectors(ctx, ws.ID, packs)
-	if err != nil {
+	if err := ws.SetPacks(ctx, packs); err != nil {
 		return err
 	}
 	if running {
-		if _, err := a.stopWorkspaceAndWait(ctx, client, updated, false, timeout); err != nil {
+		stopped, err := a.stopWorkspaceAndWait(ctx, client, ws, false, timeout)
+		if err != nil {
 			return a.transitionFailure(ctx, client, err, ws, "stop", true)
 		}
-		if updated, err = a.startWorkspace(ctx, client, ws, nil, shouldWait, timeout); err != nil {
-			return a.transitionFailure(ctx, client, err, ws, "start", true)
+		if ws, err = a.startWorkspace(ctx, client, stopped, nil, shouldWait, timeout); err != nil {
+			return a.transitionFailure(ctx, client, err, stopped, "start", true)
 		}
 	}
-	return a.renderWorkspace(updated)
+	return a.renderWorkspace(ws)
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -31,40 +30,48 @@ func (a *App) newFilesCmd() *cobra.Command {
 			return usageError("--depth must be between 1 and 4294967295")
 		}
 		return nil
-	}, func(ctx context.Context, service *kibotos.WorkspacesService, id string, args []string) error {
-		path := "."
+	}, func(ctx context.Context, ws *kibotos.Workspace, args []string) error {
+		dir := "."
 		if len(args) > 0 {
-			path = args[0]
+			dir = args[0]
 		}
-		result, err := service.ListFiles(ctx, id, path, kibotos.ListFilesOptions{User: user, Depth: depth})
+		files := workspaceFiles(ws, user)
+		entries, err := files.ReadTree(ctx, dir, depth)
 		if err != nil {
 			return err
 		}
 		p := a.printer()
 		if p.IsJSON() {
-			return p.JSON(result)
+			if dir, err = absoluteRemotePath(ctx, files, dir); err != nil {
+				return err
+			}
+			views := make([]fileEntry, len(entries))
+			for i := range entries {
+				views[i] = viewFile(&entries[i])
+			}
+			return p.JSON(struct {
+				Path    string      `json:"path"`
+				Entries []fileEntry `json:"entries"`
+			}{dir, views})
 		}
 		if p.IsQuiet() {
-			for _, entry := range result.Entries {
+			for _, entry := range entries {
 				if err := p.ID(entry.Path); err != nil {
 					return err
 				}
 			}
 			return nil
 		}
-		rows := make([][]string, 0, len(result.Entries))
-		for _, entry := range result.Entries {
-			rows = append(rows, []string{entry.Path, entry.Type, entry.Mode, fmt.Sprint(entry.SizeBytes), optionalFileTime(entry.ModifiedAt)})
+		rows := make([][]string, 0, len(entries))
+		for i := range entries {
+			entry := viewFile(&entries[i])
+			rows = append(rows, []string{entry.Path, entry.Type, entry.Mode, fmt.Sprint(entry.SizeBytes), output.FormatTimePtr(entry.ModifiedAt)})
 		}
 		return p.Table([]string{"PATH", "TYPE", "MODE", "BYTES", "MODIFIED"}, rows)
 	})
 	list.Flags().IntVar(&depth, "depth", 1, "Number of directory levels to include")
-	stat := a.fileCmd("stat [workspace] [path]", "Show file or directory attributes", 2, []fileArgument{{label: "Remote path"}}, nil, func(ctx context.Context, service *kibotos.WorkspacesService, id string, args []string) error {
-		entry, err := service.StatFile(ctx, id, args[0], kibotos.FileOptions{User: user})
-		if err != nil {
-			return err
-		}
-		return a.renderFile(entry)
+	stat := a.fileCmd("stat [workspace] [path]", "Show file or directory attributes", 2, []fileArgument{{label: "Remote path"}}, nil, func(ctx context.Context, ws *kibotos.Workspace, args []string) error {
+		return a.renderFile(workspaceFiles(ws, user).Stat(ctx, args[0]))
 	})
 
 	var byteRange string
@@ -72,52 +79,52 @@ func (a *App) newFilesCmd() *cobra.Command {
 		if a.printer().IsJSON() && (len(args) < 3 || args[2] == "-" || args[2] == "") {
 			return usageErrorWithHint("Pass a local destination file after the remote path.", "files get --json requires a local destination file")
 		}
-		return validateByteRange(byteRange)
-	}, func(ctx context.Context, service *kibotos.WorkspacesService, id string, args []string) error {
+		_, err := parseByteRange(byteRange)
+		return err
+	}, func(ctx context.Context, ws *kibotos.Workspace, args []string) error {
 		local := "-"
 		if len(args) == 2 {
 			local = args[1]
 		}
-		return a.downloadFile(ctx, service, id, args[0], local, kibotos.ReadFileOptions{User: user, Range: byteRange})
+		return a.downloadFile(ctx, workspaceFiles(ws, user), args[0], local, byteRange, 0)
 	})
 	get.Flags().StringVar(&byteRange, "range", "", "Byte range, for example bytes=0-1023")
 
-	var write kibotos.WriteFileOptions
-	put := a.fileCmd("put [workspace] [local-file|-] [path]", "Upload a file from disk or stdin", 3, putFileArguments(),
-		func(_ []string) error { return validateFileMode(write.Mode) }, func(ctx context.Context, service *kibotos.WorkspacesService, id string, args []string) error {
-			write.User = user
-			return a.uploadFile(ctx, service, id, args[0], args[1], write)
+	var write uploadOptions
+	put := a.fileCmd("put [workspace] [local-file|-] [path]", "Upload a file from disk or stdin", 3, putFileArguments(validateLocalFile),
+		func(_ []string) error { return validateFileMode(write.mode) }, func(ctx context.Context, ws *kibotos.Workspace, args []string) error {
+			return a.uploadFile(ctx, workspaceFiles(ws, user), args[0], args[1], write)
 		})
-	put.Flags().StringVar(&write.Mode, "mode", "", "Octal permissions, for example 0644")
-	put.Flags().BoolVar(&write.CreateOnly, "create-only", false, "Fail if the destination exists")
+	put.Flags().StringVar(&write.mode, "mode", "", "Octal permissions, for example 0644")
+	put.Flags().BoolVar(&write.createOnly, "create-only", false, "Fail if the destination exists")
 
 	var dirMode string
 	mkdir := a.fileCmd("mkdir [workspace] [path]", "Create a workspace directory", 2,
-		[]fileArgument{{label: "Directory path"}}, func(_ []string) error { return validateFileMode(dirMode) }, func(ctx context.Context, service *kibotos.WorkspacesService, id string, args []string) error {
-			entry, err := service.MakeDir(ctx, id, kibotos.MakeDirectoryRequest{Path: args[0], Mode: dirMode, User: user})
-			if err != nil {
+		[]fileArgument{{label: "Directory path"}}, func(_ []string) error { return validateFileMode(dirMode) }, func(ctx context.Context, ws *kibotos.Workspace, args []string) error {
+			files := workspaceFiles(ws, user)
+			if err := files.MkdirAll(ctx, args[0], fileMode(dirMode)); err != nil {
 				return err
 			}
-			return a.renderFile(entry)
+			return a.renderFile(files.Stat(ctx, args[0]))
 		})
 	mkdir.Flags().StringVar(&dirMode, "mode", "", "Octal permissions, for example 0755")
 	mv := a.fileCmd("mv [workspace] [source] [destination]", "Move or rename a workspace file", 3,
-		[]fileArgument{{label: "Source path"}, {label: "Destination path"}}, nil, func(ctx context.Context, service *kibotos.WorkspacesService, id string, args []string) error {
-			entry, err := service.MoveFile(ctx, id, kibotos.MoveFileRequest{Source: args[0], Destination: args[1], User: user})
-			if err != nil {
+		[]fileArgument{{label: "Source path"}, {label: "Destination path"}}, nil, func(ctx context.Context, ws *kibotos.Workspace, args []string) error {
+			files := workspaceFiles(ws, user)
+			if err := files.Rename(ctx, args[0], args[1]); err != nil {
 				return err
 			}
-			return a.renderFile(entry)
+			return a.renderFile(files.Stat(ctx, args[1]))
 		})
-	rm := a.fileCmd("rm [workspace] [path]", "Delete a workspace file or directory", 2, []fileArgument{{label: "Remote path to delete"}}, nil, func(ctx context.Context, service *kibotos.WorkspacesService, id string, args []string) error {
-		ok, err := a.confirmDestructive(fmt.Sprintf("Delete %q from %s?", args[0], id))
+	rm := a.fileCmd("rm [workspace] [path]", "Delete a workspace file or directory", 2, []fileArgument{{label: "Remote path to delete"}}, nil, func(ctx context.Context, ws *kibotos.Workspace, args []string) error {
+		ok, err := a.confirmDestructive(fmt.Sprintf("Delete %q from %s?", args[0], ws.ID))
 		if err != nil {
 			return err
 		}
 		if !ok {
 			return prompt.ErrCancelled
 		}
-		if err := service.DeleteFile(ctx, id, args[0], kibotos.FileOptions{User: user}); err != nil {
+		if err := workspaceFiles(ws, user).Remove(ctx, args[0]); err != nil {
 			return err
 		}
 		p := a.printer()
@@ -128,6 +135,15 @@ func (a *App) newFilesCmd() *cobra.Command {
 	})
 	root.AddCommand(list, stat, get, put, mkdir, mv, rm)
 	return root
+}
+
+// workspaceFiles returns the files as a user of the workspace sees them. An
+// empty user is the default one.
+func workspaceFiles(ws *kibotos.Workspace, user string) *kibotos.Files {
+	if user == "" {
+		return ws.Files
+	}
+	return ws.Files.As(user)
 }
 
 // fileArgument describes one positional path of a files command.
@@ -165,13 +181,13 @@ func (a *App) getFileArguments() []fileArgument {
 	}
 }
 
-func putFileArguments() []fileArgument {
+func putFileArguments(validateLocal func(string) error) []fileArgument {
 	return []fileArgument{
 		{label: "Local file path", normalize: func(_ []string, v string) (string, error) {
 			if v == "-" {
 				return v, nil
 			}
-			return v, validateLocalUpload(v)
+			return v, validateLocal(v)
 		}},
 		{label: "Remote destination path", optional: true,
 			defaultValue: func(paths []string) string {
@@ -185,7 +201,7 @@ func putFileArguments() []fileArgument {
 }
 
 func (a *App) fileCmd(use, short string, maxArgs int, required []fileArgument,
-	validate func([]string) error, run func(context.Context, *kibotos.WorkspacesService, string, []string) error,
+	validate func([]string) error, run func(context.Context, *kibotos.Workspace, []string) error,
 ) *cobra.Command {
 	return &cobra.Command{Use: use, Short: short, Args: cobra.MaximumNArgs(maxArgs), RunE: func(cmd *cobra.Command, args []string) error {
 		if flag := cmd.Flag("user"); flag != nil {
@@ -198,14 +214,14 @@ func (a *App) fileCmd(use, short string, maxArgs int, required []fileArgument,
 				return err
 			}
 		}
-		return a.runFileCommand(cmd.Context(), cmd.Name(), firstArg(args), args[min(len(args), 1):], required, run)
+		return a.runFileCommand(cmd.Context(), "files "+cmd.Name(), firstArg(args), args[min(len(args), 1):], required, run)
 	}}
 }
 
 // runFileCommand validates explicit paths, resolves the workspace, asks for
 // the missing paths and runs the command.
 func (a *App) runFileCommand(ctx context.Context, name, ref string, paths []string, required []fileArgument,
-	run func(context.Context, *kibotos.WorkspacesService, string, []string) error,
+	run func(context.Context, *kibotos.Workspace, []string) error,
 ) error {
 	paths = slices.Clone(paths)
 	if !a.isInteractive() {
@@ -217,7 +233,7 @@ func (a *App) runFileCommand(ctx context.Context, name, ref string, paths []stri
 			if field.guidedOnly || (field.optional && field.defaultValue != nil && field.defaultValue(paths) != "") {
 				continue
 			}
-			return usageErrorWithHint("Supply the path arguments shown by `kibo files "+name+" --help`.", "%s is required", field.label)
+			return usageErrorWithHint("Supply the arguments shown by `kibo "+name+" --help`.", "%s is required", field.label)
 		}
 	}
 	for _, path := range paths {
@@ -287,7 +303,7 @@ func (a *App) runFileCommand(ctx context.Context, name, ref string, paths []stri
 		paths = append(paths, value)
 		prompted = true
 	}
-	return run(ctx, client.Workspaces, id, paths)
+	return run(ctx, client.Workspaces.Ref(id), paths)
 }
 
 // remoteBaseName returns the last element of a remote file path, or "" when
@@ -318,6 +334,11 @@ func localDownloadPath(local, remote string) (string, error) {
 		}
 		local = filepath.Join(local, name)
 	}
+	return local, localParentExists(local)
+}
+
+// localParentExists checks that a file or directory can be created at local.
+func localParentExists(local string) error {
 	parent := "."
 	if i := strings.LastIndexAny(local, "/"+string(filepath.Separator)); i > 0 {
 		parent = local[:i]
@@ -326,17 +347,17 @@ func localDownloadPath(local, remote string) (string, error) {
 	}
 	switch info, err := os.Stat(parent); {
 	case errors.Is(err, fs.ErrNotExist):
-		return "", usageError("local directory %q does not exist", parent)
+		return usageError("local directory %q does not exist", parent)
 	case err != nil:
-		return "", usageError("cannot read local directory %q: %v", parent, err)
+		return usageError("cannot read local directory %q: %v", parent, err)
 	case !info.IsDir():
-		return "", usageError("local path %q is not a directory", parent)
+		return usageError("local path %q is not a directory", parent)
 	}
-	return local, nil
+	return nil
 }
 
-// validateLocalUpload checks that local is a regular file within the upload limit.
-func validateLocalUpload(local string) error {
+// validateLocalFile checks that local is a file that can be uploaded.
+func validateLocalFile(local string) error {
 	info, err := os.Stat(local)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -344,11 +365,9 @@ func validateLocalUpload(local string) error {
 	case err != nil:
 		return usageError("cannot read local file %q: %v", local, err)
 	case info.IsDir():
-		return usageErrorWithHint("Pass a file path, or archive the directory first.", "local path %q is a directory; kibo copies one file", local)
+		return usageErrorWithHint("Use `kibo cp` to copy a directory.", "local path %q is a directory", local)
 	case !info.Mode().IsRegular():
 		return usageError("local path %q is not a regular file", local)
-	case info.Size() > 1<<30:
-		return usageError("local file %q exceeds the 1 GiB upload limit", local)
 	}
 	return nil
 }
@@ -381,39 +400,95 @@ func validateFileMode(mode string) error {
 	return nil
 }
 
-func validateByteRange(value string) error {
+// The special permission bits as Linux and as package fs know them.
+var specialModes = []struct {
+	bit  uint32
+	mode fs.FileMode
+}{{04000, fs.ModeSetuid}, {02000, fs.ModeSetgid}, {01000, fs.ModeSticky}}
+
+// fileMode converts a valid --mode. It returns 0 for an empty one.
+func fileMode(octal string) fs.FileMode {
+	bits, _ := strconv.ParseUint(octal, 8, 12)
+	mode := fs.FileMode(bits) & fs.ModePerm
+	for _, special := range specialModes {
+		if uint32(bits)&special.bit != 0 {
+			mode |= special.mode
+		}
+	}
+	return mode
+}
+
+func formatFileMode(mode fs.FileMode) string {
+	bits := uint32(mode.Perm())
+	for _, special := range specialModes {
+		if mode&special.mode != 0 {
+			bits |= special.bit
+		}
+	}
+	return fmt.Sprintf("%04o", bits)
+}
+
+// byteRange is a valid --range. The end is inclusive; -1 stands for a missing
+// number.
+type byteRange struct{ start, end int64 }
+
+func parseByteRange(value string) (*byteRange, error) {
 	if value == "" {
-		return nil
+		return nil, nil
 	}
+	invalid := usageErrorWithHint("Pass a byte range such as bytes=0-1023.", "invalid --range")
 	unit, ranges, ok := strings.Cut(value, "=")
-	if ok && strings.EqualFold(unit, "bytes") {
-		valid := true
-		for _, part := range strings.Split(ranges, ",") {
-			if !validByteRangePart(strings.TrimSpace(part)) {
-				valid = false
-				break
-			}
-		}
-		if valid {
-			return nil
-		}
+	start, end, found := strings.Cut(strings.TrimSpace(ranges), "-")
+	if !ok || !strings.EqualFold(unit, "bytes") || !found || start+end == "" {
+		return nil, invalid
 	}
-	return usageErrorWithHint("Pass a byte range such as bytes=0-1023.", "invalid --range")
+	if strings.Contains(ranges, ",") {
+		return nil, usageErrorWithHint("Run `kibo files get` once for every range.", "--range takes one range")
+	}
+	parsed := byteRange{-1, -1}
+	for _, part := range []struct {
+		raw  string
+		dest *int64
+	}{{start, &parsed.start}, {end, &parsed.end}} {
+		if part.raw == "" {
+			continue
+		}
+		n, err := strconv.ParseUint(part.raw, 10, 63)
+		if err != nil {
+			return nil, invalid
+		}
+		*part.dest = int64(n)
+	}
+	if parsed.start >= 0 && parsed.end >= 0 && parsed.end < parsed.start {
+		return nil, invalid
+	}
+	return &parsed, nil
 }
 
-func validByteRangePart(part string) bool {
-	start, end, ok := strings.Cut(part, "-")
-	if !ok || (start == "" && end == "") {
-		return false
-	}
-	first, startErr := strconv.ParseUint(start, 10, 64)
-	last, endErr := strconv.ParseUint(end, 10, 64)
-	return (start == "" || startErr == nil) && (end == "" || endErr == nil) &&
-		(start == "" || end == "" || first <= last)
+// fileEntry is a file in JSON output.
+type fileEntry struct {
+	Path       string     `json:"path"`
+	Name       string     `json:"name"`
+	Type       string     `json:"type"`
+	Mode       string     `json:"mode"`
+	SizeBytes  int64      `json:"size_bytes"`
+	ModifiedAt *time.Time `json:"modified_at"`
 }
 
-func (a *App) renderFile(entry *kibotos.FileEntry) error {
+func viewFile(info *kibotos.FileInfo) fileEntry {
+	entry := fileEntry{Path: info.Path, Name: info.Name, Type: string(info.Type), Mode: formatFileMode(info.Mode), SizeBytes: info.Size}
+	if !info.ModTime.IsZero() {
+		entry.ModifiedAt = &info.ModTime
+	}
+	return entry
+}
+
+func (a *App) renderFile(info *kibotos.FileInfo, err error) error {
+	if err != nil {
+		return err
+	}
 	p := a.printer()
+	entry := viewFile(info)
 	if p.IsJSON() {
 		return p.JSON(entry)
 	}
@@ -423,91 +498,6 @@ func (a *App) renderFile(entry *kibotos.FileEntry) error {
 	return p.Details([]output.KV{
 		{Key: "Path", Value: entry.Path}, {Key: "Type", Value: entry.Type},
 		{Key: "Mode", Value: entry.Mode}, {Key: "Bytes", Value: fmt.Sprint(entry.SizeBytes)},
-		{Key: "Modified", Value: optionalFileTime(entry.ModifiedAt)},
+		{Key: "Modified", Value: output.FormatTimePtr(entry.ModifiedAt)},
 	})
-}
-
-func optionalFileTime(t *time.Time) string {
-	if t == nil {
-		return "-"
-	}
-	return output.FormatTime(*t)
-}
-
-func (a *App) downloadFile(ctx context.Context, service *kibotos.WorkspacesService, id, remote, local string, options kibotos.ReadFileOptions) error {
-	p := a.printer()
-	body, err := service.ReadFile(ctx, id, remote, options)
-	if err != nil {
-		return err
-	}
-	defer body.Close()
-	if local == "-" {
-		_, err := io.Copy(p.Out, body)
-		return err
-	}
-	written, err := saveDownload(local, body)
-	if err != nil {
-		return err
-	}
-	if p.IsJSON() {
-		return p.JSON(map[string]any{
-			"path": remote, "local_path": local, "size_bytes": written,
-			"etag": body.Header.Get("ETag"), "content_range": body.Header.Get("Content-Range"),
-		})
-	}
-	return p.ID(local)
-}
-
-func (a *App) uploadFile(ctx context.Context, service *kibotos.WorkspacesService, id, local, remote string, write kibotos.WriteFileOptions) error {
-	input := struct{ io.Reader }{a.remainingStdin()}
-	if local == "-" && a.stdinIsTerminal() {
-		a.printer().Statusf("Reading stdin from the terminal; press Ctrl-D to finish.")
-	}
-	if local != "-" {
-		file, err := os.Open(local)
-		if err != nil {
-			return err
-		}
-		defer file.Close()
-		info, err := file.Stat()
-		if err != nil {
-			return err
-		}
-		if info.Mode().IsRegular() && info.Size() > 1<<30 {
-			return usageError("local file %q exceeds the 1 GiB upload limit", local)
-		}
-		input.Reader = file
-	}
-	result, err := service.WriteFile(ctx, id, remote, input, write)
-	if err != nil {
-		return err
-	}
-	p := a.printer()
-	if p.IsJSON() {
-		return p.JSON(result)
-	}
-	if p.IsQuiet() {
-		return p.ID(result.Path)
-	}
-	return p.Details([]output.KV{{Key: "Path", Value: result.Path}, {Key: "Bytes", Value: fmt.Sprint(result.SizeBytes)}, {Key: "SHA-256", Value: result.SHA256}})
-}
-
-func saveDownload(path string, input io.Reader) (int64, error) {
-	file, err := os.CreateTemp(filepath.Dir(path), ".kibo-download-*")
-	if err != nil {
-		return 0, err
-	}
-	defer os.Remove(file.Name())
-	n, err := io.Copy(file, input)
-	if err == nil {
-		err = file.Chmod(0644)
-	}
-	closeErr := file.Close()
-	if err != nil {
-		return n, err
-	}
-	if closeErr != nil {
-		return n, closeErr
-	}
-	return n, os.Rename(file.Name(), path)
 }

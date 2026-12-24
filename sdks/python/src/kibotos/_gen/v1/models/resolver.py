@@ -8,7 +8,6 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.resolver_protocol import ResolverProtocol, check_resolver_protocol
-from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.resolver_address import ResolverAddress
@@ -19,41 +18,50 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="Resolver")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class Resolver:
     """A DNS server of the organization that workspaces can use.
 
     Attributes:
         created_at (datetime.datetime): When the resolver was created.
+        https (None | ResolverHTTPS): DNS-over-HTTPS server. Present only when `protocol` is `https`.
         id (str): Identifier of the resolver. Example: rsv_01jd8k3m9qv7x2n4p6r8t0w2z2.
         labels (ResolverLabels): Your own key-value pairs, for filtering and bookkeeping. At most 64.
         name (None | str): Display name. It does not have to be unique. Null when not set. Example: corp-dns.
         protocol (ResolverProtocol | str):
         revision (int): Number that goes up by one each time the configuration is replaced. Example: 1.
+        tcp (None | ResolverAddress): DNS server for queries over TCP. Present only when `protocol` is `tcp`.
+        tls (None | ResolverAddress): DNS-over-TLS server. Present only when `protocol` is `tls`.
+        udp (None | ResolverAddress): DNS server for queries over UDP. Present only when `protocol` is `udp`.
         updated_at (datetime.datetime): When the resolver last changed.
         zone (str): Zone the resolver is in. Only workspaces in this zone can use it. Example: global-1.
-        https (ResolverHTTPS | Unset): Address of a DNS-over-HTTPS server.
-        tcp (ResolverAddress | Unset): Address of a DNS server.
-        tls (ResolverAddress | Unset): Address of a DNS server.
-        udp (ResolverAddress | Unset): Address of a DNS server.
     """
 
     created_at: datetime.datetime
     id: str
     labels: ResolverLabels
-    name: None | str
     protocol: ResolverProtocol | str
     revision: int
     updated_at: datetime.datetime
     zone: str
-    https: ResolverHTTPS | Unset = UNSET
-    tcp: ResolverAddress | Unset = UNSET
-    tls: ResolverAddress | Unset = UNSET
-    udp: ResolverAddress | Unset = UNSET
+    https: None | ResolverHTTPS = None
+    name: None | str = None
+    tcp: None | ResolverAddress = None
+    tls: None | ResolverAddress = None
+    udp: None | ResolverAddress = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.resolver_address import ResolverAddress  # noqa: PLC0415
+        from ..models.resolver_https import ResolverHTTPS  # noqa: PLC0415
+
         created_at = self.created_at.isoformat()
+
+        https: dict[str, Any] | None
+        if isinstance(self.https, ResolverHTTPS):
+            https = self.https.to_dict()
+        else:
+            https = self.https
 
         id = self.id
 
@@ -70,25 +78,27 @@ class Resolver:
 
         revision = self.revision
 
+        tcp: dict[str, Any] | None
+        if isinstance(self.tcp, ResolverAddress):
+            tcp = self.tcp.to_dict()
+        else:
+            tcp = self.tcp
+
+        tls: dict[str, Any] | None
+        if isinstance(self.tls, ResolverAddress):
+            tls = self.tls.to_dict()
+        else:
+            tls = self.tls
+
+        udp: dict[str, Any] | None
+        if isinstance(self.udp, ResolverAddress):
+            udp = self.udp.to_dict()
+        else:
+            udp = self.udp
+
         updated_at = self.updated_at.isoformat()
 
         zone = self.zone
-
-        https: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.https, Unset):
-            https = self.https.to_dict()
-
-        tcp: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.tcp, Unset):
-            tcp = self.tcp.to_dict()
-
-        tls: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.tls, Unset):
-            tls = self.tls.to_dict()
-
-        udp: dict[str, Any] | Unset = UNSET
-        if not isinstance(self.udp, Unset):
-            udp = self.udp.to_dict()
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -97,20 +107,21 @@ class Resolver:
                 "created_at": created_at,
                 "id": id,
                 "labels": labels,
-                "name": name,
                 "protocol": protocol,
                 "revision": revision,
                 "updated_at": updated_at,
                 "zone": zone,
             }
         )
-        if https is not UNSET:
+        if https is not None:
             field_dict["https"] = https
-        if tcp is not UNSET:
+        if name is not None:
+            field_dict["name"] = name
+        if tcp is not None:
             field_dict["tcp"] = tcp
-        if tls is not UNSET:
+        if tls is not None:
             field_dict["tls"] = tls
-        if udp is not UNSET:
+        if udp is not None:
             field_dict["udp"] = udp
 
         return field_dict
@@ -124,6 +135,21 @@ class Resolver:
         d = dict(src_dict)
         created_at = datetime.datetime.fromisoformat(d.pop("created_at"))
 
+        def _parse_https(data: object) -> None | ResolverHTTPS:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                https_type_0 = ResolverHTTPS.from_dict(data)
+
+                return https_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | ResolverHTTPS, data)
+
+        https = _parse_https(d.pop("https", None))
+
         id = d.pop("id")
 
         labels = ResolverLabels.from_dict(d.pop("labels"))
@@ -133,7 +159,7 @@ class Resolver:
                 return data
             return cast(None | str, data)
 
-        name = _parse_name(d.pop("name"))
+        name = _parse_name(d.pop("name", None))
 
         def _parse_protocol(data: object) -> ResolverProtocol | str:
             try:
@@ -150,51 +176,68 @@ class Resolver:
 
         revision = d.pop("revision")
 
+        def _parse_tcp(data: object) -> None | ResolverAddress:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                tcp_type_0 = ResolverAddress.from_dict(data)
+
+                return tcp_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | ResolverAddress, data)
+
+        tcp = _parse_tcp(d.pop("tcp", None))
+
+        def _parse_tls(data: object) -> None | ResolverAddress:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                tls_type_0 = ResolverAddress.from_dict(data)
+
+                return tls_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | ResolverAddress, data)
+
+        tls = _parse_tls(d.pop("tls", None))
+
+        def _parse_udp(data: object) -> None | ResolverAddress:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                udp_type_0 = ResolverAddress.from_dict(data)
+
+                return udp_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | ResolverAddress, data)
+
+        udp = _parse_udp(d.pop("udp", None))
+
         updated_at = datetime.datetime.fromisoformat(d.pop("updated_at"))
 
         zone = d.pop("zone")
 
-        _https = d.pop("https", UNSET)
-        https: ResolverHTTPS | Unset
-        if isinstance(_https, Unset):
-            https = UNSET
-        else:
-            https = ResolverHTTPS.from_dict(_https)
-
-        _tcp = d.pop("tcp", UNSET)
-        tcp: ResolverAddress | Unset
-        if isinstance(_tcp, Unset):
-            tcp = UNSET
-        else:
-            tcp = ResolverAddress.from_dict(_tcp)
-
-        _tls = d.pop("tls", UNSET)
-        tls: ResolverAddress | Unset
-        if isinstance(_tls, Unset):
-            tls = UNSET
-        else:
-            tls = ResolverAddress.from_dict(_tls)
-
-        _udp = d.pop("udp", UNSET)
-        udp: ResolverAddress | Unset
-        if isinstance(_udp, Unset):
-            udp = UNSET
-        else:
-            udp = ResolverAddress.from_dict(_udp)
-
         resolver = cls(
             created_at=created_at,
+            https=https,
             id=id,
             labels=labels,
             name=name,
             protocol=protocol,
             revision=revision,
-            updated_at=updated_at,
-            zone=zone,
-            https=https,
             tcp=tcp,
             tls=tls,
             udp=udp,
+            updated_at=updated_at,
+            zone=zone,
         )
 
         resolver.additional_properties = d

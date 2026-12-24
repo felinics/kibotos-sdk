@@ -1,372 +1,323 @@
 ---
-title: Exec, Files & Tunnels
-description: Run commands, stream output, transfer files, read metrics, and build WebSocket session, tunnel, proxy, and desktop connections on Kibotos workspaces in Python.
+title: Commands, Files and Connections
+description: Run commands, read and write files, forward ports and control the desktop of a Kibotos workspace in Python.
 ---
 
-Data-plane methods live on `client.workspaces` and need an `"available"` workspace. `get_metrics` is the exception and also returns retained metrics for deleted workspaces. Every method exists on both `Kibotos` and `AsyncKibotos` with the same arguments. Differences on the async client are called out in each section.
+These are methods of a workspace that is running. They use a [session](#sessions) that the SDK opens when it is first needed and renews. After a connection has broken they go on where they stopped.
 
-## Run a Command
-
-`client.workspaces.exec(workspace_id, request, *, timeout=None) -> ExecResponse`
-
-Runs a command once and returns its output (`POST /v1/workspaces/{id}/exec`). `request` is an `ExecRequest` or a mapping. `argv` is passed to the process as-is, without a shell. A non-zero exit code is part of the result and does not raise.
+## Run a command
 
 ```python
-from kibotos import ExecRequest, Kibotos
+result = workspace.exec(["python3", "--version"])
+print(result.exit_code, result.stdout, result.stderr)
+```
 
-with Kibotos() as client:
-    result = client.workspaces.exec(
-        "wks_01j9...",
-        ExecRequest(
-            argv=["/bin/sh", "-c", "python3 main.py | tail -n 20"],
-            working_dir="/app",
-            env={"MODE": "test"},
-            timeout_seconds=60,
-        ),
+The command is a list and not run by a shell. For shell syntax, run one: `["sh", "-c", "ls | wc -l"]`.
+
+```python
+from kibotos import CommandError
+
+try:
+    workspace.exec(
+        ["make", "test"],
+        cwd="app",
+        env={"CI": "1"},
+        user="root",
+        timeout=600,
+        check=True,
     )
-    print(result.exit_code, result.termination_reason, f"{result.duration_ms}ms")
-    print(result.stdout)
-    if result.truncated:
-        print("Output exceeded max_output_bytes")
+except CommandError as error:
+    print(error.result.exit_code, error.result.stderr)
 ```
 
-```python
-# Async
-result = await async_client.workspaces.exec("wks_01j9...", {"argv": ["uname", "-a"]})
-```
+| Argument | Meaning |
+| --- | --- |
+| `cwd` | Directory to run in: absolute, or relative to the home directory of the user |
+| `env` | More environment variables |
+| `user` | User to run as: one the template declares, or `root` |
+| `timeout` | Seconds after which the command is ended |
+| `stdin` | Text or bytes to send as input |
+| `max_output` | Bytes of output to keep, 10 MiB by default |
+| `check` | Raise `CommandError` unless the exit code is 0 |
 
-### `ExecRequest` Fields
+Without `check`, an exit code other than 0 is not an error. The result has:
 
-| Field | Type | Description |
-| --- | --- | --- |
-| `argv` | `list[str]` | Command and arguments. Use `["/bin/sh", "-c", "..."]` for shell syntax. |
-| `env` | `dict[str, str] \| None` | Extra environment variables. |
-| `working_dir` | `str \| None` | Working directory. Defaults to the selected user's home. Relative paths resolve against it. |
-| `user` | `str \| None` | Template default user when omitted. Accepts a user declared by the template or `"root"`. |
-| `stdin` | `str \| None` | Written to the process after it starts, then standard input is closed. |
-| `timeout_seconds` | `int \| None` | Defaults to `30`. `exec` accepts at most `600`. Use `exec_stream` or a WebSocket process for longer runs. |
-| `max_output_bytes` | `int \| None` | Cap on combined stdout and stderr for `exec`. Defaults to `1048576`, at most `4194304`. |
+| Attribute | Meaning |
+| --- | --- |
+| `exit_code` | `None` when the command did not exit by itself |
+| `stdout`, `stderr` | Output as text. `stdout_bytes` and `stderr_bytes` have the raw data |
+| `termination_reason` | `exited`, `signaled`, `timed_out`, `memory_saturated` or `out_of_memory` |
+| `signal` | Number of the signal that ended it |
+| `truncated` | Whether some of the output is missing |
 
-### `ExecResponse` Fields
+## Work with a running process
 
-| Field | Type | Description |
-| --- | --- | --- |
-| `exit_code` | `int \| None` | Process exit code, or `None`. |
-| `signal` | `int \| None` | Number of the signal that ended the process, or `None`. |
-| `termination_reason` | `str` | `"exited"`, `"signaled"`, `"timed_out"`, `"canceled"`, `"failed"`, `"memory_saturated"`, or `"out_of_memory"`. |
-| `stdout`, `stderr` | `str` | Captured output. |
-| `truncated` | `bool` | Output exceeded `max_output_bytes` and the remainder was dropped. |
-| `duration_ms` | `int` | Run time in milliseconds. |
-
-`exec` sets its HTTP timeout to `timeout_seconds` (or `30`) plus 15 seconds unless you pass `timeout`.
-
-## Stream Command Output (SSE)
-
-`client.workspaces.exec_stream(workspace_id, request, *, timeout=None)`
-
-Sends the same request with `Accept: text/event-stream` and yields `ExecEvent` objects as they arrive, with no output limit. It returns a generator on `Kibotos` and an async generator on `AsyncKibotos`.
+`spawn` returns while the process runs:
 
 ```python
 import sys
-from contextlib import closing
 
-request = {"argv": ["python3", "-u", "train.py"], "timeout_seconds": 900}
-
-with closing(client.workspaces.exec_stream("wks_01j9...", request)) as events:
-    for event in events:
-        if event.event == "stdout":
-            sys.stdout.write(event.data["data"])
-        elif event.event == "stderr":
-            sys.stderr.write(event.data["data"])
-        elif event.event == "exited":
-            print("exit code:", event.data["exit_code"])
-        elif event.event == "error":
-            print("exec failed:", event.data)
+process = workspace.spawn(["python3", "-u", "train.py"], cwd="app", env={"MODE": "test"})
+for chunk in process.output:
+    if chunk.stream == "stdout":
+        sys.stdout.buffer.write(chunk.data)
+print(process.wait().exit_code)
 ```
+
+`output` gives each piece of output once. `wait` returns the result with the output you have not read, up to 10 MiB. A process does not wait for you to read: if you fall far behind, the oldest output is lost, and `truncated` says so.
+
+With `stdin=True` you can send input:
 
 ```python
-# Async
-from contextlib import aclosing
-
-async with aclosing(async_client.workspaces.exec_stream("wks_01j9...", request)) as events:
-    async for event in events:
-        print(event.event, event.data)
+process = workspace.spawn(["sort"], stdin=True)
+process.write("b\na\n")
+process.close_stdin()
+print(process.wait().stdout)
 ```
 
-`ExecEvent.event` is the event name and `ExecEvent.data` is the decoded JSON payload:
+`write` never sends anything twice, also when the connection breaks in the middle.
 
-| `event` | `data` |
-| --- | --- |
-| `started` | `{"pid": ..., "incarnation": ...}` |
-| `stdout`, `stderr` | `{"data": "..."}` |
-| `heartbeat` | `{}` |
-| `exited` | `{"exit_code": ..., "signal": ..., "termination_reason": ..., "duration_ms": ...}` |
-| `error` | API error body (`code`, `message`, `status`, `request_id`, ...) |
+With `pty` the process gets a terminal. Its output arrives as the stream `pty`:
 
-A failure that happens after the stream opens arrives as an `error` event and is not raised. `exec_stream` has no HTTP timeout unless you pass `timeout`. Wrapping the generator in `closing` / `aclosing` releases the connection if you stop iterating early.
+```python
+shell = workspace.spawn(["bash"], pty={"rows": 24, "columns": 80})
+shell.write("ls\n")
+shell.resize(40, 120)
+shell.write("exit\n")
+print(shell.wait().stdout)
+```
+
+`terminate()` asks a process to end, and `kill()` ends it at once.
+
+### Attach again
+
+A process does not depend on your program. `detach` stops listening, and `attach` listens again, also from another computer:
+
+```python
+process = workspace.spawn(["python3", "-u", "train.py"], cwd="app")
+process_id, offsets = process.id, process.offsets
+process.detach()
+
+process = workspace.attach(process_id, resume=offsets)
+print(process.wait().stdout)
+```
+
+Without `resume` the output begins with what comes next. A process has one listener at a time, and the one before gets a `ConflictError`. When the workspace stops, its processes end, and `wait` raises an error.
 
 ## Files
 
-Paths are absolute, or relative to the home directory of the selected user. Every file method accepts `user` to act as another workspace user.
-
 ```python
-ws = client.workspaces
-workspace_id = "wks_01j9..."
+files = workspace.files
 
-# Create a directory (raises ConflictError file_exists when the path exists)
-ws.make_dir(workspace_id, "/app/data", mode="0755")
+files.write("app/config.json", '{"debug": true}')
+print(files.read_text("app/config.json"))
+data = files.read("app/model.bin", offset=1024, length=512)
 
-# Write a file from bytes or an iterable of byte chunks
-written = ws.write_file(
-    workspace_id,
-    "/app/data/config.json",
-    b'{"debug": true}',
-    mode="0644",
-    create_only=True,
-)
-print(written.path, written.size_bytes, written.sha256)
-
-# List a directory two levels deep
-listing = ws.list_files(workspace_id, "/app", depth=2)
-for entry in listing.entries:
-    print(entry.type, entry.mode, entry.size_bytes, entry.path)
-
-# Inspect, move, and delete
-stat = ws.stat_file(workspace_id, "/app/data/config.json")
-ws.move_file(workspace_id, "/app/data/config.json", "/app/config.json")
-ws.delete_file(workspace_id, "/app/data")
+files.upload("./model.bin", "app/model.bin")
+files.download("app/result.csv", "./result.csv")
 ```
 
-| Method | Returns | Notes |
-| --- | --- | --- |
-| `list_files(workspace_id, path, *, depth=None, user=None)` | `FileList` | `depth` sets how many directory levels to include. |
-| `stat_file(workspace_id, path, *, user=None)` | `FileEntry` | `path`, `name`, `type`, `mode`, `modified_at`, `size_bytes`. |
-| `read_file(workspace_id, path, *, user=None, range=None, if_none_match=None, stream=False, timeout=None)` | `bytes`, or a response context manager with `stream=True` | See below. |
-| `write_file(workspace_id, path, content, *, mode=None, create_only=None, user=None, timeout=None)` | `FileWriteResult` | Creates or replaces the file. Body up to 1 GiB. `mode` takes octal bits such as `"0644"`. `create_only=True` fails with `file_exists` instead of replacing. |
-| `make_dir(workspace_id, path, *, mode=None, user=None)` | `FileEntry` | |
-| `move_file(workspace_id, source, destination, *, user=None)` | `FileEntry` | Moves or renames a file or directory. |
-| `delete_file(workspace_id, path, *, user=None)` | `None` | Deletes a file or directory. |
+A path is absolute, or relative to the home directory of the user. Every method has the argument `user`: whose permissions apply, and who owns new files.
 
-`write_file` takes `bytes` or an `Iterable[bytes]` on `Kibotos`, and `bytes` or an `AsyncIterable[bytes]` on `AsyncKibotos`:
+`write` takes text or bytes, and `upload` the path of a local file, an open file or an iterable of bytes. Both create missing directories, replace an existing file unless you pass `create_only=True`, and set permissions with `mode=0o755`. The file appears once all of the content has arrived. An upload or download that breaks off goes on where it stopped, and neither holds a large file in memory.
+
+To read a large file in chunks:
 
 ```python
-def chunks(path: str, size: int = 1 << 20):
-    with open(path, "rb") as f:
-        while block := f.read(size):
-            yield block
-
-ws.write_file(workspace_id, "/app/model.bin", chunks("./model.bin"))
+with files.open("app/model.bin") as file:
+    print(file.size, file.etag)
+    for chunk in file:
+        print(len(chunk))
 ```
 
-### Read a File
+`size` is the size of the whole file, also when you pass `offset` and `length`. The `etag` changes with the content.
 
-`read_file` returns `bytes` by default. Pass `stream=True` to get the `httpx.Response` as a context manager, with access to the status code, headers, and a chunk iterator.
+### Directories
 
 ```python
-# Whole file as bytes
-data = ws.read_file(workspace_id, "/app/output.bin")
+files.make_dir("app/data")
+for entry in files.list("app", depth=2):
+    print(entry.type, entry.path, entry.size_bytes, entry.modified_at)
 
-# Byte range: status 206 with Content-Range
-with ws.read_file(workspace_id, "/app/output.bin", stream=True, range="bytes=0-1048575") as response:
-    print(response.status_code, response.headers.get("Content-Range"))
-    etag = response.headers.get("ETag")
-    with open("output.part", "wb") as f:
-        for chunk in response.iter_bytes():
-            f.write(chunk)
+entry = files.stat("app/config.json")
+print(oct(entry.mode), entry.uid)
 
-# Revalidate a cached copy: status 304 when the ETag still matches
-with ws.read_file(workspace_id, "/app/output.bin", stream=True, if_none_match=etag) as response:
-    if response.status_code != 304:
-        fresh = response.read()
+files.move("app/config.json", "app/old.json")
+if files.exists("app/old.json"):
+    files.remove("app/old.json")
 ```
+
+`depth` goes up to 64.
+
+### Watch for changes
 
 ```python
-# Async
-data = await async_client.workspaces.read_file(workspace_id, "/app/output.bin")
-
-async with await async_client.workspaces.read_file(
-    workspace_id, "/app/output.bin", stream=True,
-) as response:
-    async for chunk in response.aiter_bytes():
-        ...
+with files.watch("app") as events:
+    for event in events:
+        print(event.type, event.path)
 ```
 
-Use `range` to fetch files larger than 1 GiB in parts.
+The type is `create`, `write`, `remove`, `rename` or `chmod`. Changes made after `watch` has returned are not missed. If the connection breaks, the loop raises an error instead of leaving out changes: list the directory and watch again.
 
-`read_file` and `write_file` have no HTTP timeout unless you pass `timeout`. `exec`, `exec_stream`, `read_file`, `write_file`, `make_dir`, `move_file`, and `delete_file` are sent once and never retried.
+## Ports and sockets
 
-## Metrics
-
-`client.workspaces.get_metrics(workspace_id, *, start=None, end=None) -> WorkspaceMetrics`
-
-Reads host and guest time series, including retained metrics for deleted workspaces. `start` and `end` accept RFC 3339 strings or timezone-aware `datetime` values. A naive `datetime` raises `ValueError`.
+`forward_port` makes a port of the workspace reachable on your computer, for any program:
 
 ```python
-from datetime import datetime, timedelta, timezone
+import urllib.request
 
-end = datetime.now(timezone.utc)
-metrics = client.workspaces.get_metrics("wks_01j9...", start=end - timedelta(hours=1), end=end)
-
-print("step:", metrics.step_seconds, "earliest:", metrics.earliest_time)
-for point in metrics.guest:
-    print(point.time, point.cpu_used_percent, point.memory_used_bytes, point.disk_used_bytes)
-for point in metrics.host:
-    print(point.time, point.cpu_cores, point.memory_bytes)
+with workspace.forward_port(8080) as tunnel:
+    with urllib.request.urlopen(f"http://127.0.0.1:{tunnel.local_port}/") as response:
+        print(response.read())
 ```
 
-Guest points (`WorkspaceGuestMetricsPoint`) always carry `cpu_count`, `cpu_used_percent`, `memory_total_bytes`, `memory_used_bytes`, `memory_cache_bytes`, `disk_total_bytes`, and `disk_used_bytes`. Host fields (`WorkspaceHostMetricsPoint`: CPU cores, memory bytes, CPU / memory / IO pressure ratios, network rates) are `None` when a measurement is unavailable.
+The local port is a free one, or the one you pass as `local_port`. The service in the workspace has to listen on `127.0.0.1` or on all addresses; for one that only listens on `::1`, pass `family="ipv6"`.
 
-## Interactive Sessions over WebSocket
+`connect` opens a single connection for your program, without a local port:
 
-The SDK does not bundle a WebSocket client. It provides the authenticated URL, the handshake headers, and the frame codec, and you connect with the WebSocket library of your choice.
+```python
+with workspace.connect(8080) as connection:
+    connection.send(b"GET / HTTP/1.0\r\n\r\n")
+    connection.close_write()
+    for data in connection:
+        print(data)
+```
 
-| Helper | Purpose |
+`recv` returns what has arrived, and empty bytes when the other side is done.
+
+`connect_socket` does the same with a Unix socket. It is for the services of the platform: the socket has to be below `/run/kibotos/services`, belong to `root:root` and have the mode `0600`, and any other raises `PermissionDeniedError`. Let your own programs listen on a TCP port.
+
+## Sessions
+
+Everything on this page goes over a session: a credential for one execution of the workspace that is valid for a few minutes. Whoever makes the call supplies the session:
+
+| Call | Session it uses |
 | --- | --- |
-| `client.workspaces.ws_url(workspace_id)` | `wss://` URL of the multiplexed workspace channel (`/v1/workspaces/{id}/ws`). |
-| `client.workspaces.ws_headers()` | `{"Authorization": "Bearer ..."}` for the handshake. |
-| `encode_open_frame(stream_id, kind, params=None)` | JSON text frame that opens a stream. |
-| `encode_binary_frame(stream_id, channel, payload)` | Binary frame: 6-byte header (version `0x01`, big-endian 32-bit stream ID, channel byte) plus payload. |
-| `decode_binary_frame(frame)` | Returns `WorkspaceBinaryFrame(stream_id, channel, payload)`. |
-| `WorkspaceChannel` | `STDIN` (0), `STDOUT` (1), `STDERR` (2), `PTY` (3), `TUNNEL` (4). |
+| `workspace.exec()`, `workspace.files` and all others on this page | `workspace.session`, always the same one. It is opened with the first call |
+| `session.exec()`, `session.files` and so on | That `session` |
 
-One connection carries any number of streams, each identified by a stream ID from `1` through `0xFFFFFFFF` that you choose:
-
-| Stream kind | Purpose |
-| --- | --- |
-| `process` | PTY terminals and pipe commands, with reattach. |
-| `fs.watch` | Directory change events. |
-| `tunnel` | Byte stream to a port or Unix socket in the workspace. |
-
-Text frames carry JSON control messages (`opened`, `exited`, `fs.event`, `heartbeat`, `closed`, `error`, `pong` from the server; `open`, `resize`, `signal`, `close_stdin`, `close`, `ping` from the client).
-
-### Run a Process
-
-This example uses the third-party [`websockets`](https://websockets.readthedocs.io/) package (version 14 or later):
+`open_session` opens one more. It does not change what `workspace.exec` uses:
 
 ```python
-import asyncio
-import json
-import sys
-
-from websockets.asyncio.client import connect
-
-from kibotos import (
-    Kibotos,
-    WorkspaceChannel,
-    decode_binary_frame,
-    encode_binary_frame,
-    encode_open_frame,
-)
-
-
-async def main() -> None:
-    client = Kibotos()
-    url = client.workspaces.ws_url("wks_01j9...")
-    headers = client.workspaces.ws_headers()
-
-    async with connect(url, additional_headers=headers) as socket:
-        await socket.send(
-            encode_open_frame(1, "process", {"action": "start", "mode": "pipe", "argv": ["cat"]})
-        )
-        async for message in socket:
-            if isinstance(message, bytes):
-                frame = decode_binary_frame(message)
-                if frame.channel == WorkspaceChannel.STDOUT:
-                    sys.stdout.write(frame.payload.decode())
-                continue
-
-            control = json.loads(message)
-            if control["type"] == "opened":
-                await socket.send(encode_binary_frame(1, WorkspaceChannel.STDIN, b"hello\n"))
-                await socket.send(json.dumps({"type": "close_stdin", "stream_id": 1}))
-            elif control["type"] == "exited":
-                print("exit code:", control.get("exit_code"))
-                break
-            elif control["type"] == "error":
-                print(control.get("code"), control.get("message"))
-
-
-asyncio.run(main())
+session = workspace.open_session()
+print(session.exec(["uname", "-a"]).stdout)
+session.files.write("app/note.txt", "hello")
 ```
 
-`process` open parameters:
+A session has the methods of the workspace on this page: `exec`, `spawn`, `attach`, `files`, `desktop`, `forward_port`, `connect` and `connect_socket`.
 
-| Parameter | Description |
-| --- | --- |
-| `action` | `"start"` a new process or `"attach"` to a running one. |
-| `mode` | `"pipe"` (separate stdin / stdout / stderr channels) or `"pty"` (one `PTY` channel). |
-| `argv`, `env`, `working_dir`, `user`, `timeout_seconds` | Same meaning as in `ExecRequest`. |
-| `rows`, `cols` | Initial terminal size for `"pty"`. |
-| `pid`, `incarnation`, `resume_from` | Identify the process for `"attach"`, with optional per-channel resume offsets. |
+Both kinds get a new credential before the old one expires, and when the workspace refuses it. They differ when the workspace is stopped and started again:
 
-### Open a Terminal (PTY)
+- **`workspace.session`** goes on with the new execution.
+- **An opened session** ends with the execution it was opened for. Its methods then raise a `ConflictError` with the code `workspace_restarted`, so that you notice that the processes are gone. Open another one:
 
 ```python
-await socket.send(
-    encode_open_frame(1, "process", {
-        "action": "start",
-        "mode": "pty",
-        "argv": ["/bin/bash", "-l"],
-        "rows": 24,
-        "cols": 80,
-    })
-)
+from kibotos import ConflictError
 
-# Keystrokes go in and terminal output comes back on the PTY channel
-await socket.send(encode_binary_frame(1, WorkspaceChannel.PTY, b"ls -la\n"))
-
-# Follow terminal size changes, or interrupt the foreground process
-await socket.send(json.dumps({"type": "resize", "stream_id": 1, "rows": 40, "cols": 120}))
-await socket.send(json.dumps({"type": "signal", "stream_id": 1, "signal": "SIGINT"}))
+session = workspace.open_session()
+try:
+    session.exec(["make", "test"])
+except ConflictError as error:
+    if error.code != "workspace_restarted":
+        raise
+    session = workspace.open_session()
 ```
 
-Watch a directory on the same connection with `encode_open_frame(2, "fs.watch", {"path": "/app"})`. Changes arrive as `fs.event` controls.
-
-## Tunnels, Proxy, and Desktop
-
-These endpoints exchange raw bytes with no multiplexing header. Each helper returns a URL. Send `ws_headers()` with the request.
-
-| Helper | Endpoint |
-| --- | --- |
-| `tunnel_ws_url(workspace_id, *, port=None, family=None, unix_path=None)` | WebSocket carrying the raw bytes of one connection to a TCP port or Unix socket in the workspace. |
-| `proxy_url(workspace_id, port, path="", *, query=None)` | HTTP(S) URL of a service on a loopback port. |
-| `proxy_ws_url(workspace_id, port, path="", *, query=None)` | WebSocket upgrade to the same service. |
-| `desktop_vnc_url(workspace_id)` | WebSocket carrying an RFB (VNC) stream of the workspace desktop, compatible with noVNC. |
-
-### Tunnel to a Port or Unix Socket
-
-Pass either `port` (with optional `family`, `"ipv4"` by default or `"ipv6"`) or `unix_path`. Any other combination raises `ValueError`.
+### The credential
 
 ```python
-url = client.workspaces.tunnel_ws_url("wks_01j9...", port=5432)
-docker_url = client.workspaces.tunnel_ws_url("wks_01j9...", unix_path="/var/run/docker.sock")
-
-async with connect(url, additional_headers=client.workspaces.ws_headers()) as tunnel:
-    await tunnel.send(b"\x00")
-    reply = await tunnel.recv()
+credential = session.credential()
+print(credential.id, credential.endpoint, credential.expires_at, credential.scopes)
+session.renew()
 ```
 
-### Proxy to a Workspace Service
+`credential()` returns the current credential and gets a new one first if it is due. `renew()` gets a new one now. The token itself is `credential.credential`. It is left out when you print the object. Keep it secret, and send it to `credential.endpoint` only.
 
-The proxy forwards requests to an HTTP service listening on a loopback port without creating a public [exposure](./exposures). Headers, body, and status code pass through unchanged.
+| Attribute | Meaning |
+| --- | --- |
+| `id` | Names the session when you report a problem |
+| `endpoint` | Address of the workspace |
+| `credential` | Bearer token |
+| `generation` | Number of the execution. Every start begins another one |
+| `expires_at` | When it expires |
+| `max_request_body_bytes` | Largest body of a request, or 0 for no limit |
+| `scopes` | What it allows |
+
+To connect to a port or socket yourself, name it: `session.credential({"tcp_port": 8080})`. Each has a credential of its own.
+
+### Requests of your own
+
+For what the SDK has no method for, `request` sends a request to the workspace with the credential:
 
 ```python
-import httpx
-
-url = client.workspaces.proxy_url("wks_01j9...", 8080, "/api/health", query={"verbose": "1"})
-response = httpx.get(url, headers=client.workspaces.ws_headers())
+response = session.request("GET", "/v1/files", params={"path": "/etc/hostname"})
 print(response.status_code, response.text)
-
-# WebSocket upgrade to the same service
-ws_url = client.workspaces.proxy_ws_url("wks_01j9...", 8080, "/ws")
 ```
 
-`proxy_url` raises `ValueError` for a port outside `1`–`65535` or a path containing `.` or `..` segments.
+It returns the `httpx2.Response` whatever the status is, and only sends to the endpoint of the session.
 
-### Remote Desktop
+The generated clients of the services in a workspace are `session.rpc.processes`, `session.rpc.filesystem` and `session.rpc.desktop`. Their messages are dictionaries, whose types are in `kibotos.rpc`:
 
 ```python
-url = client.workspaces.desktop_vnc_url("wks_01j9...")
+from kibotos.rpc import ListDirRequest
+
+request: ListDirRequest = {"path": "/etc", "depth": 1}
+for entry in session.rpc.filesystem.list_dir(request).get("entries", []):
+    print(entry.get("path"), entry.get("sizeBytes", "0"))
 ```
 
-The connection fails with `409 desktop_not_enabled` unless the workspace has a Pack that provides `desktop.v1`. See [Packs & Networking](./packs-and-networking#packs).
+A field with an empty value, such as 0, can be missing. Unlike the methods above, these clients do not go on after a broken connection.
+
+## Desktop
+
+A workspace has a desktop when one of its Packs provides `desktop.v1`:
+
+```python
+import pathlib
+
+pack = next(p for p in client.packs.iterate() if "desktop.v1" in p.provided_capabilities)
+workspace = client.workspaces.create("python-3.12", packs=[pack.id])
+desktop = workspace.desktop
+
+shot = desktop.screenshot()
+pathlib.Path("screen.png").write_bytes(shot.image)
+print(shot.width, shot.height)
+
+desktop.click(320, 180)
+desktop.type("echo hello")
+desktop.press("enter")
+desktop.press("ctrl", "c")
+desktop.scroll("down", 5)
+desktop.drag(100, 100, 400, 300)
+desktop.write_clipboard("text to paste")
+```
+
+There are also `double_click`, `move` and `wait`. Positions count pixels from the top left corner.
+
+`press` takes up to eight keys to hold together. A key is a character or one of these names, in which case does not matter: `shift`, `ctrl`, `alt`, `super`, `enter`, `tab`, `escape`, `backspace`, `delete`, `insert`, `space`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`, `right`, `f1` to `f12`.
+
+`perform` sends several actions in one request, without delays between them:
+
+```python
+workspace.desktop.perform([
+    {"type": "click", "x": 320, "y": 180},
+    {"type": "wait", "seconds": 0.2},
+    {"type": "press", "keys": ["ctrl", "a"]},
+    {"type": "type", "text": "new text"},
+])
+```
+
+| Action | Fields | At most |
+| --- | --- | --- |
+| `click` | `x`, `y`, `button`, `count` | 3 clicks |
+| `move` | `x`, `y` | |
+| `mouse_down`, `mouse_up` | `x`, `y`, `button` | |
+| `scroll` | `direction`, `amount`, `x`, `y` | 16 notches |
+| `press` | `keys` | 8 keys |
+| `type` | `text` | 1024 bytes |
+| `write_clipboard` | `text` | 65536 bytes |
+| `wait` | `seconds` | 2 seconds, and 10 in one request |
+
+One request has up to 64 actions and takes up to 20 seconds, where each character to type counts as 0.03 seconds: that is 666 characters without a wait. Beyond a limit `perform` raises `ValueError` and does nothing.
+
+The methods `type`, `scroll` and `wait` have no limit: they send what is too long in several requests, one after the other. The desktop types one character after the other, about a minute for 4096 characters. To enter a long text quickly, paste it: `write_clipboard` and then `press("ctrl", "v")`.

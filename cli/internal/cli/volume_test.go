@@ -7,9 +7,9 @@ import (
 const (
 	volListPath   = "/v1/volumes"
 	volDataFree   = `{"id":"vol_1","name":"data","zone":"z1","size_gib":50,"status":"available"}`
-	volDataBound  = `{"id":"vol_1","name":"data","zone":"z1","size_gib":50,"status":"attached","workspace_id":"wks_123"}`
+	volDataBound  = `{"id":"vol_1","name":"data","zone":"z1","size_gib":50,"status":"available","workspace_id":"wks_123"}`
 	volDeleting   = `{"id":"vol_3","name":"gone","zone":"z1","size_gib":10,"status":"deleting"}`
-	volOtherBound = `{"id":"vol_2","name":"busy","zone":"z1","size_gib":10,"status":"attached","workspace_id":"wks_9"}`
+	volOtherBound = `{"id":"vol_2","name":"busy","zone":"z1","size_gib":10,"status":"available","workspace_id":"wks_9"}`
 )
 
 func TestVolumeDeleteEligibility(t *testing.T) {

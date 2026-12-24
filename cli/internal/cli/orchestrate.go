@@ -13,27 +13,23 @@ import (
 )
 
 func (a *App) stopWorkspaceAndWait(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, force bool, timeout time.Duration) (*kibotos.Workspace, error) {
-	p := a.printer()
-	p.Statusf("Stopping workspace %s...", ws.ID)
-	var params *kibotos.StopWorkspaceParams
+	a.printer().Statusf("Stopping workspace %s...", ws.ID)
+	opts := []kibotos.RequestOption{kibotos.WithoutWait()}
 	if force {
-		params = &kibotos.StopWorkspaceParams{Force: true}
+		opts = append(opts, kibotos.WithForce())
 	}
-	stopping, err := client.Workspaces.Stop(ctx, ws.ID, params)
-	if err != nil {
+	if err := ws.Stop(ctx, opts...); err != nil {
 		return nil, err
 	}
-	return a.waitForWorkspaceStatus(ctx, client, stopping, kibotos.WorkspaceStatusStopped, timeout)
+	return a.waitForWorkspaceStatus(ctx, client, ws, kibotos.WorkspaceStatusStopped, timeout)
 }
 
-func (a *App) startWorkspace(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, params *kibotos.StartWorkspaceParams, shouldWait bool, timeout time.Duration) (*kibotos.Workspace, error) {
-	p := a.printer()
-	p.Statusf("Starting workspace %s...", ws.ID)
-	starting, err := client.Workspaces.Start(ctx, ws.ID, params)
-	if err != nil || !shouldWait {
-		return starting, err
+func (a *App) startWorkspace(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, opts []kibotos.RequestOption, shouldWait bool, timeout time.Duration) (*kibotos.Workspace, error) {
+	a.printer().Statusf("Starting workspace %s...", ws.ID)
+	if err := ws.Start(ctx, append(opts, kibotos.WithoutWait())...); err != nil || !shouldWait {
+		return ws, err
 	}
-	return a.waitForWorkspaceStatus(ctx, client, starting, kibotos.WorkspaceStatusAvailable, timeout)
+	return a.waitForWorkspaceStatus(ctx, client, ws, kibotos.WorkspaceStatusAvailable, timeout)
 }
 
 // restartOptions control one stop-then-start sequence. Applied reports that a
@@ -41,7 +37,7 @@ func (a *App) startWorkspace(ctx context.Context, client *kibotos.Client, ws *ki
 // when the stop fails. Wait covers only the final wait for available; the stop
 // is always awaited.
 type restartOptions struct {
-	Params  *kibotos.StartWorkspaceParams
+	Start   []kibotos.RequestOption
 	Force   bool
 	Applied bool
 	Wait    bool
@@ -55,7 +51,7 @@ func (a *App) restartWorkspaceAndWait(ctx context.Context, client *kibotos.Clien
 	if err != nil {
 		return nil, a.transitionFailureFor(ctx, client, err, ws, "stop", opts.Applied, true)
 	}
-	started, err := a.startWorkspace(ctx, client, stopped, opts.Params, opts.Wait, opts.Timeout)
+	started, err := a.startWorkspace(ctx, client, stopped, opts.Start, opts.Wait, opts.Timeout)
 	if err != nil {
 		return nil, a.transitionFailureFor(ctx, client, err, ws, "start", opts.Applied, true)
 	}
@@ -87,13 +83,13 @@ func (a *App) willTransition(ws *kibotos.Workspace, restart bool) bool {
 // withStoppedWorkspace applies a change that needs a stopped workspace. A
 // running workspace is stopped, changed and started again only with consent:
 // --restart, or one terminal question. --yes never answers that question.
-func (a *App) withStoppedWorkspace(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, change workspaceChange, opts transitionOptions, mutate func() (*kibotos.Workspace, error)) (*kibotos.Workspace, error) {
+func (a *App) withStoppedWorkspace(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, change workspaceChange, opts transitionOptions, mutate func(*kibotos.Workspace) error) (*kibotos.Workspace, error) {
 	if !a.willTransition(ws, opts.Restart) {
-		return mutate()
+		return ws, mutate(ws)
 	}
 	clears := change.Clears != ""
 	if !opts.Restart {
-		message := fmt.Sprintf("Workspace %s is running. Stop it, %s, and start it again?", resourceLabel(ws.ID, ws.Name), change.Action)
+		message := fmt.Sprintf("Workspace %s is running. Stop it, %s, and start it again?", workspaceLabel(ws), change.Action)
 		if err := a.confirmTransition(message, clears); err != nil {
 			return nil, err
 		}
@@ -110,16 +106,12 @@ func (a *App) withStoppedWorkspace(ctx context.Context, client *kibotos.Client, 
 		return nil, a.transitionFailure(ctx, client, err, ws, "stop", false)
 	}
 	a.printer().Statusf("Applying changes to workspace %s...", ws.ID)
-	updated, err := mutate()
-	if err != nil {
+	if err := mutate(ws); err != nil {
 		return nil, a.transitionFailure(ctx, client, err, ws, "apply", false)
 	}
 	started, err := a.startWorkspace(ctx, client, ws, nil, opts.Wait, opts.Timeout)
 	if err != nil {
 		return nil, a.transitionFailure(ctx, client, err, ws, "start", true)
-	}
-	if started == nil {
-		started = updated
 	}
 	return started, nil
 }
@@ -202,7 +194,7 @@ func workspaceState(ctx context.Context, client *kibotos.Client, id string, pick
 	if needed {
 		return client.Workspaces.Get(ctx, id)
 	}
-	return &kibotos.Workspace{ID: id}, nil
+	return client.Workspaces.Ref(id), nil
 }
 
 func addTransitionTimeout(cmd *cobra.Command, raw *string) {
@@ -247,10 +239,12 @@ func (a *App) waitWorkspace(ctx context.Context, c *kibotos.Client, id string, s
 	a.activeWait = &waitTarget{Kind: kibotos.ResourceKindWorkspace, ID: id, Statuses: names}
 	target := strings.Join(names, " or ")
 	stopSpin := a.printer().StartSpinner(fmt.Sprintf("Waiting for workspace %s to reach %s...", id, target))
-	ws, err := c.Workspaces.Wait(ctx, id, kibotos.WaitWorkspaceParams{Statuses: st, Timeout: timeout})
-	if err != nil {
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	ws := c.Workspaces.Ref(id)
+	if err := ws.Wait(waitCtx, st...); err != nil {
 		stopSpin(fmt.Sprintf("Workspace %s did not reach %s", id, target), false)
-		return nil, err
+		return nil, waitError(err, timeout)
 	}
 	a.activeWait = nil
 	if ws.Status == kibotos.WorkspaceStatusFailed {
@@ -267,10 +261,12 @@ func (a *App) waitVolume(ctx context.Context, c *kibotos.Client, id string, st [
 	a.activeWait = &waitTarget{Kind: kibotos.ResourceKindVolume, ID: id, Statuses: names}
 	target := strings.Join(names, " or ")
 	stopSpin := a.printer().StartSpinner(fmt.Sprintf("Waiting for volume %s to reach %s...", id, target))
-	vol, err := c.Volumes.Wait(ctx, id, kibotos.WaitVolumeParams{Statuses: st, Timeout: timeout})
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	vol, err := c.Volumes.Wait(waitCtx, id, st...)
 	if err != nil {
 		stopSpin(fmt.Sprintf("Volume %s did not reach %s", id, target), false)
-		return nil, err
+		return nil, waitError(err, timeout)
 	}
 	a.activeWait = nil
 	if vol.Status == kibotos.VolumeStatusFailed {
@@ -279,6 +275,16 @@ func (a *App) waitVolume(ctx context.Context, c *kibotos.Client, id string, st [
 		stopSpin(fmt.Sprintf("Volume %s is %s", id, vol.Status), true)
 	}
 	return vol, nil
+}
+
+// waitError puts the limit the user gave into a timeout, instead of the time
+// that was measured.
+func waitError(err error, limit time.Duration) error {
+	var timeout *kibotos.WaitTimeoutError
+	if errors.As(err, &timeout) {
+		timeout.Timeout = limit
+	}
+	return err
 }
 
 // pollTimeout converts an expired poll deadline into a typed wait timeout.

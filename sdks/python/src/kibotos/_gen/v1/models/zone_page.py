@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 T = TypeVar("T", bound="ZonePage")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class ZonePage:
     """One page of zones.
 
@@ -24,7 +24,7 @@ class ZonePage:
     """
 
     data: list[Zone]
-    next_page_token: None | str
+    next_page_token: None | str = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -41,9 +41,10 @@ class ZonePage:
         field_dict.update(
             {
                 "data": data,
-                "next_page_token": next_page_token,
             }
         )
+        if next_page_token is not None:
+            field_dict["next_page_token"] = next_page_token
 
         return field_dict
 
@@ -64,7 +65,7 @@ class ZonePage:
                 return data
             return cast(None | str, data)
 
-        next_page_token = _parse_next_page_token(d.pop("next_page_token"))
+        next_page_token = _parse_next_page_token(d.pop("next_page_token", None))
 
         zone_page = cls(
             data=data,

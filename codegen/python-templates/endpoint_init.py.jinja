@@ -1,0 +1,17 @@
+{#
+endpoint_init.py.jinja of openapi-python-client 0.30.0, which holds a docstring only. Here the
+package of a tag also imports its operations, so that kibotos.api offers all of them.
+#}
+"""The operations with the tag {{ endpoint_collection.tag }}."""
+
+from . import (
+{% for endpoint in endpoint_collection.endpoints %}
+    {{ endpoint.name | snakecase }},
+{% endfor %}
+)
+
+__all__ = (
+{% for name in endpoint_collection.endpoints | map(attribute="name") | map("snakecase") | sort %}
+    "{{ name }}",
+{% endfor %}
+)

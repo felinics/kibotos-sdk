@@ -136,7 +136,7 @@ type jsonResource struct {
 	ID      string               `json:"id"`
 	Status  string               `json:"status,omitempty"`
 	Zone    string               `json:"zone,omitempty"`
-	Failure *kibotos.FailureInfo `json:"failure,omitempty"`
+	Failure *kibotos.Failure     `json:"failure,omitempty"`
 }
 
 // waitTarget describes the resource and statuses a command is waiting for.
@@ -306,6 +306,11 @@ func classifyErrorInner(err error, hc hintContext) (int, jsonErrorDetail) {
 		return exitCode, d
 	}
 
+	var buildErr *kibotos.BuildError
+	if errors.As(err, &buildErr) && buildErr.Build != nil {
+		return ExitError, buildErrorDetail(buildErr.Build)
+	}
+
 	var devErr *auth.DeviceAuthError
 	if errors.As(err, &devErr) {
 		code := devErr.Code
@@ -313,10 +318,11 @@ func classifyErrorInner(err error, hc hintContext) (int, jsonErrorDetail) {
 			code = "device_auth_error"
 		}
 		d := jsonErrorDetail{
-			Code:     code,
-			Message:  devErr.Error(),
-			ExitCode: ExitError,
-			Status:   devErr.Status,
+			Code:      code,
+			Message:   devErr.Error(),
+			ExitCode:  ExitError,
+			Status:    devErr.Status,
+			RequestID: devErr.RequestID,
 		}
 		d.Hint = hintFor(code, d, nil, hc)
 		return ExitError, d
@@ -406,7 +412,7 @@ func waitTimeoutHint(e *kibotos.WaitTimeoutError, hc hintContext) string {
 // failed/lost (volume), so a wait for another status runs to its timeout.
 var settledStatuses = map[kibotos.ResourceKind][]string{
 	kibotos.ResourceKindWorkspace: {string(kibotos.WorkspaceStatusAvailable), string(kibotos.WorkspaceStatusStopped)},
-	kibotos.ResourceKindVolume:    {string(kibotos.VolumeStatusAvailable), string(kibotos.VolumeStatusAttached)},
+	kibotos.ResourceKindVolume:    {string(kibotos.VolumeStatusAvailable)},
 }
 
 // settledStatusHint tells the caller to act, not wait again, when the last
@@ -431,17 +437,6 @@ func settledStatusHint(e *kibotos.WaitTimeoutError, hc hintContext) string {
 		action = fmt.Sprintf("Start it with `kibo ws start %s`", e.ID)
 	case e.Kind == kibotos.ResourceKindWorkspace && last == "available" && wants("stopped"):
 		action = fmt.Sprintf("Stop it with `kibo ws stop %s`", e.ID)
-	case e.Kind == kibotos.ResourceKindVolume && last == "attached" && wants("available"):
-		workspace := "<workspace>"
-		if r := e.Resource; r != nil && r.Volume != nil && r.Volume.WorkspaceID != nil && *r.Volume.WorkspaceID != "" {
-			workspace = *r.Volume.WorkspaceID
-		}
-		action = fmt.Sprintf("Detach it with `kibo ws volume detach %s %s`", workspace, e.ID)
-		if other != "" {
-			other = ", or wait with `--status attached` instead"
-		}
-	case e.Kind == kibotos.ResourceKindVolume && last == "available" && wants("attached"):
-		action = fmt.Sprintf("Attach it with `kibo ws volume attach <workspace> %s`", e.ID)
 	default:
 		action = fmt.Sprintf("Check it with `kibo %s get %s`", e.Kind, e.ID)
 	}
@@ -487,17 +482,17 @@ func summarizeResource(res *kibotos.ResourceSnapshot) (message, details string) 
 		if ws.Template.ID != "" {
 			parts = append(parts, "template="+ws.Template.ID)
 		}
-		if ws.Resources.VCPUs > 0 || ws.Resources.MemoryMiB > 0 {
-			r := fmt.Sprintf("%d vCPU / %d MiB", ws.Resources.VCPUs, ws.Resources.MemoryMiB)
-			if ws.Resources.DiskMiB > 0 {
-				r += fmt.Sprintf(" / %d MiB disk", ws.Resources.DiskMiB)
+		if ws.Resources.Vcpus > 0 || ws.Resources.MemoryMib > 0 {
+			r := fmt.Sprintf("%d vCPU / %d MiB", ws.Resources.Vcpus, ws.Resources.MemoryMib)
+			if ws.Resources.DiskMib > 0 {
+				r += fmt.Sprintf(" / %d MiB disk", ws.Resources.DiskMib)
 			}
 			parts = append(parts, r)
 		}
 	case res.Kind == kibotos.ResourceKindVolume && res.Volume != nil:
 		vol := res.Volume
-		if vol.SizeGiB > 0 {
-			parts = append(parts, fmt.Sprintf("size=%d GiB", vol.SizeGiB))
+		if vol.SizeGib > 0 {
+			parts = append(parts, fmt.Sprintf("size=%d GiB", vol.SizeGib))
 		}
 		if vol.WorkspaceID != nil && *vol.WorkspaceID != "" {
 			parts = append(parts, "workspace="+*vol.WorkspaceID)
@@ -533,7 +528,8 @@ func isCobraUsageError(err error) bool {
 }
 
 // formatErrorDetails renders only scalar details (strings, booleans, numbers and
-// short string lists) as key=value pairs.
+// short string lists) as key=value pairs. The stage at which a call to a
+// workspace failed is only of use in JSON.
 func formatErrorDetails(details map[string]any) string {
 	if len(details) == 0 {
 		return ""
@@ -541,7 +537,7 @@ func formatErrorDetails(details map[string]any) string {
 	keys := make([]string, 0, len(details))
 	for k := range details {
 		switch k {
-		case "missing_flags", "candidates", "workspace", "volume", "suggestions", "available_commands":
+		case "missing_flags", "candidates", "workspace", "volume", "suggestions", "available_commands", "stage":
 			continue
 		}
 		keys = append(keys, k)

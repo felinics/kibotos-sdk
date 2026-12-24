@@ -52,30 +52,15 @@ func (a *App) newExposureListCmd() *cobra.Command {
 			}
 			p := a.printer()
 
-			params := &kibotos.ExposureListParams{
-				IncludeRevoked: includeRevoked,
-				Limit:          limit,
-				PageToken:      pageToken,
-			}
-
-			var page *kibotos.Page[kibotos.Exposure]
+			req := kibotos.ListExposuresRequest{IncludeRevoked: includeRevoked, Limit: limit, PageToken: pageToken}
+			page := &kibotos.Page[kibotos.Exposure]{}
 			if cmd.Flags().Changed("limit") || cmd.Flags().Changed("page-token") {
-				page, err = client.Exposures.List(ctx, wsID, params)
-				if err != nil {
-					return err
-				}
+				page, err = client.Exposures.List(ctx, wsID, req)
 			} else {
-				var items []kibotos.Exposure
-				for exp, iterErr := range client.Exposures.Iter(ctx, wsID, params) {
-					if iterErr != nil {
-						return iterErr
-					}
-					items = append(items, exp)
-				}
-				if items == nil {
-					items = []kibotos.Exposure{}
-				}
-				page = &kibotos.Page[kibotos.Exposure]{Data: items}
+				page.Data, err = collectItems(client.Exposures.Iter(ctx, wsID, req))
+			}
+			if err != nil {
+				return err
 			}
 
 			if p.IsJSON() {
@@ -196,7 +181,7 @@ func (a *App) resolveCommandExposure(ctx context.Context, command string, args [
 		return nil, "", "", nil, err
 	}
 	if ws != nil {
-		t.WorkspaceRef = ws.Name
+		t.WorkspaceRef = deref(ws.Name)
 	}
 	expID, exp, err := a.resolveExposure(ctx, client, wsID, t, includeRevoked, activeOnly, title)
 	return client, wsID, expID, exp, err
@@ -235,12 +220,9 @@ func (a *App) newExposureCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var ttlSec int
-			if cmd.Flags().Changed("ttl") {
-				ttlSec, err = parseExposureTTLSeconds(ttlRaw)
-				if err != nil {
-					return err
-				}
+			ttl, err := exposureTTL(cmd, ttlRaw)
+			if err != nil {
+				return err
 			}
 			if err := a.requireWorkspaceAndPort("exp create", ref, port, true, missingPortError("kibo exp create wks_123 8080")); err != nil {
 				return err
@@ -264,10 +246,7 @@ func (a *App) newExposureCreateCmd() *cobra.Command {
 				port, _ = strconv.Atoi(portInput)
 			}
 
-			exp, err := client.Exposures.Create(ctx, wsID, kibotos.CreateExposureParams{
-				Port:       port,
-				TTLSeconds: ttlSec,
-			})
+			exp, err := client.Workspaces.Ref(wsID).Expose(ctx, port, ttl)
 			if err != nil {
 				return err
 			}

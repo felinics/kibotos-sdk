@@ -7,21 +7,30 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
-from ..models.revision_delivery_state import RevisionDeliveryState, check_revision_delivery_state
-from ..models.revision_selection_state import RevisionSelectionState, check_revision_selection_state
-from ..models.template_revision_status import TemplateRevisionStatus, check_template_revision_status
+from ..models.revision_delivery_state import (
+    RevisionDeliveryState,
+    check_revision_delivery_state,
+)
+from ..models.revision_selection_state import (
+    RevisionSelectionState,
+    check_revision_selection_state,
+)
+from ..models.template_revision_status import (
+    TemplateRevisionStatus,
+    check_template_revision_status,
+)
 
 if TYPE_CHECKING:
     from ..models.failure import Failure
     from ..models.platform_directories import PlatformDirectories
     from ..models.template_process import TemplateProcess
-    from ..models.template_revision_source_type_0 import TemplateRevisionSourceType0
+    from ..models.template_revision_source import TemplateRevisionSource
 
 
 T = TypeVar("T", bound="TemplateRevision")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class TemplateRevision:
     """One immutable version of a template.
 
@@ -43,34 +52,34 @@ class TemplateRevision:
             disabled it. Null otherwise.
         selection_state (RevisionSelectionState | str):
         size_mib (int | None): Always null at present.
-        source (None | TemplateRevisionSourceType0): Always null at present.
+        source (None | TemplateRevisionSource): Always null at present.
         status (str | TemplateRevisionStatus):
         template_id (str): Identifier of the template. Example: python-3.12.
         zones (list[str]): Zones that have the revision.
     """
 
     created_at: datetime.datetime
-    delivery_reason: None | str
     delivery_state: RevisionDeliveryState | str
-    failure: Failure | None
     id: str
     platform_directories: list[PlatformDirectories]
     process: TemplateProcess
-    published_at: datetime.datetime | None
-    ready_at: datetime.datetime | None
-    selection_reason: None | str
     selection_state: RevisionSelectionState | str
-    size_mib: int | None
-    source: None | TemplateRevisionSourceType0
     status: str | TemplateRevisionStatus
     template_id: str
     zones: list[str]
+    delivery_reason: None | str = None
+    failure: Failure | None = None
+    published_at: datetime.datetime | None = None
+    ready_at: datetime.datetime | None = None
+    selection_reason: None | str = None
+    size_mib: int | None = None
+    source: None | TemplateRevisionSource = None
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.failure import Failure  # noqa: PLC0415
-        from ..models.template_revision_source_type_0 import (
-            TemplateRevisionSourceType0,  # noqa: PLC0415
+        from ..models.template_revision_source import (
+            TemplateRevisionSource,  # noqa: PLC0415
         )
 
         created_at = self.created_at.isoformat()
@@ -124,7 +133,7 @@ class TemplateRevision:
         size_mib = self.size_mib
 
         source: dict[str, Any] | None
-        if isinstance(self.source, TemplateRevisionSourceType0):
+        if isinstance(self.source, TemplateRevisionSource):
             source = self.source.to_dict()
         else:
             source = self.source
@@ -144,23 +153,30 @@ class TemplateRevision:
         field_dict.update(
             {
                 "created_at": created_at,
-                "delivery_reason": delivery_reason,
                 "delivery_state": delivery_state,
-                "failure": failure,
                 "id": id,
                 "platform_directories": platform_directories,
                 "process": process,
-                "published_at": published_at,
-                "ready_at": ready_at,
-                "selection_reason": selection_reason,
                 "selection_state": selection_state,
-                "size_mib": size_mib,
-                "source": source,
                 "status": status,
                 "template_id": template_id,
                 "zones": zones,
             }
         )
+        if delivery_reason is not None:
+            field_dict["delivery_reason"] = delivery_reason
+        if failure is not None:
+            field_dict["failure"] = failure
+        if published_at is not None:
+            field_dict["published_at"] = published_at
+        if ready_at is not None:
+            field_dict["ready_at"] = ready_at
+        if selection_reason is not None:
+            field_dict["selection_reason"] = selection_reason
+        if size_mib is not None:
+            field_dict["size_mib"] = size_mib
+        if source is not None:
+            field_dict["source"] = source
 
         return field_dict
 
@@ -169,8 +185,8 @@ class TemplateRevision:
         from ..models.failure import Failure  # noqa: PLC0415
         from ..models.platform_directories import PlatformDirectories  # noqa: PLC0415
         from ..models.template_process import TemplateProcess  # noqa: PLC0415
-        from ..models.template_revision_source_type_0 import (
-            TemplateRevisionSourceType0,  # noqa: PLC0415
+        from ..models.template_revision_source import (
+            TemplateRevisionSource,  # noqa: PLC0415
         )
 
         d = dict(src_dict)
@@ -181,7 +197,7 @@ class TemplateRevision:
                 return data
             return cast(None | str, data)
 
-        delivery_reason = _parse_delivery_reason(d.pop("delivery_reason"))
+        delivery_reason = _parse_delivery_reason(d.pop("delivery_reason", None))
 
         def _parse_delivery_state(data: object) -> RevisionDeliveryState | str:
             try:
@@ -209,7 +225,7 @@ class TemplateRevision:
                 pass
             return cast(Failure | None, data)
 
-        failure = _parse_failure(d.pop("failure"))
+        failure = _parse_failure(d.pop("failure", None))
 
         id = d.pop("id")
 
@@ -237,7 +253,7 @@ class TemplateRevision:
                 pass
             return cast(datetime.datetime | None, data)
 
-        published_at = _parse_published_at(d.pop("published_at"))
+        published_at = _parse_published_at(d.pop("published_at", None))
 
         def _parse_ready_at(data: object) -> datetime.datetime | None:
             if data is None:
@@ -252,14 +268,14 @@ class TemplateRevision:
                 pass
             return cast(datetime.datetime | None, data)
 
-        ready_at = _parse_ready_at(d.pop("ready_at"))
+        ready_at = _parse_ready_at(d.pop("ready_at", None))
 
         def _parse_selection_reason(data: object) -> None | str:
             if data is None:
                 return data
             return cast(None | str, data)
 
-        selection_reason = _parse_selection_reason(d.pop("selection_reason"))
+        selection_reason = _parse_selection_reason(d.pop("selection_reason", None))
 
         def _parse_selection_state(data: object) -> RevisionSelectionState | str:
             try:
@@ -279,22 +295,22 @@ class TemplateRevision:
                 return data
             return cast(int | None, data)
 
-        size_mib = _parse_size_mib(d.pop("size_mib"))
+        size_mib = _parse_size_mib(d.pop("size_mib", None))
 
-        def _parse_source(data: object) -> None | TemplateRevisionSourceType0:
+        def _parse_source(data: object) -> None | TemplateRevisionSource:
             if data is None:
                 return data
             try:
                 if not isinstance(data, dict):
                     raise TypeError()
-                source_type_0 = TemplateRevisionSourceType0.from_dict(data)
+                source_type_0 = TemplateRevisionSource.from_dict(data)
 
                 return source_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
-            return cast(None | TemplateRevisionSourceType0, data)
+            return cast(None | TemplateRevisionSource, data)
 
-        source = _parse_source(d.pop("source"))
+        source = _parse_source(d.pop("source", None))
 
         def _parse_status(data: object) -> str | TemplateRevisionStatus:
             try:

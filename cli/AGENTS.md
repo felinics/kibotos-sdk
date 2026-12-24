@@ -123,7 +123,7 @@ stdin and stderr checks in effect. Ask for explicit machine output in scripts.
   directly: the helpers show the spinner and record `a.activeWait`, which
   error hints use to name the resource.
 - Auto-paginate lists unless the caller supplies `--limit` or `--page-token`.
-  Guard against repeated page tokens. Deduplicate unavailable-zone warnings
+  The SDK guards against repeated page tokens. Deduplicate unavailable-zone warnings
   where collecting pages.
 - Accept readable units where supported, such as `4Gi` and `1h`. Readable
   units are the flag form (`--memory 4Gi`, `--disk 40Gi`); a bare integer still means MiB.
@@ -156,11 +156,20 @@ API errors can also include `status`, `request_id`, `retryable`, and `details`.
 The envelope adds optional `hint`, `usage` (usage errors), `resource`
 (`kind`, `id`, `status`, `zone`, `failure`), and `transition` (`phase`,
 `changes_applied`). Keep the API's `code`, `message`, and `details` unchanged
-in JSON; a summary belongs only in the human `Error:` line.
+in JSON, except that the SDK adds the reason to the message of a wait that failed; a summary belongs only in the human `Error:` line.
 
 Human error output goes to stderr in this order: `Error:`, `Details:` (scalar
 values only, never raw JSON), `Request ID:`, `Usage:` (usage errors only),
 and `Hint:`. Omit a line when it has no content.
+
+## Builds
+
+- `build` commands exist next to `register`: `template build`, `pack build`, and the same under `revision`. Everything they share is in `build.go` and `build_source.go`.
+- Never take a secret or a registry password as a value of a flag or an argument, and never print one. `--secret` and `--registry-login` name an environment variable, a file, or stdin. Say so in the error when a value is passed.
+- Check the directory, the Containerfile, and all flags before authentication.
+- The log goes to stderr in human and JSON mode and is off with `-q`. The result on stdout is the template or Pack, in JSON the build.
+- Ctrl-C does not ask. Before the files are sent, nobody else can complete the build, so cancel it. Afterwards leave it running, exit 1, and print how to follow and cancel it.
+- Give every failure code of a build a hint in `hints.go`.
 
 ## Checklist for changing a command
 
@@ -176,5 +185,6 @@ and `Hint:`. Omit a line when it has no content.
   cancellation never sends a mutation.
 - Update `README.md`, `docs/` and its page index, and `../skills/use-kibo/`
   when syntax, behavior, or output changes.
+- Give every new leaf command a test in `e2e/`. The suite runs the real binary and fails when a command was neither run nor skipped with a reason. `e2e/conformance.sh` runs it against the conformance server; `e2e/main_test.go` explains how to run it against a deployment.
 - Run `go test -race ./...`, `go vet ./...`, and `go build ./cmd/kibo`
   from `cli/`. Check the product name in the changed user-facing files.

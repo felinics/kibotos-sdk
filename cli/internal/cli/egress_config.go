@@ -39,7 +39,7 @@ func (f *egressFlags) add(cmd *cobra.Command, create bool) {
 	flags.StringVar(&f.wgConfig, "wireguard-config", "", "Import a wg-quick config file (explicit flags override its values)")
 	flags.StringVar(&f.ssURI, "shadowsocks-uri", "", "Import an ss:// URI (prefer --shadowsocks-uri-env)")
 	flags.StringVar(&f.ssURIEnv, "shadowsocks-uri-env", "", "Environment variable containing an ss:// URI")
-	flags.StringVar(&f.endpoint, "endpoint", "", "WireGuard peer endpoint (host:port)")
+	flags.StringVar(&f.endpoint, "endpoint", "", "Public endpoint of the WireGuard peer (host:port)")
 	flags.StringVar(&f.peerKey, "peer-public-key", "", "WireGuard peer public key")
 	flags.StringVar(&f.privateKey, "private-key", "", "WireGuard private key (prefer --private-key-env)")
 	flags.StringVar(&f.privateEnv, "private-key-env", "", "Environment variable containing the WireGuard private key")
@@ -49,7 +49,7 @@ func (f *egressFlags) add(cmd *cobra.Command, create bool) {
 	flags.IntVar(&f.mtu, "mtu", 0, "WireGuard MTU (0 for the platform default of 1420, or 1280–1420)")
 	flags.BoolVar(&f.icmp, "icmp-enabled", false, "Forward ICMP to policy destinations through WireGuard")
 	flags.StringVar(&f.method, "method", "", "Shadowsocks 2022 method (2022-blake3-aes-128-gcm, 2022-blake3-aes-256-gcm, or 2022-blake3-chacha20-poly1305)")
-	flags.StringVar(&f.address, "address", "", "SOCKS5 or Shadowsocks host:port")
+	flags.StringVar(&f.address, "address", "", "Public address of the SOCKS5 or Shadowsocks server (host:port)")
 	flags.StringVar(&f.username, "username", "", "SOCKS5 username")
 	flags.StringVar(&f.password, "password", "", "Upstream password (prefer --password-env)")
 	flags.StringVar(&f.passwordEnv, "password-env", "", "Read the upstream password from this environment variable")
@@ -58,7 +58,7 @@ func (f *egressFlags) add(cmd *cobra.Command, create bool) {
 	flags.StringVar(&f.caPath, "ca-cert", "", "Path to a PEM file with TLS trust roots")
 	flags.BoolVar(&f.udp, "udp-enabled", false, "Forward UDP to policy destinations")
 	if !create {
-		flags.IntVar(&f.drain, "drain-seconds", 0, "Seconds to drain established connections (0–3600)")
+		flags.IntVar(&f.drain, "drain-seconds", 0, "Has no effect any more: connections are cut when the change takes effect")
 	}
 }
 
@@ -121,8 +121,8 @@ func (f egressFlags) resolve(cmd *cobra.Command, env func(string) string) (egres
 		if !flags.Changed("private-key-env") && set("private-key") {
 			f.privateKey = cfg.PrivateKey
 		}
-		if cfg.PresharedKey != nil && !flags.Changed("preshared-key-env") && set("preshared-key") {
-			f.presharedKey = *cfg.PresharedKey
+		if cfg.PresharedKey != "" && !flags.Changed("preshared-key-env") && set("preshared-key") {
+			f.presharedKey = cfg.PresharedKey
 		}
 	}
 	if hasURI {
@@ -141,7 +141,7 @@ func (f egressFlags) resolve(cmd *cobra.Command, env func(string) string) (egres
 			f.address = cfg.Address
 		}
 		if set("method") {
-			f.method = cfg.Method
+			f.method = string(cfg.Method)
 		}
 		if !flags.Changed("password-env") && set("password") {
 			f.password = cfg.Password
@@ -150,26 +150,20 @@ func (f egressFlags) resolve(cmd *cobra.Command, env func(string) string) (egres
 	return f, nil
 }
 
-func (f egressFlags) socks5Config(cmd *cobra.Command, password *string) (kibotos.EgressSocks5Input, error) {
-	config := kibotos.EgressSocks5Input{Address: f.address, Password: password}
+func (f egressFlags) socks5Config(cmd *cobra.Command, password string) (kibotos.EgressSocks5Input, error) {
+	config := kibotos.EgressSocks5Input{Address: f.address, Username: f.username, Password: password}
 	flags := cmd.Flags()
-	if flags.Changed("username") {
-		config.Username = &f.username
-	}
 	if err := f.checkTLSFlags(cmd); err != nil {
 		return config, err
 	}
 	if f.tls || flags.Changed("server-name") || flags.Changed("ca-cert") {
-		config.TLS = &kibotos.EgressTLSInput{}
-		if flags.Changed("server-name") {
-			config.TLS.ServerName = &f.serverName
-		}
+		config.TLS = &kibotos.EgressTLSInput{ServerName: f.serverName}
 		if flags.Changed("ca-cert") {
 			pem, err := f.readCA()
 			if err != nil {
 				return config, err
 			}
-			config.TLS.CACert = &pem
+			config.TLS.CACert = pem
 		}
 	}
 	return config, nil
@@ -201,23 +195,23 @@ func (f egressFlags) readCA() (string, error) {
 }
 
 // secret reads a secret from --<name>, --<name>-env, or an import. It returns
-// nil when none was given.
-func (f egressFlags) secret(cmd *cobra.Command, env func(string) string, name, value, variable string) (*string, error) {
+// an empty string when none was given.
+func (f egressFlags) secret(cmd *cobra.Command, env func(string) string, name, value, variable string) (string, error) {
 	flags := cmd.Flags()
 	if flags.Changed(name + "-env") {
 		if flags.Changed(name) {
-			return nil, usageError("choose --%s or --%s-env", name, name)
+			return "", usageError("choose --%s or --%s-env", name, name)
 		}
 		value = env(variable)
 		if value == "" {
-			return nil, usageError("--%s-env must name a nonempty environment variable", name)
+			return "", usageError("--%s-env must name a nonempty environment variable", name)
 		}
-		return &value, nil
+		return value, nil
 	}
 	if f.changed(cmd, name) {
-		return &value, nil
+		return value, nil
 	}
-	return nil, nil
+	return "", nil
 }
 
 // egressForeignFlags lists the flags a protocol does not accept.
@@ -281,11 +275,10 @@ func (f egressFlags) config(cmd *cobra.Command, env func(string) string) (kiboto
 	if err := f.rejectForeign(cmd, body.Protocol, "", "remove --%s when using --protocol %s"); err != nil {
 		return body, err
 	}
-	var err error
-	body.DrainSeconds, err = optionalIntFlag(cmd, "drain-seconds", f.drain, 0, 3600)
-	if err != nil {
+	if err := checkIntFlag(cmd, "drain-seconds", f.drain, 0, 3600); err != nil {
 		return body, err
 	}
+	body.DrainSeconds = f.drain
 	if wg {
 		if f.drain != 0 {
 			return body, usageError("omit --drain-seconds or set it to 0 for WireGuard")
@@ -293,9 +286,7 @@ func (f egressFlags) config(cmd *cobra.Command, env func(string) string) (kiboto
 		if err := validateEgressMTU(f.mtu); err != nil {
 			return body, err
 		}
-		if cmd.Flags().Changed("icmp-enabled") {
-			body.ICMPEnabled = &f.icmp
-		}
+		body.ICMPEnabled = f.icmp
 		priv, err := f.secret(cmd, env, "private-key", f.privateKey, f.privateEnv)
 		if err != nil {
 			return body, err
@@ -304,10 +295,10 @@ func (f egressFlags) config(cmd *cobra.Command, env func(string) string) (kiboto
 		if err != nil {
 			return body, err
 		}
-		if psk != nil && *psk == "" {
+		if cmd.Flags().Changed("preshared-key") && psk == "" {
 			return body, usageError("omit --preshared-key or pass a nonempty key")
 		}
-		if priv == nil || *priv == "" {
+		if priv == "" {
 			return body, missingFlagError("--private-key", "Pass --wireguard-config <file> or --private-key-env naming the variable containing the WireGuard private key.")
 		}
 		if strings.TrimSpace(f.peerKey) == "" {
@@ -319,7 +310,7 @@ func (f egressFlags) config(cmd *cobra.Command, env func(string) string) (kiboto
 		if err := validateTunnelAddresses(f.addresses); err != nil {
 			return body, err
 		}
-		body.WireGuard = &kibotos.EgressWireGuardInput{Endpoint: f.endpoint, PrivateKey: *priv, PresharedKey: psk, PeerPublicKey: f.peerKey, Addresses: f.addresses, MTU: f.mtu}
+		body.Wireguard = kibotos.EgressWireGuardInput{Endpoint: f.endpoint, PrivateKey: priv, PresharedKey: psk, PeerPublicKey: f.peerKey, Addresses: f.addresses, MTU: f.mtu}
 		return body, nil
 	}
 	password, err := f.secret(cmd, env, "password", f.password, f.passwordEnv)
@@ -333,10 +324,10 @@ func (f egressFlags) config(cmd *cobra.Command, env func(string) string) (kiboto
 		if err := validateShadowsocksMethod(f.method); err != nil {
 			return body, err
 		}
-		if password == nil || *password == "" {
+		if password == "" {
 			return body, missingFlagError("--password", "Pass --password-env naming the variable containing the Shadowsocks key.")
 		}
-		body.Shadowsocks = &kibotos.EgressShadowsocksInput{Address: f.address, Method: f.method, Password: *password}
+		body.Shadowsocks = kibotos.EgressShadowsocksInput{Address: f.address, Method: kibotos.ShadowsocksMethod(f.method), Password: password}
 		return body, nil
 	}
 	body.Socks5, err = f.socks5Config(cmd, password)
@@ -355,7 +346,7 @@ const (
 // protocol, so mistakes fail before any prompt or request.
 func (f egressFlags) validateUpdate(cmd *cobra.Command, env func(string) string) error {
 	flags := cmd.Flags()
-	if _, err := optionalIntFlag(cmd, "drain-seconds", f.drain, 0, 3600); err != nil {
+	if err := checkIntFlag(cmd, "drain-seconds", f.drain, 0, 3600); err != nil {
 		return err
 	}
 	if err := validateEgressMTU(f.mtu); err != nil {
@@ -420,7 +411,7 @@ func mergeEgressConfig(cmd *cobra.Command, f egressFlags, current *kibotos.Egres
 			return body, nil, err
 		}
 		var missing []string
-		if s := body.Socks5; body.Protocol == kibotos.EgressProtocolSocks5 && s.Username != nil && *s.Username != "" && s.Password == nil {
+		if s := body.Socks5; s.Username != "" && s.Password == "" {
 			missing = []string{"--password"}
 		}
 		if current != nil {
@@ -442,9 +433,7 @@ func mergeEgressConfig(cmd *cobra.Command, f egressFlags, current *kibotos.Egres
 	if f.changed(cmd, "udp-enabled") {
 		body.UDPEnabled = f.udp
 	}
-	if body.DrainSeconds, err = optionalIntFlag(cmd, "drain-seconds", f.drain, 0, 3600); err != nil {
-		return body, nil, err
-	}
+	body.DrainSeconds = f.drain
 	pick := func(name, flag, old string) string {
 		if f.changed(cmd, name) {
 			return flag
@@ -458,8 +447,8 @@ func mergeEgressConfig(cmd *cobra.Command, f egressFlags, current *kibotos.Egres
 			return body, nil, usageError("omit --drain-seconds or set it to 0 for WireGuard")
 		}
 		var old kibotos.EgressWireGuard
-		if current.WireGuard != nil {
-			old = *current.WireGuard
+		if current.Wireguard != nil {
+			old = *current.Wireguard
 		}
 		in := kibotos.EgressWireGuardInput{
 			Endpoint: pick("endpoint", f.endpoint, old.Endpoint), PeerPublicKey: pick("peer-public-key", f.peerKey, old.PeerPublicKey),
@@ -474,11 +463,10 @@ func mergeEgressConfig(cmd *cobra.Command, f egressFlags, current *kibotos.Egres
 		if err := validateHostPort(in.Endpoint); err != nil {
 			return body, nil, err
 		}
-		icmp := current.ICMPEnabled
+		body.ICMPEnabled = current.ICMPEnabled
 		if f.changed(cmd, "icmp-enabled") {
-			icmp = f.icmp
+			body.ICMPEnabled = f.icmp
 		}
-		body.ICMPEnabled = &icmp
 		priv, err := f.secret(cmd, env, "private-key", f.privateKey, f.privateEnv)
 		if err != nil {
 			return body, nil, err
@@ -486,18 +474,16 @@ func mergeEgressConfig(cmd *cobra.Command, f egressFlags, current *kibotos.Egres
 		if in.PresharedKey, err = f.secret(cmd, env, "preshared-key", f.presharedKey, f.presharedEnv); err != nil {
 			return body, nil, err
 		}
-		if priv == nil || *priv == "" {
+		if in.PrivateKey = priv; priv == "" {
 			missing = []string{"--private-key"}
-		} else {
-			in.PrivateKey = *priv
 		}
-		body.WireGuard = &in
+		body.Wireguard = in
 	case kibotos.EgressProtocolShadowsocks:
 		var old kibotos.EgressShadowsocks
 		if current.Shadowsocks != nil {
 			old = *current.Shadowsocks
 		}
-		in := kibotos.EgressShadowsocksInput{Address: pick("address", f.address, old.Address), Method: pick("method", f.method, old.Method)}
+		in := kibotos.EgressShadowsocksInput{Address: pick("address", f.address, old.Address), Method: kibotos.ShadowsocksMethod(pick("method", f.method, string(old.Method)))}
 		if err := validateHostPort(in.Address); err != nil {
 			return body, nil, err
 		}
@@ -505,23 +491,18 @@ func mergeEgressConfig(cmd *cobra.Command, f egressFlags, current *kibotos.Egres
 		if err != nil {
 			return body, nil, err
 		}
-		if password == nil || *password == "" {
+		if in.Password = password; password == "" {
 			missing = []string{"--password"}
-		} else {
-			in.Password = *password
 		}
-		body.Shadowsocks = &in
+		body.Shadowsocks = in
 	default:
-		old := current.Socks5
-		in := kibotos.EgressSocks5Input{Address: pick("address", f.address, old.Address), Username: old.Username}
+		var old kibotos.EgressSocks5
+		if current.Socks5 != nil {
+			old = *current.Socks5
+		}
+		in := kibotos.EgressSocks5Input{Address: pick("address", f.address, old.Address), Username: pick("username", f.username, deref(old.Username))}
 		if err := validateHostPort(in.Address); err != nil {
 			return body, nil, err
-		}
-		if f.changed(cmd, "username") {
-			in.Username = nil
-			if f.username != "" {
-				in.Username = &f.username
-			}
 		}
 		flags := cmd.Flags()
 		tlsFlags := f.tls || flags.Changed("server-name") || flags.Changed("ca-cert")
@@ -530,24 +511,23 @@ func mergeEgressConfig(cmd *cobra.Command, f egressFlags, current *kibotos.Egres
 		case tlsFlags || old.TLS != nil:
 			in.TLS = &kibotos.EgressTLSInput{}
 			if old.TLS != nil {
-				copied := *old.TLS
-				in.TLS = &copied
+				in.TLS.CACert, in.TLS.ServerName = deref(old.TLS.CACert), deref(old.TLS.ServerName)
 			}
 			if flags.Changed("server-name") {
-				in.TLS.ServerName = &f.serverName
+				in.TLS.ServerName = f.serverName
 			}
 			if flags.Changed("ca-cert") {
 				pem, err := f.readCA()
 				if err != nil {
 					return body, nil, err
 				}
-				in.TLS.CACert = &pem
+				in.TLS.CACert = pem
 			}
 		}
 		if in.Password, err = f.secret(cmd, env, "password", f.password, f.passwordEnv); err != nil {
 			return body, nil, err
 		}
-		if in.Username != nil && *in.Username != "" && in.Password == nil {
+		if in.Username != "" && in.Password == "" {
 			missing = []string{"--password"}
 		}
 		body.Socks5 = in
@@ -558,10 +538,10 @@ func mergeEgressConfig(cmd *cobra.Command, f egressFlags, current *kibotos.Egres
 // requireEgressAddress checks the endpoint of a complete configuration.
 func requireEgressAddress(body *kibotos.ReplaceEgressRequest) error {
 	address, flag := body.Socks5.Address, "address"
-	switch {
-	case body.WireGuard != nil:
-		address, flag = body.WireGuard.Endpoint, "endpoint"
-	case body.Shadowsocks != nil:
+	switch body.Protocol {
+	case kibotos.EgressProtocolWireGuard:
+		address, flag = body.Wireguard.Endpoint, "endpoint"
+	case kibotos.EgressProtocolShadowsocks:
 		address = body.Shadowsocks.Address
 	}
 	if address == "" {
@@ -576,9 +556,8 @@ func (f egressFlags) preserveDefaults(cmd *cobra.Command, body *kibotos.ReplaceE
 	if !cmd.Flags().Changed("udp-enabled") {
 		body.UDPEnabled = current.UDPEnabled
 	}
-	if body.WireGuard != nil && body.ICMPEnabled == nil && current.Protocol == kibotos.EgressProtocolWireGuard {
-		icmp := current.ICMPEnabled
-		body.ICMPEnabled = &icmp
+	if !cmd.Flags().Changed("icmp-enabled") && body.Protocol == current.Protocol {
+		body.ICMPEnabled = current.ICMPEnabled
 	}
 }
 
@@ -588,7 +567,7 @@ func (f egressFlags) preserveDefaults(cmd *cobra.Command, body *kibotos.ReplaceE
 // update prefixes the never-returns notice; a create has nothing to return.
 func egressPasswordHint(body *kibotos.ReplaceEgressRequest, update bool) string {
 	hint := egressSocks5Hint
-	if body.Shadowsocks != nil {
+	if body.Protocol == kibotos.EgressProtocolShadowsocks {
 		hint = egressShadowsocksHint
 	}
 	if update {
@@ -611,12 +590,12 @@ func (a *App) fillMissingEgressSecrets(body *kibotos.ReplaceEgressRequest, missi
 		return nil
 	}
 	if !a.isInteractive() {
-		if body.WireGuard != nil {
+		if body.Protocol == kibotos.EgressProtocolWireGuard {
 			return missingFlagError("--private-key", egressPrivateKeyHint)
 		}
 		return missingFlagError("--password", egressPasswordHint(body, target != ""))
 	}
-	if body.WireGuard != nil {
+	if body.Protocol == kibotos.EgressProtocolWireGuard {
 		key, err := a.prompter().Password(fmt.Sprintf("WireGuard private key for %s (input hidden)", target), func(v string) error {
 			if raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(v)); err != nil || len(raw) != 32 {
 				return fmt.Errorf("enter a base64 WireGuard private key (32 bytes)")
@@ -626,24 +605,24 @@ func (a *App) fillMissingEgressSecrets(body *kibotos.ReplaceEgressRequest, missi
 		if err != nil {
 			return hiddenInputError(err, "--private-key", egressPrivateKeyHint)
 		}
-		body.WireGuard.PrivateKey = strings.TrimSpace(key)
+		body.Wireguard.PrivateKey = strings.TrimSpace(key)
 		return nil
 	}
 	label := "Shadowsocks password (input hidden)"
-	if body.Shadowsocks == nil {
+	if body.Protocol != kibotos.EgressProtocolShadowsocks {
 		label = "SOCKS5 password (input hidden)"
-		if u := body.Socks5.Username; target != "" && u != nil {
-			label = fmt.Sprintf("SOCKS5 password for %s (input hidden)", *u)
+		if u := body.Socks5.Username; target != "" && u != "" {
+			label = fmt.Sprintf("SOCKS5 password for %s (input hidden)", u)
 		}
 	}
 	secret, err := a.prompter().Password(label, validateNonEmpty)
 	if err != nil {
 		return hiddenInputError(err, "--password", egressPasswordHint(body, target != ""))
 	}
-	if body.Shadowsocks != nil {
+	if body.Protocol == kibotos.EgressProtocolShadowsocks {
 		body.Shadowsocks.Password = secret
 	} else {
-		body.Socks5.Password = &secret
+		body.Socks5.Password = secret
 	}
 	return nil
 }
@@ -718,10 +697,10 @@ func (a *App) egressConfig(cmd *cobra.Command, f egressFlags) (kibotos.ReplaceEg
 		return body, f, prompted, err
 	}
 	address, flag, label := &body.Socks5.Address, "address", "SOCKS5 address (host:port)"
-	if body.WireGuard != nil {
-		address, flag, label = &body.WireGuard.Endpoint, "endpoint", "WireGuard endpoint (host:port)"
+	if body.Protocol == kibotos.EgressProtocolWireGuard {
+		address, flag, label = &body.Wireguard.Endpoint, "endpoint", "WireGuard endpoint (host:port)"
 	}
-	if body.Shadowsocks != nil {
+	if body.Protocol == kibotos.EgressProtocolShadowsocks {
 		address, label = &body.Shadowsocks.Address, "Shadowsocks address (host:port)"
 	}
 	if *address == "" && !f.changed(cmd, flag) {
@@ -735,7 +714,7 @@ func (a *App) egressConfig(cmd *cobra.Command, f egressFlags) (kibotos.ReplaceEg
 	} else if err := validateHostPort(*address); err != nil {
 		return body, f, prompted, err
 	}
-	if s := body.Socks5; body.Protocol == kibotos.EgressProtocolSocks5 && s.Username != nil && *s.Username != "" && s.Password == nil {
+	if s := body.Socks5; s.Username != "" && s.Password == "" {
 		if interactive {
 			prompted = true
 		}

@@ -1,293 +1,126 @@
 ---
-title: Packs & Networking
-description: Browse Kibotos Packs, bind Packs and multiple volumes to workspaces, and configure outbound network policies, egresses, and DNS resolvers in Python.
+title: Packs and Networking
+description: Mount Packs into Kibotos workspaces and control their outbound traffic with network policies, egresses and resolvers in Python.
 ---
-
-Covers the Pack catalog (`client.packs`), workspace Pack and volume bindings, the outbound network policy, and the zoned network resources it references: egresses (`client.egresses`) and DNS resolvers (`client.resolvers`).
-
-Examples use the synchronous `Kibotos` client. `AsyncKibotos` exposes the same resources (`AsyncPacksResource`, `AsyncEgressesResource`, `AsyncResolversResource`) with identical arguments. Await each call:
-
-```python
-from kibotos import AsyncKibotos
-
-
-async def main() -> None:
-    async with AsyncKibotos() as client:
-        page = await client.packs.list(zone="global-1")
-        egress = await client.egresses.get("egr_01j9...")
-        ws = await client.workspaces.set_packs("wks_01j9...", packs=["node-22"])
-```
 
 ## Packs
 
-A Pack adds a capability, such as a language runtime or the remote desktop, to a workspace. `client.packs` reads the platform catalog.
+A Pack is read-only software that can be mounted into any workspace, on top of its template: a language runtime, an editor or a desktop.
 
 ```python
-from kibotos import Kibotos
+for pack in client.packs.iterate():
+    print(pack.id, pack.display_name, pack.version, pack.provided_capabilities)
 
-client = Kibotos()
-
-# List Packs, optionally filtered by zone
-page = client.packs.list(zone="global-1", limit=20)
-for pack in page.data:
-    print(pack.id, pack.version, pack.provided_capabilities, pack.zones)
-
-# Inspect one Pack and an exact revision
-pack = client.packs.get("node-22")
-revision = client.packs.get_revision("node-22", pack.default_revision)
-print(revision.pack_id, revision.id, revision.architecture)
+workspace = client.workspaces.create("python-3.12", packs=["node-22"])
 ```
 
-| Method | Returns |
-| --- | --- |
-| `list(*, zone=None, limit=None, page_token=None)` | `PackPage` (`data`, `next_page_token`, `unavailable_zones`) |
-| `get(pack_id)` | `Pack` |
-| `get_revision(pack_id, revision_id)` | `PackRevision` |
+A workspace has up to four Packs. An ID follows the tag `latest`; `{"id": "node-22", "tag": "stable"}` follows another one, and `{"id": "node-22", "revision": "r1"}` never changes.
 
-The Pack catalog includes the default revision, named tag bindings, the primary architecture, and all supported architectures. A Pack revision reports selection and delivery states with nullable reasons.
-
-There is no `iterate` helper. Pass `page.next_page_token` as `page_token` to fetch the next page.
-
-### Bind Packs to a Workspace
-
-A workspace binds up to four unique Pack IDs. Set them at creation with `packs`, or replace the list later with `set_packs`. A new list takes effect on the next start, and an empty list clears it.
+`set_packs` replaces the list. The next start mounts it:
 
 ```python
-created = client.workspaces.create(
-    template="debian",
-    packs=["node-22", "kibotos-desktop-env"],
-)
-
-updated = client.workspaces.set_packs(created.id, packs=["node-22"])
-for bound in updated.packs:
-    print(bound.id, bound.revision, bound.provided_capabilities)
+workspace.set_packs(["node-22", {"id": "code-editor", "tag": "stable"}])
+workspace.stop()
+workspace.start()
 ```
 
-A Pack that provides `desktop.v1` enables the [remote desktop stream](./exec-files-and-tunnels#remote-desktop).
+To make your own Pack, see [Templates, builds and zones](./templates-and-zones).
 
-## Multiple Volumes
+## Outbound traffic
 
-Attach several volumes at creation with `volumes`, or replace the full binding list on a `"stopped"` or `"failed"` workspace with `set_volumes`. Each volume must be in the workspace's zone.
+A workspace can reach the public internet unless you say otherwise. Private and local addresses are always blocked for traffic that leaves directly.
 
 ```python
-from kibotos import WorkspaceVolumeInput
+workspace = client.workspaces.create("python-3.12", network={"mode": "deny_all"})
 
-ws = client.workspaces.create(
-    template="python-3.12",
-    volumes=[
-        WorkspaceVolumeInput(id="vol_data", mount_path="/data"),
-        WorkspaceVolumeInput(id="vol_cache", mount_path="/cache", delete_with_workspace=True),
-    ],
-)
-
-# Later, with the workspace stopped: keep /data, drop /cache, add /models
-client.workspaces.set_volumes(
-    ws.id,
-    volumes=[
-        {"id": "vol_data", "mount_path": "/data"},
-        {"id": "vol_models", "mount_path": "/models"},
-    ],
+workspace.set_network(
+    "public_internet",
+    deny=["198.51.100.0/24"],
+    allow=["198.51.100.7/32"],
 )
 ```
 
-`set_volumes` replaces the list, so include every binding you want to keep. An empty list detaches all volumes. See [Volumes](./volumes) for the volume lifecycle.
-
-## Outbound Network Policy
-
-The policy is accepted as `network` on `create` (a `WorkspaceNetworkInput` or mapping) and as keyword arguments to `set_network`:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `mode` | `"public_internet"` or `"deny_all"` | Base outbound mode. |
-| `allow` | `list[str]` | IP addresses or CIDRs admitted even when `deny` also covers them. |
-| `deny` | `list[str]` | IP addresses or CIDRs refused for outbound traffic. |
-| `egresses` | `list[NetworkEgressRule]` | At most one rule sending `destinations` through an egress. |
-| `resolvers` | `list[NetworkResolverRule]` | At most one rule replacing the default DNS upstream. |
-| `drain_seconds` | `int` | `set_network` only. Seconds (`0`–`3600`, default `600`) that connections moved by the change keep their old path. |
+`allow` wins over `deny`, and both take IP addresses and ranges, not names. `set_network` replaces the whole policy, so what you leave out is removed. It works while the workspace runs. To avoid overwriting a change of someone else, pass the revision you have read:
 
 ```python
-ws = client.workspaces.set_network(
-    "wks_01j9...",
-    mode="public_internet",
-    deny=["10.0.0.0/8", "192.168.0.0/16"],
-    allow=["10.1.2.3"],
-    drain_seconds=60,
-)
-print(ws.network.mode, ws.network.deny, ws.network.applied)
-```
-
-`set_network` replaces the whole policy. To change one list, read the current policy and send the merged result:
-
-```python
-current = client.workspaces.get("wks_01j9...")
-net = current.network
-
-client.workspaces.set_network(
-    current.id,
-    mode=net.mode,
-    allow=net.allow,
-    deny=[*(net.deny or []), "198.51.100.0/24"],
-    egresses=net.egresses,
-    resolvers=net.resolvers,
+workspace.refresh()
+workspace.set_network(
+    "public_internet",
+    deny=["203.0.113.0/24"],
+    expected_revision=workspace.network.revision,
 )
 ```
 
-`network.applied` is `None` while the workspace is not running. On a running workspace, poll `get` until it is `True` to confirm the policy is in effect.
+## Egresses
 
-## SOCKS5 Egresses
-
-An egress routes selected outbound traffic through a SOCKS5, WireGuard, or Shadowsocks endpoint in a zone. Workspaces in the same zone can send selected destinations through it. Manage egresses with `client.egresses`.
+An egress sends traffic to some destinations through a server of yours: SOCKS5, WireGuard or Shadowsocks.
 
 ```python
-import os
-
-from kibotos import EgressSocks5Input, EgressTLS
-
-# Create
 egress = client.egresses.create(
-    name="corp-proxy",
-    zone="global-1",
-    socks5=EgressSocks5Input(
-        address="proxy.example.com:1080",
-        username="app",
-        password=os.environ["PROXY_PASSWORD"],
-        tls=EgressTLS(server_name="proxy.example.com"),
-    ),
-    udp_enabled=True,
-    labels={"team": "platform"},
+    name="office",
+    socks5={
+        "address": "proxy.example.com:1080",
+        "username": "kibotos",
+        "password": "secret",
+        "tls": {},
+    },
 )
 
-# List and get
-page = client.egresses.list(zone="global-1", labels={"team": "platform"})
-fetched = client.egresses.get(egress.id)
-if fetched.socks5 is not None:
-    print(fetched.socks5.address, fetched.udp_enabled, fetched.revision)
+workspace.set_network(
+    "public_internet",
+    egresses=[{"egress_id": egress.id, "destinations": ["10.0.0.0/8"]}],
+)
+```
 
-# Rename or relabel (None deletes a label; name=None clears the name)
-client.egresses.update(egress.id, name="corp-proxy-east", labels={"team": None})
+The address is a public one: a private or reserved address is refused. Give exactly one of `socks5`, `wireguard` and `shadowsocks`:
 
-# Replace the endpoint configuration
-client.egresses.replace(
-    egress.id,
-    socks5={
-        "address": "proxy-east.example.com:1080",
-        "username": "app",
-        "password": os.environ["PROXY_PASSWORD"],
+```python
+client.egresses.create(
+    wireguard={
+        "endpoint": "vpn.example.com:51820",
+        "addresses": ["10.8.0.2"],
+        "private_key": "...",
+        "peer_public_key": "...",
+    },
+    icmp_enabled=True,
+)
+client.egresses.create(
+    shadowsocks={
+        "address": "proxy.example.com:8388",
+        "method": "2022-blake3-aes-256-gcm",
+        "password": "...",
     },
     udp_enabled=True,
-    drain_seconds=60,
 )
+```
 
-# Delete
+A workspace can use one egress at a time. Traffic it cannot forward fails; it never leaves directly instead.
+
+```python
+client.egresses.update(egress.id, name="office-2", labels={"team": "infra"})
+client.egresses.replace(egress.id, socks5={"address": "proxy2.example.com:1080"})
 client.egresses.delete(egress.id)
 ```
 
-| Method | Returns | Notes |
-| --- | --- | --- |
-| `create(*, socks5=None, wireguard=None, shadowsocks=None, protocol="socks5", icmp_enabled=None, udp_enabled=None, name=None, zone=None, labels=None, idempotency_key=None)` | `Egress` | Supply the configuration for the selected protocol. |
-| `list(*, zone=None, labels=None, limit=None, page_token=None)` | `EgressPage` | `data`, `next_page_token`, `unavailable_zones`. |
-| `get(egress_id)` | `Egress` | |
-| `replace(egress_id, *, socks5=None, wireguard=None, shadowsocks=None, protocol="socks5", icmp_enabled=None, udp_enabled=None, drain_seconds=None)` | `Egress` | Replaces protocol, endpoint, credentials, and `udp_enabled`. Increments `revision`. |
-| `update(egress_id, *, name=UNSET, labels=None)` | `Egress` | Changes `name` and merge-patches `labels`. Omitting `name` leaves it unchanged. |
-| `delete(egress_id)` | `None` | Raises `ConflictError` (`resource_in_use`) while a workspace policy references it. |
+`replace` takes the complete settings with their passwords, because the API never returns those. An egress that a workspace uses cannot be deleted.
 
-- `socks5.address` is `host:port`.
-- `socks5.password` is write-only. It is never returned, so send it again on every `replace`.
-- Setting `socks5.tls` connects to the endpoint over TLS. `server_name` overrides the SNI and verified name (defaults to the endpoint host), and `ca_cert` supplies PEM trust roots that replace the system roots.
-- `udp_enabled` forwards UDP to policy destinations, including resolver queries. SOCKS5 uses an unencrypted UDP relay even when TLS is enabled.
-- `drain_seconds` on `replace` keeps established connections on the previous configuration (default `600`).
+## Resolvers
 
-### WireGuard and Shadowsocks 2022
-
-Pass `protocol="wireguard", wireguard=...` or `protocol="shadowsocks", shadowsocks=...` to `create` and `replace`. The configuration accepts a mapping or the corresponding `EgressWireGuardInput` or `EgressShadowsocksInput`.
-
-| Protocol | Fields on create and replace | Fields returned on create, get, and replace |
-| --- | --- | --- |
-| WireGuard | `endpoint`, `peer_public_key`, `private_key`, and `addresses` (one client IP per address family). Optional `preshared_key` and `mtu` (1280–1420, default 1420). | `endpoint`, `peer_public_key`, derived `public_key`, `addresses`, and effective `mtu`. |
-| Shadowsocks | `address`, `method`, and write-only `password`. Supported methods are `2022-blake3-aes-128-gcm`, `2022-blake3-aes-256-gcm`, and `2022-blake3-chacha20-poly1305`. | `address` and `method`. |
-
-Enable `icmp_enabled` for ICMP and ICMPv6 echo over WireGuard. When replacing a WireGuard egress, omit `drain_seconds` or set it to zero. For SOCKS5 and Shadowsocks the default drain is 600 seconds. Supply the protocol's write-only credentials again on replacement.
-
-## DNS Resolvers
-
-A resolver is a custom DNS upstream in a zone. Manage resolvers with `client.resolvers`. `protocol` selects the upstream type, and exactly the matching argument must be set:
-
-| `protocol` | Argument | Value |
-| --- | --- | --- |
-| `"udp"` | `udp=ResolverAddress(address=...)` | IP or `IP:port` (default port `53`). |
-| `"tcp"` | `tcp=ResolverAddress(address=...)` | IP or `IP:port` (default port `53`). |
-| `"tls"` | `tls=ResolverAddress(address=...)` | DNS over TLS. IP or hostname, with optional port (default `853`). |
-| `"https"` | `https=ResolverHTTPS(url=...)` | DNS over HTTPS endpoint, `https://host[:port]/path`. |
+A resolver answers the DNS queries of a workspace instead of the default DNS:
 
 ```python
-from kibotos import ResolverAddress, ResolverHTTPS
+resolver = client.resolvers.create(name="office-dns", udp={"address": "10.0.0.53:53"})
 
-# Create
-resolver = client.resolvers.create(
-    name="internal-dns",
-    zone="global-1",
-    protocol="udp",
-    udp=ResolverAddress(address="10.0.0.53"),
-)
-
-doh = client.resolvers.create(
-    protocol="https",
-    https=ResolverHTTPS(url="https://dns.example/dns-query"),
-)
-
-# List and get
-page = client.resolvers.list(zone="global-1")
-fetched = client.resolvers.get(resolver.id)
-print(fetched.protocol, fetched.udp.address if fetched.udp else None, fetched.revision)
-
-# Rename or relabel
-client.resolvers.update(resolver.id, name="internal-dns-east")
-
-# Replace the upstream
-client.resolvers.replace(resolver.id, protocol="tls", tls={"address": "dns.example:853"})
-
-# Delete
-client.resolvers.delete(doh.id)
-```
-
-| Method | Returns |
-| --- | --- |
-| `create(*, protocol, udp=None, tcp=None, tls=None, https=None, name=None, zone=None, labels=None, idempotency_key=None)` | `Resolver` |
-| `list(*, zone=None, labels=None, limit=None, page_token=None)` | `ResolverPage` |
-| `get(resolver_id)` | `Resolver` |
-| `replace(resolver_id, *, protocol, udp=None, tcp=None, tls=None, https=None)` | `Resolver` |
-| `update(resolver_id, *, name=UNSET, labels=None)` | `Resolver` |
-| `delete(resolver_id)` | `None` |
-
-`delete` raises `ConflictError` (`resource_in_use`) while a workspace policy references the resolver.
-
-## Attach Egresses and Resolvers to a Workspace
-
-Reference network resources by ID from the workspace policy. Both must be in the same zone and organization as the workspace.
-
-```python
-from kibotos import NetworkEgressRule, NetworkResolverPath, NetworkResolverRule
-
-ws = client.workspaces.set_network(
-    "wks_01j9...",
-    mode="public_internet",
-    # Send these destinations through the egress
-    egresses=[
-        NetworkEgressRule(egress_id=egress.id, destinations=["10.0.0.0/8", "203.0.113.7"]),
-    ],
-    # Replace the default DNS upstream, reaching it through the same egress
+workspace.set_network(
+    "public_internet",
+    egresses=[{"egress_id": "egr_01j9...", "destinations": ["10.0.0.0/8"]}],
     resolvers=[
-        NetworkResolverRule(
-            resolver_id=resolver.id,
-            path=NetworkResolverPath(type="egress", egress_id=egress.id),
-        ),
+        {
+            "resolver_id": resolver.id,
+            "path": {"type": "egress", "egress_id": "egr_01j9..."},
+        }
     ],
 )
-print(ws.network.egresses, ws.network.resolvers)
 ```
 
-- `destinations` are IP addresses or CIDRs.
-- A resolver `path` is `NetworkResolverPath(type="direct")` or `NetworkResolverPath(type="egress", egress_id=...)`. The egress must be the one listed in the same policy's `egresses`, and a `udp` resolver needs an egress with `udp_enabled`.
-- Rules can also be plain dicts, and the same fields work in `network` on `workspaces.create`.
-
-Remove a reference by sending a policy without it. Egresses and resolvers can be deleted once no workspace policy references them.
+An egress that carries queries to a `udp` resolver needs `udp_enabled=True`. With `"path": {"type": "direct"}` the queries do not go through an egress, and the resolver needs a public address. Give exactly one of `udp`, `tcp`, `tls` and `https`; the last one is `{"url": "https://dns.example.com/dns-query"}`. `update`, `replace` and `delete` work as for egresses.

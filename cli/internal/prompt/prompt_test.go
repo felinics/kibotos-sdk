@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"golang.org/x/term"
 )
@@ -240,4 +242,32 @@ type failReader struct{ t *testing.T }
 func (r *failReader) Read([]byte) (int, error) {
 	r.t.Fatal("Password read input although echo could not be disabled")
 	return 0, io.EOF
+}
+
+func TestKeyReaderKeepsTypedAheadKeys(t *testing.T) {
+	r := keyReader{in: iotest.DataErrReader(strings.NewReader("\x1b[B\r"))}
+	var got []keyEvent
+	for range 3 {
+		key, err := r.next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, key)
+	}
+	if want := []keyEvent{keyDown, keyEnter, keyCancel}; !slices.Equal(got, want) {
+		t.Fatalf("keys = %v, want %v", got, want)
+	}
+	for input, want := range map[string][]keyEvent{
+		"jk\x1b[A\x1bOB": {keyDown, keyUp, keyUp, keyDown},
+		"\x1b[5~\r":      {keyUnknown, keyEnter},
+		"\x1bx\r":        {keyUnknown, keyEnter},
+		"\x1b":           {keyCancel},
+	} {
+		r := keyReader{in: strings.NewReader(input)}
+		for i, want := range want {
+			if got, err := r.next(); got != want || err != nil {
+				t.Errorf("%q: key %d = %v, %v, want %v", input, i, got, err, want)
+			}
+		}
+	}
 }

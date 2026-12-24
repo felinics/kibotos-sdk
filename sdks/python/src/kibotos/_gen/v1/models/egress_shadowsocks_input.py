@@ -11,7 +11,7 @@ from ..models.shadowsocks_method import ShadowsocksMethod, check_shadowsocks_met
 T = TypeVar("T", bound="EgressShadowsocksInput")
 
 
-@_attrs_define
+@_attrs_define(kw_only=True)
 class EgressShadowsocksInput:
     """The Shadowsocks 2022 (SIP022) server to use.
 
@@ -26,7 +26,7 @@ class EgressShadowsocksInput:
 
     address: str
     method: ShadowsocksMethod | str
-    password: str
+    password: str = _attrs_field(repr=False)
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:

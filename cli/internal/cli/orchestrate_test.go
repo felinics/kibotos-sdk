@@ -32,7 +32,7 @@ func transitionHarness(t *testing.T, steps ...step) *testHarness {
 		}
 		want := steps[pos]
 		pos++
-		if r.Method != want.method || r.URL.RequestURI() != want.uri {
+		if r.Method != want.method || !sameURI(r.URL.RequestURI(), want.uri) {
 			t.Fatalf("request = %s %s, want %s %s", r.Method, r.URL.RequestURI(), want.method, want.uri)
 		}
 		if want.onRequest != nil {

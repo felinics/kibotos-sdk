@@ -1,298 +1,232 @@
 ---
 title: Workspaces
-description: Create, list, iterate with iter.Seq2, update with Nullable[T], resize, start, stop, configure timeouts, networking, volumes, and Packs, and wait for Kibotos workspaces in Go.
+description: Create, find, update, start, stop and delete Kibotos workspaces in Go, and control when they expire.
 ---
 
-Manage microVM workspaces via `client.Workspaces` (`*kibotos.WorkspacesService`). Running commands, transferring files, and opening tunnels are covered in [Exec, Files & Tunnels](./exec-files-and-tunnels).
+A workspace is an isolated Linux machine. `client.Workspaces` creates and finds workspaces. Everything you do with one is a method of `*kibotos.Workspace`.
 
-## Create a Workspace
+What happens inside a workspace is described in [Commands, Files & Connections](./exec-files-and-tunnels).
 
-`client.Workspaces.Create(ctx context.Context, params CreateWorkspaceParams, opts ...RequestOption) (*Workspace, error)`
+## Create a workspace
 
-Provisions a workspace asynchronously (`POST /v1/workspaces`, HTTP `202 Accepted`). Only `Template.ID` is required.
+Only the template is required:
 
 ```go
-ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceParams{
-	Name: "ml-sandbox",
-	Zone: "global-1",
-	Template: kibotos.WorkspaceTemplateSpec{
-		ID:       "python-3.12",
-		Revision: "rev_20260101",
-	},
-	Resources: &kibotos.WorkspaceResourcesSpec{
-		VCPUs:     4,
-		MemoryMiB: 8192,
-		DiskMiB:   20480,
-	},
-	Network: &kibotos.WorkspaceNetworkSpec{
+ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
+	Template: kibotos.TemplateRef{ID: "python-3.12"},
+})
+if ws != nil {
+	defer ws.Delete(ctx)
+}
+if err != nil {
+	return err
+}
+fmt.Println(ws.ID, ws.Status, ws.Zone)
+```
+
+`Create` waits until the workspace is available, at most five minutes. If it was created but did not become available, you get the workspace **and** an error, so that you can look at it or delete it.
+
+| Option | Effect |
+| --- | --- |
+| `kibotos.WithoutWait()` | Return as soon as the workspace exists. Call `ws.Wait(ctx)` later. |
+| `kibotos.WithWaitTimeout(d)` | Wait longer or shorter than five minutes. |
+
+With everything you can set:
+
+```go
+ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
+	Name:      "training",
+	Zone:      "global-1",
+	Template:  kibotos.TemplateRef{ID: "python-3.12", Tag: "stable"},
+	Resources: kibotos.Resources{Vcpus: 4, MemoryMib: 8192, DiskMib: 20480},
+	Timeout:   kibotos.Timeout{Seconds: 7200, Action: kibotos.TimeoutActionDelete},
+	Volumes:   []kibotos.VolumeMount{{ID: "vol_data", MountPath: "/data"}},
+	Packs:     []kibotos.PackRef{{ID: "node-22"}},
+	Network: kibotos.NetworkPolicy{
 		Mode: kibotos.NetworkModePublicInternet,
-		Deny: []string{"10.0.0.0/8"},
+		Deny: []string{"198.51.100.0/24"},
 	},
-	Volumes: []kibotos.WorkspaceVolumeInput{
-		{ID: "vol_data", MountPath: "/data"},
-		{ID: "vol_cache", MountPath: "/cache", DeleteWithWorkspace: true},
-	},
-	Packs: []string{"node-22"},
-	Timeout: &kibotos.TimeoutSpec{
-		Seconds: 3600,
-		Action:  kibotos.TimeoutActionStop,
-	},
-	Labels: map[string]string{
-		"team": "ml",
-		"env":  "staging",
-	},
-}, kibotos.WithIdempotencyKey("ml-sandbox-create-1"))
+	Directories: []string{"/var/lib/postgresql"},
+	Labels:      map[string]string{"team": "ml"},
+}, kibotos.WithIdempotencyKey("training-2026-12"))
 ```
 
-### `CreateWorkspaceParams` Fields
+| Field | Meaning |
+| --- | --- |
+| `Template` | Template to start from, with a `Tag` or a `Revision` if you want a certain version. The default is the tag `latest`. |
+| `Resources` | 1 vCPU and 1024 MiB of memory by default. The default size of the disk depends on the zone. |
+| `Timeout` | When the workspace expires. See [below](#when-a-workspace-expires). |
+| `Zone` | The default zone of your organization by default. |
+| `Volumes` | Up to four [volumes](./volumes) in the same zone. |
+| `Packs` | Up to four [Packs](./packs-and-networking#packs). |
+| `Network` | [Outbound network policy](./packs-and-networking#outbound-network-policy). |
+| `Directories` | Up to 16 absolute paths to mount from the writable layer, as `VOLUME` does in an image. |
+| `Name`, `Labels` | Yours to use. Names do not have to be unique. |
 
-| Field | Type | Description |
-| --- | --- | --- |
-| `Template` | `WorkspaceTemplateSpec` | Required `ID` and optionally either `Tag` or `Revision`. |
-| `Name` | `string` | Human-readable workspace name. |
-| `Zone` | `string` | Target zone ID (defaults to the organization's default zone). |
-| `Resources` | `*WorkspaceResourcesSpec` | `VCPUs`, `MemoryMiB`, `DiskMiB` overrides. |
-| `Network` | `*WorkspaceNetworkSpec` | Outbound policy: `Mode` plus optional `Allow`, `Deny`, `Egresses`, `Resolvers`. See [Packs & Networking](./packs-and-networking#outbound-network-policy). |
-| `Volumes` | `[]WorkspaceVolumeInput` | Volumes to attach at creation. Each must be in the workspace's zone. |
-| `Volume` | `*WorkspaceVolumeSpec` | Legacy single-volume form of `Volumes`. |
-| `Packs` | `[]string` | Up to four unique Pack IDs. |
-| `PackSelectors` | `[]WorkspacePackSelectorInput` | Ordered Pack IDs, named tags, or revision pins. |
-| `Timeout` | `*TimeoutSpec` | Auto-timeout: `Seconds` and optional `Action`. |
-| `NoTimeout` | `bool` | Disable automatic expiration (sends `timeout.seconds = 0`). Cannot be combined with `Timeout`. |
-| `Labels` | `map[string]string` | Key-value metadata labels. |
-
-`CreateWorkspaceRequest` is an alias of `CreateWorkspaceParams`. The returned `Workspace` reports attachments in `Volumes` (and the legacy `Volume` field), bound Packs in `Packs` (`WorkspacePack` with `ID`, `Tag`, `Revision`, `ProvidedCapabilities`), and the active policy in `Network`.
-
-## Wait for a Target Status
-
-`client.Workspaces.Wait(ctx context.Context, id string, params WaitWorkspaceParams, opts ...RequestOption) (*Workspace, error)`
-
-Blocks until the workspace reaches one of `params.Statuses`, fails with `unexpected_status`, or the timeout/context deadline expires. When `Timeout` (or `ctx` deadline) exceeds 60 seconds, `Wait` automatically loops across `<= 60s` server long-poll windows.
+## Find workspaces
 
 ```go
-ws, err := client.Workspaces.Wait(ctx, created.ID, kibotos.WaitWorkspaceParams{
-	Statuses: []kibotos.WorkspaceStatus{
-		kibotos.WorkspaceStatusAvailable,
-		kibotos.WorkspaceStatusFailed,
-	},
-	Timeout: 3 * time.Minute,
-})
-if err != nil {
-	log.Fatal(err)
+ws, err := client.Workspaces.Get(ctx, "wks_01j9...")
+if kibotos.IsNotFound(err) {
+	fmt.Println("no such workspace")
 }
-if ws.Status == kibotos.WorkspaceStatusFailed && ws.Failure != nil {
-	log.Fatalf("workspace failed: %s: %s", ws.Failure.Code, ws.Failure.Message)
-}
-```
 
-Available `WorkspaceStatus` constants: `WorkspaceStatusCreating`, `WorkspaceStatusAvailable`, `WorkspaceStatusStopping`, `WorkspaceStatusStopped`, `WorkspaceStatusStarting`, `WorkspaceStatusDeleting`, `WorkspaceStatusFailed`, `WorkspaceStatusUnknown`.
-
-## List and Iterate Workspaces (`iter.Seq2`)
-
-Pass `WorkspaceListParams.GuestCondition` to filter by `responding` or `unresponsive`. The filter applies to single-page and paginated requests.
-
-### Single Page (`List`)
-
-Returns `*kibotos.MultiZonePage[kibotos.Workspace]`:
-
-```go
-page, err := client.Workspaces.List(ctx, &kibotos.WorkspaceListParams{
+for ws, err := range client.Workspaces.Iter(ctx, kibotos.ListWorkspacesRequest{
 	Status: kibotos.WorkspaceStatusAvailable,
-	GuestCondition: "responding",
 	Zone:   "global-1",
-	Labels: map[string]string{"team": "ml"},
-	Limit:  20,
-})
-if err != nil {
-	log.Fatal(err)
-}
-fmt.Printf("Count: %d, HasMore: %t, UnavailableZones: %v\n",
-	len(page.Data), page.HasMore(), page.UnavailableZones)
-```
-
-### Auto-Pagination (`Iter`)
-
-`Iter` returns `iter.Seq2[kibotos.Workspace, error]` for idiomatic `for ... range` iteration across all pages:
-
-```go
-for ws, err := range client.Workspaces.Iter(ctx, &kibotos.WorkspaceListParams{
-	Status: kibotos.WorkspaceStatusAvailable,
 	Labels: map[string]string{"team": "ml"},
 }) {
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-	fmt.Println(ws.ID, ws.Name, ws.Zone)
+	fmt.Println(ws.ID, ws.CreatedAt)
 }
 ```
 
-### Stop and guest observations
+A zone that does not answer is left out of the list. Use `Pages` to notice that:
 
-| Workspace field | What it reports |
+```go
+for page, err := range client.Workspaces.Pages(ctx, kibotos.ListWorkspacesRequest{}) {
+	if err != nil {
+		return err
+	}
+	if len(page.UnavailableZones) > 0 {
+		log.Printf("no answer from %v", page.UnavailableZones)
+	}
+	for _, ws := range page.Data {
+		fmt.Println(ws.ID)
+	}
+}
+```
+
+If you know the ID and do not need the data, `Ref` gives you a handle without a request:
+
+```go
+out, err := client.Workspaces.Ref("wks_01j9...").Command("uptime").Output(ctx)
+```
+
+## The data of a workspace
+
+A `*kibotos.Workspace` holds what the API said last: `ws.Status`, `ws.Resources`, `ws.Network` and so on. The methods that change the workspace update it. `Refresh` loads it again:
+
+```go
+if err := ws.Refresh(ctx); err != nil {
+	return err
+}
+if ws.Failure != nil {
+	fmt.Println(ws.Failure.Code, ws.Failure.Message)
+}
+if ws.LastStop != nil {
+	fmt.Println("stopped because of", ws.LastStop.Cause)
+}
+```
+
+| Field | Meaning |
 | --- | --- |
-| `last_stop` | Nullable stop record with a cause, nullable durability (`confirmed` or `unconfirmed`), and an optional message. |
-| `storage_observations` | Timestamped observations of the writable layer or a volume. Each includes `target`, nullable `volume_id`, and `observed_at`. |
-| `guest_observation` | Nullable snapshot with `observed_at`, responsiveness, `unresponsive_since`, and a nullable error. Memory fields include `memory_condition`, `memory_saturated_since`, `memory_kill_count`, and nullable `latest_memory_kill`. |
+| `Failure` | Why the workspace has the status `failed`. |
+| `LastStop` | Cause of the latest stop, and whether all writes reached the disks before it. |
+| `GuestObservation` | Health as seen from inside: whether it responds, whether memory is short, which process was killed last because of that. |
+| `StorageObservations` | Disks that failed a read or write. |
+| `DirectoryObservations` | What the latest start did with `Directories`. |
 
-The latest memory kill includes the command, PID, memory and process counts, and the two durations `window_ms` and `saturated_for_ms` in milliseconds. A guest snapshot also reports nullable `process_limits`, per-mount `tmpfs` usage in bytes, and nullable `default_account` availability.
+The methods can be called from many goroutines. Do not read the data while another goroutine runs a method that changes it.
 
-## Get, Update (`Nullable[T]`), and Delete
+## Wait for a status
 
-`UpdateWorkspaceParams` uses `kibotos.Nullable[string]` for `Name` so you can distinguish three states during `PATCH /v1/workspaces/{id}`:
-
-- Leave `Name` zero-valued (`Nullable[string]{}`) to **omit** `"name"` from JSON.
-- Use `kibotos.Some("new-name")` to set `"name": "new-name"`.
-- Use `kibotos.Null[string]()` to clear the name (`"name": null`).
-
-In `Labels` (`map[string]*string`), non-nil pointers set a label (`kibotos.Ptr("value")`) and `nil` deletes that label key:
+`Wait` waits for one of the given statuses, by default for `available`. The deadline of the context limits it; without one it waits at most five minutes.
 
 ```go
-// Fetch a workspace
-ws, err := client.Workspaces.Get(ctx, "wks_01j9...")
+ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+defer cancel()
 
-// Rename and update/remove labels
-ws, err = client.Workspaces.Update(ctx, ws.ID, kibotos.UpdateWorkspaceParams{
-	Name: kibotos.Some("renamed-sandbox"),
+err := ws.Wait(ctx, kibotos.WorkspaceStatusAvailable, kibotos.WorkspaceStatusStopped)
+switch {
+case kibotos.IsWaitTimeout(err):
+	fmt.Println("still", ws.Status)
+case kibotos.IsUnexpectedStatus(err):
+	fmt.Println("cannot get there any more:", ws.Status)
+}
+```
+
+## Start and stop
+
+A stopped workspace keeps its files. Its processes end. Both methods wait until the workspace has the new status, and accept `WithoutWait` and `WithWaitTimeout`.
+
+```go
+if err := ws.Stop(ctx); err != nil {
+	return err
+}
+if err := ws.Start(ctx, kibotos.WithStartTimeout(kibotos.Timeout{Seconds: 7200})); err != nil {
+	return err
+}
+```
+
+`ws.Stop(ctx, kibotos.WithForce())` does not give processes time to end.
+
+`ws.Delete(ctx)` deletes the workspace and its files. It returns before that is done.
+
+## When a workspace expires
+
+A workspace expires one hour after it was created or started, unless you say otherwise. It is stopped then, or deleted with `TimeoutActionDelete`.
+
+```go
+// Two hours from now.
+if err := ws.SetTimeout(ctx, kibotos.Timeout{Seconds: 7200}); err != nil {
+	return err
+}
+// Never. Your organization has to allow it.
+if err := ws.SetTimeout(ctx, kibotos.Timeout{Seconds: kibotos.NoTimeout}); err != nil {
+	return err
+}
+```
+
+`NoTimeout` works in `CreateWorkspaceRequest.Timeout` and `WithStartTimeout` as well. Zero seconds do not turn the expiration off: a `Timeout` with only an `Action` is an error, because the seconds look forgotten. `ws.Timeout` is `nil` for a workspace that does not expire.
+
+## Change a workspace
+
+```go
+err := ws.Update(ctx, kibotos.UpdateWorkspaceRequest{
+	Name: kibotos.Some("training-v2"), // kibotos.Null[string]() removes the name
 	Labels: map[string]*string{
-		"owner":          kibotos.Ptr("platform"),
-		"deprecated_tag": nil, // deletes this label key
-	},
-})
-
-// Clear the workspace name explicitly
-ws, err = client.Workspaces.Update(ctx, ws.ID, kibotos.UpdateWorkspaceParams{
-	Name: kibotos.Null[string](),
-})
-
-// Delete asynchronously (HTTP 202)
-deleting, err := client.Workspaces.Delete(ctx, ws.ID)
-```
-
-## Resize a Workspace
-
-`UpdateWorkspaceParams.Resources` resizes a workspace. It must be `stopped` or `failed` to change vCPUs or memory or to grow the root disk. The root disk cannot shrink. Zero-valued fields are left unchanged.
-
-```go
-_, err = client.Workspaces.Stop(ctx, ws.ID, nil)
-_, err = client.Workspaces.Wait(ctx, ws.ID, kibotos.WaitWorkspaceParams{
-	Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusStopped},
-	Timeout:  2 * time.Minute,
-})
-
-ws, err = client.Workspaces.Update(ctx, ws.ID, kibotos.UpdateWorkspaceParams{
-	Resources: &kibotos.WorkspaceResourcesInput{
-		VCPUs:     4,
-		MemoryMiB: 8192,
-		DiskMiB:   40960,
-	},
-})
-
-_, err = client.Workspaces.Start(ctx, ws.ID, nil)
-```
-
-## Start and Stop
-
-```go
-// Graceful stop
-_, err = client.Workspaces.Stop(ctx, ws.ID, nil)
-_, err = client.Workspaces.Wait(ctx, ws.ID, kibotos.WaitWorkspaceParams{
-	Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusStopped},
-	Timeout:  time.Minute,
-})
-
-// Force immediate power-off
-_, err = client.Workspaces.Stop(ctx, ws.ID, &kibotos.StopWorkspaceParams{
-	Force: true,
-})
-
-// Start a stopped or failed workspace with an optional timeout override
-_, err = client.Workspaces.Start(ctx, ws.ID, &kibotos.StartWorkspaceParams{
-	Timeout: &kibotos.TimeoutSpec{
-		Seconds: 7200,
-		Action:  kibotos.TimeoutActionStop,
+		"stage": kibotos.Ptr("production"),
+		"team":  nil, // deletes the label
 	},
 })
 ```
 
-## Update Timeout Policy
-
-Resets or disables the expiration policy on an available workspace:
+`Resources` can change while the workspace is stopped or failed. Fields you leave out keep their value, and the disk can only grow:
 
 ```go
-ws, err = client.Workspaces.SetTimeout(ctx, ws.ID, kibotos.SetWorkspaceTimeoutParams{
-	Seconds: 7200,
-	Action:  kibotos.TimeoutActionStop, // or kibotos.TimeoutActionDelete
-})
-
-// Disable automatic expiration (sends seconds=0)
-ws, err = client.Workspaces.ClearTimeout(ctx, ws.ID)
-```
-
-You can also pass `NoTimeout: true` on `CreateWorkspaceParams` or `StartWorkspaceParams` to start a workspace without automatic expiration.
-
-## Configure Outbound Network
-
-`client.Workspaces.SetNetwork(ctx context.Context, id string, params WorkspaceNetworkInput, opts ...RequestOption) (*Workspace, error)`
-
-Replaces the whole outbound policy (`PUT /v1/workspaces/{id}/network`). `Network.Applied` is `nil` while the workspace is not running and points to `true` once a running workspace has confirmed the policy.
-
-```go
-ws, err = client.Workspaces.SetNetwork(ctx, ws.ID, kibotos.WorkspaceNetworkInput{
-	Mode: kibotos.NetworkModeDenyAll, // or kibotos.NetworkModePublicInternet
-})
-fmt.Println(ws.Network.Mode)
-if ws.Network.Applied != nil {
-	fmt.Println(*ws.Network.Applied)
+if err := ws.Stop(ctx); err != nil {
+	return err
 }
-```
-
-When the API reports a policy revision, `ws.Network.Revision` (`*int64`) holds it and changes on every policy update. Set `ExpectedRevision` (`*int64`) on `WorkspaceNetworkInput` to update only if the current revision equals that value; a mismatch fails with 409 `conflict` and changes nothing. Leave it nil to replace the policy unconditionally. Like `DrainSeconds`, it is only valid on `SetNetwork`.
-
-Allow and deny lists, egresses, resolvers, and `DrainSeconds` are covered in [Packs & Networking](./packs-and-networking#outbound-network-policy).
-
-## Attach and Detach Volumes
-
-Volumes must be in the same zone as the workspace. Use `SetVolumes` on a stopped or failed workspace to replace the full attachment list. Include every binding you want to keep, and pass an empty or nil slice to detach all volumes.
-
-```go
-ws, err = client.Workspaces.SetVolumes(ctx, ws.ID, []kibotos.WorkspaceVolumeInput{
-	{ID: "vol_data", MountPath: "/data"},
-	{ID: "vol_cache", MountPath: "/cache", DeleteWithWorkspace: true},
-})
-```
-
-**Warning:** `AttachVolume` (`PUT /v1/workspaces/{id}/volume`) replaces all existing attachments with a single volume. `DetachVolume` (`DELETE /v1/workspaces/{id}/volume`) detaches all volumes. Use `SetVolumes` to add or remove individual bindings on a multi-volume workspace.
-
-```go
-ws, err = client.Workspaces.AttachVolume(ctx, ws.ID, kibotos.AttachVolumeParams{
-	ID:        "vol_01j9...",
-	MountPath: "/data",
-})
-ws, err = client.Workspaces.DetachVolume(ctx, ws.ID)
-```
-
-## Set Packs
-
-`client.Workspaces.SetPacks(ctx context.Context, workspaceID string, packs []string, opts ...RequestOption) (*Workspace, error)`
-
-Replaces the Pack list with up to four unique Pack selections (`PUT /v1/workspaces/{id}/packs`). The change takes effect on the next start. An empty or nil slice clears the list.
-
-```go
-ws, err = client.Workspaces.SetPacks(ctx, ws.ID, []string{"node-22"})
-for _, pack := range ws.Packs {
-	fmt.Println(pack.ID, pack.Revision, pack.ProvidedCapabilities)
+if err := ws.Update(ctx, kibotos.UpdateWorkspaceRequest{
+	Resources: kibotos.Resources{Vcpus: 8, MemoryMib: 16384},
+}); err != nil {
+	return err
 }
+return ws.Start(ctx)
 ```
 
-Use `PackSelectors` on create or `SetPackSelectors` on replacement when a list includes tagged or pinned Packs. An entry with only `ID` serializes as string shorthand. Supply one of `Packs` and `PackSelectors` on create.
+These methods replace a whole list:
+
+| Method | When | Takes effect |
+| --- | --- | --- |
+| `ws.SetNetwork(ctx, policy)` | any time | at once |
+| `ws.SetPacks(ctx, packs)` | any time | on the next start |
+| `ws.SetDirectories(ctx, paths)` | any time | on the next start |
+| `ws.SetVolumes(ctx, volumes)` | stopped or failed | on the next start |
+
+`SetDirectories` fails with a conflict if somebody else changed the directories since you loaded the workspace. Removing a path does not erase what is stored there.
+
+## Metrics
 
 ```go
-selectors := []kibotos.WorkspacePackSelectorInput{
-    {ID: "desktop"}, {ID: "compiler", Tag: "stable"}, {ID: "node", Revision: "r2"},
+metrics, err := ws.Metrics(ctx, kibotos.MetricsRequest{Start: time.Now().Add(-15 * time.Minute)})
+if err != nil {
+	return err
 }
-ws, err := client.Workspaces.SetPackSelectors(ctx, workspaceID, selectors)
+fmt.Println(len(metrics.Host), len(metrics.Guest), metrics.StepSeconds)
 ```
 
-The response includes the resolved revision and a nullable tag for each Pack. A template or Pack selector can specify one of tag and revision.
-
-Browse available Packs with `client.Packs`. See [Packs & Networking](./packs-and-networking#packs).
+`Host` was measured outside the workspace, `Guest` inside. Without a range you get the last hour. The metrics of a deleted workspace stay available for a while.

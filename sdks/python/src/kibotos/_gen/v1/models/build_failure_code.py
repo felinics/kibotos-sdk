@@ -28,4 +28,6 @@ BUILD_FAILURE_CODE_VALUES: set[BuildFailureCode] = {
 def check_build_failure_code(value: str) -> BuildFailureCode:
     if value in BUILD_FAILURE_CODE_VALUES:
         return value
-    raise TypeError(f"Unexpected value {value!r}. Expected one of {BUILD_FAILURE_CODE_VALUES!r}")
+    raise TypeError(
+        f"Unexpected value {value!r}. Expected one of {BUILD_FAILURE_CODE_VALUES!r}"
+    )

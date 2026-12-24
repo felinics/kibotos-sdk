@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/felinics/kibotos-sdk/cli/internal/prompt"
@@ -20,6 +22,11 @@ const copyWorkspaceHint = "Name the workspace before the colon, for example `kib
 type copyPlan struct {
 	Upload             bool
 	Ref, Remote, Local string
+}
+
+type copyOptions struct {
+	uploadOptions
+	user string
 }
 
 func planCopy(args []string) (copyPlan, error) {
@@ -55,42 +62,45 @@ func planCopy(args []string) (copyPlan, error) {
 }
 
 func (a *App) newCopyCmd() *cobra.Command {
-	var write kibotos.WriteFileOptions
+	var opts copyOptions
 	cmd := &cobra.Command{
-		Use:     "cp [src] [dst]",
-		Short:   "Copy a file between your local machine and a workspace",
-		Example: "  kibo cp\n  kibo cp ./report.txt\n  kibo cp ./report.txt dev:/data/\n  kibo cp dev:/data/report.txt -",
+		Use:   "cp [src] [dst]",
+		Short: "Copy files between your local machine and a workspace",
+		Long: "Copy a file or a directory between your local machine and a workspace.\n\n" +
+			"A directory is copied with everything in it. If the destination is an existing directory, the copy is placed inside it; a source that ends in /. copies only what is in the directory. Permissions and symbolic links are kept.\n" +
+			"Use - to read one file from stdin or to write one to stdout.",
+		Example: "  kibo cp\n  kibo cp ./report.txt dev:.\n  kibo cp ./src dev:project\n  kibo cp dev:report.txt -\n  tar -cz . | kibo cp - dev:src.tar.gz",
 		Args:    cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateNonEmptyFlag(cmd, "user", write.User); err != nil {
+			if err := validateNonEmptyFlag(cmd, "user", opts.user); err != nil {
 				return err
 			}
-			if err := validateFileMode(write.Mode); err != nil {
+			if err := validateFileMode(opts.mode); err != nil {
 				return err
 			}
 			if len(args) == 0 {
 				if !a.isInteractive() {
 					return usageErrorWithHint(copyExample, "cp requires a source and a destination")
 				}
-				return a.copyGuided(cmd, &write)
+				return a.copyGuided(cmd, opts)
 			}
 			plan, err := planCopy(args)
 			if err != nil {
 				return err
 			}
 			if plan.Upload {
-				return a.copyUpload(cmd, plan, len(args) == 1, &write)
+				return a.copyUpload(cmd, plan, len(args) == 1, opts)
 			}
 			if cmd.Flags().Changed("mode") || cmd.Flags().Changed("create-only") {
 				return usageErrorWithHint("Use --mode or --create-only when copying to a workspace.", "--mode and --create-only are upload options")
 			}
-			return a.copyDownload(cmd, plan, write.User)
+			return a.copyDownload(cmd, plan, opts.user)
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&write.User, "user", "", "Workspace user for permissions and relative paths")
-	f.StringVar(&write.Mode, "mode", "", "Octal permissions for uploads, for example 0644")
-	f.BoolVar(&write.CreateOnly, "create-only", false, "Fail if the upload destination exists")
+	f.StringVar(&opts.user, "user", "", "Workspace user for permissions and relative paths")
+	f.StringVar(&opts.mode, "mode", "", "Octal permissions of uploaded files, for example 0644 (default: as the local file)")
+	f.BoolVar(&opts.createOnly, "create-only", false, "Fail if the upload destination exists")
 	return cmd
 }
 
@@ -107,22 +117,92 @@ func (a *App) copyWorkspace(ctx context.Context, ref string, lone bool) (*kiboto
 	return client, id, err
 }
 
-func (a *App) copyUpload(cmd *cobra.Command, plan copyPlan, lone bool, write *kibotos.WriteFileOptions) error {
-	if plan.Local == "-" {
-		return usageErrorWithHint("Pass a local file or use `kibo files put` to upload from stdin.", "cp uploads require a local file")
-	}
-	if err := validateLocalUpload(plan.Local); err != nil {
+func (a *App) copyUpload(cmd *cobra.Command, plan copyPlan, lone bool, opts copyOptions) error {
+	if plan.Local != "-" {
+		if err := validateLocalSource(plan.Local); err != nil {
+			return err
+		}
+	} else if _, err := remoteUploadPath(plan.Remote, "-"); err != nil {
 		return err
 	}
-	remote, err := remoteUploadPath(plan.Remote, plan.Local)
-	if err != nil {
-		return err
+	if lone && copiesContents(plan.Local) {
+		// `kibo cp .` keeps the name of the directory.
+		if dir, err := filepath.Abs(plan.Local); err == nil {
+			plan.Local = dir
+		}
 	}
 	client, id, err := a.copyWorkspace(cmd.Context(), plan.Ref, lone)
 	if err != nil {
 		return err
 	}
-	return a.uploadFile(cmd.Context(), client.Workspaces, id, plan.Local, remote, *write)
+	return a.copyToWorkspace(cmd.Context(), client.Workspaces.Ref(id), plan.Local, plan.Remote, opts)
+}
+
+// copyToWorkspace uploads a file, a directory, or stdin for "-".
+func (a *App) copyToWorkspace(ctx context.Context, ws *kibotos.Workspace, local, remote string, opts copyOptions) error {
+	files := workspaceFiles(ws, opts.user)
+	if local == "-" {
+		return a.uploadFile(ctx, files, "-", remote, opts.uploadOptions)
+	}
+	contents := copiesContents(local)
+	// The name of a link stays, but what it points to is copied.
+	name := filepath.Base(local)
+	source, err := filepath.EvalSymlinks(local)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	exists := false
+	switch {
+	case contents:
+		if remote = orDefaultRef(remote, "."); opts.createOnly {
+			_, err := files.Stat(ctx, remote)
+			if exists = err == nil; err != nil && !kibotos.IsNotFound(err) {
+				return err
+			}
+		}
+	case remote == "" || remote == "." || strings.HasSuffix(remote, "/"):
+		if remote, err = remoteUploadPath(remote, name); err != nil {
+			return err
+		}
+	default:
+		target, err := statTarget(ctx, files, remote)
+		switch {
+		case kibotos.IsNotFound(err):
+		case err != nil:
+			return err
+		case target.IsDir():
+			remote = path.Join(remote, name)
+		default:
+			exists = true
+		}
+	}
+	if !info.IsDir() {
+		return a.uploadFile(ctx, files, source, remote, opts.uploadOptions, info.Mode().Perm())
+	}
+	if exists {
+		return &CLIError{ExitCode: ExitError, Code: "already_exists",
+			Message: fmt.Sprintf("cannot copy a directory to %q: it already exists", remote)}
+	}
+	return a.uploadTree(ctx, ws, opts.user, source, remote, opts.uploadOptions)
+}
+
+// copiesContents reports whether a directory operand means what is in the
+// directory rather than the directory itself.
+func copiesContents(operand string) bool {
+	operand = filepath.ToSlash(operand)
+	return operand == "." || operand == "/" || operand == ".." || strings.HasSuffix(operand, "/.") || strings.HasSuffix(operand, "/..")
+}
+
+// validateLocalSource checks that local is a file or directory.
+func validateLocalSource(local string) error {
+	if info, err := os.Stat(local); err == nil && info.IsDir() {
+		return nil
+	}
+	return validateLocalFile(local)
 }
 
 func (a *App) copyDownload(cmd *cobra.Command, plan copyPlan, user string) error {
@@ -149,30 +229,69 @@ func (a *App) copyDownload(cmd *cobra.Command, plan copyPlan, user string) error
 			return err
 		}
 	}
-	return a.downloadFile(cmd.Context(), client.Workspaces, id, remote, local, kibotos.ReadFileOptions{User: user})
+	return a.copyFromWorkspace(cmd.Context(), client.Workspaces.Ref(id), remote, local, plan.Local == "", user)
+}
+
+// copyFromWorkspace downloads a file or a directory to an exact local path, or
+// a file to stdout for "-". A defaulted path was not typed by the user.
+func (a *App) copyFromWorkspace(ctx context.Context, ws *kibotos.Workspace, remote, local string, defaulted bool, user string) error {
+	files := workspaceFiles(ws, user)
+	info, err := statTarget(ctx, files, remote)
+	if err != nil {
+		return err
+	}
+	localInfo, statErr := os.Stat(local)
+	localDir := local != "-" && statErr == nil && localInfo.IsDir()
+	if !info.IsDir() {
+		if localDir {
+			local = filepath.Join(local, path.Base(info.Path))
+		}
+		return a.downloadFile(ctx, files, remote, local, "", info.Mode.Perm()|0o400)
+	}
+	switch {
+	case local == "-":
+		return usageErrorWithHint(fmt.Sprintf("Use `kibo exec %s -- tar -cf - %s` to stream a directory.", ws.ID, shellJoin([]string{remote})),
+			"remote path %q is a directory and cannot go to stdout", remote)
+	case statErr == nil && !localDir:
+		return usageError("cannot copy a directory to %q: it is a file", local)
+	case localDir && defaulted && !a.flagYes:
+		if !a.isInteractive() {
+			return usageErrorWithHint("Pass a destination, or pass --yes to copy into it.", "local directory %q already exists", local)
+		}
+		ok, err := a.confirmDestructive(fmt.Sprintf("Local directory %q exists. Copy into it and overwrite its files?", local))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return prompt.ErrCancelled
+		}
+	}
+	return a.downloadTree(ctx, files, info.Path, local)
 }
 
 // checkDownloadTarget fills in the default local target and resolves it. A
 // defaulted target that already exists needs confirmation; an explicit one
 // overwrites without a question.
 func (a *App) checkDownloadTarget(local *string, ref, remote string) error {
-	defaulted := *local == ""
-	if defaulted {
-		name := remoteBaseName(remote)
-		if name == "" {
-			return usageError("cannot derive a file name from remote path %q", remote)
+	contents := copiesContents(remote)
+	name := strings.TrimRight(remote, "/")
+	if *local != "" {
+		if contents && *local != "-" {
+			return localParentExists(strings.TrimRight(*local, "/"))
 		}
-		*local = "./" + name
+		resolved, err := localDownloadPath(*local, name)
+		if err != nil {
+			return err
+		}
+		*local = resolved
+		return nil
 	}
-	resolved, err := localDownloadPath(*local, remote)
-	if err != nil {
-		return err
+	base := remoteBaseName(name)
+	if contents || base == "" {
+		return usageErrorWithHint(copyExample, "cannot derive a local name from remote path %q", remote)
 	}
-	*local = resolved
-	if defaulted {
-		return a.confirmDefaultOverwrite(resolved, ref, remote)
-	}
-	return nil
+	*local = "./" + base
+	return a.confirmDefaultOverwrite(*local, ref, remote)
 }
 
 // confirmDefaultOverwrite guards a download whose local path was defaulted
@@ -207,24 +326,24 @@ func (a *App) confirmDefaultOverwrite(local, ref, remote string) error {
 }
 
 // copyGuided asks for the direction, then runs the files put or get questions.
-func (a *App) copyGuided(cmd *cobra.Command, write *kibotos.WriteFileOptions) error {
+func (a *App) copyGuided(cmd *cobra.Command, opts copyOptions) error {
 	choice, err := a.prompter().Select("What do you want to copy?", "Copy", []prompt.Option{
-		{Value: "upload", Label: "Upload a local file to a workspace"},
-		{Value: "download", Label: "Download a workspace file to this machine"},
+		{Value: "upload", Label: "Upload a local file or directory to a workspace"},
+		{Value: "download", Label: "Download a workspace file or directory to this machine"},
 	}, 0)
 	if err != nil {
 		return err
 	}
 	if choice.Value == "upload" {
-		return a.runFileCommand(cmd.Context(), "put", "", nil, putFileArguments(), func(ctx context.Context, service *kibotos.WorkspacesService, id string, paths []string) error {
-			return a.uploadFile(ctx, service, id, paths[0], paths[1], *write)
+		return a.runFileCommand(cmd.Context(), "files put", "", nil, putFileArguments(validateLocalSource), func(ctx context.Context, ws *kibotos.Workspace, paths []string) error {
+			return a.copyToWorkspace(ctx, ws, paths[0], paths[1], opts)
 		})
 	}
 	if cmd.Flags().Changed("mode") || cmd.Flags().Changed("create-only") {
 		return usageErrorWithHint("Use --mode or --create-only when copying to a workspace.", "--mode and --create-only are upload options")
 	}
-	return a.runFileCommand(cmd.Context(), "get", "", nil, a.getFileArguments(), func(ctx context.Context, service *kibotos.WorkspacesService, id string, paths []string) error {
-		return a.downloadFile(ctx, service, id, paths[0], paths[1], kibotos.ReadFileOptions{User: write.User})
+	return a.runFileCommand(cmd.Context(), "files get", "", nil, a.getFileArguments(), func(ctx context.Context, ws *kibotos.Workspace, paths []string) error {
+		return a.copyFromWorkspace(ctx, ws, paths[0], paths[1], false, opts.user)
 	})
 }
 

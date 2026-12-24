@@ -17,15 +17,35 @@ func hasBoolFlag(cmd *cobra.Command, name string) bool {
 	return f != nil && f.Value.Type() == "bool"
 }
 
-// commandResourceKind guesses whether the failing command targets a volume.
+// usesFiles reports whether cmd reads or writes the files of a workspace.
+func usesFiles(cmd *cobra.Command) bool {
+	return cmd != nil && (cmd.Name() == "cp" || cmd.HasParent() && cmd.Parent().Name() == "files")
+}
+
+// usesWorkspaceData reports whether cmd works inside a running workspace.
+func usesWorkspaceData(cmd *cobra.Command) bool {
+	if cmd == nil {
+		return false
+	}
+	switch cmd.Name() {
+	case "exec", "shell", "tunnel":
+		return true
+	}
+	return usesFiles(cmd) || strings.Contains(cmd.CommandPath(), " desktop ")
+}
+
+// commandResourceKind guesses what the failing command targets.
 func commandResourceKind(cmd *cobra.Command, res *kibotos.ResourceSnapshot) string {
 	if res != nil && res.Kind != "" {
 		return string(res.Kind)
 	}
 	if cmd != nil {
 		for _, w := range strings.Fields(cmd.CommandPath()) {
-			if w == "volume" || w == "vol" {
+			switch w {
+			case "volume", "vol":
 				return "volume"
+			case "build", "template", "pack":
+				return w
 			}
 		}
 	}
@@ -42,6 +62,8 @@ var notFoundNouns = map[string]notFoundInfo{
 	"template_revision": {"template revision", "template revisions", "kibo template revision list <template>"},
 	"revision":          {"template revision", "template revisions", "kibo template revision list <template>"},
 	"pack":              {"pack", "packs", "kibo pack list"},
+	"pack_revision":     {"pack revision", "pack revisions", "kibo pack get <pack>"},
+	"build":             {"build", "builds", "kibo build list"},
 	"egress":            {"egress policy", "egress policies", "kibo egress list"},
 	"egress_policy":     {"egress policy", "egress policies", "kibo egress list"},
 	"resolver":          {"resolver", "resolvers", "kibo resolver list"},
@@ -90,20 +112,57 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 		switch {
 		case hasBoolFlag(hc.Cmd, "restart") && status == "available":
 			return "The workspace is running. Re-run with `--restart` to stop it, apply the change, and start it again."
-		case hasBoolFlag(hc.Cmd, "start") && status == "stopped":
+		case hasBoolFlag(hc.Cmd, "start") && status == "stopped" && !usesWorkspaceData(hc.Cmd):
 			return "The workspace is stopped. Re-run with `--start` to start it first."
+		case usesWorkspaceData(hc.Cmd) && status == "stopped":
+			return "The workspace is stopped. Start it with `kibo ws start <workspace>`, then try again."
 		}
 		kind := commandResourceKind(hc.Cmd, res)
+		if kind == "template" || kind == "pack" {
+			switch path := hc.Cmd.CommandPath(); {
+			case strings.HasSuffix(path, "revision delete"):
+				return fmt.Sprintf("Move or delete the tags that point to it with `kibo %s tag set` or `kibo %s tag delete`, and delete the workspaces that use it.", kind, kind)
+			case strings.HasSuffix(path, "delete"):
+				return fmt.Sprintf("Delete its other tags and revisions first, with `kibo %s tag delete` and `kibo %s revision delete`.", kind, kind)
+			}
+			return ""
+		}
+		if kind == "build" {
+			return fmt.Sprintf("The build is %s and cannot be changed any more. See `kibo build get <id>`.", status)
+		}
 		if status == "" {
 			status = "not in a state that allows this operation"
 		}
 		return fmt.Sprintf("The %s is %s. Check it with `kibo %s get <id>` and retry once it allows this operation.", kind, status, kind)
+	case "invalid_request":
+		if hc.Cmd != nil && hc.Cmd.Name() == "press" {
+			return "A character is its own key name. The other keys are " + keyNames + "."
+		}
+		if hc.Cmd == nil || hc.Cmd.Name() != "register" {
+			break
+		}
+		if commandResourceKind(hc.Cmd, res) == "pack" {
+			return "Check that the image exists in the managed registry of the zone and has the " + packLabels + "."
+		}
+		return "Check that the image exists in the managed registry of the zone, and that it runs as an ordinary user, not root. Set USER in the image, or pass --user."
 	case "operation_in_progress":
 		if commandResourceKind(hc.Cmd, res) == "volume" {
 			return "Another change is still running. Wait for it with `kibo volume wait <id> --status available,failed`, then retry."
 		}
 		return "Another change is still running. Wait for it with `kibo workspace wait <id> --status available,stopped,failed`, then retry."
+	case "already_exists":
+		if hasBoolFlag(hc.Cmd, "create-only") && hc.Cmd.Flag("create-only").Changed {
+			return "Omit `--create-only` to replace the existing file."
+		}
+	case "not_found":
+		if _, inWorkspace := d.Details["stage"]; inWorkspace && usesFiles(hc.Cmd) {
+			return "Look for the path with `kibo files ls <workspace> <dir>`."
+		}
 	case "resource_in_use":
+		switch kind := commandResourceKind(hc.Cmd, res); kind {
+		case "template", "pack":
+			return fmt.Sprintf("Move or delete the tags that point to it with `kibo %s tag set` or `kibo %s tag delete`, and delete the workspaces that use it.", kind, kind)
+		}
 		return "A workspace network policy still references this resource. Remove the reference first (see `kibo workspace network <workspace>`)."
 	case "expired_token":
 		return "The login code expired before it was approved. Run `kibo login` again and approve it promptly."
@@ -120,6 +179,9 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 	}
 	return ""
 }
+
+// packLabels tells what makes an image a Pack.
+const packLabels = "labels app.kibotos.pack.schema=v1 and app.kibotos.pack.mount=NAME"
 
 const retryableHint = "This error is retryable. Retry the command in a few seconds."
 

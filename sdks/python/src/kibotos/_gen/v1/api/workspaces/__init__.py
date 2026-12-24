@@ -1,1 +1,41 @@
-"""Contains endpoint functions for accessing the API"""
+"""The operations with the tag workspaces."""
+
+from . import (
+    attach_workspace_volume,
+    create_workspace,
+    create_workspace_session,
+    delete_workspace,
+    detach_workspace_volume,
+    get_workspace,
+    get_workspace_metrics,
+    list_workspaces,
+    set_workspace_directories,
+    set_workspace_network,
+    set_workspace_packs,
+    set_workspace_timeout,
+    set_workspace_volumes,
+    start_workspace,
+    stop_workspace,
+    update_workspace,
+    wait_workspace,
+)
+
+__all__ = (
+    "attach_workspace_volume",
+    "create_workspace",
+    "create_workspace_session",
+    "delete_workspace",
+    "detach_workspace_volume",
+    "get_workspace",
+    "get_workspace_metrics",
+    "list_workspaces",
+    "set_workspace_directories",
+    "set_workspace_network",
+    "set_workspace_packs",
+    "set_workspace_timeout",
+    "set_workspace_volumes",
+    "start_workspace",
+    "stop_workspace",
+    "update_workspace",
+    "wait_workspace",
+)

@@ -8,8 +8,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-
-	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 )
 
 func TestParseWorkspacePortArgs(t *testing.T) {
@@ -85,7 +83,7 @@ func TestTunnelListenDefaults(t *testing.T) {
 	}
 	t.Run("default follows the remote port", func(t *testing.T) {
 		var calls []string
-		l, err := listenTunnel(context.Background(), fake("", &calls), "", kibotos.TunnelOptions{Port: 9090})
+		l, err := listenTunnel(context.Background(), fake("", &calls), "", tunnelTarget{port: 9090})
 		if err != nil || l == nil || strings.Join(calls, ",") != "127.0.0.1:9090" {
 			t.Fatalf("l=%v err=%v calls=%v", l, err, calls)
 		}
@@ -95,7 +93,7 @@ func TestTunnelListenDefaults(t *testing.T) {
 	})
 	t.Run("busy default falls back to a free port", func(t *testing.T) {
 		var calls []string
-		l, err := listenTunnel(context.Background(), fake("127.0.0.1:9090", &calls), "", kibotos.TunnelOptions{Port: 9090})
+		l, err := listenTunnel(context.Background(), fake("127.0.0.1:9090", &calls), "", tunnelTarget{port: 9090})
 		if err != nil || strings.Join(calls, ",") != "127.0.0.1:9090,127.0.0.1:0" {
 			t.Fatalf("err=%v calls=%v", err, calls)
 		}
@@ -106,7 +104,7 @@ func TestTunnelListenDefaults(t *testing.T) {
 	t.Run("permission errors fall back with their own notice", func(t *testing.T) {
 		var calls []string
 		eacces := &net.OpError{Op: "listen", Net: "tcp", Err: os.NewSyscallError("bind", syscall.EACCES)}
-		l, err := listenTunnel(context.Background(), fake("127.0.0.1:22", &calls, eacces), "", kibotos.TunnelOptions{Port: 22})
+		l, err := listenTunnel(context.Background(), fake("127.0.0.1:22", &calls, eacces), "", tunnelTarget{port: 22})
 		if err != nil || strings.Join(calls, ",") != "127.0.0.1:22,127.0.0.1:0" {
 			t.Fatalf("err=%v calls=%v", err, calls)
 		}
@@ -121,7 +119,7 @@ func TestTunnelListenDefaults(t *testing.T) {
 	})
 	t.Run("busy default keeps the in-use notice", func(t *testing.T) {
 		var calls []string
-		l, err := listenTunnel(context.Background(), fake("127.0.0.1:9090", &calls), "", kibotos.TunnelOptions{Port: 9090})
+		l, err := listenTunnel(context.Background(), fake("127.0.0.1:9090", &calls), "", tunnelTarget{port: 9090})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +130,7 @@ func TestTunnelListenDefaults(t *testing.T) {
 	t.Run("fallback failure reports the original error", func(t *testing.T) {
 		_, err := listenTunnel(context.Background(), func(context.Context, string, string) (net.Listener, error) {
 			return nil, errors.New("permission denied")
-		}, "", kibotos.TunnelOptions{Port: 80})
+		}, "", tunnelTarget{port: 80})
 		var cliErr *CLIError
 		if !errors.As(err, &cliErr) || cliErr.Code != "listen_failed" || cliErr.ExitCode != ExitError || !strings.Contains(cliErr.Message, "127.0.0.1:80") {
 			t.Fatalf("err = %v", err)
@@ -140,7 +138,7 @@ func TestTunnelListenDefaults(t *testing.T) {
 	})
 	t.Run("explicit address never falls back", func(t *testing.T) {
 		var calls []string
-		_, err := listenTunnel(context.Background(), fake("127.0.0.1:18080", &calls), "127.0.0.1:18080", kibotos.TunnelOptions{Port: 8080})
+		_, err := listenTunnel(context.Background(), fake("127.0.0.1:18080", &calls), "127.0.0.1:18080", tunnelTarget{port: 8080})
 		var cliErr *CLIError
 		if !errors.As(err, &cliErr) || cliErr.Code != "listen_failed" || len(calls) != 1 ||
 			cliErr.Message != "cannot listen on 127.0.0.1:18080: address already in use" ||
@@ -150,7 +148,7 @@ func TestTunnelListenDefaults(t *testing.T) {
 	})
 	t.Run("unix-path targets listen on a free port", func(t *testing.T) {
 		var calls []string
-		_, err := listenTunnel(context.Background(), fake("", &calls), "", kibotos.TunnelOptions{UnixPath: "/run/app.sock"})
+		_, err := listenTunnel(context.Background(), fake("", &calls), "", tunnelTarget{unixPath: "/run/app.sock"})
 		if err != nil || strings.Join(calls, ",") != "127.0.0.1:0" {
 			t.Fatalf("err=%v calls=%v", err, calls)
 		}

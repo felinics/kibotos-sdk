@@ -2,143 +2,55 @@ package kibotos
 
 import (
 	"context"
-	"errors"
 	"iter"
-	"net/http"
-	"net/url"
-	"strconv"
-	"time"
+
+	v1 "github.com/felinics/kibotos-sdk/sdks/go/internal/gen/v1"
 )
 
-// ExposureStatus represents the lifecycle state of a port exposure.
-type ExposureStatus string
+// ExposuresService finds and revokes the public addresses of workspace ports.
+// [Workspace.Expose] creates them.
+type ExposuresService struct{ client *Client }
 
-const (
-	ExposureStatusActive  ExposureStatus = "active"
-	ExposureStatusRevoked ExposureStatus = "revoked"
-)
-
-// Exposure represents a temporary HTTPS exposure for a workspace port.
-type Exposure struct {
-	ID          string         `json:"id"`
-	WorkspaceID string         `json:"workspace_id"`
-	Port        int            `json:"port"`
-	URL         string         `json:"url"`
-	Status      ExposureStatus `json:"status"`
-	ExpiresAt   time.Time      `json:"expires_at"`
-	RevokedAt   *time.Time     `json:"revoked_at"`
-	CreatedAt   time.Time      `json:"created_at"`
-}
-
-// CreateExposureParams defines parameters for POST /v1/workspaces/{id}/exposures.
-type CreateExposureParams struct {
-	Port       int `json:"port"`
-	TTLSeconds int `json:"ttl_seconds,omitempty"`
-}
-
-// ExposureListParams defines optional filters and pagination for GET /v1/workspaces/{id}/exposures.
-type ExposureListParams struct {
+// ListExposuresRequest filters the exposures of a workspace.
+type ListExposuresRequest struct {
+	// IncludeRevoked adds those that were revoked or expired.
 	IncludeRevoked bool
-	Limit          int
-	PageToken      string
+	// Limit is the size of a page.
+	Limit int
+	// PageToken asks for the page after an earlier one.
+	PageToken string
 }
 
-// ExposuresService handles communication with workspace exposure endpoints.
-type ExposuresService struct {
-	client *Client
-}
-
-// Create creates a new HTTPS exposure for a workspace port (POST /v1/workspaces/{id}/exposures).
-func (s *ExposuresService) Create(ctx context.Context, workspaceID string, params CreateExposureParams, opts ...RequestOption) (*Exposure, error) {
-	if workspaceID == "" {
-		return nil, errors.New("kibotos: workspace id is required")
-	}
-	if params.Port <= 0 || params.Port > 65535 {
-		return nil, errors.New("kibotos: port must be between 1 and 65535")
-	}
-	var exp Exposure
-	path := "/workspaces/" + url.PathEscape(workspaceID) + "/exposures"
-	if err := s.client.do(ctx, http.MethodPost, path, nil, params, &exp, opts...); err != nil {
+// List returns one page of the exposures of a workspace.
+func (s *ExposuresService) List(ctx context.Context, workspaceID string, req ListExposuresRequest, opts ...RequestOption) (*Page[Exposure], error) {
+	if err := needID(workspaceID); err != nil {
 		return nil, err
 	}
-	return &exp, nil
+	return fetch[Page[Exposure]](ctx, s.client, opts)(v1.NewListExposuresRequest(s.client.server, workspaceID, &v1.ListExposuresParams{
+		IncludeRevoked: optional(req.IncludeRevoked), Limit: optional(req.Limit), PageToken: optional(req.PageToken),
+	}))
 }
 
-// List returns a page of exposures for a workspace (GET /v1/workspaces/{id}/exposures).
-func (s *ExposuresService) List(ctx context.Context, workspaceID string, params *ExposureListParams, opts ...RequestOption) (*Page[Exposure], error) {
-	if workspaceID == "" {
-		return nil, errors.New("kibotos: workspace id is required")
-	}
-	q := url.Values{}
-	if params != nil {
-		if params.IncludeRevoked {
-			q.Set("include_revoked", strconv.FormatBool(true))
-		}
-		addPaginationParams(q, params.Limit, params.PageToken)
-	}
-	var page Page[Exposure]
-	path := "/workspaces/" + url.PathEscape(workspaceID) + "/exposures"
-	if err := s.client.do(ctx, http.MethodGet, path, q, nil, &page, opts...); err != nil {
-		return nil, err
-	}
-	return &page, nil
+// Iter iterates over all exposures of a workspace.
+func (s *ExposuresService) Iter(ctx context.Context, workspaceID string, req ListExposuresRequest, opts ...RequestOption) iter.Seq2[Exposure, error] {
+	return items(pages(req.PageToken, func(token string) (*Page[Exposure], error) {
+		req.PageToken = token
+		return s.List(ctx, workspaceID, req, opts...)
+	}))
 }
 
-// Iter returns an iterator over all exposures for a workspace across pages.
-func (s *ExposuresService) Iter(ctx context.Context, workspaceID string, params *ExposureListParams, opts ...RequestOption) iter.Seq2[Exposure, error] {
-	return func(yield func(Exposure, error) bool) {
-		var p ExposureListParams
-		if params != nil {
-			p = *params
-		}
-		for {
-			page, err := s.List(ctx, workspaceID, &p, opts...)
-			if err != nil {
-				yield(Exposure{}, err)
-				return
-			}
-			for _, item := range page.Data {
-				if !yield(item, nil) {
-					return
-				}
-			}
-			next := page.Token()
-			if next == "" || next == p.PageToken {
-				return
-			}
-			p.PageToken = next
-		}
-	}
-}
-
-// Get retrieves a single exposure for a workspace (GET /v1/workspaces/{id}/exposures/{exposure_id}).
+// Get returns an exposure.
 func (s *ExposuresService) Get(ctx context.Context, workspaceID, exposureID string, opts ...RequestOption) (*Exposure, error) {
-	if workspaceID == "" {
-		return nil, errors.New("kibotos: workspace id is required")
-	}
-	if exposureID == "" {
-		return nil, errors.New("kibotos: exposure id is required")
-	}
-	var exp Exposure
-	path := "/workspaces/" + url.PathEscape(workspaceID) + "/exposures/" + url.PathEscape(exposureID)
-	if err := s.client.do(ctx, http.MethodGet, path, nil, nil, &exp, opts...); err != nil {
+	if err := needID(workspaceID, exposureID); err != nil {
 		return nil, err
 	}
-	return &exp, nil
+	return fetch[Exposure](ctx, s.client, opts)(v1.NewGetExposureRequest(s.client.server, workspaceID, exposureID))
 }
 
-// Revoke revokes an active workspace exposure (DELETE /v1/workspaces/{id}/exposures/{exposure_id}).
+// Revoke ends an exposure before it expires.
 func (s *ExposuresService) Revoke(ctx context.Context, workspaceID, exposureID string, opts ...RequestOption) (*Exposure, error) {
-	if workspaceID == "" {
-		return nil, errors.New("kibotos: workspace id is required")
-	}
-	if exposureID == "" {
-		return nil, errors.New("kibotos: exposure id is required")
-	}
-	var exp Exposure
-	path := "/workspaces/" + url.PathEscape(workspaceID) + "/exposures/" + url.PathEscape(exposureID)
-	if err := s.client.do(ctx, http.MethodDelete, path, nil, nil, &exp, opts...); err != nil {
+	if err := needID(workspaceID, exposureID); err != nil {
 		return nil, err
 	}
-	return &exp, nil
+	return fetch[Exposure](ctx, s.client, opts)(v1.NewRevokeExposureRequest(s.client.server, workspaceID, exposureID))
 }
