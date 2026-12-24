@@ -4,6 +4,8 @@ All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-24
+
 ### Changed
 
 - `Builds.Start` takes a `StartBuildRequest` with the secrets and the registry logins, which `CreateBuildRequest` no longer has. It also starts builds from an image, and waits until the build is ready. `Templates.Build` and `Packs.Build` work as before.

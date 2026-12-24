@@ -4,6 +4,8 @@ All notable changes to the `kibotos` Python SDK are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-24
+
 ### Changed
 
 - `builds.start` takes `secrets` and `registry_logins`, which `builds.create` no longer has. It also starts builds from an image, and waits until the build is ready, for up to `timeout` seconds. `templates.build` and `packs.build` work as before.

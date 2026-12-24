@@ -4,6 +4,8 @@ All notable changes to the `kibo` CLI are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-24
+
 ### Changed
 
 - `kibo build list` goes zone by zone, the oldest build first, and warns about zones that did not answer.
@@ -16,6 +18,10 @@ All notable changes to the `kibo` CLI are documented in this file.
 ### Removed
 
 - `--add-user` and `--no-cache`. The account is added when it is needed, and a build has no cache.
+
+### Fixed
+
+- `kibo desktop` recognizes a desktop Pack that is attached but not running yet. It restarts the workspace with `--restart` and reports `restart_required` correctly when you run it again.
 
 ## [0.3.1] - 2026-12-24
 
