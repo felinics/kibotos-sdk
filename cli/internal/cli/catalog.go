@@ -14,12 +14,12 @@ import (
 )
 
 func (a *App) newPackCmd() *cobra.Command {
-	root := &cobra.Command{Use: "pack", Aliases: []string{"packs"}, Short: "Browse available workspace Packs"}
+	root := &cobra.Command{Use: "pack", Aliases: []string{"packs"}, Short: "Browse, build and manage workspace Packs"}
 	root.AddCommand(
 		newCatalogListCmd(a, "Packs", false, []string{"ID", "NAME", "VERSION", "ARCHITECTURE", "ZONES", "ARCHITECTURES", "TAGS"},
-			func(ctx context.Context, c *kibotos.Client, options kibotos.NetworkResourceListParams) (*kibotos.MultiZonePage[kibotos.Pack], error) {
-				return c.Packs.List(ctx, &kibotos.PackListParams{Zone: options.Zone, Limit: options.Limit, PageToken: options.PageToken})
-			}, func(p kibotos.Pack) []string {
+			func(ctx context.Context, c *kibotos.Client, o listOptions) pageSeq[kibotos.Pack] {
+				return c.Packs.Pages(ctx, kibotos.ListPacksRequest{Zone: o.Zone, Limit: o.Limit, PageToken: o.PageToken})
+			}, viewPlain, func(p kibotos.Pack) []string {
 				return []string{p.ID, p.DisplayName, p.Version, p.Architecture, strings.Join(p.Zones, ", "), strings.Join(p.Architectures, ", "), output.FormatLabels(p.Tags)}
 			}),
 	)
@@ -54,17 +54,27 @@ func (a *App) newPackCmd() *cobra.Command {
 			})
 		},
 	}
-	revision := &cobra.Command{Use: "revision", Short: "Inspect Pack revisions"}
-	revision.AddCommand(a.newPackRevisionGetCmd())
-	root.AddCommand(get, revision)
+	revision := &cobra.Command{Use: "revision", Short: "Manage Pack revisions"}
+	revision.AddCommand(a.newPackRevisionGetCmd(), a.newRegisterCmd(packKind, true), a.newBuildCmd(packKind, true), a.newCatalogDeleteCmd(packKind, "revision"))
+	tag := &cobra.Command{Use: "tag", Short: "Manage organization Pack tags"}
+	tag.AddCommand(a.newTagSetCmd(packKind), a.newCatalogDeleteCmd(packKind, "tag"))
+	root.AddCommand(get, a.newBuildCmd(packKind, false), a.newRegisterCmd(packKind, false), a.newCatalogDeleteCmd(packKind, ""), revision, tag)
 	return root
 }
 
+// listOptions are the filters every catalog list has.
+type listOptions struct {
+	Zone      string
+	Labels    map[string]string
+	Limit     int
+	PageToken string
+}
+
 func newCatalogListCmd[T any](a *App, noun string, filterLabels bool, headers []string,
-	list func(context.Context, *kibotos.Client, kibotos.NetworkResourceListParams) (*kibotos.MultiZonePage[T], error),
-	row func(T) []string,
+	pages func(context.Context, *kibotos.Client, listOptions) pageSeq[T],
+	view func(T) any, row func(T) []string,
 ) *cobra.Command {
-	var options kibotos.NetworkResourceListParams
+	var options listOptions
 	var labels []string
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -87,22 +97,13 @@ func newCatalogListCmd[T any](a *App, noun string, filterLabels bool, headers []
 				return err
 			}
 			ctx := cmd.Context()
-			var page *kibotos.MultiZonePage[T]
-			if cmd.Flags().Changed("limit") || cmd.Flags().Changed("page-token") {
-				page, err = list(ctx, client, options)
-			} else {
-				page, err = collectCatalogPages(noun, options.PageToken, func(token string) (*kibotos.MultiZonePage[T], error) {
-					params := options
-					params.PageToken = token
-					return list(ctx, client, params)
-				})
-			}
+			page, err := readPages(cmd, pages(ctx, client, options))
 			if err != nil {
 				return err
 			}
 			p := a.printer()
 			if p.IsJSON() {
-				return p.JSON(page)
+				return p.JSON(viewPage(page, view))
 			}
 			if len(page.UnavailableZones) > 0 {
 				p.Warnf("unavailable zones: %s", strings.Join(page.UnavailableZones, ", "))
@@ -155,8 +156,8 @@ func (a *App) getPackRevision(cmd *cobra.Command, client *kibotos.Client, id, re
 	}
 	return a.renderCatalogResource(r.ID, r, []output.KV{
 		{Key: "Pack", Value: r.PackID}, {Key: "Revision", Value: r.ID}, {Key: "Version", Value: r.Version},
-		{Key: "Selection State", Value: r.SelectionState}, {Key: "Selection Reason", Value: optionalText(r.SelectionReason)},
-		{Key: "Delivery State", Value: r.DeliveryState}, {Key: "Delivery Reason", Value: optionalText(r.DeliveryReason)},
+		{Key: "Selection State", Value: string(r.SelectionState)}, {Key: "Selection Reason", Value: optionalText(r.SelectionReason)},
+		{Key: "Delivery State", Value: string(r.DeliveryState)}, {Key: "Delivery Reason", Value: optionalText(r.DeliveryReason)},
 		{Key: "Architectures", Value: strings.Join(r.Architectures, ", ")}, {Key: "Architecture", Value: r.Architecture}, {Key: "Capabilities", Value: strings.Join(r.ProvidedCapabilities, ", ")},
 		{Key: "Requirements", Value: strings.Join(r.GuestRequirements, ", ")},
 		{Key: "Zones", Value: strings.Join(r.Zones, ", ")}, {Key: "Published", Value: output.FormatTime(r.PublishedAt)},

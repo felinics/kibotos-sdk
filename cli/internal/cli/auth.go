@@ -91,7 +91,7 @@ func (a *App) newLoginCmd() *cobra.Command {
 					if err != nil {
 						return usageError("%v", err)
 					}
-					if _, err := client.Zones.List(ctx, &kibotos.ZoneListParams{Limit: 1}); err != nil {
+					if _, err := client.Zones.List(ctx, kibotos.ListZonesRequest{Limit: 1}); err != nil {
 						return err
 					}
 					verified = true
@@ -192,14 +192,13 @@ func (a *App) newLoginCmd() *cobra.Command {
 				return usageError("%v", err)
 			}
 
-			cred, authType := tok.EffectiveCredential()
 			selectedOrgID := tok.OrganizationID
 			selectedOrgName := tok.OrganizationName
 
-			if authType == "user_session" && len(tok.Organizations) > 0 {
-				// A suspended server default is never saved: use the first eligible organization.
+			if len(tok.Organizations) > 0 {
+				// A server default that is not usable is never saved: use the first eligible organization.
 				for _, o := range tok.Organizations {
-					if o.ID == selectedOrgID && strings.EqualFold(strings.TrimSpace(o.Status), "suspended") {
+					if o.ID == selectedOrgID && !organizationUsable(o) {
 						if eligible := eligibleOrganizations(tok.Organizations); len(eligible) > 0 {
 							selectedOrgID, selectedOrgName = eligible[0].ID, eligible[0].DisplayName
 						}
@@ -253,6 +252,8 @@ func (a *App) newLoginCmd() *cobra.Command {
 				cfg.Profiles = make(map[string]*config.Profile)
 			}
 			prof := &config.Profile{
+				AccessToken:      tok.AccessToken,
+				SessionID:        tok.SessionID,
 				APIURL:           normalizedAPIURL,
 				ConsoleURL:       devClient.ConsoleURL,
 				OrganizationID:   selectedOrgID,
@@ -261,13 +262,6 @@ func (a *App) newLoginCmd() *cobra.Command {
 				UserName:         tok.UserName,
 				UserEmail:        tok.UserEmail,
 			}
-			if authType == "user_session" {
-				prof.AccessToken = cred
-				prof.SessionID = tok.SessionID
-			} else {
-				prof.APIKey = cred
-				prof.KeyID = tok.KeyID
-			}
 			cfg.Profiles[profileName] = prof
 			cfg.CurrentProfile = profileName
 
@@ -275,11 +269,11 @@ func (a *App) newLoginCmd() *cobra.Command {
 				return err
 			}
 
-			masked := config.MaskAPIKey(cred)
+			masked := config.MaskAPIKey(tok.AccessToken)
 			result := loginResult{
 				Profile:          profileName,
 				AuthMethod:       "device_flow",
-				AuthType:         authType,
+				AuthType:         "user_session",
 				APIURL:           normalizedAPIURL,
 				ConsoleURL:       devClient.ConsoleURL,
 				OrganizationID:   selectedOrgID,
@@ -288,7 +282,6 @@ func (a *App) newLoginCmd() *cobra.Command {
 				UserID:           tok.UserID,
 				UserEmail:        tok.UserEmail,
 				SessionID:        tok.SessionID,
-				KeyID:            tok.KeyID,
 				TokenMasked:      masked,
 				APIKeyMasked:     masked,
 				Verified:         true,
@@ -307,13 +300,10 @@ func (a *App) newLoginCmd() *cobra.Command {
 				{Key: "Organization", Value: formatOrg(result.OrganizationName, result.OrganizationID)},
 				{Key: "API URL", Value: result.APIURL},
 			}
-			if result.SessionID != "" {
-				items = append(items, output.KV{Key: "Session ID", Value: result.SessionID})
-				items = append(items, output.KV{Key: "Token", Value: result.TokenMasked})
-			} else {
-				items = append(items, output.KV{Key: "Key ID", Value: output.EmptyDash(result.KeyID)})
-				items = append(items, output.KV{Key: "API Key", Value: result.APIKeyMasked})
-			}
+			items = append(items,
+				output.KV{Key: "Session ID", Value: output.EmptyDash(result.SessionID)},
+				output.KV{Key: "Token", Value: result.TokenMasked},
+			)
 			if err := p.Details(items); err != nil {
 				return err
 			}
@@ -511,14 +501,9 @@ func (a *App) newWhoamiCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				var zones []kibotos.Zone
-				for z, err := range client.Zones.Iter(ctx, nil) {
-					if err != nil {
-						return err
-					}
-					zones = append(zones, z)
+				if result.Zones, err = collectItems(client.Zones.Iter(ctx, kibotos.ListZonesRequest{})); err != nil {
+					return err
 				}
-				result.Zones = zones
 			}
 
 			if p.IsJSON() {

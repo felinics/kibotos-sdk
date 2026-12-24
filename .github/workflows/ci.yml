@@ -75,6 +75,33 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
+      - name: Compile the example
+        working-directory: examples/go
+        run: go vet ./...
+
+  go-sdk-e2e:
+    name: Go SDK against the conformance server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: sdks/go/go.mod
+          cache-dependency-path: |
+            sdks/go/go.sum
+            conformance/go.sum
+
+      - name: Run go vet
+        working-directory: sdks/go
+        run: go vet -tags e2e ./e2e
+
+      - name: Run the e2e suite and check that it reaches every operation and method
+        run: sdks/go/e2e/conformance.sh -v
+
   cli:
     name: kibo CLI
     runs-on: ubuntu-latest
@@ -110,6 +137,29 @@ jobs:
       - name: Test install.sh
         working-directory: .
         run: ./cli/scripts/test-install.sh
+
+  cli-e2e:
+    name: kibo CLI against the conformance server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: |
+            cli/go.sum
+            conformance/go.sum
+
+      - name: Run go vet
+        working-directory: cli
+        run: go vet -tags e2e ./e2e
+
+      - name: Run the e2e suite and check that it runs every command
+        run: cli/e2e/conformance.sh -v
 
   typescript-sdk:
     name: TypeScript SDK

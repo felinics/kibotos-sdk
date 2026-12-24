@@ -1,12 +1,18 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode/utf8"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
@@ -17,26 +23,70 @@ type processStatus int
 
 func (s processStatus) Error() string { return fmt.Sprintf("process exited with status %d", s) }
 
-func processResult(result kibotos.ProcessExit) error {
-	if result.TerminationReason == "timed_out" {
+// processResult turns the end of a remote process into the exit status of kibo.
+func processResult(state *kibotos.ProcessState) error {
+	switch {
+	case state.TerminationReason == kibotos.TerminationReasonTimedOut:
 		return processStatus(124)
+	case state.Signal > 0 && state.Signal < 128:
+		return processStatus(128 + int(state.Signal))
+	case state.Success() && state.TerminationReason == kibotos.TerminationReasonExited:
+		return nil
+	case state.ExitCode > 0 && state.ExitCode <= 255:
+		return processStatus(state.ExitCode)
 	}
-	if result.Signal != nil && *result.Signal > 0 && *result.Signal < 128 {
-		return processStatus(128 + *result.Signal)
+	return processStatus(1)
+}
+
+// processExit is the end of a process in JSON output.
+type processExit struct {
+	ExitCode          *int   `json:"exit_code"`
+	Signal            *int   `json:"signal"`
+	TerminationReason string `json:"termination_reason"`
+}
+
+func viewProcessExit(state *kibotos.ProcessState) processExit {
+	exit := processExit{TerminationReason: string(state.TerminationReason)}
+	if state.ExitCode >= 0 {
+		exit.ExitCode = &state.ExitCode
 	}
-	if result.ExitCode != nil && *result.ExitCode > 0 && *result.ExitCode <= 255 {
-		return processStatus(*result.ExitCode)
+	if signal := int(state.Signal); signal != 0 {
+		exit.Signal = &signal
 	}
-	if result.ExitCode == nil || *result.ExitCode != 0 ||
-		(result.TerminationReason != "" && result.TerminationReason != "exited") {
-		return processStatus(1)
+	return exit
+}
+
+// execFlags are the flags of exec and shell that describe the process.
+type execFlags struct {
+	workdir, user string
+	env           []string
+	timeout       int
+}
+
+func (f *execFlags) register(cmd *cobra.Command) {
+	flags := cmd.Flags()
+	flags.StringVar(&f.workdir, "workdir", "", "Working directory inside the workspace")
+	flags.StringVar(&f.user, "user", "", "Run as this workspace user")
+	flags.StringArrayVar(&f.env, "env", nil, "Environment variable (KEY=VALUE, repeatable)")
+}
+
+// validate checks the flags before any auth or HTTP.
+func (f *execFlags) validate(cmd *cobra.Command) error {
+	if _, err := parseExecEnv(f.env); err != nil {
+		return err
 	}
-	return nil
+	return validateSessionFlags(cmd, f.workdir, f.user)
+}
+
+func (f *execFlags) command(ws *kibotos.Workspace, argv []string) *kibotos.Command {
+	c := ws.Command(argv[0], argv[1:]...)
+	c.Dir, c.User, c.Timeout = f.workdir, f.user, time.Duration(f.timeout)*time.Second
+	c.Env, _ = parseExecEnv(f.env) // checked by validate
+	return c
 }
 
 func (a *App) newExecCmd() *cobra.Command {
-	var flags kibotos.ExecRequest
-	var env []string
+	var flags execFlags
 	var stdin string
 	var stream, interactive, tty, start bool
 	var waitTimeout string
@@ -44,33 +94,25 @@ func (a *App) newExecCmd() *cobra.Command {
 		Use:   "exec [workspace] [flags] [-- command [args...]]",
 		Short: "Run a command inside a workspace",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req := flags
+			var argv []string
 			dash := cmd.ArgsLenAtDash()
 			workspaceArgs := args
 			if dash >= 0 {
 				workspaceArgs = args[:dash]
-				req.Argv = args[dash:]
+				argv = args[dash:]
 			}
 			if len(workspaceArgs) > 1 {
-				return unexpectedExecArgument(workspaceArgs[0], workspaceArgs[1:], req.Argv)
+				return unexpectedExecArgument(workspaceArgs[0], workspaceArgs[1:], argv)
 			}
-			if dash >= 0 && len(req.Argv) > 0 && req.Argv[0] == "" {
+			if dash >= 0 && len(argv) > 0 && argv[0] == "" {
 				return usageErrorWithHint("Pass a nonempty command after --, for example `kibo exec <workspace> -- pwd`.", "command cannot be empty")
 			}
 			ref := firstArg(workspaceArgs)
-			var err error
-			req.Env, err = parseExecEnv(env)
-			if err != nil {
+			if err := flags.validate(cmd); err != nil {
 				return err
 			}
-			if err := validateSessionFlags(cmd, req.WorkingDir, req.User); err != nil {
-				return err
-			}
-			if cmd.Flags().Changed("timeout") && req.TimeoutSeconds <= 0 {
+			if cmd.Flags().Changed("timeout") && flags.timeout <= 0 {
 				return usageError("--timeout must be positive")
-			}
-			if !stream && !tty && req.TimeoutSeconds > 600 {
-				return usageError("timeouts over 600 seconds require --stream or -it")
 			}
 			if interactive != tty {
 				return usageError("use -it to open an interactive terminal")
@@ -86,9 +128,9 @@ func (a *App) newExecCmd() *cobra.Command {
 			if strings.TrimSpace(ref) == "" && !prompting {
 				return missingWorkspaceRef()
 			}
-			if len(req.Argv) == 0 {
+			if len(argv) == 0 {
 				if tty {
-					req.Argv = loginShellArgv()
+					argv = loginShellArgv()
 				} else if !prompting {
 					return missingExecCommand()
 				}
@@ -108,21 +150,6 @@ func (a *App) newExecCmd() *cobra.Command {
 				terminal = file
 			}
 			hasStdin := cmd.Flags().Changed("stdin")
-			// A workspace name can still need a picker for ambiguous matches.
-			deferStdin := hasStdin && prompting && stdin == "-" &&
-				(len(req.Argv) == 0 || !strings.HasPrefix(strings.TrimSpace(ref), "wks_"))
-			// Print the notice right before stdin is read, after any picker or prompt.
-			readingNotice := func() {
-				if hasStdin && stdin == "-" && a.stdinIsTerminal() {
-					a.printer().Statusf("Reading stdin from the terminal; press Ctrl-D to finish.")
-				}
-			}
-			if hasStdin && !deferStdin {
-				readingNotice()
-				if err := setExecStdin(&req, stdin, a.stdin); err != nil {
-					return err
-				}
-			}
 			ctx := cmd.Context()
 			var client *kibotos.Client
 			var id string
@@ -137,60 +164,46 @@ func (a *App) newExecCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			promptedCommand := len(req.Argv) == 0
-			if promptedCommand {
-				command, err := a.prompter().Input("Command", "", validateNonEmpty)
+			if len(argv) == 0 {
+				line, err := a.prompter().Input("Command", "", validateNonEmpty)
 				if err != nil {
 					return err
 				}
-				req.Argv = []string{"/bin/sh", "-c", command}
+				argv = []string{"/bin/sh", "-c", line}
 			}
-			if deferStdin {
-				readingNotice()
-				if err := setExecStdin(&req, stdin, a.remainingStdin()); err != nil {
-					return err
+			command := flags.command(client.Workspaces.Ref(id), argv)
+			switch {
+			case tty:
+				return a.runPTY(ctx, command, terminal)
+			case hasStdin && stdin == "-":
+				if a.stdinIsTerminal() {
+					a.printer().Statusf("Reading stdin from the terminal; press Ctrl-D to finish.")
 				}
-			} else if hasStdin && promptedCommand {
-				if err := validateExecPayload(req); err != nil {
-					return err
-				}
+				command.Stdin = a.remainingStdin()
+			case hasStdin:
+				command.Stdin = strings.NewReader(stdin)
 			}
-			if tty {
-				return a.runPTY(ctx, client, id, req, terminal)
-			}
-			if stream {
-				return a.streamExec(ctx, client, id, req)
-			}
-			result, err := client.Workspaces.Exec(ctx, id, req)
-			if err != nil {
-				return err
-			}
-			p := a.printer()
-			if p.IsJSON() {
-				if err := p.JSON(result); err != nil {
-					return err
-				}
-			} else {
-				if _, err := io.WriteString(p.Out, result.Stdout); err != nil {
-					return err
-				}
-				if _, err := io.WriteString(p.Err, result.Stderr); err != nil {
-					return err
-				}
-				if result.Truncated {
-					p.Warnf("command output was truncated")
+			// Without this a closed stdout, as in `kibo exec ... | head`, would
+			// end kibo at once and leave the remote process behind.
+			signal.Ignore(syscall.SIGPIPE)
+			run := a.runExec
+			if a.printer().IsJSON() {
+				run = a.execJSON
+				if stream {
+					run = a.execEvents
 				}
 			}
-			return processResult(result.ProcessExit)
+			if err = run(ctx, command); errors.Is(err, syscall.EPIPE) {
+				return processStatus(128 + int(syscall.SIGPIPE))
+			}
+			return err
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&flags.WorkingDir, "workdir", "", "Working directory inside the workspace")
-	f.StringArrayVar(&env, "env", nil, "Environment variable (KEY=VALUE, repeatable)")
-	f.IntVar(&flags.TimeoutSeconds, "timeout", 0, "Process timeout in seconds (API default for noninteractive exec: 30)")
-	f.StringVar(&flags.User, "user", "", "Run as this workspace user")
+	flags.register(cmd)
+	f.IntVar(&flags.timeout, "timeout", 0, "Kill the process after this many seconds (default: no limit)")
 	f.StringVar(&stdin, "stdin", "", "Input text, or - to read local stdin")
-	f.BoolVar(&stream, "stream", false, "Stream output as it arrives (newline-delimited events with --json)")
+	f.BoolVar(&stream, "stream", false, "With --json, print newline-delimited events while the process runs")
 	f.BoolVarP(&interactive, "interactive", "i", false, "Forward terminal input (use with -t)")
 	f.BoolVarP(&tty, "tty", "t", false, "Allocate a remote PTY (use with -i)")
 	f.BoolVar(&start, "start", false, "Start the workspace if it is stopped (requires -it)")
@@ -294,34 +307,6 @@ func missingExecCommand() error {
 	return usageErrorWithHint("Pass -- <command> after the workspace, for example `kibo exec wks_123 -- pwd`.", "command is required")
 }
 
-func setExecStdin(req *kibotos.ExecRequest, stdin string, input io.Reader) error {
-	if stdin == "-" {
-		// Leave room for JSON encoding and the other request fields.
-		const maxStdin = 3 << 20
-		data, err := io.ReadAll(io.LimitReader(input, maxStdin+1))
-		if err != nil {
-			return err
-		}
-		if len(data) > maxStdin {
-			return usageError("--stdin - exceeds the 3 MiB input limit")
-		}
-		stdin = string(data)
-	}
-	req.Stdin = &stdin
-	return validateExecPayload(*req)
-}
-
-func validateExecPayload(req kibotos.ExecRequest) error {
-	payload, err := json.Marshal(req)
-	if err != nil {
-		return err
-	}
-	if len(payload) > 4<<20 {
-		return usageError("exec JSON request with --stdin exceeds the 4 MiB API limit")
-	}
-	return nil
-}
-
 func parseExecEnv(entries []string) (map[string]string, error) {
 	if len(entries) == 0 {
 		return nil, nil
@@ -337,35 +322,148 @@ func parseExecEnv(entries []string) (map[string]string, error) {
 	return env, nil
 }
 
-func (a *App) streamExec(ctx context.Context, client *kibotos.Client, id string, req kibotos.ExecRequest) error {
-	jsonOutput := a.printer().IsJSON()
-	encoder := json.NewEncoder(a.stdout)
-	var result kibotos.ProcessExit
-	err := client.Workspaces.ExecStream(ctx, id, req, func(event kibotos.ExecEvent) error {
-		if event.Type == "exited" {
-			result = event.ProcessExit
+// runExec runs a command and passes its output on as it arrives.
+func (a *App) runExec(ctx context.Context, command *kibotos.Command) error {
+	command.Stdout, command.Stderr = a.stdout, a.stderr
+	err := command.Run(ctx)
+	if exit := (*kibotos.ExitError)(nil); errors.As(err, &exit) {
+		if reason := exit.TerminationReason; reason == kibotos.TerminationReasonOutOfMemory || reason == kibotos.TerminationReasonMemorySaturated {
+			a.printer().Warnf("the command was killed because the workspace ran out of memory")
 		}
-		if jsonOutput {
-			// The root command prints the structured API error once.
-			if event.Type == "error" {
-				return nil
-			}
-			return encoder.Encode(struct {
-				Type string          `json:"type"`
-				Data json.RawMessage `json:"data"`
-			}{event.Type, event.Raw})
-		}
-		var err error
-		switch event.Type {
-		case "stdout":
-			_, err = io.WriteString(a.stdout, event.Data)
-		case "stderr":
-			_, err = io.WriteString(a.stderr, event.Data)
-		}
-		return err
-	})
-	if err != nil {
+		return processResult(exit.ProcessState)
+	}
+	return err
+}
+
+// maxJSONOutput limits what one JSON result holds of each output stream.
+const maxJSONOutput = 8 << 20
+
+// limitedBuffer keeps the first maxJSONOutput bytes.
+type limitedBuffer struct {
+	bytes.Buffer
+	truncated bool
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if room := maxJSONOutput - b.Len(); len(p) > room {
+		b.truncated = true
+		b.Buffer.Write(p[:room])
+	} else {
+		b.Buffer.Write(p)
+	}
+	return len(p), nil
+}
+
+// execJSON runs a command and prints one JSON object with its output.
+func (a *App) execJSON(ctx context.Context, command *kibotos.Command) error {
+	var stdout, stderr limitedBuffer
+	command.Stdout, command.Stderr = &stdout, &stderr
+	err := command.Run(ctx)
+	state := command.State
+	if state == nil || (err != nil && state.Success() && state.LostOutput == 0) {
 		return err
 	}
-	return processResult(result)
+	if err := a.printer().JSON(struct {
+		processExit
+		Stdout     string `json:"stdout"`
+		Stderr     string `json:"stderr"`
+		Truncated  bool   `json:"truncated"`
+		DurationMS int64  `json:"duration_ms"`
+	}{
+		viewProcessExit(state), stdout.String(), stderr.String(),
+		stdout.truncated || stderr.truncated || state.LostOutput > 0, state.Duration.Milliseconds(),
+	}); err != nil {
+		return err
+	}
+	return processResult(state)
+}
+
+// execEvents runs a command and prints one JSON object per line: started,
+// stdout and stderr with a piece of the output, and exited.
+func (a *App) execEvents(ctx context.Context, command *kibotos.Command) error {
+	events := &eventWriter{encoder: json.NewEncoder(a.stdout)}
+	stdout, stderr := &textEvents{events: events, name: "stdout"}, &textEvents{events: events, name: "stderr"}
+	command.Stdout, command.Stderr = stdout, stderr
+	events.Lock() // output waits until the started event was printed
+	err := command.Start(ctx)
+	if err == nil {
+		err = events.encode("started", map[string]any{"pid": command.Process.PID})
+	}
+	events.Unlock()
+	if command.Process == nil {
+		return err
+	}
+	if err == nil {
+		err = command.Wait(ctx)
+	}
+	state := command.State
+	if state == nil {
+		// Cancelled, or nobody reads the events any more.
+		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_ = command.Process.Kill(stop)
+		return err
+	}
+	if state.Success() && state.LostOutput == 0 && err != nil {
+		return err
+	}
+	for _, output := range []*textEvents{stdout, stderr} {
+		if err := output.flush(); err != nil {
+			return err
+		}
+	}
+	if err := events.encode("exited", struct {
+		processExit
+		DurationMS int64 `json:"duration_ms"`
+	}{viewProcessExit(state), state.Duration.Milliseconds()}); err != nil {
+		return err
+	}
+	return processResult(state)
+}
+
+type eventWriter struct {
+	sync.Mutex
+	encoder *json.Encoder
+}
+
+func (w *eventWriter) encode(name string, data any) error {
+	return w.encoder.Encode(struct {
+		Type string `json:"type"`
+		Data any    `json:"data"`
+	}{name, data})
+}
+
+// textEvents turns one output stream into events. A character that was split
+// between two pieces is kept together.
+type textEvents struct {
+	events *eventWriter
+	name   string
+	rest   []byte
+}
+
+func (t *textEvents) Write(p []byte) (int, error) {
+	t.rest = append(t.rest, p...)
+	end := len(t.rest)
+	for i := 1; i < utf8.UTFMax && i <= len(t.rest); i++ {
+		if b := t.rest[len(t.rest)-i]; utf8.RuneStart(b) {
+			if !utf8.FullRune(t.rest[len(t.rest)-i:]) {
+				end -= i
+			}
+			break
+		}
+	}
+	return len(p), t.send(end)
+}
+
+func (t *textEvents) flush() error { return t.send(len(t.rest)) }
+
+func (t *textEvents) send(n int) error {
+	if n == 0 {
+		return nil
+	}
+	data := string(t.rest[:n])
+	t.rest = append(t.rest[:0], t.rest[n:]...)
+	t.events.Lock()
+	defer t.events.Unlock()
+	return t.events.encode(t.name, map[string]string{"data": data})
 }

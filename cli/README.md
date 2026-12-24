@@ -1,6 +1,6 @@
 # `kibo` — Official Kibotos CLI
 
-`kibo` is the official command-line interface for **Kibotos**. Manage microVM workspaces, run commands, transfer files, open tunnels, and configure volumes, Packs, exposures, and networking from your terminal, CI pipeline, or AI agent.
+`kibo` is the official command-line interface for **Kibotos**. Manage microVM workspaces, run commands, transfer files, open tunnels, build templates and Packs, and configure volumes, exposures, and networking from your terminal, CI pipeline, or AI agent.
 
 ## Installation
 
@@ -28,7 +28,7 @@ Pre-built archives (`linux`, `darwin`, `windows` for `amd64` and `arm64`) with `
 
 ### Build from Source (Development)
 
-Requires Go 1.24+:
+Requires Go 1.26+:
 
 ```bash
 cd cli
@@ -125,14 +125,42 @@ kibo ws desktop wks_123 --start --restart --no-input --json
 kibo desktop wks_123 --no-input -q
 ```
 
-`ws create` prints the workspace ID in quiet mode and includes the Desktop URL in human output. `desktop` prints only the URL with `-q` and includes it in the `url` field with `--json`. [Desktop flags and activation](docs/workspaces.mdx#remote-desktop)
+`ws create` prints the workspace ID in quiet mode and includes the Desktop URL in human output. `desktop` prints only the URL with `-q` and includes it in the `url` field with `--json`.
+
+See and control the desktop from a script or an agent:
+
+```bash
+kibo desktop screenshot wks_123 ./screen.png --no-input --json
+kibo desktop click wks_123 640 360 --no-input
+kibo desktop type wks_123 'hello' --no-input
+kibo desktop press wks_123 ctrl+s --no-input
+```
+
+[Desktop flags and activation](docs/workspaces.mdx#remote-desktop)
+
+## Build templates and Packs
+
+Kibotos builds a Containerfile or converts an existing image. You need neither Docker nor Linux.
+
+```bash
+kibo template build ./app --display-name App --add-user
+kibo template build --image docker.io/library/python:3.12 --add-user
+kibo template revision build tpl_123 ./app --tag latest
+kibo pack build ./tools --secret NPM_TOKEN --build-arg VERSION=2
+kibo build list
+kibo build logs -f bld_123
+```
+
+The image of a Pack holds only its files and needs [labels that describe it](docs/builds.mdx#write-the-containerfile-of-a-pack).
+
+The log goes to stderr and the new template or Pack to stdout. Ctrl-C leaves a started build running and prints how to follow or cancel it. [Build flags, secrets, and failures](docs/builds.mdx)
 
 ## Registry and organization templates
 
-Run `kibo registry credential` to issue a short-lived push credential. Its JSON contains the registry, repository prefix, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image as `repository@sha256:digest` (`--image`). [Registry login and template lifecycle](docs/templates-and-zones.mdx)
+If you build images yourself and they are already in the format of Kibotos, push and register them. Run `kibo registry credential <repository>` to issue a short-lived credential for one repository. Its JSON contains the registry, repository prefix, repository, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image as `repository@sha256:digest` (`--image`). [Registry login and template lifecycle](docs/templates-and-zones.mdx)
 
 ```bash
-credential=$(kibo registry credential --zone global-1 --lifetime 10m --no-input --json)
+credential=$(kibo registry credential tools --zone global-1 --lifetime 10m --no-input --json)
 TEMPLATE_ID=$(kibo template register --zone global-1 \
   --image "$REPOSITORY@$DIGEST" --tag stable --no-input -q)
 REVISION=$(kibo template revision register "$TEMPLATE_ID" --image "$REPOSITORY@$NEXT_DIGEST" --no-input -q)
@@ -140,7 +168,7 @@ kibo template revision get "$TEMPLATE_ID" "$REVISION" --no-input --json
 kibo template tag set "$TEMPLATE_ID" candidate "$REVISION" --expect-absent --no-input --json
 ```
 
-In a terminal, `template register` asks for the image (`repository@sha256:digest`) and then confirms the display name and description, which default to the repository name, so `--image ... --no-input` is enough. Tag set and tag delete pick the template, tag and revision and read the precondition for you; scripts pass `--expected-revision` or `--expect-absent`. Move an existing tag with `--expected-revision`. When retiring resources, use `kibo template tag delete` with the expected revision, `kibo template revision delete` for an unused revision, and `kibo template delete` for an empty template. Deletions prompt in a terminal and accept `--yes`; revision deletion skips revisions that a tag references. All template writes accept `--idempotency-key`.
+In a terminal, `template register` asks for the image (`repository@sha256:digest`) and then confirms the display name and description, which default to the repository name, so `--image ... --no-input` is enough. Tag set and tag delete pick the template, tag and revision and read the precondition for you; scripts pass `--expected-revision` or `--expect-absent`. Move an existing tag with `--expected-revision`. When retiring resources, use `kibo template tag delete` with the expected revision, `kibo template revision delete` for an unused revision, and `kibo template delete` for an empty template. Deletions prompt in a terminal and accept `--yes`; revision deletion skips revisions that a tag references. All template writes accept `--idempotency-key`. `kibo pack` has the same `register`, `revision`, `tag`, and `delete` commands for the Packs of your organization.
 
 ## Guided commands
 
@@ -150,11 +178,13 @@ Use these short forms in a terminal. Supply any known target or value to skip it
 | --- | --- |
 | `kibo exec` / `kibo exec -- uname -a` / `kibo exec -it` | Pick an available workspace. Enter a shell command when no argv or PTY is requested. The command goes after `--`; extra arguments without it exit 2 with a hint. `-it` opens a login shell and accepts `--start` (only with `-it`) and `--wait-timeout` |
 | `kibo files ls` / `stat` / `get` / `put` / `mkdir` / `mv` / `rm` | Pick an available workspace. Supply only missing required paths. `ls` defaults to `.`, `put` defaults the remote path to `./<file name>`, `get` defaults to stdout (when the remote path was prompted, it also asks for a local file, default `./<file name>`), and `rm` confirms deletion |
-| `kibo cp` | Without arguments, asks "What do you want to copy?". A lone local path uploads to `./<file name>`; a lone `workspace:/path` downloads to `./<file name>`, asking before it replaces an existing file (automation needs `--yes` or an explicit destination). One file only: directories and uploads over 1 GiB are rejected before authentication |
+| `kibo cp` | Copies a file or a directory. Without arguments, asks "What do you want to copy?". A lone local path uploads to `./<file name>`; a lone `workspace:/path` downloads to `./<file name>`, asking before it replaces an existing file (automation needs `--yes` or an explicit destination). `-` is stdin or stdout |
 | `kibo shell` | Pick an available, starting, or stopped workspace and open a login shell. Starting a stopped or failed workspace requires one `[Y/n]` answer or `--start` (`--yes` does not answer it) |
 | `kibo open` | Pick an available workspace (a named one must be available too), then pick one of its active exposures or `Other port…`, or enter a port (default `8080`). Reuses an active exposure for the port and opens its HTTPS URL in your browser unless you pass `--no-open` |
 | `kibo tunnel` | Pick an available workspace and enter a guest TCP port. Enter accepts `8080`. Listens on `127.0.0.1:<port>`, or a free port with a notice when it is busy or cannot be bound |
 | `kibo desktop` | Pick a workspace and confirm a start or a restart if needed to activate the Desktop Pack |
+| `kibo template build` / `pack build` / `revision build` | Build the current directory. Pick the template or Pack (`revision build`), or enter the display name and description of a new one |
+| `kibo build get` / `logs` / `cancel` | Pick a build |
 | `kibo template register` / `revision register` | Pick the template (revision register), then enter the image; display name and description default from the repository |
 | `kibo pack get` | Pick a Pack by ID; if some zones do not respond, a warning on stderr names them |
 | `kibo egress create` / `get` / `update` / `delete` | Create from a SOCKS5 address, a WireGuard `--wireguard-config` file, or an `ss://` URI; the protocol is inferred from the flags. Updates merge with the current configuration, so only secrets must be passed again. For other actions, pick the egress. Flagless updates prompt for a name and deletion asks for confirmation |
@@ -173,25 +203,28 @@ Send everything required as arguments and flags. Prefer canonical IDs for stable
 Resize, volume changes, and Pack updates on a running workspace offer one `[Y/n]` restart confirmation in a terminal. The default is No when the change also clears the last volume or all Packs, and `--yes` never answers it. Declining cancels the change. In non-interactive mode, pass `--restart` to allow a restart and `--start` to allow a stopped workspace to start for `shell`, `exec -it`, and `desktop`. Without these flags, running resize and volume mutations rely on the API state check and Pack changes apply at the next start.
 
 ```bash
-kibo exec wks_123 --no-input --json --workdir /app --env MODE=test --timeout 60 -- python3 main.py
+kibo exec wks_123 --no-input --json --workdir project --env MODE=test --timeout 60 -- python3 main.py
 printf 'hello' | kibo exec wks_123 --no-input --json --stdin - -- cat
 
-kibo cp ./main.py wks_123:/app/ --create-only --no-input --json
-kibo cp wks_123:/app/output.log ./output.log --no-input --json
+kibo cp ./src wks_123:project --no-input --json
+kibo cp ./main.py wks_123:project/ --create-only --no-input --json
+kibo cp wks_123:project/output.log ./output.log --no-input --json
 kibo open wks_123 8080 --no-input -q
-kibo files ls wks_123 /app --depth 2 --no-input --json
-kibo files stat wks_123 /app/main.py --no-input --json
-kibo files get wks_123 /app/main.py ./main.py --no-input --json
-kibo files put wks_123 ./main.py /app/main.py --mode 0644 --create-only --no-input --json
-kibo files mkdir wks_123 /app/archive --no-input --json
-kibo files mv wks_123 /app/main.py /app/archive/main.py --no-input --json
-kibo files rm wks_123 /app/archive/main.py --no-input --json
+kibo files mkdir wks_123 project/archive --no-input --json
+kibo files put wks_123 ./main.py project/main.py --mode 0644 --create-only --no-input --json
+kibo files ls wks_123 project --depth 2 --no-input --json
+kibo files stat wks_123 project/main.py --no-input --json
+kibo files get wks_123 project/main.py ./main.py --no-input --json
+kibo files mv wks_123 project/main.py project/archive/main.py --no-input --json
+kibo files rm wks_123 project/archive/main.py --no-input --json
 
 kibo tunnel wks_123 8080 --listen 127.0.0.1:18080 --no-input --json
-kibo tunnel wks_123 --unix-path /run/app.sock --listen 127.0.0.1:18081 --no-input --json
+kibo tunnel wks_123 --unix-path /run/kibotos/services/desktop/vnc.sock --listen 127.0.0.1:18081 --no-input --json
 ```
 
-`exec` forwards the remote exit status. Use `--stream --json` for one JSON event per line. Download to a local file with `files get --json` to receive metadata, or omit JSON and the destination to stream raw bytes. A single integer argument to `open`, `tunnel`, or `exp create` is the port. A tunnel with `--listen` fails with `listen_failed` when the address is busy. A tunnel prints its local address at startup and stays open until cancelled. [Exec, files, and tunnels](docs/exec-files-and-tunnels.mdx)
+Paths in a workspace start at the home directory of the user unless they begin with `/`. Most directories outside of it belong to root.
+
+`exec` prints output as it arrives, runs without a time limit unless you pass `--timeout`, and forwards the remote exit status. Use `--stream --json` for one JSON event per line. Download to a local file with `files get --json` to receive metadata, or omit JSON and the destination to stream raw bytes. A single integer argument to `open`, `tunnel`, or `exp create` is the port. A tunnel with `--listen` fails with `listen_failed` when the address is busy. A tunnel prints its local address at startup and stays open until cancelled. [Exec, files, and tunnels](docs/exec-files-and-tunnels.mdx)
 
 ```bash
 kibo pack list --zone global-1 --no-input --json

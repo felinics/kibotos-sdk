@@ -82,8 +82,8 @@ func TestDeviceClientStartAndPollApproved(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 			_ = json.NewEncoder(w).Encode(DeviceTokenResponse{
 				Status:           "approved",
-				APIKey:           "kb_approved_token_xyz9",
-				KeyID:            "key_001",
+				AccessToken:      "kbs_approved_token_xyz9",
+				TokenType:        "user_session",
 				OrganizationID:   "org_001",
 				OrganizationName: "Acme",
 				UserEmail:        "alice@acme.com",
@@ -114,7 +114,7 @@ func TestDeviceClientStartAndPollApproved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Poll() error = %v", err)
 	}
-	if tok.APIKey != "kb_approved_token_xyz9" || tok.OrganizationName != "Acme" {
+	if tok.AccessToken != "kbs_approved_token_xyz9" || tok.OrganizationName != "Acme" {
 		t.Fatalf("unexpected token response: %+v", tok)
 	}
 	if polls.Load() != 2 {
@@ -168,6 +168,47 @@ func TestDeviceClientPollDeniedAndExpired(t *testing.T) {
 			}
 			if devErr.Code != tc.wantCode {
 				t.Fatalf("Code = %q, want %q", devErr.Code, tc.wantCode)
+			}
+		})
+	}
+}
+
+func TestConsoleErrors(t *testing.T) {
+	t.Parallel()
+	const envelope = `{"error":{"code":"internal","message":"Something went wrong.","details":{},"request_id":"req_1","retryable":true,"status":500}}`
+	for _, tc := range []struct {
+		name, body, want, code, requestID string
+		status                            int
+	}{
+		{"envelope", envelope, "failed (internal): Something went wrong.", "internal", "req_1", http.StatusInternalServerError},
+		{"proxy", "bad gateway", "failed (http_error): bad gateway", "http_error", "", http.StatusBadGateway},
+		{"empty", "", "failed (http_error): server returned HTTP 502", "http_error", "", http.StatusBadGateway},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get("Authorization"); got != "Bearer kbs_token" {
+					t.Errorf("Authorization = %q", got)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			client, err := NewDeviceClient(srv.URL, srv.Client(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, listErr := client.ListOrganizations(context.Background(), "kbs_token")
+			for action, err := range map[string]error{
+				"listing organizations": listErr,
+				"sign-out":              client.LogoutSession(context.Background(), "kbs_token"),
+			} {
+				var failed *DeviceAuthError
+				if !errors.As(err, &failed) {
+					t.Fatalf("%s: %v", action, err)
+				}
+				if err.Error() != action+" "+tc.want || failed.Code != tc.code || failed.Status != tc.status || failed.RequestID != tc.requestID {
+					t.Errorf("%s: %q, %+v", action, err, failed)
+				}
 			}
 		})
 	}

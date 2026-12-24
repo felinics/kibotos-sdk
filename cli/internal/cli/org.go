@@ -33,14 +33,23 @@ func (a *App) newOrgCmd() *cobra.Command {
 	return cmd
 }
 
-// eligibleOrganizations drops suspended organizations, which cannot be selected.
+// organizationUsable reports whether an organization can be selected. A status
+// this version does not know counts as usable.
+func organizationUsable(o auth.OrganizationSummary) bool {
+	switch strings.ToLower(strings.TrimSpace(o.Status)) {
+	case "suspended", "provisioning", "deleted":
+		return false
+	}
+	return true
+}
+
+// eligibleOrganizations drops organizations that cannot be selected.
 func eligibleOrganizations(orgs []auth.OrganizationSummary) []auth.OrganizationSummary {
 	out := make([]auth.OrganizationSummary, 0, len(orgs))
 	for _, o := range orgs {
-		if strings.EqualFold(strings.TrimSpace(o.Status), "suspended") {
-			continue
+		if organizationUsable(o) {
+			out = append(out, o)
 		}
-		out = append(out, o)
 	}
 	return out
 }

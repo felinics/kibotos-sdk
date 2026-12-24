@@ -6,7 +6,6 @@ package v1
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -18,42 +17,16 @@ import (
 
 // Defines values for BuildFailureCode.
 const (
-	BuildFailed          BuildFailureCode = "build_failed"
-	BuildTimeout         BuildFailureCode = "build_timeout"
-	CapacityUnavailable  BuildFailureCode = "capacity_unavailable"
-	ImageInvalid         BuildFailureCode = "image_invalid"
-	PlatformError        BuildFailureCode = "platform_error"
-	QuotaExceeded        BuildFailureCode = "quota_exceeded"
-	RegistrationRejected BuildFailureCode = "registration_rejected"
-	SourceInvalid        BuildFailureCode = "source_invalid"
-	SourceTimeout        BuildFailureCode = "source_timeout"
+	BuildFailureCodeBuildFailed          BuildFailureCode = "build_failed"
+	BuildFailureCodeBuildTimeout         BuildFailureCode = "build_timeout"
+	BuildFailureCodeCapacityUnavailable  BuildFailureCode = "capacity_unavailable"
+	BuildFailureCodeImageInvalid         BuildFailureCode = "image_invalid"
+	BuildFailureCodePlatformError        BuildFailureCode = "platform_error"
+	BuildFailureCodeQuotaExceeded        BuildFailureCode = "quota_exceeded"
+	BuildFailureCodeRegistrationRejected BuildFailureCode = "registration_rejected"
+	BuildFailureCodeSourceInvalid        BuildFailureCode = "source_invalid"
+	BuildFailureCodeSourceTimeout        BuildFailureCode = "source_timeout"
 )
-
-// Valid indicates whether the value is a known member of the BuildFailureCode enum.
-func (e BuildFailureCode) Valid() bool {
-	switch e {
-	case BuildFailed:
-		return true
-	case BuildTimeout:
-		return true
-	case CapacityUnavailable:
-		return true
-	case ImageInvalid:
-		return true
-	case PlatformError:
-		return true
-	case QuotaExceeded:
-		return true
-	case RegistrationRejected:
-		return true
-	case SourceInvalid:
-		return true
-	case SourceTimeout:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for BuildKind.
 const (
@@ -61,35 +34,11 @@ const (
 	BuildKindTemplate BuildKind = "template"
 )
 
-// Valid indicates whether the value is a known member of the BuildKind enum.
-func (e BuildKind) Valid() bool {
-	switch e {
-	case BuildKindPack:
-		return true
-	case BuildKindTemplate:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for BuildSourceType.
 const (
-	Archive BuildSourceType = "archive"
-	Image   BuildSourceType = "image"
+	BuildSourceTypeArchive BuildSourceType = "archive"
+	BuildSourceTypeImage   BuildSourceType = "image"
 )
-
-// Valid indicates whether the value is a known member of the BuildSourceType enum.
-func (e BuildSourceType) Valid() bool {
-	switch e {
-	case Archive:
-		return true
-	case Image:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for BuildStatus.
 const (
@@ -103,47 +52,11 @@ const (
 	BuildStatusSucceeded      BuildStatus = "succeeded"
 )
 
-// Valid indicates whether the value is a known member of the BuildStatus enum.
-func (e BuildStatus) Valid() bool {
-	switch e {
-	case BuildStatusAwaitingSource:
-		return true
-	case BuildStatusBuilding:
-		return true
-	case BuildStatusCanceled:
-		return true
-	case BuildStatusFailed:
-		return true
-	case BuildStatusPreparing:
-		return true
-	case BuildStatusPublishing:
-		return true
-	case BuildStatusRegistering:
-		return true
-	case BuildStatusSucceeded:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for CatalogOwner.
 const (
-	Organization CatalogOwner = "organization"
-	Platform     CatalogOwner = "platform"
+	CatalogOwnerOrganization CatalogOwner = "organization"
+	CatalogOwnerPlatform     CatalogOwner = "platform"
 )
-
-// Valid indicates whether the value is a known member of the CatalogOwner enum.
-func (e CatalogOwner) Valid() bool {
-	switch e {
-	case Organization:
-		return true
-	case Platform:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for DirectoryUnmountedReason.
 const (
@@ -154,158 +67,50 @@ const (
 	DirectoryUnmountedReasonUnknown       DirectoryUnmountedReason = "unknown"
 )
 
-// Valid indicates whether the value is a known member of the DirectoryUnmountedReason enum.
-func (e DirectoryUnmountedReason) Valid() bool {
-	switch e {
-	case DirectoryUnmountedReasonCovered:
-		return true
-	case DirectoryUnmountedReasonNotADirectory:
-		return true
-	case DirectoryUnmountedReasonRemoved:
-		return true
-	case DirectoryUnmountedReasonStorageFull:
-		return true
-	case DirectoryUnmountedReasonUnknown:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for EgressProtocol.
 const (
-	Shadowsocks EgressProtocol = "shadowsocks"
-	Socks5      EgressProtocol = "socks5"
-	Wireguard   EgressProtocol = "wireguard"
+	EgressProtocolShadowsocks EgressProtocol = "shadowsocks"
+	EgressProtocolSocks5      EgressProtocol = "socks5"
+	EgressProtocolWireguard   EgressProtocol = "wireguard"
 )
-
-// Valid indicates whether the value is a known member of the EgressProtocol enum.
-func (e EgressProtocol) Valid() bool {
-	switch e {
-	case Shadowsocks:
-		return true
-	case Socks5:
-		return true
-	case Wireguard:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for ExposureStatus.
 const (
-	Active  ExposureStatus = "active"
-	Revoked ExposureStatus = "revoked"
+	ExposureStatusActive  ExposureStatus = "active"
+	ExposureStatusRevoked ExposureStatus = "revoked"
 )
-
-// Valid indicates whether the value is a known member of the ExposureStatus enum.
-func (e ExposureStatus) Valid() bool {
-	switch e {
-	case Active:
-		return true
-	case Revoked:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for GuestAccountUnavailableReason.
 const (
-	LookupFailed GuestAccountUnavailableReason = "lookup_failed"
-	NoHome       GuestAccountUnavailableReason = "no_home"
-	NotFound     GuestAccountUnavailableReason = "not_found"
-	Privileged   GuestAccountUnavailableReason = "privileged"
+	GuestAccountUnavailableReasonLookupFailed GuestAccountUnavailableReason = "lookup_failed"
+	GuestAccountUnavailableReasonNoHome       GuestAccountUnavailableReason = "no_home"
+	GuestAccountUnavailableReasonNotFound     GuestAccountUnavailableReason = "not_found"
+	GuestAccountUnavailableReasonPrivileged   GuestAccountUnavailableReason = "privileged"
 )
-
-// Valid indicates whether the value is a known member of the GuestAccountUnavailableReason enum.
-func (e GuestAccountUnavailableReason) Valid() bool {
-	switch e {
-	case LookupFailed:
-		return true
-	case NoHome:
-		return true
-	case NotFound:
-		return true
-	case Privileged:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for GuestCondition.
 const (
-	Responding   GuestCondition = "responding"
-	Unresponsive GuestCondition = "unresponsive"
+	GuestConditionResponding   GuestCondition = "responding"
+	GuestConditionUnresponsive GuestCondition = "unresponsive"
 )
-
-// Valid indicates whether the value is a known member of the GuestCondition enum.
-func (e GuestCondition) Valid() bool {
-	switch e {
-	case Responding:
-		return true
-	case Unresponsive:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for GuestMemoryCondition.
 const (
-	Normal    GuestMemoryCondition = "normal"
-	Saturated GuestMemoryCondition = "saturated"
+	GuestMemoryConditionNormal    GuestMemoryCondition = "normal"
+	GuestMemoryConditionSaturated GuestMemoryCondition = "saturated"
 )
-
-// Valid indicates whether the value is a known member of the GuestMemoryCondition enum.
-func (e GuestMemoryCondition) Valid() bool {
-	switch e {
-	case Normal:
-		return true
-	case Saturated:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for LoopbackAddressFamily.
 const (
-	Ipv4 LoopbackAddressFamily = "ipv4"
-	Ipv6 LoopbackAddressFamily = "ipv6"
+	LoopbackAddressFamilyIpv4 LoopbackAddressFamily = "ipv4"
+	LoopbackAddressFamilyIpv6 LoopbackAddressFamily = "ipv6"
 )
-
-// Valid indicates whether the value is a known member of the LoopbackAddressFamily enum.
-func (e LoopbackAddressFamily) Valid() bool {
-	switch e {
-	case Ipv4:
-		return true
-	case Ipv6:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for NetworkMode.
 const (
-	DenyAll        NetworkMode = "deny_all"
-	PublicInternet NetworkMode = "public_internet"
+	NetworkModeDenyAll        NetworkMode = "deny_all"
+	NetworkModePublicInternet NetworkMode = "public_internet"
 )
-
-// Valid indicates whether the value is a known member of the NetworkMode enum.
-func (e NetworkMode) Valid() bool {
-	switch e {
-	case DenyAll:
-		return true
-	case PublicInternet:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for ResolverPathType.
 const (
@@ -313,41 +118,13 @@ const (
 	ResolverPathTypeEgress ResolverPathType = "egress"
 )
 
-// Valid indicates whether the value is a known member of the ResolverPathType enum.
-func (e ResolverPathType) Valid() bool {
-	switch e {
-	case ResolverPathTypeDirect:
-		return true
-	case ResolverPathTypeEgress:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ResolverProtocol.
 const (
-	HTTPS ResolverProtocol = "https"
-	TCP   ResolverProtocol = "tcp"
-	TLS   ResolverProtocol = "tls"
-	UDP   ResolverProtocol = "udp"
+	ResolverProtocolHTTPS ResolverProtocol = "https"
+	ResolverProtocolTCP   ResolverProtocol = "tcp"
+	ResolverProtocolTLS   ResolverProtocol = "tls"
+	ResolverProtocolUDP   ResolverProtocol = "udp"
 )
-
-// Valid indicates whether the value is a known member of the ResolverProtocol enum.
-func (e ResolverProtocol) Valid() bool {
-	switch e {
-	case HTTPS:
-		return true
-	case TCP:
-		return true
-	case TLS:
-		return true
-	case UDP:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for RevisionDeliveryState.
 const (
@@ -356,76 +133,24 @@ const (
 	RevisionDeliveryStateUnknown  RevisionDeliveryState = "unknown"
 )
 
-// Valid indicates whether the value is a known member of the RevisionDeliveryState enum.
-func (e RevisionDeliveryState) Valid() bool {
-	switch e {
-	case RevisionDeliveryStateNotReady:
-		return true
-	case RevisionDeliveryStateReady:
-		return true
-	case RevisionDeliveryStateUnknown:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for RevisionSelectionState.
 const (
-	NotSelectable RevisionSelectionState = "not_selectable"
-	Selectable    RevisionSelectionState = "selectable"
+	RevisionSelectionStateNotSelectable RevisionSelectionState = "not_selectable"
+	RevisionSelectionStateSelectable    RevisionSelectionState = "selectable"
 )
-
-// Valid indicates whether the value is a known member of the RevisionSelectionState enum.
-func (e RevisionSelectionState) Valid() bool {
-	switch e {
-	case NotSelectable:
-		return true
-	case Selectable:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for ShadowsocksMethod.
 const (
-	N2022Blake3Aes128Gcm        ShadowsocksMethod = "2022-blake3-aes-128-gcm"
-	N2022Blake3Aes256Gcm        ShadowsocksMethod = "2022-blake3-aes-256-gcm"
-	N2022Blake3Chacha20Poly1305 ShadowsocksMethod = "2022-blake3-chacha20-poly1305"
+	ShadowsocksMethodN2022Blake3Aes128Gcm        ShadowsocksMethod = "2022-blake3-aes-128-gcm"
+	ShadowsocksMethodN2022Blake3Aes256Gcm        ShadowsocksMethod = "2022-blake3-aes-256-gcm"
+	ShadowsocksMethodN2022Blake3Chacha20Poly1305 ShadowsocksMethod = "2022-blake3-chacha20-poly1305"
 )
-
-// Valid indicates whether the value is a known member of the ShadowsocksMethod enum.
-func (e ShadowsocksMethod) Valid() bool {
-	switch e {
-	case N2022Blake3Aes128Gcm:
-		return true
-	case N2022Blake3Aes256Gcm:
-		return true
-	case N2022Blake3Chacha20Poly1305:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for StorageObservationTarget.
 const (
 	StorageObservationTargetVolume        StorageObservationTarget = "volume"
 	StorageObservationTargetWritableLayer StorageObservationTarget = "writable_layer"
 )
-
-// Valid indicates whether the value is a known member of the StorageObservationTarget enum.
-func (e StorageObservationTarget) Valid() bool {
-	switch e {
-	case StorageObservationTargetVolume:
-		return true
-	case StorageObservationTargetWritableLayer:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for TemplateRevisionStatus.
 const (
@@ -438,45 +163,11 @@ const (
 	TemplateRevisionStatusReady      TemplateRevisionStatus = "ready"
 )
 
-// Valid indicates whether the value is a known member of the TemplateRevisionStatus enum.
-func (e TemplateRevisionStatus) Valid() bool {
-	switch e {
-	case TemplateRevisionStatusBuilding:
-		return true
-	case TemplateRevisionStatusDeleting:
-		return true
-	case TemplateRevisionStatusDisabled:
-		return true
-	case TemplateRevisionStatusFailed:
-		return true
-	case TemplateRevisionStatusPending:
-		return true
-	case TemplateRevisionStatusPublishing:
-		return true
-	case TemplateRevisionStatusReady:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for TimeoutAction.
 const (
-	Delete TimeoutAction = "delete"
-	Stop   TimeoutAction = "stop"
+	TimeoutActionDelete TimeoutAction = "delete"
+	TimeoutActionStop   TimeoutAction = "stop"
 )
-
-// Valid indicates whether the value is a known member of the TimeoutAction enum.
-func (e TimeoutAction) Valid() bool {
-	switch e {
-	case Delete:
-		return true
-	case Stop:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for VolumeStatus.
 const (
@@ -490,56 +181,14 @@ const (
 	VolumeStatusUnknown   VolumeStatus = "unknown"
 )
 
-// Valid indicates whether the value is a known member of the VolumeStatus enum.
-func (e VolumeStatus) Valid() bool {
-	switch e {
-	case VolumeStatusAttached:
-		return true
-	case VolumeStatusAvailable:
-		return true
-	case VolumeStatusCreating:
-		return true
-	case VolumeStatusDeleting:
-		return true
-	case VolumeStatusFailed:
-		return true
-	case VolumeStatusLost:
-		return true
-	case VolumeStatusResizing:
-		return true
-	case VolumeStatusUnknown:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for WorkspaceSessionScope.
 const (
-	DesktopControl   WorkspaceSessionScope = "desktop:control"
-	FilesRead        WorkspaceSessionScope = "files:read"
-	FilesWrite       WorkspaceSessionScope = "files:write"
-	ProcessesExecute WorkspaceSessionScope = "processes:execute"
-	ServicesConnect  WorkspaceSessionScope = "services:connect"
+	WorkspaceSessionScopeDesktopControl   WorkspaceSessionScope = "desktop:control"
+	WorkspaceSessionScopeFilesRead        WorkspaceSessionScope = "files:read"
+	WorkspaceSessionScopeFilesWrite       WorkspaceSessionScope = "files:write"
+	WorkspaceSessionScopeProcessesExecute WorkspaceSessionScope = "processes:execute"
+	WorkspaceSessionScopeServicesConnect  WorkspaceSessionScope = "services:connect"
 )
-
-// Valid indicates whether the value is a known member of the WorkspaceSessionScope enum.
-func (e WorkspaceSessionScope) Valid() bool {
-	switch e {
-	case DesktopControl:
-		return true
-	case FilesRead:
-		return true
-	case FilesWrite:
-		return true
-	case ProcessesExecute:
-		return true
-	case ServicesConnect:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for WorkspaceStatus.
 const (
@@ -553,101 +202,29 @@ const (
 	WorkspaceStatusUnknown   WorkspaceStatus = "unknown"
 )
 
-// Valid indicates whether the value is a known member of the WorkspaceStatus enum.
-func (e WorkspaceStatus) Valid() bool {
-	switch e {
-	case WorkspaceStatusAvailable:
-		return true
-	case WorkspaceStatusCreating:
-		return true
-	case WorkspaceStatusDeleting:
-		return true
-	case WorkspaceStatusFailed:
-		return true
-	case WorkspaceStatusStarting:
-		return true
-	case WorkspaceStatusStopped:
-		return true
-	case WorkspaceStatusStopping:
-		return true
-	case WorkspaceStatusUnknown:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for WorkspaceStopCause.
 const (
-	ExecutionLost       WorkspaceStopCause = "execution_lost"
-	Expired             WorkspaceStopCause = "expired"
-	GuestReset          WorkspaceStopCause = "guest_reset"
-	GuestShutdown       WorkspaceStopCause = "guest_shutdown"
-	HostIsolated        WorkspaceStopCause = "host_isolated"
-	HostMemoryExhausted WorkspaceStopCause = "host_memory_exhausted"
-	MachineExited       WorkspaceStopCause = "machine_exited"
-	Requested           WorkspaceStopCause = "requested"
+	WorkspaceStopCauseExecutionLost       WorkspaceStopCause = "execution_lost"
+	WorkspaceStopCauseExpired             WorkspaceStopCause = "expired"
+	WorkspaceStopCauseGuestReset          WorkspaceStopCause = "guest_reset"
+	WorkspaceStopCauseGuestShutdown       WorkspaceStopCause = "guest_shutdown"
+	WorkspaceStopCauseHostIsolated        WorkspaceStopCause = "host_isolated"
+	WorkspaceStopCauseHostMemoryExhausted WorkspaceStopCause = "host_memory_exhausted"
+	WorkspaceStopCauseMachineExited       WorkspaceStopCause = "machine_exited"
+	WorkspaceStopCauseRequested           WorkspaceStopCause = "requested"
 )
-
-// Valid indicates whether the value is a known member of the WorkspaceStopCause enum.
-func (e WorkspaceStopCause) Valid() bool {
-	switch e {
-	case ExecutionLost:
-		return true
-	case Expired:
-		return true
-	case GuestReset:
-		return true
-	case GuestShutdown:
-		return true
-	case HostIsolated:
-		return true
-	case HostMemoryExhausted:
-		return true
-	case MachineExited:
-		return true
-	case Requested:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for WorkspaceStopDurability.
 const (
-	Confirmed   WorkspaceStopDurability = "confirmed"
-	Unconfirmed WorkspaceStopDurability = "unconfirmed"
+	WorkspaceStopDurabilityConfirmed   WorkspaceStopDurability = "confirmed"
+	WorkspaceStopDurabilityUnconfirmed WorkspaceStopDurability = "unconfirmed"
 )
-
-// Valid indicates whether the value is a known member of the WorkspaceStopDurability enum.
-func (e WorkspaceStopDurability) Valid() bool {
-	switch e {
-	case Confirmed:
-		return true
-	case Unconfirmed:
-		return true
-	default:
-		return false
-	}
-}
 
 // Defines values for ZoneStatus.
 const (
 	ZoneStatusAvailable ZoneStatus = "available"
 	ZoneStatusDraining  ZoneStatus = "draining"
 )
-
-// Valid indicates whether the value is a known member of the ZoneStatus enum.
-func (e ZoneStatus) Valid() bool {
-	switch e {
-	case ZoneStatusAvailable:
-		return true
-	case ZoneStatusDraining:
-		return true
-	default:
-		return false
-	}
-}
 
 // APIError A failed request. Decide by `code`; for a code you do not know, decide by `status` and `retryable`.
 type APIError struct {
@@ -696,7 +273,7 @@ type Build struct {
 	// Failure Why the build failed. Null unless the status is `failed`.
 	Failure *BuildFailure `json:"failure"`
 
-	// ID ID of the build.
+	// ID of the build.
 	//
 	// Example: bld_01jd8k3m9qv7x2n4p6r8t0w2y5
 	ID string `json:"id"`
@@ -723,12 +300,12 @@ type Build struct {
 	// StartedAt When the build was started. Null until then.
 	StartedAt *time.Time `json:"started_at"`
 
-	// Status Status of the build. A build from an archive waits in `awaiting_source` until it is started.
+	// Status of the build. A build from an archive waits in `awaiting_source` until it is started.
 	//
 	// Example: building
 	Status BuildStatus `json:"status"`
 
-	// Tags Tags that move to the new revision.
+	// Tags that move to the new revision.
 	//
 	// Example: ["latest"]
 	Tags []string `json:"tags"`
@@ -738,7 +315,7 @@ type Build struct {
 	// Example: wks_01jd8k3m9qv7x2n4p6r8t0w2y4
 	WorkspaceID *string `json:"workspace_id"`
 
-	// Zone Zone of the build and of the template or Pack.
+	// Zone of the build and of the template or Pack.
 	//
 	// Example: global-1
 	Zone string `json:"zone"`
@@ -746,12 +323,12 @@ type Build struct {
 
 // BuildBaseImage An image a build started from, as its registry resolved it.
 type BuildBaseImage struct {
-	// Digest Digest the reference resolved to.
+	// Digest the reference resolved to.
 	//
 	// Example: sha256:5f8c1b1e0d3c4a6e8b7f9a2d1c0b3e4f5a6978877665544332211000ffeeddcc
 	Digest string `json:"digest"`
 
-	// Reference Reference of the image.
+	// Reference of the image.
 	//
 	// Example: docker.io/library/debian:13
 	Reference string `json:"reference"`
@@ -811,7 +388,7 @@ type BuildPage struct {
 
 // BuildRegistryLoginInput An account of a registry that images are pulled from.
 type BuildRegistryLoginInput struct {
-	// Password Password or access token of the account.
+	// Password or access token of the account.
 	Password string `json:"password"`
 
 	// Registry Host of the registry. Use `docker.io` for Docker Hub.
@@ -819,7 +396,7 @@ type BuildRegistryLoginInput struct {
 	// Example: ghcr.io
 	Registry string `json:"registry"`
 
-	// Username Username of the account.
+	// Username of the account.
 	//
 	// Example: octocat
 	Username string `json:"username"`
@@ -830,12 +407,12 @@ type BuildResult struct {
 	// BaseImages Images the build started from.
 	BaseImages []BuildBaseImage `json:"base_images"`
 
-	// ID ID of the template or Pack.
+	// ID of the template or Pack.
 	//
 	// Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
 	ID string `json:"id"`
 
-	// Revision Revision the build registered.
+	// Revision the build registered.
 	//
 	// Example: tmplrev-01jd8k3m9qv7x2n4p6r8t0w2y6
 	Revision string `json:"revision"`
@@ -866,7 +443,7 @@ type BuildSource struct {
 	// Example: runtime
 	Target *string `json:"target"`
 
-	// Type Type of the source.
+	// Type of the source.
 	//
 	// Example: archive
 	Type BuildSourceType `json:"type"`
@@ -875,27 +452,27 @@ type BuildSource struct {
 // BuildSourceInput Where the content of a build comes from. With `archive`, upload a tar archive that contains a Containerfile, then start the build. With `image`, an existing image is converted and the build starts by itself.
 type BuildSourceInput struct {
 	// BuildArgs Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` instead. Only for an archive.
-	BuildArgs *map[string]string `json:"build_args,omitempty"`
+	BuildArgs map[string]string `json:"build_args,omitzero"`
 
 	// Containerfile Path of the Containerfile in the archive. Defaults to `Containerfile` or `Dockerfile` at its root. Only for an archive.
 	//
 	// Example: deploy/Containerfile
-	Containerfile *string `json:"containerfile,omitempty"`
+	Containerfile string `json:"containerfile,omitzero"`
 
 	// Image Reference of the image to convert. Required for an image.
 	//
 	// Example: docker.io/library/python:3.12-slim
-	Image *string `json:"image,omitempty"`
+	Image string `json:"image,omitzero"`
 
 	// NoCache Whether to run every step again. Only for an archive.
-	NoCache *bool `json:"no_cache,omitempty"`
+	NoCache bool `json:"no_cache,omitzero"`
 
 	// Target Stage of the Containerfile to build. Defaults to the last one. Only for an archive.
 	//
 	// Example: runtime
-	Target *string `json:"target,omitempty"`
+	Target string `json:"target,omitzero"`
 
-	// Type Type of the source.
+	// Type of the source.
 	//
 	// Example: archive
 	Type BuildSourceType `json:"type"`
@@ -918,7 +495,7 @@ type BuildUpload struct {
 	// MaxRequestBodyBytes Largest request body `url` accepts, in bytes. Send a larger archive as a resumable upload in smaller parts. 0 means no limit there.
 	MaxRequestBodyBytes int `json:"max_request_body_bytes"`
 
-	// URL URL to send the archive to. For a resumable upload, create it with a POST to the same URL.
+	// URL to send the archive to. For a resumable upload, create it with a POST to the same URL.
 	URL string `json:"url"`
 }
 
@@ -928,20 +505,20 @@ type CatalogOwner string
 // CreateBuildRequest What to build and where the content comes from.
 type CreateBuildRequest struct {
 	// AddUser Whether to add the account `user` to an image that would run as root, which a template cannot. An image that names another account is left as it is. Only for a template.
-	AddUser *bool `json:"add_user,omitempty"`
+	AddUser bool `json:"add_user,omitzero"`
 
 	// BuilderResources Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
-	BuilderResources *WorkspaceResourcesInput `json:"builder_resources,omitempty"`
+	BuilderResources WorkspaceResourcesInput `json:"builder_resources,omitzero"`
 
-	// Description Description of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
+	// Description of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: Runs my app
-	Description *string `json:"description,omitempty"`
+	Description string `json:"description,omitzero"`
 
 	// DisplayName Display name of the template or Pack. Required for a new one. With `revision_of`, omit it to keep the current one.
 	//
 	// Example: My app
-	DisplayName *string `json:"display_name,omitempty"`
+	DisplayName string `json:"display_name,omitzero"`
 
 	// Kind What the build produces.
 	//
@@ -949,20 +526,20 @@ type CreateBuildRequest struct {
 	Kind BuildKind `json:"kind"`
 
 	// RegistryLogins Up to 16 accounts of private registries that images are pulled from. They are erased when the build ends.
-	RegistryLogins *[]BuildRegistryLoginInput `json:"registry_logins,omitempty"`
+	RegistryLogins []BuildRegistryLoginInput `json:"registry_logins,omitzero"`
 
 	// RevisionOf ID of a template or Pack of the organization that gets a new revision. Omit it to create a new template or Pack.
 	//
 	// Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5
-	RevisionOf *string `json:"revision_of,omitempty"`
+	RevisionOf string `json:"revision_of,omitzero"`
 
 	// Secrets Secret values, by name, available to `RUN --mount=type=secret,id=NAME`. A value has at least 4 characters. Values are never returned, are masked in the log and are erased when the build ends.
-	Secrets *map[string]string `json:"secrets,omitempty"`
+	Secrets map[string]string `json:"secrets,omitzero"`
 
 	// Shell Absolute path of the shell of the template. Defaults to `/bin/sh`. Only for a template.
 	//
 	// Example: /bin/bash
-	Shell *string `json:"shell,omitempty"`
+	Shell string `json:"shell,omitzero"`
 
 	// Source Where the content comes from.
 	Source BuildSourceInput `json:"source"`
@@ -970,55 +547,55 @@ type CreateBuildRequest struct {
 	// Tags Up to 16 tags that move to the new revision once it is registered. The first revision of a template or Pack always gets the tag `latest`.
 	//
 	// Example: ["latest"]
-	Tags *[]string `json:"tags,omitempty"`
+	Tags []string `json:"tags,omitzero"`
 
 	// User Account processes run as in the template. Defaults to the account the image names. An image that would run as root needs `add_user` even if you set this. Only for a template.
 	//
 	// Example: user
-	User *string `json:"user,omitempty"`
+	User string `json:"user,omitzero"`
 
-	// Zone Zone where the template or Pack is created. Defaults to the default zone of the organization, or to the zone of `revision_of`.
+	// Zone where the template or Pack is created. Defaults to the default zone of the organization, or to the zone of `revision_of`.
 	//
 	// Example: global-1
-	Zone *string `json:"zone,omitempty"`
+	Zone string `json:"zone,omitzero"`
 }
 
 // CreateEgressRequest Describes the egress to create.
 type CreateEgressRequest struct {
-	// IcmpEnabled Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
-	IcmpEnabled *bool `json:"icmp_enabled,omitempty"`
+	// ICMPEnabled Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
+	ICMPEnabled bool `json:"icmp_enabled,omitzero"`
 
 	// Labels Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
-	Labels *map[string]string `json:"labels,omitempty"`
+	Labels map[string]string `json:"labels,omitzero"`
 
 	// Name Display name. It does not have to be unique.
 	//
 	// Example: corp-socks5
-	Name *string `json:"name,omitempty"`
+	Name string `json:"name,omitzero"`
 
-	// Protocol Protocol of the egress. Send the settings under the field of the same name.
+	// Protocol of the egress. Send the settings under the field of the same name.
 	//
 	// Example: socks5
 	Protocol EgressProtocol `json:"protocol"`
 
-	// Shadowsocks Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
-	Shadowsocks *EgressShadowsocksInput `json:"shadowsocks,omitempty"`
+	// Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
+	Shadowsocks EgressShadowsocksInput `json:"shadowsocks,omitzero"`
 
-	// Socks5 SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
-	Socks5 *EgressSocks5Input `json:"socks5,omitempty"`
+	// Socks5 server. Required when `protocol` is `socks5`, and rejected otherwise.
+	Socks5 EgressSocks5Input `json:"socks5,omitzero"`
 
 	// UDPEnabled Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on. Off by default.
 	//
 	// Example: true
-	UDPEnabled *bool `json:"udp_enabled,omitempty"`
+	UDPEnabled bool `json:"udp_enabled,omitzero"`
 
-	// Wireguard WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
-	Wireguard *EgressWireGuardInput `json:"wireguard,omitempty"`
+	// Wireguard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
+	Wireguard EgressWireGuardInput `json:"wireguard,omitzero"`
 
-	// Zone Zone to create it in. Defaults to the default zone of the organization.
+	// Zone to create it in. Defaults to the default zone of the organization.
 	//
 	// Example: global-1
-	Zone *string `json:"zone,omitempty"`
+	Zone string `json:"zone,omitzero"`
 }
 
 // CreateExposureRequest Describes the port to expose.
@@ -1031,7 +608,7 @@ type CreateExposureRequest struct {
 	// TTLSeconds Seconds until the exposure expires, at least 1. Defaults to 3600, or to the limit of the organization if that is lower. The limit is at most 86400.
 	//
 	// Example: 3600
-	TTLSeconds *int `json:"ttl_seconds,omitempty"`
+	TTLSeconds int `json:"ttl_seconds,omitzero"`
 }
 
 // CreatePackRequest Describes a new Pack and its first revision. Push the image first.
@@ -1039,7 +616,7 @@ type CreatePackRequest struct {
 	// Description What the Pack contains, at most 1024 characters.
 	Description string `json:"description"`
 
-	// Digest Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+	// Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
 	Digest string `json:"digest"`
 
 	// DisplayName Name to show to people, at most 63 characters.
@@ -1048,76 +625,76 @@ type CreatePackRequest struct {
 	// Repository Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
 	Repository string `json:"repository"`
 
-	// Tags Tags to point at the new revision. `latest` is added when the Pack does not have it yet.
-	Tags *[]string `json:"tags,omitempty"`
+	// Tags to point at the new revision. `latest` is added when the Pack does not have it yet.
+	Tags []string `json:"tags,omitzero"`
 
-	// Zone Zone to create it in. Defaults to the default zone of the organization.
-	Zone *string `json:"zone,omitempty"`
+	// Zone to create it in. Defaults to the default zone of the organization.
+	Zone string `json:"zone,omitzero"`
 }
 
 // CreatePackRevisionRequest Describes a new revision of a Pack. Push the image first.
 type CreatePackRevisionRequest struct {
 	// Description New description of the Pack, at most 1024 characters. Omit it or leave it empty to keep the current one.
-	Description *string `json:"description,omitempty"`
+	Description string `json:"description,omitzero"`
 
-	// Digest Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+	// Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
 	Digest string `json:"digest"`
 
 	// DisplayName New name of the Pack, at most 63 characters. Omit it or leave it empty to keep the current one.
-	DisplayName *string `json:"display_name,omitempty"`
+	DisplayName string `json:"display_name,omitzero"`
 
 	// Repository Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
 	Repository string `json:"repository"`
 
-	// Tags Tags to point at the new revision. `latest` is added when the Pack does not have it yet.
-	Tags *[]string `json:"tags,omitempty"`
+	// Tags to point at the new revision. `latest` is added when the Pack does not have it yet.
+	Tags []string `json:"tags,omitzero"`
 }
 
 // CreateRegistryCredentialRequest Selects the repository to push to.
 type CreateRegistryCredentialRequest struct {
 	// LifetimeSeconds Seconds until the credential expires, from 60 to 3600.
-	LifetimeSeconds *int `json:"lifetime_seconds,omitempty"`
+	LifetimeSeconds int `json:"lifetime_seconds,omitzero"`
 
 	// Repository Name of one image repository of the organization, without prefix, tag or digest. It may contain slashes.
 	//
 	// Example: images/runner
 	Repository string `json:"repository"`
 
-	// Zone Zone whose registry to push to. Defaults to the default zone of the organization.
-	Zone *string `json:"zone,omitempty"`
+	// Zone whose registry to push to. Defaults to the default zone of the organization.
+	Zone string `json:"zone,omitzero"`
 }
 
 // CreateResolverRequest Describes the resolver to create.
 type CreateResolverRequest struct {
 	// HTTPS DNS-over-HTTPS server. Required when `protocol` is `https`, and rejected otherwise.
-	HTTPS *ResolverHTTPS `json:"https,omitempty"`
+	HTTPS ResolverHTTPS `json:"https,omitzero"`
 
 	// Labels Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
-	Labels *map[string]string `json:"labels,omitempty"`
+	Labels map[string]string `json:"labels,omitzero"`
 
 	// Name Display name. It does not have to be unique.
 	//
 	// Example: corp-dns
-	Name *string `json:"name,omitempty"`
+	Name string `json:"name,omitzero"`
 
-	// Protocol Protocol of the resolver. Send the address under the field of the same name.
+	// Protocol of the resolver. Send the address under the field of the same name.
 	//
 	// Example: udp
 	Protocol ResolverProtocol `json:"protocol"`
 
 	// TCP DNS server for queries over TCP. Required when `protocol` is `tcp`, and rejected otherwise.
-	TCP *ResolverAddress `json:"tcp,omitempty"`
+	TCP ResolverAddress `json:"tcp,omitzero"`
 
 	// TLS DNS-over-TLS server. Required when `protocol` is `tls`, and rejected otherwise.
-	TLS *ResolverAddress `json:"tls,omitempty"`
+	TLS ResolverAddress `json:"tls,omitzero"`
 
 	// UDP DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected otherwise.
-	UDP *ResolverAddress `json:"udp,omitempty"`
+	UDP ResolverAddress `json:"udp,omitzero"`
 
-	// Zone Zone to create it in. Defaults to the default zone of the organization.
+	// Zone to create it in. Defaults to the default zone of the organization.
 	//
 	// Example: global-1
-	Zone *string `json:"zone,omitempty"`
+	Zone string `json:"zone,omitzero"`
 }
 
 // CreateTemplateRequest Describes a new template and its first revision. Push the image first.
@@ -1125,7 +702,7 @@ type CreateTemplateRequest struct {
 	// Description What the template is for, at most 1024 characters.
 	Description string `json:"description"`
 
-	// Digest Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+	// Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
 	Digest string `json:"digest"`
 
 	// DisplayName Name to show to people, at most 63 characters.
@@ -1135,101 +712,101 @@ type CreateTemplateRequest struct {
 	Repository string `json:"repository"`
 
 	// Shell Absolute path of the shell that runs commands. Defaults to `/bin/sh`.
-	Shell *string `json:"shell,omitempty"`
+	Shell string `json:"shell,omitzero"`
 
-	// Tags Tags to point at the new revision. `latest` is added when the template does not have it yet.
-	Tags *[]string `json:"tags,omitempty"`
+	// Tags to point at the new revision. `latest` is added when the template does not have it yet.
+	Tags []string `json:"tags,omitzero"`
 
 	// User Account that processes run as. Defaults to the `User` of the image, which must then name an account other than root.
-	User *string `json:"user,omitempty"`
+	User string `json:"user,omitzero"`
 
-	// Zone Zone to create it in. Defaults to the default zone of the organization.
-	Zone *string `json:"zone,omitempty"`
+	// Zone to create it in. Defaults to the default zone of the organization.
+	Zone string `json:"zone,omitzero"`
 }
 
 // CreateTemplateRevisionRequest Describes a new revision of a template. Push the image first.
 type CreateTemplateRevisionRequest struct {
 	// Description New description of the template, at most 1024 characters. Omit it or leave it empty to keep the current one.
-	Description *string `json:"description,omitempty"`
+	Description string `json:"description,omitzero"`
 
-	// Digest Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
+	// Digest of the pushed image manifest or index, as `sha256:` and 64 lowercase hexadecimal digits.
 	Digest string `json:"digest"`
 
 	// DisplayName New name of the template, at most 63 characters. Omit it or leave it empty to keep the current one.
-	DisplayName *string `json:"display_name,omitempty"`
+	DisplayName string `json:"display_name,omitzero"`
 
 	// Repository Path of the image repository in the zone's registry, as `<repository_prefix>/<repository>` from the registry credential.
 	Repository string `json:"repository"`
 
 	// Shell Absolute path of the shell that runs commands. Defaults to `/bin/sh`.
-	Shell *string `json:"shell,omitempty"`
+	Shell string `json:"shell,omitzero"`
 
-	// Tags Tags to point at the new revision. `latest` is added when the template does not have it yet.
-	Tags *[]string `json:"tags,omitempty"`
+	// Tags to point at the new revision. `latest` is added when the template does not have it yet.
+	Tags []string `json:"tags,omitzero"`
 
 	// User Account that processes run as. Defaults to the `User` of the image, which must then name an account other than root.
-	User *string `json:"user,omitempty"`
+	User string `json:"user,omitzero"`
 }
 
 // CreateVolumeRequest Describes the volume to create.
 type CreateVolumeRequest struct {
 	// Labels Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
-	Labels *map[string]string `json:"labels,omitempty"`
+	Labels map[string]string `json:"labels,omitzero"`
 
 	// Name Display name. It does not have to be unique.
 	//
 	// Example: datasets
-	Name *string `json:"name,omitempty"`
+	Name string `json:"name,omitzero"`
 
 	// SizeGib Size in GiB, at least 1.
 	//
 	// Example: 50
 	SizeGib int `json:"size_gib"`
 
-	// Zone Zone to create it in. Defaults to the default zone of the organization.
+	// Zone to create it in. Defaults to the default zone of the organization.
 	//
 	// Example: global-1
-	Zone *string `json:"zone,omitempty"`
+	Zone string `json:"zone,omitzero"`
 }
 
 // CreateWorkspaceRequest Describes the workspace to create. Only `template` is required.
 type CreateWorkspaceRequest struct {
 	// Directories Up to 16 absolute paths to mount from the writable layer, as `VOLUME` does in an image. They must differ and must not be nested.
-	Directories *[]string `json:"directories,omitempty"`
+	Directories []string `json:"directories,omitzero"`
 
 	// Labels Your own key-value pairs: at most 64. Keys have 1 to 63 lowercase letters, digits, `-`, `_` or `.`; values have at most 63 letters, digits, `-`, `_` or `.` and may be empty. Both start and end with a letter or digit.
-	Labels *map[string]string `json:"labels,omitempty"`
+	Labels map[string]string `json:"labels,omitzero"`
 
 	// Name Display name. It does not have to be unique.
 	//
 	// Example: agent-runner
-	Name *string `json:"name,omitempty"`
+	Name string `json:"name,omitzero"`
 
 	// Network Outbound network policy. Defaults to `public_internet` without further rules.
-	Network *WorkspaceNetworkCreateInput `json:"network,omitempty"`
+	Network WorkspaceNetworkCreateInput `json:"network,omitzero"`
 
 	// Packs Up to four different Packs to mount, in this order.
-	Packs *[]WorkspacePackSelectorInput `json:"packs,omitempty"`
+	Packs []WorkspacePackSelectorInput `json:"packs,omitzero"`
 
 	// Resources Compute resources. Defaults apply to each one you omit.
-	Resources *WorkspaceResourcesInput `json:"resources,omitempty"`
+	Resources WorkspaceResourcesInput `json:"resources,omitzero"`
 
-	// Template Template to start from.
+	// Template to start from.
 	Template WorkspaceTemplateInput `json:"template"`
 
 	// Timeout When the workspace expires. Defaults to stopping it after one hour, or after the limit of the organization if that is shorter.
-	Timeout *WorkspaceTimeoutInput `json:"timeout,omitempty"`
+	Timeout WorkspaceTimeoutInput `json:"timeout,omitzero"`
 
 	// Volume A single volume to bind. It cannot be combined with `volumes`. Kept for existing clients; use `volumes` instead.
-	Volume *WorkspaceVolumeInput `json:"volume,omitempty"`
+	Volume WorkspaceVolumeInput `json:"volume,omitzero"`
 
-	// Volumes Volumes to bind, at most four. They must be in the same zone and not bound to another workspace.
-	Volumes *[]WorkspaceVolumeInput `json:"volumes,omitempty"`
+	// Volumes to bind, at most four. They must be in the same zone and not bound to another workspace.
+	Volumes []WorkspaceVolumeInput `json:"volumes,omitzero"`
 
-	// Zone Zone to create it in. Defaults to the default zone of the organization.
+	// Zone to create it in. Defaults to the default zone of the organization.
 	//
 	// Example: global-1
-	Zone *string `json:"zone,omitempty"`
+	Zone string `json:"zone,omitzero"`
 }
 
 // CreateWorkspaceSessionRequest Send {} for a session on the current execution.
@@ -1237,10 +814,10 @@ type CreateWorkspaceSessionRequest struct {
 	// ExpectedGeneration Generation of the session being renewed. The request fails if the workspace has started a new execution since.
 	//
 	// Example: 12
-	ExpectedGeneration *int `json:"expected_generation,omitempty"`
+	ExpectedGeneration int `json:"expected_generation,omitzero"`
 
 	// ServiceTargets Up to 16 services inside the workspace the session may connect to.
-	ServiceTargets *[]ServiceTarget `json:"service_targets,omitempty"`
+	ServiceTargets []ServiceTarget `json:"service_targets,omitzero"`
 }
 
 // DirectoryUnmountedReason Why a directory is not mounted. `removed`: neither the template nor the workspace lists it any more. `covered`: a volume or Pack is mounted at or above it. `not_a_directory`: the path leads through a symbolic link or to something other than a directory. `storage_full`: the writable layer has no space left for it. `unknown`: another reason.
@@ -1251,8 +828,8 @@ type Egress struct {
 	// CreatedAt When the egress was created.
 	CreatedAt time.Time `json:"created_at"`
 
-	// IcmpEnabled Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it.
-	IcmpEnabled bool `json:"icmp_enabled"`
+	// ICMPEnabled Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it.
+	ICMPEnabled bool `json:"icmp_enabled"`
 
 	// ID Identifier of the egress.
 	//
@@ -1267,7 +844,7 @@ type Egress struct {
 	// Example: corp-socks5
 	Name *string `json:"name"`
 
-	// Protocol Protocol of the egress. It tells which one of `socks5`, `wireguard` and `shadowsocks` is present.
+	// Protocol of the egress. It tells which one of `socks5`, `wireguard` and `shadowsocks` is present.
 	//
 	// Example: socks5
 	Protocol EgressProtocol `json:"protocol"`
@@ -1277,10 +854,10 @@ type Egress struct {
 	// Example: 1
 	Revision int `json:"revision"`
 
-	// Shadowsocks Shadowsocks server. Present only when `protocol` is `shadowsocks`.
+	// Shadowsocks server. Present only when `protocol` is `shadowsocks`.
 	Shadowsocks *EgressShadowsocks `json:"shadowsocks,omitempty"`
 
-	// Socks5 SOCKS5 server. Present only when `protocol` is `socks5`.
+	// Socks5 server. Present only when `protocol` is `socks5`.
 	Socks5 *EgressSocks5 `json:"socks5,omitempty"`
 
 	// UDPEnabled Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on.
@@ -1291,10 +868,10 @@ type Egress struct {
 	// UpdatedAt When the egress last changed.
 	UpdatedAt time.Time `json:"updated_at"`
 
-	// Wireguard WireGuard tunnel. Present only when `protocol` is `wireguard`.
+	// Wireguard tunnel. Present only when `protocol` is `wireguard`.
 	Wireguard *EgressWireGuard `json:"wireguard,omitempty"`
 
-	// Zone Zone the egress is in. Only workspaces in this zone can use it.
+	// Zone the egress is in. Only workspaces in this zone can use it.
 	//
 	// Example: global-1
 	Zone string `json:"zone"`
@@ -1317,7 +894,7 @@ type EgressProtocol string
 
 // EgressShadowsocks A Shadowsocks 2022 (SIP022) server. The password is never returned.
 type EgressShadowsocks struct {
-	// Address Address of the server as `host:port`.
+	// Address of the server as `host:port`.
 	Address string `json:"address"`
 
 	// Method Encryption method.
@@ -1326,24 +903,24 @@ type EgressShadowsocks struct {
 
 // EgressShadowsocksInput The Shadowsocks 2022 (SIP022) server to use.
 type EgressShadowsocksInput struct {
-	// Address Address of the server as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
+	// Address of the server as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
 	Address string `json:"address"`
 
 	// Method Encryption method. It must match the server.
 	Method ShadowsocksMethod `json:"method"`
 
 	// Password Key of the user in standard base64: 16 bytes for `2022-blake3-aes-128-gcm`, 32 bytes for the others. The AES methods accept up to three identity keys before it, separated by colons. It is never returned, so send it again whenever you replace the configuration.
-	Password *string `json:"password,omitempty"`
+	Password string `json:"password"`
 }
 
 // EgressSocks5 A SOCKS5 server. The password is never returned.
 type EgressSocks5 struct {
-	// Address Address of the server as `host:port`.
+	// Address of the server as `host:port`.
 	//
 	// Example: proxy.example.com:1080
 	Address string `json:"address"`
 
-	// TLS TLS settings. Null when the connection does not use TLS.
+	// TLS settings. Null when the connection does not use TLS.
 	TLS *EgressTLS `json:"tls"`
 
 	// Username User name to authenticate with. Null when there is none.
@@ -1354,27 +931,27 @@ type EgressSocks5 struct {
 
 // EgressSocks5Input The SOCKS5 server to use.
 type EgressSocks5Input struct {
-	// Address Address of the server as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
+	// Address of the server as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
 	//
 	// Example: proxy.example.com:1080
 	Address string `json:"address"`
 
-	// Password Password to authenticate with, at most 255 bytes. It is never returned, so send it again whenever you replace the configuration.
-	Password *string `json:"password"`
+	// Password to authenticate with, at most 255 bytes. It is never returned, so send it again whenever you replace the configuration.
+	Password string `json:"password,omitzero"`
 
-	// TLS TLS settings. Omit it, or send null, to connect without TLS.
+	// TLS settings. Omit it, or send null, to connect without TLS.
 	TLS *EgressTLSInput `json:"tls"`
 
 	// Username User name to authenticate with, at most 255 bytes.
 	//
 	// Example: kibotos
-	Username *string `json:"username"`
+	Username string `json:"username,omitzero"`
 }
 
 // EgressTLS TLS settings for the connection to an egress server.
 type EgressTLS struct {
-	// CaCert PEM certificates to trust instead of the system's. Null when the system's are used.
-	CaCert *string `json:"ca_cert"`
+	// CACert PEM certificates to trust instead of the system's. Null when the system's are used.
+	CACert *string `json:"ca_cert"`
 
 	// ServerName Name to send and to verify against the certificate of the server. Null when the host of the address is used.
 	//
@@ -1384,25 +961,25 @@ type EgressTLS struct {
 
 // EgressTLSInput TLS settings for the connection to an egress server. Send `{}` to use TLS with the defaults.
 type EgressTLSInput struct {
-	// CaCert PEM certificates to trust instead of the system's. At most 64 KiB.
-	CaCert *string `json:"ca_cert"`
+	// CACert PEM certificates to trust instead of the system's. At most 64 KiB.
+	CACert string `json:"ca_cert,omitzero"`
 
 	// ServerName Name to send and to verify against the certificate of the server. Defaults to the host of the address.
 	//
 	// Example: proxy.example.com
-	ServerName *string `json:"server_name"`
+	ServerName string `json:"server_name,omitzero"`
 }
 
 // EgressWireGuard A WireGuard tunnel. The private and preshared keys are never returned.
 type EgressWireGuard struct {
-	// Addresses Addresses of the client inside the tunnel, at most one IPv4 and one IPv6 address.
+	// Addresses of the client inside the tunnel, at most one IPv4 and one IPv6 address.
 	Addresses []string `json:"addresses"`
 
 	// Endpoint Address of the peer as `host:port`.
 	Endpoint string `json:"endpoint"`
 
-	// Mtu MTU of the tunnel in bytes.
-	Mtu int `json:"mtu"`
+	// MTU of the tunnel in bytes.
+	MTU int `json:"mtu"`
 
 	// PeerPublicKey Public key of the peer, the standard base64 encoding of 32 bytes.
 	PeerPublicKey string `json:"peer_public_key"`
@@ -1413,23 +990,23 @@ type EgressWireGuard struct {
 
 // EgressWireGuardInput The WireGuard tunnel to use. The keys are never returned, so send them again whenever you replace the configuration.
 type EgressWireGuardInput struct {
-	// Addresses Addresses of the client inside the tunnel: one IPv4 address, one IPv6 address or both, without a prefix length.
+	// Addresses of the client inside the tunnel: one IPv4 address, one IPv6 address or both, without a prefix length.
 	Addresses []string `json:"addresses"`
 
 	// Endpoint Address of the peer as `host:port`. It must be public: private, loopback, link-local and other special-purpose addresses are refused, as is a host name that resolves to one.
 	Endpoint string `json:"endpoint"`
 
-	// Mtu MTU of the tunnel in bytes, from 1280 to 1420. 0 or omission selects 1420.
-	Mtu *int `json:"mtu,omitempty"`
+	// MTU of the tunnel in bytes, from 1280 to 1420. 0 or omission selects 1420.
+	MTU int `json:"mtu,omitzero"`
 
 	// PeerPublicKey Public key of the peer, the standard base64 encoding of 32 bytes.
 	PeerPublicKey string `json:"peer_public_key"`
 
 	// PresharedKey Preshared key, the standard base64 encoding of 32 bytes. Omit it when the peer uses none.
-	PresharedKey *string `json:"preshared_key"`
+	PresharedKey string `json:"preshared_key,omitzero"`
 
 	// PrivateKey Private key of the client, the standard base64 encoding of 32 bytes.
-	PrivateKey *string `json:"private_key,omitempty"`
+	PrivateKey string `json:"private_key"`
 }
 
 // ErrorResponse Body of every error response.
@@ -1510,7 +1087,7 @@ type GuestDefaultAccount struct {
 	// Available Whether the account can be used. When it cannot, requests that rely on it fail until you repair the account as root and restart the workspace.
 	Available bool `json:"available"`
 
-	// Name Name of the account.
+	// Name of the account.
 	Name string `json:"name"`
 
 	// UnavailableReason Why the account cannot be used. Null when it can, or when the reason is not known.
@@ -1534,14 +1111,14 @@ type GuestMemoryKill struct {
 	// KilledAt When the processes were ended.
 	KilledAt time.Time `json:"killed_at"`
 
-	// Pid Process ID of the process that started the group, or of its largest process when the first had already exited.
-	Pid int `json:"pid"`
+	// PID Process ID of the process that started the group, or of its largest process when the first had already exited.
+	PID int `json:"pid"`
 
 	// ProcessCount Number of processes ended.
 	ProcessCount int `json:"process_count"`
 
-	// RssBytes Memory in bytes the processes occupied.
-	RssBytes int `json:"rss_bytes"`
+	// RSSBytes Memory in bytes the processes occupied.
+	RSSBytes int `json:"rss_bytes"`
 
 	// SaturatedForMs How long processes had been short of memory, in milliseconds.
 	SaturatedForMs int `json:"saturated_for_ms"`
@@ -1588,11 +1165,11 @@ type GuestObservation struct {
 
 // GuestProcessLimits How often processes reached a limit since the latest start. A group is a process started in the workspace on request, with its children.
 type GuestProcessLimits struct {
-	// GuestOomKills All processes that the kernel ended because memory ran out, including system services.
-	GuestOomKills int `json:"guest_oom_kills"`
+	// GuestOOMKills All processes that the kernel ended because memory ran out, including system services.
+	GuestOOMKills int `json:"guest_oom_kills"`
 
-	// ManagedOomKills Processes of these groups that the kernel ended because memory ran out.
-	ManagedOomKills int `json:"managed_oom_kills"`
+	// ManagedOOMKills Processes of these groups that the kernel ended because memory ran out.
+	ManagedOOMKills int `json:"managed_oom_kills"`
 
 	// ManagedTaskLimitHits Times a process or thread could not start because all groups together had too many.
 	ManagedTaskLimitHits int `json:"managed_task_limit_hits"`
@@ -1603,7 +1180,7 @@ type GuestProcessLimits struct {
 
 // GuestTmpfsUsage Usage of a file system kept in memory. Its files count towards the memory of the workspace.
 type GuestTmpfsUsage struct {
-	// Path Path the file system is mounted at.
+	// Path the file system is mounted at.
 	Path string `json:"path"`
 
 	// SizeBytes Largest size in bytes the file system can reach.
@@ -1618,7 +1195,7 @@ type LatestTemplateRevision struct {
 	// ID Identifier of the revision.
 	ID string `json:"id"`
 
-	// Status Status of the revision.
+	// Status of the revision.
 	Status TemplateRevisionStatus `json:"status"`
 }
 
@@ -1646,7 +1223,7 @@ type NetworkResolverPath struct {
 	// EgressID Egress that carries the queries. Present only when `type` is `egress`, and required then. It must be the one listed in `egresses` of the same policy, with `udp_enabled` on for a `udp` resolver.
 	//
 	// Example: egr_01jd8k3m9qv7x2n4p6r8t0w2z1
-	EgressID *string `json:"egress_id,omitempty"`
+	EgressID string `json:"egress_id,omitzero"`
 
 	// Type Whether queries go directly or through an egress.
 	//
@@ -1697,13 +1274,13 @@ type Pack struct {
 	// PublishedAt When that revision was registered. `0001-01-01T00:00:00Z` when the Pack has no revision.
 	PublishedAt time.Time `json:"published_at"`
 
-	// Tags Tags of the Pack, each with the revision it points to. A workspace follows `latest` when it names neither a tag nor a revision.
+	// Tags of the Pack, each with the revision it points to. A workspace follows `latest` when it names neither a tag nor a revision.
 	Tags map[string]string `json:"tags"`
 
-	// Version Version the publisher gave the revision of the `latest` tag, or without that tag the newest revision. Empty when there is none.
+	// Version the publisher gave the revision of the `latest` tag, or without that tag the newest revision. Empty when there is none.
 	Version string `json:"version"`
 
-	// Zones Zones that have the Pack. The other fields come from the first one.
+	// Zones that have the Pack. The other fields come from the first one.
 	Zones []string `json:"zones"`
 }
 
@@ -1754,16 +1331,16 @@ type PackRevision struct {
 	// SelectionState Whether workspaces can use the revision.
 	SelectionState RevisionSelectionState `json:"selection_state"`
 
-	// Version Version the publisher gave the revision. Empty when there is none.
+	// Version the publisher gave the revision. Empty when there is none.
 	Version string `json:"version"`
 
-	// Zones Zones that have the revision.
+	// Zones that have the revision.
 	Zones []string `json:"zones"`
 }
 
 // PackTag A tag of a Pack.
 type PackTag struct {
-	// Revision Revision the tag points to.
+	// Revision the tag points to.
 	Revision string `json:"revision"`
 
 	// Tag Name of the tag.
@@ -1784,13 +1361,13 @@ type RegistryCredential struct {
 	// ExpiresAt When the registry stops accepting the credential.
 	ExpiresAt time.Time `json:"expires_at"`
 
-	// Password Password to log in with. It is returned only once.
+	// Password to log in with. It is returned only once.
 	Password string `json:"password"`
 
 	// Registry Host name of the registry, with the port when it is not 443.
 	Registry string `json:"registry"`
 
-	// Repository Repository the credential can push to, below `repository_prefix`.
+	// Repository the credential can push to, below `repository_prefix`.
 	Repository string `json:"repository"`
 
 	// RepositoryPrefix Path all repositories of the organization are under.
@@ -1799,7 +1376,7 @@ type RegistryCredential struct {
 	// Username User name to log in with.
 	Username string `json:"username"`
 
-	// Zone Zone the registry belongs to.
+	// Zone the registry belongs to.
 	Zone string `json:"zone"`
 }
 
@@ -1809,49 +1386,49 @@ type ReplaceEgressRequest struct {
 	//
 	// Example: 60
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	DrainSeconds *int `json:"drain_seconds,omitempty"`
+	DrainSeconds int `json:"drain_seconds,omitzero"`
 
-	// IcmpEnabled Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
-	IcmpEnabled *bool `json:"icmp_enabled,omitempty"`
+	// ICMPEnabled Whether ICMP and ICMPv6 echo requests (ping) go through this egress. Only WireGuard supports it. Off by default.
+	ICMPEnabled bool `json:"icmp_enabled,omitzero"`
 
-	// Protocol Protocol of the egress. Send the settings under the field of the same name.
+	// Protocol of the egress. Send the settings under the field of the same name.
 	//
 	// Example: socks5
 	Protocol EgressProtocol `json:"protocol"`
 
-	// Shadowsocks Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
-	Shadowsocks *EgressShadowsocksInput `json:"shadowsocks,omitempty"`
+	// Shadowsocks server. Required when `protocol` is `shadowsocks`, and rejected otherwise.
+	Shadowsocks EgressShadowsocksInput `json:"shadowsocks,omitzero"`
 
-	// Socks5 SOCKS5 server. Required when `protocol` is `socks5`, and rejected otherwise.
-	Socks5 *EgressSocks5Input `json:"socks5,omitempty"`
+	// Socks5 server. Required when `protocol` is `socks5`, and rejected otherwise.
+	Socks5 EgressSocks5Input `json:"socks5,omitzero"`
 
 	// UDPEnabled Whether UDP traffic to the destinations in a network policy, including queries to a `udp` resolver, goes through this egress. With SOCKS5 the UDP datagrams travel unencrypted, even when TLS is on. Off by default.
 	//
 	// Example: true
-	UDPEnabled *bool `json:"udp_enabled,omitempty"`
+	UDPEnabled bool `json:"udp_enabled,omitzero"`
 
-	// Wireguard WireGuard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
-	Wireguard *EgressWireGuardInput `json:"wireguard,omitempty"`
+	// Wireguard tunnel. Required when `protocol` is `wireguard`, and rejected otherwise.
+	Wireguard EgressWireGuardInput `json:"wireguard,omitzero"`
 }
 
 // ReplaceResolverRequest The complete new configuration of a resolver.
 type ReplaceResolverRequest struct {
 	// HTTPS DNS-over-HTTPS server. Required when `protocol` is `https`, and rejected otherwise.
-	HTTPS *ResolverHTTPS `json:"https,omitempty"`
+	HTTPS ResolverHTTPS `json:"https,omitzero"`
 
-	// Protocol Protocol of the resolver. Send the address under the field of the same name.
+	// Protocol of the resolver. Send the address under the field of the same name.
 	//
 	// Example: udp
 	Protocol ResolverProtocol `json:"protocol"`
 
 	// TCP DNS server for queries over TCP. Required when `protocol` is `tcp`, and rejected otherwise.
-	TCP *ResolverAddress `json:"tcp,omitempty"`
+	TCP ResolverAddress `json:"tcp,omitzero"`
 
 	// TLS DNS-over-TLS server. Required when `protocol` is `tls`, and rejected otherwise.
-	TLS *ResolverAddress `json:"tls,omitempty"`
+	TLS ResolverAddress `json:"tls,omitzero"`
 
 	// UDP DNS server for queries over UDP. Required when `protocol` is `udp`, and rejected otherwise.
-	UDP *ResolverAddress `json:"udp,omitempty"`
+	UDP ResolverAddress `json:"udp,omitzero"`
 }
 
 // ResizeVolumeRequest The new size of a volume.
@@ -1883,7 +1460,7 @@ type Resolver struct {
 	// Example: corp-dns
 	Name *string `json:"name"`
 
-	// Protocol Protocol of the resolver. It tells which one of `udp`, `tcp`, `tls` and `https` is present.
+	// Protocol of the resolver. It tells which one of `udp`, `tcp`, `tls` and `https` is present.
 	//
 	// Example: udp
 	Protocol ResolverProtocol `json:"protocol"`
@@ -1905,7 +1482,7 @@ type Resolver struct {
 	// UpdatedAt When the resolver last changed.
 	UpdatedAt time.Time `json:"updated_at"`
 
-	// Zone Zone the resolver is in. Only workspaces in this zone can use it.
+	// Zone the resolver is in. Only workspaces in this zone can use it.
 	//
 	// Example: global-1
 	Zone string `json:"zone"`
@@ -1921,7 +1498,7 @@ type ResolverAddress struct {
 
 // ResolverHTTPS Address of a DNS-over-HTTPS server.
 type ResolverHTTPS struct {
-	// URL URL of the server as `https://host[:port]/path`, without credentials, query or fragment.
+	// URL of the server as `https://host[:port]/path`, without credentials, query or fragment.
 	//
 	// Example: https://dns.example.com/dns-query
 	URL string `json:"url"`
@@ -1956,38 +1533,38 @@ type ServiceTarget struct {
 	// TCPFamily Loopback address the service listens on. Set it together with `tcp_port`.
 	//
 	// Example: ipv4
-	TCPFamily *LoopbackAddressFamily `json:"tcp_family,omitempty"`
+	TCPFamily LoopbackAddressFamily `json:"tcp_family,omitzero"`
 
 	// TCPPort TCP port the service listens on.
 	//
 	// Example: 5432
-	TCPPort *int `json:"tcp_port,omitempty"`
+	TCPPort int `json:"tcp_port,omitzero"`
 
 	// UnixPath Absolute path of the Unix socket the service listens on, at most 107 bytes. The socket must be below `/run/kibotos/services`, belong to `root:root` and have mode `0600`; the connection is refused otherwise. It cannot be combined with the TCP fields.
-	UnixPath *string `json:"unix_path,omitempty"`
+	UnixPath string `json:"unix_path,omitzero"`
 }
 
 // SetPackTagRequest Points a Pack tag at a revision. Send exactly one of `expected_revision` and `expect_absent: true`.
 type SetPackTagRequest struct {
 	// ExpectAbsent Set to true when the tag must not exist yet. It cannot be combined with `expected_revision`.
-	ExpectAbsent *bool `json:"expect_absent,omitempty"`
+	ExpectAbsent bool `json:"expect_absent,omitzero"`
 
 	// ExpectedRevision Revision the tag points to now. The request fails with `409 conflict` when it points elsewhere. Required unless `expect_absent` is true.
-	ExpectedRevision *string `json:"expected_revision,omitempty"`
+	ExpectedRevision string `json:"expected_revision,omitzero"`
 
-	// Revision Revision the tag should point to. It must be selectable.
+	// Revision the tag should point to. It must be selectable.
 	Revision string `json:"revision"`
 }
 
 // SetTemplateTagRequest Points a template tag at a revision. Send exactly one of `expected_revision` and `expect_absent: true`.
 type SetTemplateTagRequest struct {
 	// ExpectAbsent Set to true when the tag must not exist yet. It cannot be combined with `expected_revision`.
-	ExpectAbsent *bool `json:"expect_absent,omitempty"`
+	ExpectAbsent bool `json:"expect_absent,omitzero"`
 
 	// ExpectedRevision Revision the tag points to now. The request fails with `409 conflict` when it points elsewhere. Required unless `expect_absent` is true.
-	ExpectedRevision *string `json:"expected_revision,omitempty"`
+	ExpectedRevision string `json:"expected_revision,omitzero"`
 
-	// Revision Revision the tag should point to. It must be selectable.
+	// Revision the tag should point to. It must be selectable.
 	Revision string `json:"revision"`
 }
 
@@ -2008,7 +1585,7 @@ type SetWorkspacePacksRequest struct {
 
 // SetWorkspaceVolumesRequest The complete list of volumes to bind to a workspace.
 type SetWorkspaceVolumesRequest struct {
-	// Volumes Volumes to bind, at most four. Volumes you leave out are unbound and keep their data; an empty array unbinds all.
+	// Volumes to bind, at most four. Volumes you leave out are unbound and keep their data; an empty array unbinds all.
 	Volumes []WorkspaceVolumeInput `json:"volumes"`
 }
 
@@ -2018,7 +1595,7 @@ type ShadowsocksMethod string
 // StartWorkspaceRequest Options for a start.
 type StartWorkspaceRequest struct {
 	// Timeout When the workspace expires. Defaults to stopping it after one hour, or after the limit of the organization if that is shorter.
-	Timeout *WorkspaceTimeoutInput `json:"timeout,omitempty"`
+	Timeout WorkspaceTimeoutInput `json:"timeout,omitzero"`
 }
 
 // StopWorkspaceRequest Options for a stop.
@@ -2026,7 +1603,7 @@ type StopWorkspaceRequest struct {
 	// Force Stop at once instead of shutting down in order. Recent writes may be lost. Defaults to false.
 	//
 	// Example: false
-	Force *bool `json:"force,omitempty"`
+	Force bool `json:"force,omitzero"`
 }
 
 // StorageObservation A disk of a workspace that failed a read or write.
@@ -2075,16 +1652,16 @@ type Template struct {
 	// Example: platform
 	Owner CatalogOwner `json:"owner"`
 
-	// Tags Tags of the template, each with the revision it points to. A workspace uses `latest` when it names neither a tag nor a revision.
+	// Tags of the template, each with the revision it points to. A workspace uses `latest` when it names neither a tag nor a revision.
 	Tags map[string]string `json:"tags"`
 
 	// UpdatedAt Like `created_at`, but the latest time across `zones`. Null when there is no revision.
 	UpdatedAt *time.Time `json:"updated_at"`
 
-	// Zone Zone of an organization template. Null for a platform template, which `zones` places.
+	// Zone of an organization template. Null for a platform template, which `zones` places.
 	Zone *string `json:"zone"`
 
-	// Zones Zones that have the template. A platform template takes its name, description and tags from the first one.
+	// Zones that have the template. A platform template takes its name, description and tags from the first one.
 	Zones []string `json:"zones"`
 }
 
@@ -2158,7 +1735,7 @@ type TemplateRevision struct {
 	// Source Always null at present.
 	Source *map[string]any `json:"source"`
 
-	// Status Status of the revision. Use `selection_state` to decide whether it can be used.
+	// Status of the revision. Use `selection_state` to decide whether it can be used.
 	//
 	// Example: ready
 	Status TemplateRevisionStatus `json:"status"`
@@ -2168,7 +1745,7 @@ type TemplateRevision struct {
 	// Example: python-3.12
 	TemplateID string `json:"template_id"`
 
-	// Zones Zones that have the revision.
+	// Zones that have the revision.
 	Zones []string `json:"zones"`
 }
 
@@ -2186,7 +1763,7 @@ type TemplateRevisionStatus string
 
 // TemplateTag A tag of a template.
 type TemplateTag struct {
-	// Revision Revision the tag points to.
+	// Revision the tag points to.
 	Revision string `json:"revision"`
 
 	// Tag Name of the tag.
@@ -2227,16 +1804,16 @@ type TemplateWithRevision struct {
 	// Revision The first revision of the template.
 	Revision TemplateRevision `json:"revision"`
 
-	// Tags Tags of the template, each with the revision it points to. A workspace uses `latest` when it names neither a tag nor a revision.
+	// Tags of the template, each with the revision it points to. A workspace uses `latest` when it names neither a tag nor a revision.
 	Tags map[string]string `json:"tags"`
 
 	// UpdatedAt Like `created_at`, but the latest time across `zones`. Null when there is no revision.
 	UpdatedAt *time.Time `json:"updated_at"`
 
-	// Zone Zone of an organization template. Null for a platform template, which `zones` places.
+	// Zone of an organization template. Null for a platform template, which `zones` places.
 	Zone *string `json:"zone"`
 
-	// Zones Zones that have the template. A platform template takes its name, description and tags from the first one.
+	// Zones that have the template. A platform template takes its name, description and tags from the first one.
 	Zones []string `json:"zones"`
 }
 
@@ -2245,41 +1822,41 @@ type TimeoutAction string
 
 // UpdateEgressRequest Fields to change. Fields you omit keep their value.
 type UpdateEgressRequest struct {
-	// Labels Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
-	Labels *map[string]*string `json:"labels,omitempty"`
+	// Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
+	Labels map[string]*string `json:"labels,omitzero"`
 
 	// Name New display name. Null removes the name; omit it to keep the current one.
-	Name *string `json:"name"`
+	Name string `json:"name,omitzero"`
 }
 
 // UpdateResolverRequest Fields to change. Fields you omit keep their value.
 type UpdateResolverRequest struct {
-	// Labels Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
-	Labels *map[string]*string `json:"labels,omitempty"`
+	// Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
+	Labels map[string]*string `json:"labels,omitzero"`
 
 	// Name New display name. Null removes the name; omit it to keep the current one.
-	Name *string `json:"name"`
+	Name string `json:"name,omitzero"`
 }
 
 // UpdateVolumeRequest Fields to change. Fields you omit keep their value.
 type UpdateVolumeRequest struct {
-	// Labels Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
-	Labels *map[string]*string `json:"labels,omitempty"`
+	// Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
+	Labels map[string]*string `json:"labels,omitzero"`
 
 	// Name New display name. Null removes the name; omit it to keep the current one.
-	Name *string `json:"name"`
+	Name string `json:"name,omitzero"`
 }
 
 // UpdateWorkspaceRequest Fields to change. Fields you omit keep their value.
 type UpdateWorkspaceRequest struct {
-	// Labels Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
-	Labels *map[string]*string `json:"labels,omitempty"`
+	// Labels to change. Each value given replaces the stored one, labels not named stay, and a null value deletes the label.
+	Labels map[string]*string `json:"labels,omitzero"`
 
 	// Name New display name. Null removes the name; omit it to keep the current one.
-	Name *string `json:"name"`
+	Name string `json:"name,omitzero"`
 
 	// Resources New compute resources. Accepted only while the workspace is `stopped` or `failed`; CPU and memory take effect on the next start.
-	Resources *WorkspaceResourcesInput `json:"resources,omitempty"`
+	Resources WorkspaceResourcesInput `json:"resources,omitzero"`
 }
 
 // Volume Persistent storage that outlives the workspaces it is bound to.
@@ -2319,7 +1896,7 @@ type Volume struct {
 	// WorkspaceID Workspace the volume is bound to, running or not. Null when it is free.
 	WorkspaceID *string `json:"workspace_id"`
 
-	// Zone Zone the volume is in. Only workspaces in this zone can use it.
+	// Zone the volume is in. Only workspaces in this zone can use it.
 	//
 	// Example: global-1
 	Zone string `json:"zone"`
@@ -2379,7 +1956,7 @@ type Workspace struct {
 	// Network Outbound network policy.
 	Network WorkspaceNetwork `json:"network"`
 
-	// Packs Packs bound to the workspace, in mount order.
+	// Packs bound to the workspace, in mount order.
 	Packs []WorkspacePack `json:"packs"`
 
 	// Resources Compute resources of the workspace.
@@ -2393,7 +1970,7 @@ type Workspace struct {
 	// StorageObservations Disks on which a read or write failed during the current run. Data written to them may be lost: stop the workspace, start it again and check the data. Empty when there was no failure.
 	StorageObservations []StorageObservation `json:"storage_observations"`
 
-	// Template Template revision the workspace runs from.
+	// Template revision the workspace runs from.
 	Template WorkspaceTemplate `json:"template"`
 
 	// Timeout When the workspace expires. Null when it does not expire.
@@ -2405,10 +1982,10 @@ type Workspace struct {
 	// Volume The first entry of `volumes`, or null when there is none. Kept for existing clients; read `volumes` instead.
 	Volume *WorkspaceVolume `json:"volume"`
 
-	// Volumes Volumes bound to the workspace.
+	// Volumes bound to the workspace.
 	Volumes []WorkspaceVolume `json:"volumes"`
 
-	// Zone Zone the workspace is in. It cannot change.
+	// Zone the workspace is in. It cannot change.
 	//
 	// Example: global-1
 	Zone string `json:"zone"`
@@ -2435,7 +2012,7 @@ type WorkspaceGuestMetricsPoint struct {
 	CPUCount int `json:"cpu_count"`
 
 	// CPUUsedPercent CPU usage across all CPUs, from 0 to 100.
-	CPUUsedPercent float32 `json:"cpu_used_percent"`
+	CPUUsedPercent float64 `json:"cpu_used_percent"`
 
 	// DiskTotalBytes Size of the root file system in bytes.
 	DiskTotalBytes int `json:"disk_total_bytes"`
@@ -2459,43 +2036,43 @@ type WorkspaceGuestMetricsPoint struct {
 // WorkspaceHostMetricsPoint Usage in one step, measured from outside the workspace. Only `time` is always present.
 type WorkspaceHostMetricsPoint struct {
 	// CPUCores CPU time used per second, averaged over the step: 1.5 means one and a half cores were busy. Absent when not measured in this step.
-	CPUCores *float32 `json:"cpu_cores,omitempty"`
+	CPUCores *float64 `json:"cpu_cores,omitempty"`
 
 	// CPUPressureSomeRatio Share of the time, from 0 to 1, in which some tasks were waiting for CPU. Absent when not measured in this step.
-	CPUPressureSomeRatio *float32 `json:"cpu_pressure_some_ratio,omitempty"`
+	CPUPressureSomeRatio *float64 `json:"cpu_pressure_some_ratio,omitempty"`
 
-	// IoPressureFullRatio Share of the time, from 0 to 1, in which all tasks were waiting for disk reads and writes. Absent when not measured in this step.
-	IoPressureFullRatio *float32 `json:"io_pressure_full_ratio,omitempty"`
+	// IOPressureFullRatio Share of the time, from 0 to 1, in which all tasks were waiting for disk reads and writes. Absent when not measured in this step.
+	IOPressureFullRatio *float64 `json:"io_pressure_full_ratio,omitempty"`
 
-	// IoPressureSomeRatio Share of the time, from 0 to 1, in which some tasks were waiting for disk reads and writes. Absent when not measured in this step.
-	IoPressureSomeRatio *float32 `json:"io_pressure_some_ratio,omitempty"`
+	// IOPressureSomeRatio Share of the time, from 0 to 1, in which some tasks were waiting for disk reads and writes. Absent when not measured in this step.
+	IOPressureSomeRatio *float64 `json:"io_pressure_some_ratio,omitempty"`
 
 	// MemoryBytes Highest amount of memory in use during the step, in bytes. It includes the file cache of the workspace. Absent when not measured in this step.
 	MemoryBytes *int `json:"memory_bytes,omitempty"`
 
 	// MemoryPressureFullRatio Share of the time, from 0 to 1, in which all tasks were waiting for memory. Absent when not measured in this step.
-	MemoryPressureFullRatio *float32 `json:"memory_pressure_full_ratio,omitempty"`
+	MemoryPressureFullRatio *float64 `json:"memory_pressure_full_ratio,omitempty"`
 
 	// MemoryPressureSomeRatio Share of the time, from 0 to 1, in which some tasks were waiting for memory. Absent when not measured in this step.
-	MemoryPressureSomeRatio *float32 `json:"memory_pressure_some_ratio,omitempty"`
+	MemoryPressureSomeRatio *float64 `json:"memory_pressure_some_ratio,omitempty"`
 
 	// NetworkReceiveBytesPerSecond Bytes received per second, averaged over the step. Absent when not measured in this step.
-	NetworkReceiveBytesPerSecond *float32 `json:"network_receive_bytes_per_second,omitempty"`
+	NetworkReceiveBytesPerSecond *float64 `json:"network_receive_bytes_per_second,omitempty"`
 
 	// NetworkReceiveDroppedPerSecond Incoming packets dropped per second, averaged over the step. Absent when not measured in this step.
-	NetworkReceiveDroppedPerSecond *float32 `json:"network_receive_dropped_per_second,omitempty"`
+	NetworkReceiveDroppedPerSecond *float64 `json:"network_receive_dropped_per_second,omitempty"`
 
 	// NetworkReceivePacketsPerSecond Packets received per second, averaged over the step. Absent when not measured in this step.
-	NetworkReceivePacketsPerSecond *float32 `json:"network_receive_packets_per_second,omitempty"`
+	NetworkReceivePacketsPerSecond *float64 `json:"network_receive_packets_per_second,omitempty"`
 
 	// NetworkTransmitBytesPerSecond Bytes sent per second, averaged over the step. Absent when not measured in this step.
-	NetworkTransmitBytesPerSecond *float32 `json:"network_transmit_bytes_per_second,omitempty"`
+	NetworkTransmitBytesPerSecond *float64 `json:"network_transmit_bytes_per_second,omitempty"`
 
 	// NetworkTransmitDroppedPerSecond Outgoing packets dropped per second, averaged over the step. Absent when not measured in this step.
-	NetworkTransmitDroppedPerSecond *float32 `json:"network_transmit_dropped_per_second,omitempty"`
+	NetworkTransmitDroppedPerSecond *float64 `json:"network_transmit_dropped_per_second,omitempty"`
 
 	// NetworkTransmitPacketsPerSecond Packets sent per second, averaged over the step. Absent when not measured in this step.
-	NetworkTransmitPacketsPerSecond *float32 `json:"network_transmit_packets_per_second,omitempty"`
+	NetworkTransmitPacketsPerSecond *float64 `json:"network_transmit_packets_per_second,omitempty"`
 
 	// Time Start of the step.
 	Time time.Time `json:"time"`
@@ -2542,7 +2119,7 @@ type WorkspaceNetwork struct {
 	// Resolvers Resolver that answers the DNS queries of the workspace. At most one rule; empty when the default DNS is used.
 	Resolvers []NetworkResolverRule `json:"resolvers"`
 
-	// Revision Revision of the network policy. It changes on every policy update. Pass it as `expected_revision` to update the policy only if nobody changed it since you read it. It is null when the workspace has no stored policy yet; omit `expected_revision` then.
+	// Revision of the network policy. It changes on every policy update. Pass it as `expected_revision` to update the policy only if nobody changed it since you read it. It is null when the workspace has no stored policy yet; omit `expected_revision` then.
 	//
 	// Example: 3
 	Revision *int `json:"revision"`
@@ -2553,21 +2130,21 @@ type WorkspaceNetworkCreateInput struct {
 	// Allow IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private and local ranges stay blocked for traffic that leaves directly. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
 	//
 	// Example: ["203.0.113.0/24"]
-	Allow *[]string `json:"allow,omitempty"`
+	Allow []string `json:"allow,omitzero"`
 
 	// Deny IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through an egress. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
 	//
 	// Example: ["198.51.100.0/24"]
-	Deny *[]string `json:"deny,omitempty"`
+	Deny []string `json:"deny,omitzero"`
 
 	// DrainSeconds Deprecated. A new workspace has no connections to drain, so any value is rejected.
 	//
 	// Example: 60
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	DrainSeconds *int `json:"drain_seconds,omitempty"`
+	DrainSeconds int `json:"drain_seconds,omitzero"`
 
 	// Egresses Destinations to send through an egress. At most one rule.
-	Egresses *[]NetworkEgressRule `json:"egresses,omitempty"`
+	Egresses []NetworkEgressRule `json:"egresses,omitzero"`
 
 	// Mode What the workspace can reach. With `deny_all`, `allow`, `deny`, `egresses` and `resolvers` must be empty.
 	//
@@ -2575,7 +2152,7 @@ type WorkspaceNetworkCreateInput struct {
 	Mode NetworkMode `json:"mode"`
 
 	// Resolvers Resolver to use instead of the default DNS. At most one rule.
-	Resolvers *[]NetworkResolverRule `json:"resolvers,omitempty"`
+	Resolvers []NetworkResolverRule `json:"resolvers,omitzero"`
 }
 
 // WorkspaceNetworkInput The complete outbound network policy to set. Fields you omit are cleared, not kept.
@@ -2583,26 +2160,26 @@ type WorkspaceNetworkInput struct {
 	// Allow IP addresses or CIDR ranges that are always allowed, even when `deny` covers them. Private and local ranges stay blocked for traffic that leaves directly. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
 	//
 	// Example: ["203.0.113.0/24"]
-	Allow *[]string `json:"allow,omitempty"`
+	Allow []string `json:"allow,omitzero"`
 
 	// Deny IP addresses or CIDR ranges that are refused, whether traffic would leave directly or through an egress. Write them in canonical form: no host bits, and IPv6 compressed and in lowercase.
 	//
 	// Example: ["198.51.100.0/24"]
-	Deny *[]string `json:"deny,omitempty"`
+	Deny []string `json:"deny,omitzero"`
 
 	// DrainSeconds Deprecated and without effect: connections that change route are cut immediately. Still checked to be between 0 and 3600.
 	//
 	// Example: 60
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	DrainSeconds *int `json:"drain_seconds,omitempty"`
+	DrainSeconds int `json:"drain_seconds,omitzero"`
 
 	// Egresses Destinations to send through an egress. At most one rule.
-	Egresses *[]NetworkEgressRule `json:"egresses,omitempty"`
+	Egresses []NetworkEgressRule `json:"egresses,omitzero"`
 
 	// ExpectedRevision Update the policy only when its current revision equals this value; otherwise the request fails with `409 conflict` and nothing changes. Omit it to replace the policy unconditionally. Send an `Idempotency-Key` with it so automatic retries are safe.
 	//
 	// Example: 3
-	ExpectedRevision *int `json:"expected_revision,omitempty"`
+	ExpectedRevision int `json:"expected_revision,omitzero"`
 
 	// Mode What the workspace can reach. With `deny_all`, `allow`, `deny`, `egresses` and `resolvers` must be empty.
 	//
@@ -2610,7 +2187,7 @@ type WorkspaceNetworkInput struct {
 	Mode NetworkMode `json:"mode"`
 
 	// Resolvers Resolver to use instead of the default DNS. At most one rule.
-	Resolvers *[]NetworkResolverRule `json:"resolvers,omitempty"`
+	Resolvers []NetworkResolverRule `json:"resolvers,omitzero"`
 }
 
 // WorkspacePack A Pack bound to a workspace.
@@ -2621,31 +2198,23 @@ type WorkspacePack struct {
 	// ProvidedCapabilities Capabilities the Pack adds to a workspace, such as `desktop.v1` for a desktop environment.
 	ProvidedCapabilities []string `json:"provided_capabilities"`
 
-	// Revision Revision the next start mounts. A start requested through the API first updates it to the one `tag` points to.
+	// Revision the next start mounts. A start requested through the API first updates it to the one `tag` points to.
 	Revision string `json:"revision"`
 
-	// Tag Tag the workspace follows. Null when it is fixed to `revision`.
+	// Tag the workspace follows. Null when it is fixed to `revision`.
 	Tag *string `json:"tag"`
 }
 
 // WorkspacePackSelectorInput Use a string ID to follow latest, or an object with id and an optional tag or revision.
 type WorkspacePackSelectorInput struct {
-	union json.RawMessage
-}
-
-// WorkspacePackSelectorInput0 defines model for WorkspacePackSelectorInput.0.
-type WorkspacePackSelectorInput0 = string
-
-// WorkspacePackSelectorInput1 defines model for WorkspacePackSelectorInput.1.
-type WorkspacePackSelectorInput1 struct {
 	// ID Identifier of the Pack.
 	ID string `json:"id"`
 
 	// Revision Exact revision to use. It cannot be combined with `tag`.
-	Revision *string `json:"revision,omitempty"`
+	Revision string `json:"revision,omitzero"`
 
-	// Tag Tag to follow. Each start requested through the API uses the revision the tag points to then. It cannot be combined with `revision`. Defaults to `latest`.
-	Tag *string `json:"tag,omitempty"`
+	// Tag to follow. Each start requested through the API uses the revision the tag points to then. It cannot be combined with `revision`. Defaults to `latest`.
+	Tag string `json:"tag,omitzero"`
 }
 
 // WorkspacePage One page of workspaces, ordered by zone and then from oldest to newest.
@@ -2683,17 +2252,17 @@ type WorkspaceResourcesInput struct {
 	// DiskMib Size in MiB of the writable layer. It can only grow. A new workspace gets the default of the zone; an update keeps the current value when omitted.
 	//
 	// Example: 20480
-	DiskMib *int `json:"disk_mib,omitempty"`
+	DiskMib int `json:"disk_mib,omitzero"`
 
 	// MemoryMib Memory in MiB, at least 128. A new workspace gets 1024 by default; an update keeps the current value when omitted.
 	//
 	// Example: 4096
-	MemoryMib *int `json:"memory_mib,omitempty"`
+	MemoryMib int `json:"memory_mib,omitzero"`
 
 	// Vcpus Number of virtual CPUs, at least 1. A new workspace gets 1 by default; an update keeps the current value when omitted.
 	//
 	// Example: 2
-	Vcpus *int `json:"vcpus,omitempty"`
+	Vcpus int `json:"vcpus,omitzero"`
 }
 
 // WorkspaceSession A short-lived credential for one execution of a workspace. Send the bearer credential only to the returned HTTPS origin. Never forward platform credentials or follow redirects.
@@ -2770,10 +2339,10 @@ type WorkspaceTemplateInput struct {
 	// Revision Exact revision to use. It cannot be combined with `tag`.
 	//
 	// Example: r42
-	Revision *string `json:"revision,omitempty"`
+	Revision string `json:"revision,omitzero"`
 
-	// Tag Tag to resolve now, once. It cannot be combined with `revision`. Defaults to `latest`.
-	Tag *string `json:"tag,omitempty"`
+	// Tag to resolve now, once. It cannot be combined with `revision`. Defaults to `latest`.
+	Tag string `json:"tag,omitzero"`
 }
 
 // WorkspaceTimeout When a workspace expires, and what happens then.
@@ -2792,9 +2361,9 @@ type WorkspaceTimeoutInput struct {
 	// Action What happens when the workspace expires. Defaults to `stop`. Ignored when `seconds` is 0.
 	//
 	// Example: stop
-	Action *TimeoutAction `json:"action,omitempty"`
+	Action TimeoutAction `json:"action,omitzero"`
 
-	// Seconds Seconds from now until the workspace expires. The organization sets the limit, 86400 by default. 0 turns expiration off, if the organization allows it.
+	// Seconds from now until the workspace expires. The organization sets the limit, 86400 by default. 0 turns expiration off, if the organization allows it.
 	//
 	// Example: 3600
 	Seconds int `json:"seconds"`
@@ -2823,7 +2392,7 @@ type WorkspaceVolumeInput struct {
 	// DeleteWithWorkspace Whether deleting the workspace also deletes the volume and its data. Defaults to false.
 	//
 	// Example: false
-	DeleteWithWorkspace *bool `json:"delete_with_workspace,omitempty"`
+	DeleteWithWorkspace bool `json:"delete_with_workspace,omitzero"`
 
 	// ID Identifier of the volume. It must not be bound to another workspace.
 	//
@@ -2833,12 +2402,12 @@ type WorkspaceVolumeInput struct {
 	// MountPath Absolute path to mount the volume at. Defaults to `/data`. Paths of the volumes of one workspace must differ and must not be nested.
 	//
 	// Example: /data
-	MountPath *string `json:"mount_path,omitempty"`
+	MountPath string `json:"mount_path,omitzero"`
 }
 
 // Zone An availability zone. Resources are created in one zone and stay there.
 type Zone struct {
-	// Country Country or territory as an ISO 3166-1 alpha-2 code. Null when not specified.
+	// Country or territory as an ISO 3166-1 alpha-2 code. Null when not specified.
 	//
 	// Example: JP
 	Country *string `json:"country"`
@@ -2863,7 +2432,7 @@ type Zone struct {
 	// Example: global-1
 	ID string `json:"id"`
 
-	// Region Region the zone belongs to.
+	// Region the zone belongs to.
 	//
 	// Example: global
 	Region string `json:"region"`
@@ -3335,68 +2904,6 @@ type AttachWorkspaceVolumeJSONRequestBody = WorkspaceVolumeInput
 
 // SetWorkspaceVolumesJSONRequestBody defines body for SetWorkspaceVolumes for application/json ContentType.
 type SetWorkspaceVolumesJSONRequestBody = SetWorkspaceVolumesRequest
-
-// AsWorkspacePackSelectorInput0 returns the union data inside the WorkspacePackSelectorInput as a WorkspacePackSelectorInput0
-func (t WorkspacePackSelectorInput) AsWorkspacePackSelectorInput0() (WorkspacePackSelectorInput0, error) {
-	var body WorkspacePackSelectorInput0
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWorkspacePackSelectorInput0 overwrites any union data inside the WorkspacePackSelectorInput as the provided WorkspacePackSelectorInput0
-func (t *WorkspacePackSelectorInput) FromWorkspacePackSelectorInput0(v WorkspacePackSelectorInput0) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWorkspacePackSelectorInput0 performs a merge with any union data inside the WorkspacePackSelectorInput, using the provided WorkspacePackSelectorInput0
-func (t *WorkspacePackSelectorInput) MergeWorkspacePackSelectorInput0(v WorkspacePackSelectorInput0) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsWorkspacePackSelectorInput1 returns the union data inside the WorkspacePackSelectorInput as a WorkspacePackSelectorInput1
-func (t WorkspacePackSelectorInput) AsWorkspacePackSelectorInput1() (WorkspacePackSelectorInput1, error) {
-	var body WorkspacePackSelectorInput1
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromWorkspacePackSelectorInput1 overwrites any union data inside the WorkspacePackSelectorInput as the provided WorkspacePackSelectorInput1
-func (t *WorkspacePackSelectorInput) FromWorkspacePackSelectorInput1(v WorkspacePackSelectorInput1) error {
-	b, err := runtime.JSONMarshal(v)
-	t.union = b
-	return err
-}
-
-// MergeWorkspacePackSelectorInput1 performs a merge with any union data inside the WorkspacePackSelectorInput, using the provided WorkspacePackSelectorInput1
-func (t *WorkspacePackSelectorInput) MergeWorkspacePackSelectorInput1(v WorkspacePackSelectorInput1) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t WorkspacePackSelectorInput) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *WorkspacePackSelectorInput) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error

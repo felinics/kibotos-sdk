@@ -1,401 +1,292 @@
-package kibotos_test
+package kibotos
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
-	"regexp"
+	"net/http/httptest"
+	"slices"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
-
-	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 )
 
-var uuidV4Re = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-
 func TestNormalizeBaseURL(t *testing.T) {
-	tests := []struct {
-		in      string
-		want    string
-		wantErr bool
+	for raw, want := range map[string]string{
+		"": DefaultBaseURL, "https://x.dev": "https://x.dev/v1", "https://x.dev/": "https://x.dev/v1", "https://x.dev/v1/": "https://x.dev/v1",
+		"http://localhost:8080/api?x=1#y": "http://localhost:8080/api/v1", "x.dev": "", "ftp://x.dev": "", "https://": "", "://": "",
+	} {
+		if got, err := NormalizeBaseURL(raw); got != want || (err != nil) != (want == "") {
+			t.Errorf("NormalizeBaseURL(%q) = %q, %v", raw, got, err)
+		}
+	}
+}
+
+func TestNewClientFromEnv(t *testing.T) {
+	t.Setenv("KIBOTOS_API_KEY", " ")
+	if _, err := NewClientFromEnv(); err == nil {
+		t.Error("an empty key was accepted")
+	}
+	t.Setenv("KIBOTOS_API_KEY", "key")
+	t.Setenv("KIBOTOS_API_URL", "https://env.dev")
+	client, err := NewClientFromEnv()
+	if err != nil || client.BaseURL() != "https://env.dev/v1" {
+		t.Errorf("client %+v, %v", client, err)
+	}
+	if client, err = NewClientFromEnv(WithBaseURL("https://option.dev")); err != nil || client.BaseURL() != "https://option.dev/v1" {
+		t.Errorf("client %+v, %v", client, err)
+	}
+}
+
+// recorder answers requests in order; the last answer repeats.
+type recorder struct {
+	mu       sync.Mutex
+	requests []*http.Request
+	bodies   []string
+	answers  []func(http.ResponseWriter)
+}
+
+func answer(status int, body string, header ...string) func(http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		for i := 0; i < len(header); i += 2 {
+			w.Header().Set(header[i], header[i+1])
+		}
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+	}
+}
+
+func newRecorder(t *testing.T, answers []func(http.ResponseWriter), opts ...ClientOption) (*recorder, *Client) {
+	r := &recorder{answers: answers}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		body, _ := io.ReadAll(req.Body)
+		r.mu.Lock()
+		reply := r.answers[min(len(r.requests), len(r.answers)-1)]
+		r.requests, r.bodies = append(r.requests, req), append(r.bodies, string(body))
+		r.mu.Unlock()
+		reply(w)
+	}))
+	t.Cleanup(server.Close)
+	client, err := NewClient("key", append([]ClientOption{WithBaseURL(server.URL), WithRetryBackoff(time.Millisecond, 2*time.Millisecond)}, opts...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, client
+}
+
+func TestRetries(t *testing.T) {
+	volume := `{"id":"vol_1","status":"available"}`
+	broken := func(http.ResponseWriter) { panic(http.ErrAbortHandler) }
+	for name, tt := range map[string]struct {
+		answers  []func(http.ResponseWriter)
+		requests int
+		ok       bool
 	}{
-		{"", "https://api.kibo.to/v1", false},
-		{"https://api.kibo.to", "https://api.kibo.to/v1", false},
-		{"https://api.kibo.to/", "https://api.kibo.to/v1", false},
-		{"https://api.kibo.to/v1", "https://api.kibo.to/v1", false},
-		{"https://api.kibo.to/v1/", "https://api.kibo.to/v1", false},
-		{"http://127.0.0.1:8080/proxy", "http://127.0.0.1:8080/proxy/v1", false},
-		{"http://127.0.0.1:8080/proxy/v1/", "http://127.0.0.1:8080/proxy/v1", false},
-		{"ftp://api.kibo.to", "", true},
-		{"https://", "", true},
-	}
-
-	for _, tc := range tests {
-		got, err := kibotos.NormalizeBaseURL(tc.in)
-		if tc.wantErr {
-			if err == nil {
-				t.Errorf("NormalizeBaseURL(%q) = %q, want error", tc.in, got)
+		"success":                 {[]func(http.ResponseWriter){answer(201, volume)}, 1, true},
+		"broken connections":      {[]func(http.ResponseWriter){broken, broken, answer(201, volume)}, 3, true},
+		"unavailable":             {[]func(http.ResponseWriter){answer(503, ""), answer(201, volume)}, 2, true},
+		"a proxy":                 {[]func(http.ResponseWriter){answer(502, "<html>"), answer(201, volume)}, 2, true},
+		"for ever":                {[]func(http.ResponseWriter){answer(500, "")}, 4, false},
+		"not implemented":         {[]func(http.ResponseWriter){answer(501, "")}, 1, false},
+		"disk full":               {[]func(http.ResponseWriter){answer(507, "")}, 1, false},
+		"invalid":                 {[]func(http.ResponseWriter){answer(400, `{"error":{"code":"invalid_argument","message":"no"}}`)}, 1, false},
+		"the server says no":      {[]func(http.ResponseWriter){answer(503, `{"error":{"code":"unavailable","message":"no","retryable":false}}`)}, 1, false},
+		"the server says yes":     {[]func(http.ResponseWriter){answer(409, `{"error":{"code":"conflict","message":"no","retryable":true}}`), answer(201, volume)}, 2, true},
+		"an image does not exist": {[]func(http.ResponseWriter){answer(409, `{"error":{"code":"template_unavailable","message":"no","retryable":true}}`)}, 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, client := newRecorder(t, tt.answers)
+			_, err := client.Volumes.Create(t.Context(), CreateVolumeRequest{SizeGib: 1})
+			if (err == nil) != tt.ok || len(r.requests) != tt.requests {
+				t.Errorf("%d requests, %v", len(r.requests), err)
 			}
-			continue
-		}
-		if err != nil {
-			t.Errorf("NormalizeBaseURL(%q) unexpected error: %v", tc.in, err)
-			continue
-		}
-		if got != tc.want {
-			t.Errorf("NormalizeBaseURL(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
-
-func TestNewClientAndEnv(t *testing.T) {
-	if _, err := kibotos.NewClient(""); err == nil {
-		t.Fatal("expected error for empty api key")
-	}
-
-	t.Setenv("KIBOTOS_API_KEY", "")
-	t.Setenv("KIBOTOS_API_URL", "")
-	if _, err := kibotos.NewClientFromEnv(); err == nil {
-		t.Fatal("expected error when KIBOTOS_API_KEY is unset")
-	}
-
-	t.Setenv("KIBOTOS_API_KEY", "kb_testkey")
-	t.Setenv("KIBOTOS_API_URL", "https://staging.kibo.to")
-	c, err := kibotos.NewClientFromEnv()
-	if err != nil {
-		t.Fatalf("NewClientFromEnv: %v", err)
-	}
-	if c.BaseURL() != "https://staging.kibo.to/v1" {
-		t.Fatalf("BaseURL = %q, want https://staging.kibo.to/v1", c.BaseURL())
-	}
-
-	// Explicit option overrides env URL.
-	c2, err := kibotos.NewClientFromEnv(kibotos.WithBaseURL("http://localhost:9000/v1/"))
-	if err != nil {
-		t.Fatalf("NewClientFromEnv override: %v", err)
-	}
-	if c2.BaseURL() != "http://localhost:9000/v1" {
-		t.Fatalf("BaseURL override = %q, want http://localhost:9000/v1", c2.BaseURL())
-	}
-}
-
-func TestIdempotencyKeyAutoGeneratedAndReusedOnRetry(t *testing.T) {
-	var attempts atomic.Int32
-	var keys []string
-
-	srv := newPipeServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer kb_secret" {
-			t.Errorf("unexpected Authorization: %q", r.Header.Get("Authorization"))
-		}
-		if r.Header.Get("User-Agent") != "custom-agent/1.0" {
-			t.Errorf("unexpected User-Agent: %q", r.Header.Get("User-Agent"))
-		}
-		if r.Header.Get("X-Custom") != "hello" {
-			t.Errorf("unexpected X-Custom: %q", r.Header.Get("X-Custom"))
-		}
-
-		keys = append(keys, r.Header.Get("Idempotency-Key"))
-		n := attempts.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Request-Id", "req_retry")
-		if n < 3 {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte(`{"error":{"code":"capacity_unavailable","message":"try again","status":503,"request_id":"req_retry","retryable":true}}`))
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
-		_, _ = w.Write([]byte(`{"id":"wks_123","status":"creating"}`))
-	}))
-	defer srv.Close()
-
-	c, err := kibotos.NewClient("kb_secret",
-		kibotos.WithBaseURL(srv.URL), kibotos.WithHTTPClient(srv.Client()),
-		kibotos.WithUserAgent("custom-agent/1.0"),
-		kibotos.WithMaxRetries(3),
-		kibotos.WithRetryBackoff(time.Millisecond, 2*time.Millisecond),
-	)
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
-
-	ws, err := c.Workspaces.Create(context.Background(), kibotos.CreateWorkspaceParams{
-		Template: kibotos.WorkspaceTemplateSpec{ID: "python-3.12"},
-	}, kibotos.WithHeader("X-Custom", "hello"))
-	if err != nil {
-		t.Fatalf("Create failed: %v", err)
-	}
-	if ws.ID != "wks_123" {
-		t.Fatalf("ws.ID = %q, want wks_123", ws.ID)
-	}
-	if len(keys) != 3 {
-		t.Fatalf("got %d attempts, want 3", len(keys))
-	}
-	if !uuidV4Re.MatchString(keys[0]) {
-		t.Fatalf("expected UUID v4 Idempotency-Key, got %q", keys[0])
-	}
-	if keys[0] != keys[1] || keys[1] != keys[2] {
-		t.Fatalf("expected identical Idempotency-Key across retries, got %v", keys)
-	}
-}
-
-func TestExplicitIdempotencyKeyAndRetryAfter(t *testing.T) {
-	var attempts atomic.Int32
-	srv := newPipeServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Idempotency-Key") != "my-explicit-key" {
-			t.Errorf("Idempotency-Key = %q, want my-explicit-key", r.Header.Get("Idempotency-Key"))
-		}
-		n := attempts.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		if n == 1 {
-			w.Header().Set("Retry-After", "0.02")
-			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = w.Write([]byte(`{"error":{"code":"rate_limited","message":"slow down","status":429,"request_id":"req_429","retryable":true}}`))
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
-		_, _ = w.Write([]byte(`{"id":"vol_1","size_gib":10,"status":"creating"}`))
-	}))
-	defer srv.Close()
-
-	c, err := kibotos.NewClient("kb_secret",
-		kibotos.WithBaseURL(srv.URL), kibotos.WithHTTPClient(srv.Client()),
-		kibotos.WithMaxRetries(2),
-		kibotos.WithRetryBackoff(time.Millisecond, 5*time.Millisecond),
-	)
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
-
-	start := time.Now()
-	vol, err := c.Volumes.Create(context.Background(), kibotos.CreateVolumeParams{
-		SizeGiB: 10,
-	}, kibotos.WithIdempotencyKey("my-explicit-key"))
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	elapsed := time.Since(start)
-	if elapsed < 15*time.Millisecond {
-		t.Fatalf("expected Retry-After delay >= 15ms, got %v", elapsed)
-	}
-	if vol.ID != "vol_1" {
-		t.Fatalf("vol.ID = %q, want vol_1", vol.ID)
-	}
-}
-
-func TestRetryOnRetryable409AndNoRetryOnNonRetryable(t *testing.T) {
-	var retryableAttempts atomic.Int32
-	var nonRetryableAttempts atomic.Int32
-
-	srv := newPipeServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/v1/workspaces/wks_busy/start":
-			n := retryableAttempts.Add(1)
-			if n == 1 {
-				w.WriteHeader(http.StatusConflict)
-				_, _ = w.Write([]byte(`{"error":{"code":"operation_in_progress","message":"busy","status":409,"request_id":"req_1","retryable":true}}`))
-				return
+			for i, req := range r.requests {
+				if key := req.Header.Get("Idempotency-Key"); key == "" || key != r.requests[0].Header.Get("Idempotency-Key") || r.bodies[i] != `{"size_gib":1}` {
+					t.Errorf("request %d has the key %q and the body %s", i, key, r.bodies[i])
+				}
 			}
-			w.WriteHeader(http.StatusAccepted)
-			_, _ = w.Write([]byte(`{"id":"wks_busy","status":"starting"}`))
-		case "/v1/workspaces/wks_bad/start":
-			nonRetryableAttempts.Add(1)
-			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"error":{"code":"invalid_state","message":"already available","status":409,"request_id":"req_2","retryable":false,"details":{"current":"available"}}}`))
+		})
+	}
+}
+
+func TestRetryAfter(t *testing.T) {
+	now := time.Now()
+	for header, want := range map[string]time.Duration{
+		"2": 2 * time.Second, "0.5": 500 * time.Millisecond, "-1": 0, "": -1, "soon": -1,
+		now.Add(time.Hour).UTC().Format(http.TimeFormat): time.Hour, now.Add(-time.Hour).UTC().Format(http.TimeFormat): 0,
+	} {
+		if got := parseRetryAfter(header, now); got < want-time.Second || got > want+time.Second || (got < 0) != (want < 0) {
+			t.Errorf("parseRetryAfter(%q) = %v, want %v", header, got, want)
 		}
-	}))
-	defer srv.Close()
-
-	c, err := kibotos.NewClient("kb_secret",
-		kibotos.WithBaseURL(srv.URL), kibotos.WithHTTPClient(srv.Client()),
-		kibotos.WithMaxRetries(3),
-		kibotos.WithRetryBackoff(time.Millisecond, 2*time.Millisecond),
-	)
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
 	}
-
-	ws, err := c.Workspaces.Start(context.Background(), "wks_busy", nil)
-	if err != nil {
-		t.Fatalf("Start wks_busy: %v", err)
-	}
-	if ws.Status != kibotos.WorkspaceStatusStarting || retryableAttempts.Load() != 2 {
-		t.Fatalf("got status=%q attempts=%d, want starting/2", ws.Status, retryableAttempts.Load())
-	}
-
-	_, err = c.Workspaces.Start(context.Background(), "wks_bad", nil)
-	if err == nil {
-		t.Fatal("expected error for wks_bad")
-	}
-	if nonRetryableAttempts.Load() != 1 {
-		t.Fatalf("expected 1 attempt for non-retryable 409, got %d", nonRetryableAttempts.Load())
-	}
-	var apiErr *kibotos.APIError
-	if !errors.As(err, &apiErr) {
-		t.Fatalf("expected *APIError, got %T", err)
-	}
-	if apiErr.Code != "invalid_state" || apiErr.RequestID != "req_2" || apiErr.Details["current"] != "available" {
-		t.Fatalf("unexpected APIError: %+v", apiErr)
-	}
-	if kibotos.IsRetryable(err) {
-		t.Fatal("expected IsRetryable == false")
+	r, client := newRecorder(t, []func(http.ResponseWriter){answer(429, "", "Retry-After", "0.2"), answer(200, `{}`)})
+	started := time.Now()
+	if _, err := client.Volumes.Get(t.Context(), "vol_1"); err != nil || len(r.requests) != 2 || time.Since(started) < 200*time.Millisecond {
+		t.Errorf("%d requests after %v, %v", len(r.requests), time.Since(started), err)
 	}
 }
 
-type flakyTransport struct {
-	failures atomic.Int32
-	inner    http.RoundTripper
-}
-
-func (f *flakyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if f.failures.Add(1) <= 1 {
-		return nil, io.ErrUnexpectedEOF
+func TestHeaders(t *testing.T) {
+	r, client := newRecorder(t, []func(http.ResponseWriter){answer(200, `{}`)},
+		WithOrganization("org_1"), WithDefaultHeader("X-A", "default"), WithDefaultHeader("X-B", "default"), WithUserAgent("app/1"))
+	if _, err := client.Volumes.Get(t.Context(), "vol 1/2", WithHeader("X-B", "call")); err != nil {
+		t.Fatal(err)
 	}
-	return f.inner.RoundTrip(req)
-}
-
-func TestRetryOnTransientNetworkError(t *testing.T) {
-	srv := newPipeServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":[],"next_page_token":null}`))
-	}))
-	defer srv.Close()
-
-	tr := &flakyTransport{inner: srv.Client().Transport}
-	c, err := kibotos.NewClient("kb_secret",
-		kibotos.WithBaseURL(srv.URL),
-		kibotos.WithHTTPClient(&http.Client{Transport: tr}),
-		kibotos.WithMaxRetries(2),
-		kibotos.WithRetryBackoff(time.Millisecond, 2*time.Millisecond),
-	)
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
+	if _, err := client.Volumes.Delete(t.Context(), "vol_1", WithIdempotencyKey("mine")); err != nil {
+		t.Fatal(err)
 	}
-
-	page, err := c.Zones.List(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("Zones.List failed after network retry: %v", err)
-	}
-	if len(page.Data) != 0 || tr.failures.Load() != 2 {
-		t.Fatalf("expected 2 transport calls, got %d", tr.failures.Load())
-	}
-}
-
-func TestContextCancellationDuringRetryBackoff(t *testing.T) {
-	srv := newPipeServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Retry-After", "60")
-		w.WriteHeader(http.StatusTooManyRequests)
-		_, _ = w.Write([]byte(`{"error":{"code":"rate_limited","message":"wait","status":429,"retryable":true}}`))
-	}))
-	defer srv.Close()
-
-	c, err := kibotos.NewClient("kb_secret",
-		kibotos.WithBaseURL(srv.URL), kibotos.WithHTTPClient(srv.Client()),
-		kibotos.WithMaxRetries(3),
-	)
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
-	defer cancel()
-
-	start := time.Now()
-	_, err = c.Zones.List(ctx, nil)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expected context.DeadlineExceeded, got %v", err)
-	}
-	if time.Since(start) > time.Second {
-		t.Fatalf("cancellation took too long: %v", time.Since(start))
-	}
-}
-
-func TestErrorHelpersAndFallbackParsing(t *testing.T) {
-	srv := newPipeServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Request-Id", "req_hdr_123")
-		switch r.URL.Path {
-		case "/v1/workspaces/missing":
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"error": map[string]any{
-					"code":      "workspace_not_found",
-					"message":   "not here",
-					"status":    404,
-					"retryable": false,
-				},
-			})
-		case "/v1/workspaces/rate":
-			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = w.Write([]byte("plain text rate limit"))
-		case "/v1/workspaces/unauth":
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"error":{"code":"unauthenticated","message":"bad key","status":401,"retryable":false}}`))
+	get, remove := r.requests[0], r.requests[1]
+	for key, want := range map[string]string{
+		"Authorization": "Bearer key", "X-Kibotos-Organization": "org_1", "X-A": "default", "X-B": "call", "Idempotency-Key": "",
+	} {
+		if got := get.Header.Get(key); got != want {
+			t.Errorf("%s: %q, want %q", key, got, want)
 		}
-	}))
-	defer srv.Close()
-
-	c, err := kibotos.NewClient("kb_secret",
-		kibotos.WithBaseURL(srv.URL), kibotos.WithHTTPClient(srv.Client()),
-		kibotos.WithMaxRetries(0),
-	)
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
 	}
-
-	_, err = c.Workspaces.Get(context.Background(), "missing")
-	if !kibotos.IsNotFound(err) {
-		t.Fatalf("expected IsNotFound, got %v", err)
+	if !strings.Contains(get.UserAgent(), "app/1") || get.URL.EscapedPath() != "/v1/volumes/vol%201%2F2" {
+		t.Errorf("%s from %s", get.URL.EscapedPath(), get.UserAgent())
 	}
-	var apiErr *kibotos.APIError
-	if !errors.As(err, &apiErr) || apiErr.RequestID != "req_hdr_123" {
-		t.Fatalf("expected Request-Id header fallback, got %+v", apiErr)
-	}
-	if !strings.Contains(apiErr.Error(), "workspace_not_found") {
-		t.Fatalf("unexpected Error() string: %q", apiErr.Error())
-	}
-
-	_, err = c.Workspaces.Get(context.Background(), "rate")
-	if !kibotos.IsRateLimited(err) || !kibotos.IsRetryable(err) {
-		t.Fatalf("expected IsRateLimited && IsRetryable, got %v", err)
-	}
-
-	_, err = c.Workspaces.Get(context.Background(), "unauth")
-	if !kibotos.IsUnauthenticated(err) {
-		t.Fatalf("expected IsUnauthenticated, got %v", err)
+	if remove.Header.Get("Idempotency-Key") != "mine" {
+		t.Error("the key of the caller was not used")
 	}
 }
 
-func TestRetryAfterHTTPDate(t *testing.T) {
-	var attempts atomic.Int32
-	srv := newPipeServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if attempts.Add(1) == 1 {
-			// Past HTTP-date should be clamped to 0 delay and retried immediately.
-			w.Header().Set("Retry-After", time.Now().Add(-time.Second).UTC().Format(http.TimeFormat))
-			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = w.Write([]byte(`{"error":{"code":"rate_limited","message":"limit","status":429,"retryable":true}}`))
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":[],"next_page_token":null}`))
-	}))
-	defer srv.Close()
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	r, client := newRecorder(t, []func(http.ResponseWriter){answer(307, "", "Location", "/elsewhere")})
+	if _, err := client.Volumes.Get(t.Context(), "vol_1"); err == nil || len(r.requests) != 1 {
+		t.Errorf("%d requests, %v", len(r.requests), err)
+	}
+}
 
-	c, err := kibotos.NewClient("kb_test",
-		kibotos.WithBaseURL(srv.URL), kibotos.WithHTTPClient(srv.Client()),
-		kibotos.WithMaxRetries(2),
-	)
+func TestAPIError(t *testing.T) {
+	_, client := newRecorder(t, []func(http.ResponseWriter){answer(404,
+		`{"error":{"code":"volume_not_found","message":"no such volume","status":404,"request_id":"req_1","retryable":false,"details":{"x":1}}}`)})
+	_, err := client.Volumes.Get(t.Context(), "vol_1")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Code != "volume_not_found" || apiErr.RequestID != "req_1" || apiErr.Details["x"] != 1.0 {
+		t.Fatalf("error %+v", err)
+	}
+	if !IsNotFound(err) || !errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrExist) || IsRetryable(err) || IsConnectionError(err) {
+		t.Errorf("%v is not recognized", err)
+	}
+	if text := err.Error(); !strings.Contains(text, "volume_not_found") || !strings.Contains(text, "no such volume") || !strings.Contains(text, "req_1") {
+		t.Errorf("the text is %s", text)
+	}
+	if _, err := client.Volumes.Get(t.Context(), ""); err == nil || errors.As(err, &apiErr) && apiErr.Status == 404 {
+		t.Errorf("an empty ID: %v", err)
+	}
+}
+
+// A zero timeout is easily a forgotten value, so it is refused, and turning the
+// expiration off is written explicitly.
+func TestTimeouts(t *testing.T) {
+	r, client := newRecorder(t, []func(http.ResponseWriter){answer(200, `{"id":"ws_1","status":"available"}`)})
+	ws := client.Workspaces.Ref("ws_1")
+	for _, invalid := range []Timeout{{}, {Action: TimeoutActionStop}, {Seconds: -5}} {
+		if err := ws.SetTimeout(t.Context(), invalid); err == nil {
+			t.Errorf("SetTimeout(%+v) was accepted", invalid)
+		}
+	}
+	if _, err := client.Workspaces.Create(t.Context(), CreateWorkspaceRequest{Timeout: Timeout{Action: TimeoutActionStop}}); err == nil {
+		t.Error("Create accepted a timeout without seconds")
+	}
+	if len(r.requests) != 0 {
+		t.Fatalf("%d requests with invalid timeouts", len(r.requests))
+	}
+	for _, call := range []func() error{
+		func() error { return ws.SetTimeout(t.Context(), Timeout{Seconds: NoTimeout}) },
+		func() error {
+			return ws.Start(t.Context(), WithoutWait(), WithStartTimeout(Timeout{Seconds: NoTimeout}))
+		},
+		func() error {
+			_, err := client.Workspaces.Create(t.Context(), CreateWorkspaceRequest{Timeout: Timeout{Seconds: NoTimeout}}, WithoutWait())
+			return err
+		},
+	} {
+		if err := call(); err != nil {
+			t.Error(err)
+		}
+	}
+	for i, body := range r.bodies {
+		var sent struct {
+			Seconds *int
+			Timeout struct{ Seconds *int }
+		}
+		if err := json.Unmarshal([]byte(body), &sent); err != nil {
+			t.Fatal(err)
+		}
+		if i > 0 {
+			sent.Seconds = sent.Timeout.Seconds
+		}
+		if sent.Seconds == nil || *sent.Seconds != 0 {
+			t.Errorf("request %d turns the expiration off with %s", i, body)
+		}
+	}
+}
+
+func TestNullable(t *testing.T) {
+	for want, req := range map[string]UpdateWorkspaceRequest{
+		`{}`:                               {},
+		`{"name":null}`:                    {Name: Null[string]()},
+		`{"name":""}`:                      {Name: Some("")},
+		`{"name":"x","labels":{"a":null}}`: {Name: Some("x"), Labels: map[string]*string{"a": nil}},
+	} {
+		if got, err := json.Marshal(req); err != nil || string(got) != want {
+			t.Errorf("%+v is %s, %v; want %s", req, got, err, want)
+		}
+	}
+}
+
+func TestLabelFilter(t *testing.T) {
+	r, client := newRecorder(t, []func(http.ResponseWriter){answer(200, `{"data":[],"next_page_token":null}`)})
+	_, err := client.Workspaces.List(t.Context(), ListWorkspacesRequest{Labels: map[string]string{"a b": "c&d"}, Limit: 5})
 	if err != nil {
-		t.Fatalf("NewClient: %v", err)
+		t.Fatal(err)
 	}
-	if _, err := c.Zones.List(context.Background(), nil); err != nil {
-		t.Fatalf("Zones.List: %v", err)
+	if query := r.requests[0].URL.Query(); query.Get("label.a b") != "c&d" || query.Get("limit") != "5" || !slices.Equal([]string{}, query["status"]) && query["status"] != nil {
+		t.Errorf("query %v", query)
 	}
-	if attempts.Load() != 2 {
-		t.Fatalf("attempts = %d, want 2", attempts.Load())
+}
+
+func TestClientDo(t *testing.T) {
+	reply := func(status int, body any) func(http.ResponseWriter) {
+		return func(w http.ResponseWriter) { writeJSON(w, status, body) }
+	}
+	r, client := newRecorder(t, []func(http.ResponseWriter){
+		func(w http.ResponseWriter) { w.WriteHeader(503) },
+		reply(200, map[string]string{"id": "vol_1", "future": "yes"}),
+		func(w http.ResponseWriter) { w.WriteHeader(204) },
+		func(w http.ResponseWriter) { writeError(w, 404, "volume_not_found", "no such volume") },
+	})
+	var answer struct{ ID, Future string }
+	err := client.Do(t.Context(), "POST", "/v1/volumes?future=1", map[string]any{"size_gib": 1}, &answer, WithIdempotencyKey("mine"))
+	if err != nil || answer.ID != "vol_1" || answer.Future != "yes" {
+		t.Errorf("answer %+v, %v", answer, err)
+	}
+	for i, req := range r.requests {
+		if req.Method != "POST" || req.URL.String() != "/v1/volumes?future=1" || r.bodies[i] != `{"size_gib":1}` ||
+			req.Header.Get("Content-Type") != "application/json" || req.Header.Get("Authorization") != "Bearer key" || req.Header.Get("Idempotency-Key") != "mine" {
+			t.Errorf("request %d: %s %s %q %v", i, req.Method, req.URL, r.bodies[i], req.Header)
+		}
+	}
+	if err := client.Do(t.Context(), "DELETE", "/v1/volumes/vol_1", nil, &answer); err != nil || r.bodies[2] != "" || r.requests[2].Header.Get("Content-Type") != "" {
+		t.Errorf("Do without a body: %v", err)
+	}
+	if err := client.Do(t.Context(), "GET", "/v1/volumes/vol_1", nil, &answer); !IsNotFound(err) || !HasCode(err, "volume_not_found") {
+		t.Errorf("error is %v", err)
+	}
+	for _, path := range []string{"volumes", "/volumes", "https://example.com/v1/volumes", "//example.com/v1/", ""} {
+		if err := client.Do(t.Context(), "GET", path, nil, nil); err == nil || !strings.Contains(err.Error(), "must begin with /v1/") {
+			t.Errorf("%q: %v", path, err)
+		}
+	}
+	if err := client.Do(t.Context(), "POST", "/v1/x", func() {}, nil); err == nil {
+		t.Error("a body that is not JSON is no error")
+	}
+	if len(r.requests) != 4 {
+		t.Errorf("%d requests, want 4", len(r.requests))
 	}
 }

@@ -1,0 +1,137 @@
+---
+title: Sessions & Direct Access
+description: See and control the session behind commands, files and connections in a Kibotos workspace, and call the API or a workspace directly with the Go SDK.
+---
+
+Whatever happens inside a workspace needs a session: a credential that works for a few minutes, at one address, for one execution of the workspace. An execution lasts from one start of the workspace to its next stop or restart.
+
+A `*kibotos.Session` keeps this credential and renews it for as long as you use it. A command, a transfer or a connection that has begun goes on when the credential is renewed.
+
+## Which session a call uses
+
+The object you call supplies the session:
+
+| Call | Session |
+| --- | --- |
+| `ws.Command`, `ws.Attach`, `ws.LookupProcess`, `ws.Files`, `ws.Desktop`, `ws.DialContext`, `ws.ForwardPort` | `ws.Session`, the one of the workspace handle |
+| The same on a `session` | That session |
+
+```go
+err := ws.Command("echo", "a").Run(ctx)        // uses ws.Session
+err = ws.Session.Command("echo", "a").Run(ctx) // the same call
+
+session, err := ws.OpenSession(ctx)
+if err != nil {
+	return err
+}
+err = session.Command("echo", "b").Run(ctx) // uses the session you opened
+err = ws.Command("echo", "c").Run(ctx)      // still uses ws.Session
+```
+
+Opening a session never changes what the methods of `ws` use.
+
+| | `ws.Session` | `ws.OpenSession(ctx)` |
+| --- | --- | --- |
+| Which one | Always the same one of this `ws` | A new one with each call |
+| Opened | When it is needed first | At once |
+| When the workspace restarts | Goes on with the new execution | Ends |
+
+Most programs need `ws.Command` and `ws.Files` only. Open a session when a job must not go on after a restart without your notice. Processes and what was in memory are gone then, and all calls of the session fail with an error that matches `kibotos.ErrWorkspaceRestarted` and has the code `workspace_restarted`:
+
+```go
+session, err := ws.OpenSession(ctx)
+if err != nil {
+	return err
+}
+err = session.Command("./next-step").Run(ctx)
+if errors.Is(err, kibotos.ErrWorkspaceRestarted) {
+	if session, err = ws.OpenSession(ctx); err != nil {
+		return err
+	}
+	err = session.Command("./prepare").Run(ctx)
+}
+```
+
+While the workspace is stopped, the error matches `kibotos.IsInvalidState`. A session needs no closing.
+
+## The credential
+
+```go
+credential, err := ws.Session.Credential(ctx)
+if err != nil {
+	return err
+}
+fmt.Println(credential.Endpoint, credential.Generation, credential.ExpiresAt)
+request.Header.Set("Authorization", "Bearer "+credential.Credential)
+```
+
+| Method | What it does |
+| --- | --- |
+| `Credential(ctx)` | Returns the current credential, renewed first if it is about to expire. |
+| `Renew(ctx)` | Replaces the credential now and returns the new one. You do not need it to keep a session alive. |
+
+Both return what the API says: `ID`, `WorkspaceID`, `Endpoint`, `Credential`, `ExpiresAt`, `Generation`, `Scopes` and `MaxRequestBodyBytes`. `Generation` counts the executions of the workspace.
+
+- Keep `Credential` secret, and send it to `Endpoint` only. Whoever has it can do in the workspace what `Scopes` allow, until it expires.
+- When you print the result or encode it as JSON, `Credential` reads `REDACTED`. Read it by its name.
+- To connect to a port with a client of your own, name the port: `Credential(ctx, kibotos.ServiceTarget{TCPFamily: "ipv4", TCPPort: 8080})`. That is a credential of its own.
+
+## Send your own requests
+
+`session.Do` works like the one of an `http.Client` and adds the credential:
+
+```go
+request, err := http.NewRequestWithContext(ctx, "GET", "/v1/files?path=/etc/hostname", nil)
+if err != nil {
+	return err
+}
+response, err := ws.Session.Do(request)
+if err != nil {
+	return err
+}
+defer response.Body.Close()
+fmt.Println(response.Status)
+```
+
+- It returns every answer, whatever its status. If the credential is refused, it is renewed and the request is sent once more, unless its body cannot be read again. `http.NewRequest` makes sure of that for a `bytes.Reader`, a `bytes.Buffer` and a `strings.Reader`.
+- Leave out the host, as above. A URL elsewhere is an error, and redirects are not followed.
+- It has no time limit but the context of the request.
+
+## Call the services of a workspace
+
+`session.RPC` has the services behind `Command`, `Files` and `Desktop` as the platform defines them, for an option that the methods above do not have. The types are in `github.com/felinics/kibotos-sdk/sdks/go/rpc/kibotos/ctrl/v1`, a package with the name `ctrlv1`:
+
+```go
+rpc := ws.Session.RPC
+list, err := rpc.Filesystem.ListDir(ctx, &ctrlv1.ListDirRequest{Path: "/tmp", Depth: 1})
+if err != nil {
+	return err
+}
+for _, entry := range list.Entries {
+	if entry.Type == ctrlv1.EntryType_ENTRY_TYPE_FILE {
+		fmt.Println(entry.Path, entry.SizeBytes)
+	}
+}
+```
+
+The services are `RPC.Processes`, `RPC.Filesystem` and `RPC.Desktop`. They return the [same errors](./errors-and-retries) as the rest of the SDK. After a broken connection nothing is repeated or resumed.
+
+A program can contain only one Go package that is generated from these definitions, because Protocol Buffers registers every message once. If you generated your own, use the one of the SDK instead: with both, the program stops when it starts.
+
+## Call the API directly
+
+`client.Do` sends any request to the v1 API, for an operation that has no method or an option that a method does not have. Method, path and body are those of the API reference:
+
+```go
+var volume struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+}
+body := map[string]any{"size_gib": 10, "zone": "nrt-1"}
+if err := client.Do(ctx, "POST", "/v1/volumes", body, &volume); err != nil {
+	return err
+}
+fmt.Println(volume.ID, volume.Status)
+```
+
+The address of the API, the key, retries, time limits and errors are those of the client. The body and the result can be `nil`.

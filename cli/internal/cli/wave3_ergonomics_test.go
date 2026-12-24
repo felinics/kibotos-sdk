@@ -67,7 +67,7 @@ func TestWave3GuidedExec(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := wave3Harness(t,
 				expectedRequest{"GET", workspaceListPath, "", availableWorkspaceList},
-				expectedRequest{"POST", wave3Workspace + "/exec", tc.request, `{"exit_code":0,"stdout":"hello"}`},
+				expectedRequest{"EXEC", "", tc.request, `{"exit_code":0,"stdout":"hello"}`},
 			)
 			stdout, stderr := guidedResult(t, h, tc.input, ExitOK, append([]string{"exec"}, tc.args...)...)
 			if stdout != "hello" {
@@ -99,8 +99,7 @@ func TestWave3GuidedFiles(t *testing.T) {
 	if err := os.WriteFile(source, []byte("upload body"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	const files = wave3Workspace + "/files"
-	const entry = `{"path":"/app/file","type":"file"}`
+	const content = "/v1/files?path="
 	for _, tc := range []struct {
 		name, input string
 		args        []string
@@ -109,35 +108,35 @@ func TestWave3GuidedFiles(t *testing.T) {
 		prompts     []string
 	}{
 		{"ls", "\n", []string{"ls"}, ExitOK,
-			[]expectedRequest{{"GET", files + "?depth=1&path=.", "", `{"path":".","entries":[]}`}}, nil},
+			[]expectedRequest{{"RPC", "ListDir", `{"path":".","depth":1}`, `{}`}}, nil},
 		{"stat", "\n/app/file\n", []string{"stat"}, ExitOK,
-			[]expectedRequest{{"GET", files + "/stat?path=%2Fapp%2Ffile", "", entry}}, []string{"Remote path:"}},
+			[]expectedRequest{{"RPC", "Stat", `{"path":"/app/file"}`, `{"entry":{"path":"/app/file","type":"ENTRY_TYPE_FILE"}}`}}, []string{"Remote path:"}},
 		{"get", "\n/app/file\n\n", []string{"get"}, ExitOK,
-			[]expectedRequest{{"GET", files + "/content?path=%2Fapp%2Ffile", "", "file bytes"}},
+			[]expectedRequest{{"GET", content + "%2Fapp%2Ffile", "", "file bytes"}},
 			[]string{"Remote path:", "Local file (- for stdout) [./file]:"}},
 		{"get stdout", "\n/app/file\n-\n", []string{"get"}, ExitOK,
-			[]expectedRequest{{"GET", files + "/content?path=%2Fapp%2Ffile", "", "file bytes"}},
+			[]expectedRequest{{"GET", content + "%2Fapp%2Ffile", "", "file bytes"}},
 			[]string{"Remote path:", "Local file (- for stdout)"}},
 		{"put", "\n" + source + "\n", []string{"put"}, ExitOK,
-			[]expectedRequest{{"PUT", files + "/content?path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}},
+			[]expectedRequest{{"PUT", content + ".%2Fupload.txt", "upload body", ""}},
 			[]string{"Local file path:"}},
 		{"put retry", "\n./missing.txt\n" + source + "\n", []string{"put"}, ExitOK,
-			[]expectedRequest{{"PUT", files + "/content?path=.%2Fupload.txt", "upload body", `{"path":"./upload.txt"}`}},
+			[]expectedRequest{{"PUT", content + ".%2Fupload.txt", "upload body", ""}},
 			[]string{"Local file path:", `local file "./missing.txt" does not exist`}},
 		{"put stdin", "\n-\n/app/file\nupload body", []string{"put"}, ExitOK,
-			[]expectedRequest{{"PUT", files + "/content?path=%2Fapp%2Ffile", "upload body", entry}},
+			[]expectedRequest{{"PUT", content + "%2Fapp%2Ffile", "upload body", ""}},
 			[]string{"Local file path:", "Remote destination path:", "Reading stdin from the terminal; press Ctrl-D to finish."}},
 		{"mkdir", "\n/app/dir\n", []string{"mkdir"}, ExitOK,
-			[]expectedRequest{{"POST", files + "/mkdir", `{"path":"/app/dir"}`, `{"path":"/app/dir","type":"directory"}`}},
+			[]expectedRequest{{"RPC", "MakeDir", `{"path":"/app/dir"}`, ""}},
 			[]string{"Directory path:"}},
 		{"mv", "\n/app/file\n/app/dir/new\n", []string{"mv"}, ExitOK,
-			[]expectedRequest{{"POST", files + "/move", `{"source":"/app/file","destination":"/app/dir/new"}`, entry}},
+			[]expectedRequest{{"RPC", "Move", `{"source":"/app/file","destination":"/app/dir/new"}`, ""}},
 			[]string{"Source path:", "Destination path:"}},
 		{"rm cancel", "\n/app/file\n\n", []string{"rm"}, ExitError, nil, []string{"Remote path to delete:", "[y/N]", "operation cancelled"}},
 		{"rm accept", "\n/app/file\ny\n", []string{"rm"}, ExitOK,
-			[]expectedRequest{{"DELETE", files + "?path=%2Fapp%2Ffile", "", ""}}, []string{"Remote path to delete:", "[y/N]"}},
+			[]expectedRequest{{"RPC", "Remove", `{"path":"/app/file"}`, ""}}, []string{"Remote path to delete:", "[y/N]"}},
 		{"rm confirmed by flag", "\n/app/file\n", []string{"rm", "--yes"}, ExitOK,
-			[]expectedRequest{{"DELETE", files + "?path=%2Fapp%2Ffile", "", ""}}, []string{"Remote path to delete:"}},
+			[]expectedRequest{{"RPC", "Remove", `{"path":"/app/file"}`, ""}}, []string{"Remote path to delete:"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
@@ -204,7 +203,7 @@ func TestWave3GuidedTunnel(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			requests := make(chan string, 2)
+			requests := make(chan string, 3)
 			srv := testhttp.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				select {
 				case requests <- r.URL.RequestURI():
@@ -214,14 +213,21 @@ func TestWave3GuidedTunnel(t *testing.T) {
 				switch r.URL.Path {
 				case workspaceListPath:
 					_, _ = io.WriteString(w, availableWorkspaceList)
-				case wave3Workspace + "/tunnels/ws":
+				case wave3Workspace + "/sessions":
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusCreated)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"id": "wss_1", "workspace_id": "wks_test", "credential": "guest", "endpoint": "http://" + r.Host, "generation": 1,
+						"expires_at": time.Now().Add(time.Hour), "max_request_body_bytes": 1 << 20,
+					})
+				case "/v1/service":
 					ws, err := websocket.Accept(w, r, nil)
 					if err != nil {
 						t.Error(err)
 						return
 					}
 					defer ws.CloseNow()
-					if err := ws.Write(ctx, websocket.MessageBinary, []byte("guest")); err != nil {
+					if err := ws.Write(ctx, websocket.MessageBinary, []byte("\x00guest")); err != nil {
 						t.Error(err)
 					}
 					_, _, _ = ws.Read(ctx)
@@ -277,11 +283,11 @@ func TestWave3GuidedTunnel(t *testing.T) {
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
-			if len(requests) != 2 {
-				t.Fatalf("tunnel made %d requests, want 2", len(requests))
+			if len(requests) != 3 {
+				t.Fatalf("tunnel made %d requests, want 3", len(requests))
 			}
-			if got := []string{<-requests, <-requests}; !reflect.DeepEqual(got, []string{
-				workspaceListPath, wave3Workspace + "/tunnels/ws?port=" + expectedPort,
+			if got := []string{<-requests, <-requests, <-requests}; !reflect.DeepEqual(got, []string{
+				workspaceListPath, wave3Workspace + "/sessions", "/v1/service?tcp_family=ipv4&tcp_port=" + expectedPort,
 			}) {
 				t.Errorf("tunnel request URIs = %v", got)
 			}
@@ -430,21 +436,21 @@ func TestWave3CatalogPagination(t *testing.T) {
 		collect  func(context.Context, *kibotos.Client) ([]string, error)
 	}{
 		{"pack", "/v1/packs", func(ctx context.Context, c *kibotos.Client) ([]string, error) {
-			p, err := collectAllPacks(ctx, c, nil)
+			p, err := collectPages(c.Packs.Pages(ctx, kibotos.ListPacksRequest{}))
 			if err != nil {
 				return nil, err
 			}
 			return p.UnavailableZones, nil
 		}},
 		{"egress", "/v1/egresses", func(ctx context.Context, c *kibotos.Client) ([]string, error) {
-			p, err := collectAllEgresses(ctx, c, nil)
+			p, err := collectPages(c.Egresses.Pages(ctx, kibotos.ListEgressesRequest{}))
 			if err != nil {
 				return nil, err
 			}
 			return p.UnavailableZones, nil
 		}},
 		{"resolver", "/v1/resolvers", func(ctx context.Context, c *kibotos.Client) ([]string, error) {
-			p, err := collectAllResolvers(ctx, c, nil)
+			p, err := collectPages(c.Resolvers.Pages(ctx, kibotos.ListResolversRequest{}))
 			if err != nil {
 				return nil, err
 			}
@@ -468,7 +474,7 @@ func TestWave3CatalogPagination(t *testing.T) {
 				}
 				zones, err := tc.collect(context.Background(), client)
 				if repeat {
-					if err == nil || !strings.Contains(err.Error(), "repeated page token") {
+					if err == nil || !strings.Contains(err.Error(), "page token came back") {
 						t.Fatalf("repeated page token: %v", err)
 					}
 				} else if err != nil || !reflect.DeepEqual(zones, []string{"global-1", "global-2"}) {
@@ -476,7 +482,7 @@ func TestWave3CatalogPagination(t *testing.T) {
 				}
 				if !repeat {
 					out := expectSuccess(t, wave3Harness(t, requests...), tc.command, "list", "--json")
-					var page kibotos.MultiZonePage[json.RawMessage]
+					var page kibotos.Page[json.RawMessage]
 					if err := json.Unmarshal([]byte(out), &page); err != nil ||
 						!reflect.DeepEqual(page.UnavailableZones, []string{"global-1", "global-2"}) || page.HasMore() {
 						t.Fatalf("list output = %q, error = %v", out, err)
@@ -518,7 +524,7 @@ func TestWave3GuidedWorkspaceConfig(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", workspaceListPath, "", list},
 			expectedRequest{"GET", "/v1/packs?zone=global-1", "", `{"data":[{"id":"node-22"},{"id":"kibotos-desktop-env"},{"id":"python-3.12"}]}`},
-			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node-22","kibotos-desktop-env","python-3.12"]}`, stopped},
+			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"node-22"},{"id":"kibotos-desktop-env"},{"id":"python-3.12"}]}`, stopped},
 		)
 		_, stderr := guidedResult(t, h, "2\nnode-22, kibotos-desktop-env python-3.12\n", ExitOK, "ws", "packs", "set")
 		requireText(t, stderr, "Select a workspace:", "Available Packs in global-1: node-22, kibotos-desktop-env, python-3.12",
@@ -590,6 +596,7 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", stopped},
 			expectedRequest{"GET", "/v1/volumes/vol_second", "", `{"id":"vol_second","name":"cache","zone":"global-1","status":"available"}`},
+			expectedRequest{"GET", wave3Workspace, "", stopped},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
 		)
 		_, stderr := guidedResult(t, h, "/cache\n", ExitOK, "ws", "volume", "attach", "wks_test", "vol_second")
@@ -599,6 +606,7 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", stopped},
 			expectedRequest{"GET", "/v1/volumes", "", volumeList},
+			expectedRequest{"GET", wave3Workspace, "", stopped},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
 		)
 		_, stderr := guidedResult(t, h, "\n\n", ExitOK, "ws", "volume", "attach", "wks_test")
@@ -609,9 +617,11 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", workspaceListPath, "", `{"data":[` + stopped + `]}`},
 			expectedRequest{"GET", "/v1/volumes", "", volumeList},
+			expectedRequest{"GET", wave3Workspace, "", stopped},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `,` + second + `]}`, both},
 			expectedRequest{"GET", workspaceListPath, "", `{"data":[` + both + `]}`},
 			expectedRequest{"GET", "/v1/volumes", "", volumeList},
+			expectedRequest{"GET", wave3Workspace, "", both},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `]}`, stopped},
 		)
 		expectSuccess(t, h, "ws", "volume", "attach", "dev", "cache", "--mount", "/cache", "--json")
@@ -620,6 +630,7 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 	t.Run("select one of several bindings", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", workspaceListPath, "", `{"data":[` + empty + `,` + both + `]}`},
+			expectedRequest{"GET", wave3Workspace, "", both},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[` + first + `]}`, stopped},
 		)
 		_, stderr := guidedResult(t, h, "\n2\n", ExitOK, "ws", "volume", "detach")
@@ -629,7 +640,7 @@ func TestWave3GuidedWorkspaceVolume(t *testing.T) {
 	t.Run("select all bindings and confirm", func(t *testing.T) {
 		h := wave3Harness(t,
 			expectedRequest{"GET", wave3Workspace, "", both},
-			expectedRequest{"DELETE", wave3Workspace + "/volume", "", stopped},
+			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, stopped},
 		)
 		_, stderr := guidedResult(t, h, "3\ny\n", ExitOK, "ws", "volume", "detach", "wks_test")
 		requireText(t, stderr, "All volumes", "Detach all volumes from dev (wks_test)? [y/N]:")

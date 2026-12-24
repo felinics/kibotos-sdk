@@ -3,7 +3,7 @@ title: kibo CLI
 description: Install kibo, run your first commands, and learn global flags, JSON output, and exit codes for the official Kibotos CLI.
 ---
 
-`kibo` is the official command-line interface for **Kibotos**. Manage workspaces, run commands, transfer files, open tunnels, and configure volumes, Packs, exposures, and networking from your terminal, CI pipeline, or AI agent.
+`kibo` is the official command-line interface for **Kibotos**. Manage workspaces, run commands, transfer files, open tunnels, build templates and Packs, and configure volumes, exposures, and networking from your terminal, CI pipeline, or AI agent.
 
 ## Installation
 
@@ -40,7 +40,7 @@ kibo --version
 
 ### Build from Source
 
-Requires Go 1.24 or later:
+Requires Go 1.26 or later:
 
 ```bash
 git clone https://github.com/felinics/kibotos-sdk.git
@@ -86,24 +86,25 @@ kibo ws delete devbox
 | `kibo org` | `orgs`, `organization`, `organizations` | `list`, `use [id-or-name]` (switch organization for CLI user session) |
 | `kibo profile` | `profiles` | `list`, `use [name]`, `delete [name]` |
 | `kibo workspace` | `ws`, `workspaces` | `list`, `get`, `create`, `desktop`, `update`, `delete`, `start`, `stop`, `restart`, `timeout`, `network allow/deny/use-egress/use-resolver`, `volume attach`, `volume detach`, `volume set` (alias `volumes`), `resize`, `packs set/add/remove`, `metrics`, `wait` |
-| `kibo desktop` | `kibo ws desktop` | Enable a [workspace's remote desktop](workspaces#remote-desktop) and open its browser URL. Use `--no-open` to only print it |
+| `kibo desktop` | `kibo ws desktop` | Enable a [workspace's remote desktop](workspaces#remote-desktop) and open its browser URL. Use `--no-open` to only print it. `screenshot`, `click`, `type`, and `press` control it without a browser |
 | `kibo volume` | `vol`, `volumes` | `list`, `get`, `create`, `update`, `resize`, `delete`, `wait` |
 | `kibo exposure` | `exp`, `exposures` | `list`, `get`, `create`, `revoke` |
 | `kibo zone` | `zones` | `list` |
 | `kibo registry` | — | `credential` (aliases `credentials`, `cred`) |
-| `kibo template` | `tpl`, `templates` | `list`, `get`, `register`, `delete`, `revision get/list/register/delete`, `tag set/delete` |
+| `kibo template` | `tpl`, `templates` | `list`, `get`, `build`, `register`, `delete`, `revision get/list/build/register/delete`, `tag set/delete` |
+| `kibo build` | `builds` | `list`, `get`, `logs`, `cancel` |
 | `kibo exec` | — | Run a command, stream output, or open a login shell with `-it` |
 | `kibo shell` | — | Open a login shell, with `--start` for a stopped workspace |
-| `kibo cp` | — | Copy a local file to or from a workspace |
+| `kibo cp` | — | Copy a file or a directory to or from a workspace |
 | `kibo open` | — | Reuse or create a temporary HTTPS exposure, then open or print its URL |
 | `kibo files` | — | `ls`, `stat`, `get`, `put`, `mkdir`, `mv`, `rm` |
 | `kibo tunnel` | — | Forward a local TCP listener to a guest port or Unix socket |
-| `kibo pack` | `packs` | `list`, `get`, `revision get` |
+| `kibo pack` | `packs` | `list`, `get`, `build`, `register`, `delete`, `revision get/build/register/delete`, `tag set/delete` |
 | `kibo egress` | `egresses` | `list`, `get`, `create`, `update`, `delete` |
 | `kibo resolver` | `resolvers` | `list`, `get`, `create`, `update`, `delete` |
 | `kibo version` | `kibo --version`, `kibo -v` | Print CLI version, Go SDK version, Go runtime, and platform. Use `-q` for just the CLI version |
 
-[Templates, registry, and zones](templates-and-zones) · [Workspaces](workspaces) · [Exec, files, and tunnels](exec-files-and-tunnels) · [Packs and networking](packs-and-networking)
+[Build templates and Packs](builds) · [Templates, registry, and zones](templates-and-zones) · [Workspaces](workspaces) · [Exec, files, and tunnels](exec-files-and-tunnels) · [Packs and networking](packs-and-networking)
 
 ## Global Flags
 
@@ -231,7 +232,7 @@ An unknown subcommand exits with code 2 and suggests the closest match, for exam
 | `unexpected_status` (failed resource, retryable failure) | Retry with `kibo ws start <id>`, or delete it. For `resource_exhausted` and `capacity_unavailable` failures the hint names the zone and suggests another zone, with `--zone` when the command has that flag. |
 | `unexpected_status` (failed resource, permanent failure) | Inspect it with `kibo ws get <id>`, or delete it with `kibo ws delete <id>`. Volumes use `kibo volume get` and `kibo volume delete`. |
 | `wait_timeout` | Keep waiting with `kibo <workspace\|volume> wait <id> --status <statuses> --wait-timeout <longer>`, or check progress with `get` for deletes and network changes. |
-| `wait_timeout` (last status settled, not a target) | A workspace that is `available` or `stopped`, or a volume that is `available` or `attached`, stays there until someone acts. The hint names the action: `kibo ws start`, `kibo ws stop`, `kibo ws volume attach`, or `kibo ws volume detach` (or `--status attached`). |
+| `wait_timeout` (last status settled, not a target) | A workspace that is `available` or `stopped`, or a volume that is `available`, stays there until someone acts. The hint names the action, for example `kibo ws start` or `kibo ws stop`. |
 | `cancelled` | The change continues in Kibotos. Check it with `kibo <kind> get <id>`. |
 | `request_timeout` | Check your network connection and retry. |
 | `invalid_state` | Re-run with `--restart` or `--start` when the command supports it, otherwise check the resource with `get`. |

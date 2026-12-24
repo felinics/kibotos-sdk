@@ -1,6 +1,6 @@
 ---
 name: use-kibo
-description: Drive the official `kibo` CLI for Kibotos — fast, lightweight cloud microVM workspaces built for AI agents. Use whenever creating, inspecting, starting, stopping, networking, timing out, or deleting Kibotos workspaces, enabling remote desktop, managing persistent Kibotos volumes, exposing workspace ports over temporary HTTPS URLs, issuing OCI push credentials, registering and tagging organization templates, selecting Pack tags or revisions, checking Kibotos zones, running workspace commands, transferring files, forwarding ports, managing egresses or resolvers, or diagnosing `kibo` authentication and profiles.
+description: Drive the official `kibo` CLI for Kibotos — fast, lightweight cloud microVM workspaces built for AI agents. Use whenever creating, inspecting, starting, stopping, networking, timing out, or deleting Kibotos workspaces, enabling remote desktop, managing persistent Kibotos volumes, exposing workspace ports over temporary HTTPS URLs, building templates and Packs from a Containerfile or an image, following and cancelling builds, issuing OCI push credentials, registering and tagging organization templates and Packs, selecting Pack tags or revisions, checking Kibotos zones, running workspace commands, copying files and directories, taking desktop screenshots and sending input, forwarding ports, managing egresses or resolvers, or diagnosing `kibo` authentication and profiles.
 ---
 
 # `use-kibo` — Operating Kibotos via the `kibo` CLI
@@ -50,7 +50,7 @@ Follow these rules on every `kibo` invocation:
    - `3` = unauthenticated — prompt the user to run `kibo login` or set `KIBOTOS_API_KEY`
    - `exec` propagates the remote process status. Inspect its result or exit event before interpreting a nonzero status as a CLI error.
    - When a wait fails because a resource entered `failed`, `error.resource` carries its `kind`, `id`, `status`, `zone`, and `failure` (`code`, `message`, `retryable`). Read `error.resource.failure.retryable` to choose between `kibo ws start <id>` (or another `--zone`) and deleting the resource. `error.hint` holds the suggested command.
-   - On `wait_timeout` (exit `1`, retryable) do not recreate the resource. Before waiting again, check `error.resource.status` (the last status seen). If it is a settled status that is not the target (a workspace that is `available` or `stopped`, or a volume that is `available` or `attached`), Kibotos will not move it on its own: act as `error.hint` says (for example `kibo ws start <id>`) instead of waiting. Otherwise the change is still running: run `kibo workspace wait <id> --status available --wait-timeout 10m` (or `kibo volume wait`), or the exact command in `error.hint`. `ws wait` and `vol wait` default to `--status available` and `--wait-timeout 5m`.
+   - On `wait_timeout` (exit `1`, retryable) do not recreate the resource. Before waiting again, check `error.resource.status` (the last status seen). If it is a settled status that is not the target (a workspace that is `available` or `stopped`, or a volume that is `available`), Kibotos will not move it on its own: act as `error.hint` says (for example `kibo ws start <id>`) instead of waiting. Otherwise the change is still running: run `kibo workspace wait <id> --status available --wait-timeout 10m` (or `kibo volume wait`), or the exact command in `error.hint`. `ws wait` and `vol wait` default to `--status available` and `--wait-timeout 5m`.
    - For API errors, `error.message` and `error.details` are the API's own. `error.hint` is the CLI's suggested next step.
    - With `ws create -q`, the ID is printed as soon as the create request is accepted, so capture it before checking the exit code and clean up a failed workspace with `kibo ws delete`.
    - Retry safe requests after a short backoff when `error.retryable` is true. Check the outcome of execution or a file mutation before issuing it again.
@@ -68,13 +68,25 @@ kibo zone list --json
 kibo template list --json
 kibo template get python-3.12 --json
 kibo template revision list python-3.12 --json
-credential=$(kibo registry credential --zone global-1 --lifetime 10m --no-input --json)
-TEMPLATE_ID=$(kibo template register --display-name Tools --description 'Build environment' \
-  --zone global-1 --image "$REPOSITORY@$DIGEST" --tag stable --no-input -q)
-kibo template revision register "$TEMPLATE_ID" --image "$REPOSITORY@$NEXT_DIGEST" --no-input --json
 ```
 
-Keep the registry response out of transcripts and logs. Use the username and password from the same response for the OCI push. Registration takes the pushed image as `--image repository@sha256:digest` (or `--repository` plus `--digest`). Promote an existing template tag with `kibo template tag set` and `--expected-revision`, or create a tag with `--expect-absent`. Inspect selection and delivery states before using the revision. [OCI workflow](references/workflows.md#workflow-9-publish-and-promote-an-organization-template)
+### Build a template or a Pack
+
+```bash
+# A directory with a Containerfile or Dockerfile. The log goes to stderr, the build to stdout
+kibo template build ./app --display-name App --description 'Runs my app' --add-user --no-input --json
+# An existing image
+kibo template build --image docker.io/library/python:3.12 --display-name Python --add-user --no-input --json
+kibo pack build ./tools --display-name Tools --tag stable --no-input --json
+# A new revision that workspaces use by default
+kibo template revision build "$TEMPLATE_ID" ./app --tag latest --no-input --json
+```
+
+Kibotos runs the build, so Docker is not needed. Read `result.id` and `result.revision` of the JSON object; `-q` prints the ID of the template or Pack. The image of a Pack is `FROM scratch` with its files and `LABEL app.kibotos.pack.schema=v1 app.kibotos.pack.mount=NAME app.kibotos.pack.path=bin`; `path` is optional and names the directories added to `PATH`. Without the other two the build fails with `image_invalid`. A template cannot run as root: use `USER` in the Containerfile or pass `--add-user`. Pass secrets as `--secret NAME` (from the environment) or `--secret id=NAME,src=FILE`, never with `--build-arg`, which stays visible in the image. A failed build exits `1` with a code such as `build_failed`, `image_invalid` or `build_timeout`; read the end of the log on stderr or with `kibo build logs <build>`.
+
+If your tool limits how long a command may run, start the build with `--no-wait -q`, which prints the build ID, and check `kibo build get <build> --json` until `status` is `succeeded`, `failed` or `canceled`. [Build workflow](references/workflows.md#workflow-9-build-and-promote-an-organization-template)
+
+Images that are already in the format of Kibotos can be pushed with `kibo registry credential <repository>` and registered with `kibo template register --image repository@sha256:digest`. Keep the registry response out of transcripts and logs. Promote an existing template tag with `kibo template tag set` and `--expected-revision`, or create a tag with `--expect-absent`. Inspect selection and delivery states before using the revision.
 
 ### Spin Up a Kibotos Workspace (Waits Until Available by Default)
 
@@ -97,6 +109,15 @@ kibo desktop wks_... --no-input -q
 ```
 
 `desktop` (also `ws desktop`) looks up the `desktop.v1` Pack and attaches it if missing. Use `--start` or `--restart` when the user wants the corresponding lifecycle action. A restart applies the Pack to a running workspace when it was just attached. Inspect `status` and `restart_required` before using `url`. In a terminal the command opens the browser itself; pass `--no-open` to skip that. `-q` and `--json` never open it.
+
+```bash
+kibo desktop screenshot wks_... ./screen.png --no-input --json
+kibo desktop click wks_... 640 360 --no-input --json
+kibo desktop type wks_... 'hello' --no-input --json
+kibo desktop press wks_... ctrl+s --no-input --json
+```
+
+Positions are pixels of the screenshot. The desktop takes a few seconds to appear after the start; until then a screenshot is black.
 
 ### Expose a Service Port over Temporary HTTPS
 
@@ -127,15 +148,16 @@ kibo workspace start wks_... --json
 ### Execute commands, transfer files, and forward ports
 
 ```bash
-kibo exec wks_... --no-input --json --workdir /app --timeout 60 -- python3 main.py
+kibo exec wks_... --no-input --json --workdir project --timeout 60 -- python3 main.py
 kibo exec wks_... --stream --timeout 900 --no-input --json -- python3 -u main.py
-kibo cp ./main.py wks_...:/app/ --create-only --no-input --json
-kibo cp wks_...:/app/output.log ./output.log --no-input --json
+kibo cp ./src wks_...:project --no-input --json   # A directory
+kibo cp ./main.py wks_...:project/ --create-only --no-input --json
+kibo cp wks_...:project/output.log ./output.log --no-input --json
 kibo open wks_... 8080 --no-input --json
 kibo tunnel wks_... 8080 --listen 127.0.0.1:18080 --no-input --json
 ```
 
-Pass `--stream --timeout <seconds>` for commands that may run past the default 30 seconds. A user can run `kibo shell` from a Unix terminal to open a login shell; a stopped or failed workspace needs one `[Y/n]` answer or `--start` (also accepted by `exec -it`), and `--yes` does not answer it. Use `kibo exec` for machine-readable execution. A tunnel listens on `127.0.0.1:<port>` by default and falls back to a free local port with a notice when it is busy or cannot be bound; an explicit busy `--listen` fails with `listen_failed`. A tunnel emits its listener address at startup and stays open until canceled.
+Remote paths start at the home directory of the user; most directories outside of it belong to root. A command runs until it ends unless you pass `--timeout <seconds>`, which kills it and exits `124`. With `--json` the output is printed at the end; add `--stream` for one event per line while it runs. A user can run `kibo shell` from a Unix terminal to open a login shell; a stopped or failed workspace needs one `[Y/n]` answer or `--start` (also accepted by `exec -it`), and `--yes` does not answer it. Use `kibo exec` for machine-readable execution. A tunnel listens on `127.0.0.1:<port>` by default and falls back to a free local port with a notice when it is busy or cannot be bound; an explicit busy `--listen` fails with `listen_failed`. A tunnel emits its listener address at startup and stays open until canceled.
 
 ### Configure Packs, resources, and networking
 

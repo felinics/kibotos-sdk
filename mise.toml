@@ -10,7 +10,7 @@ description = "Generate the internal code of all SDKs and of the conformance ser
 depends = ["generate:go", "generate:typescript", "generate:python", "generate:conformance"]
 
 [tasks."generate:go"]
-description = "Generate sdks/go/internal/gen"
+description = "Generate sdks/go/internal/gen and sdks/go/rpc"
 run = "codegen/generate.sh go"
 
 [tasks."generate:typescript"]
@@ -34,7 +34,7 @@ run = "go run ."
 description = "Fail when the generated code does not match contracts/"
 depends = ["generate"]
 run = '''
-changes=$(git status --porcelain -- sdks/go/internal/gen sdks/typescript/src/gen sdks/python/src/kibotos/_gen conformance/internal/gen)
+changes=$(git status --porcelain -- sdks/go/internal/gen sdks/go/rpc sdks/typescript/src/gen sdks/python/src/kibotos/_gen conformance/internal/gen)
 if [ -n "$changes" ]; then
   echo "$changes"
   echo "Generated code is out of date. Run: mise run generate" >&2

@@ -1,155 +1,116 @@
 ---
 title: Volumes
-description: Create, list, iterate, update, resize, delete, and wait for persistent Kibotos volumes, and attach them to workspaces, in Go.
+description: Create, resize and delete persistent Kibotos volumes in Go, and bind them to workspaces.
 ---
 
-Manage persistent storage volumes via `client.Volumes` (`*kibotos.VolumesService`). A workspace can mount one or more volumes from its own zone. Bind them at creation, or while the workspace is stopped or failed.
+A volume is storage that outlives the workspaces it is bound to. It belongs to a zone, and one workspace at a time can use it.
 
-## Create a Volume
-
-`client.Volumes.Create(ctx context.Context, params CreateVolumeParams, opts ...RequestOption) (*Volume, error)`
-
-Provisions a volume asynchronously (`POST /v1/volumes`, HTTP `202 Accepted`). `SizeGiB` must be greater than zero.
+## Create a volume
 
 ```go
-created, err := client.Volumes.Create(ctx, kibotos.CreateVolumeParams{
-	Name:    "datasets-cache",
+volume, err := client.Volumes.Create(ctx, kibotos.CreateVolumeRequest{
+	Name:    "datasets",
+	SizeGib: 50,
 	Zone:    "global-1",
-	SizeGiB: 50,
 	Labels:  map[string]string{"team": "ml"},
 })
 if err != nil {
-	log.Fatal(err)
+	return err
 }
-
-vol, err := client.Volumes.Wait(ctx, created.ID, kibotos.WaitVolumeParams{
-	Statuses: []kibotos.VolumeStatus{
-		kibotos.VolumeStatusAvailable,
-		kibotos.VolumeStatusFailed,
-	},
-	Timeout: 2 * time.Minute,
-})
+volume, err = client.Volumes.Wait(ctx, volume.ID)
 ```
 
-## List and Iterate Volumes (`iter.Seq2`)
+`Create` returns at once. `Wait` waits for one of the given statuses, by default for `available`, until the deadline of the context or for at most five minutes.
 
-### Single Page (`List`)
+| Status | Meaning |
+| --- | --- |
+| `VolumeStatusAvailable` | Ready. A volume that a workspace uses can have this status as well. |
+| `VolumeStatusCreating`, `VolumeStatusResizing`, `VolumeStatusDeleting` | The operation is in progress. |
+| `VolumeStatusFailed` | Creating it failed. `volume.Failure` tells why. |
+| `VolumeStatusLost` | Its data is lost. |
 
-Returns `*kibotos.MultiZonePage[kibotos.Volume]`. Use `kibotos.Ptr(false)` or `kibotos.Ptr(true)` for the optional `Attached` filter:
+To find out whether a volume is in use, look at `volume.WorkspaceID`: it is `nil` when no workspace is bound to it. Do not wait for `VolumeStatusAttached`, because a volume in use need not have that status.
+
+## Use a volume
+
+Bind it when you create a workspace, or later while the workspace is stopped or failed:
 
 ```go
-page, err := client.Volumes.List(ctx, &kibotos.VolumeListParams{
+ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
+	Template: kibotos.TemplateRef{ID: "python-3.12"},
 	Zone:     "global-1",
-	Attached: kibotos.Ptr(false),
-	Labels:   map[string]string{"team": "ml"},
-	Limit:    25,
+	Volumes: []kibotos.VolumeMount{
+		{ID: "vol_data", MountPath: "/data"},
+		{ID: "vol_cache", MountPath: "/cache", DeleteWithWorkspace: true},
+	},
 })
+if err != nil {
+	return err
+}
+
+if err := ws.Stop(ctx); err != nil {
+	return err
+}
+// Replaces all bindings. An empty list detaches all volumes.
+err = ws.SetVolumes(ctx, []kibotos.VolumeMount{{ID: "vol_data", MountPath: "/data"}})
 ```
 
-### Auto-Pagination (`Iter`)
+| Field of `VolumeMount` | Meaning |
+| --- | --- |
+| `ID` | Volume in the zone of the workspace that no other workspace is bound to. |
+| `MountPath` | Absolute path, by default `/data`. The paths of one workspace must not be nested. |
+| `DeleteWithWorkspace` | Delete the volume and its data together with the workspace. |
+
+To change one volume and keep the others:
 
 ```go
-for vol, err := range client.Volumes.Iter(ctx, &kibotos.VolumeListParams{
-	Attached: kibotos.Ptr(true),
-}) {
+if err := ws.AttachVolume(ctx, kibotos.VolumeMount{ID: "vol_cache", MountPath: "/cache"}); err != nil {
+	return err
+}
+err := ws.DetachVolume(ctx, "vol_data")
+```
+
+`AttachVolume` changes the mount path and the options if the volume is attached already. `DetachVolume` returns an error if it is not attached. Both load the volumes and then replace the list, so a change made at the same time can be lost.
+
+## Find volumes
+
+```go
+volume, err := client.Volumes.Get(ctx, "vol_01j9...")
+if err != nil {
+	return err
+}
+if volume.WorkspaceID != nil {
+	fmt.Println("bound to", *volume.WorkspaceID)
+}
+
+// Attached can be true, false, or left out.
+for volume, err := range client.Volumes.Iter(ctx, kibotos.ListVolumesRequest{Attached: kibotos.Ptr(false)}) {
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-	fmt.Printf("%s (%d GiB) status=%s\n", vol.ID, vol.SizeGiB, vol.Status)
+	fmt.Println(volume.ID, volume.SizeGib, volume.Status)
 }
 ```
 
-## Get and Update (`Nullable[T]`)
+## Change and delete
 
 ```go
-vol, err := client.Volumes.Get(ctx, "vol_01j9...")
-
-vol, err = client.Volumes.Update(ctx, vol.ID, kibotos.UpdateVolumeParams{
-	Name: kibotos.Some("datasets-v2"),
-	Labels: map[string]*string{
-		"tier":      kibotos.Ptr("hot"),
-		"old_label": nil, // deletes label key
-	},
-})
-
-// Clear name explicitly
-vol, err = client.Volumes.Update(ctx, vol.ID, kibotos.UpdateVolumeParams{
-	Name: kibotos.Null[string](),
-})
-```
-
-## Resize a Volume
-
-`client.Volumes.Resize(ctx context.Context, id string, params ResizeVolumeParams, opts ...RequestOption) (*Volume, error)`
-
-Grows an existing `available` volume asynchronously (`POST /v1/volumes/{id}/resize`, HTTP `202 Accepted`; volumes bound to a stopped/failed workspace remain `available` and can be resized):
-
-```go
-_, err = client.Volumes.Resize(ctx, vol.ID, kibotos.ResizeVolumeParams{
-	SizeGiB: 100,
+volume, err := client.Volumes.Update(ctx, "vol_01j9...", kibotos.UpdateVolumeRequest{
+	Name:   kibotos.Some("datasets-v2"),
+	Labels: map[string]*string{"team": nil}, // deletes the label
 })
 if err != nil {
-	log.Fatal(err)
+	return err
 }
 
-vol, err = client.Volumes.Wait(ctx, vol.ID, kibotos.WaitVolumeParams{
-	Statuses: []kibotos.VolumeStatus{
-		kibotos.VolumeStatusAvailable,
-		kibotos.VolumeStatusFailed,
-	},
-	Timeout: 3 * time.Minute,
-})
-```
-
-## Delete a Volume
-
-`client.Volumes.Delete(ctx context.Context, id string, opts ...RequestOption) (*Volume, error)`
-
-Deletes an unbound volume (`WorkspaceID == nil`) asynchronously (`DELETE /v1/volumes/{id}`, HTTP `202 Accepted`):
-
-```go
-deleting, err := client.Volumes.Delete(ctx, vol.ID)
-if err != nil {
-	log.Fatal(err)
+// A volume can only grow, and only while it is available.
+if _, err := client.Volumes.Resize(ctx, volume.ID, 100); err != nil {
+	return err
 }
-fmt.Println(deleting.Status) // deleting
-```
-
-## Wait for Volume Status
-
-Available `VolumeStatus` constants: `VolumeStatusCreating`, `VolumeStatusAvailable`, `VolumeStatusAttached`, `VolumeStatusResizing`, `VolumeStatusDeleting`, `VolumeStatusFailed`, `VolumeStatusLost`, `VolumeStatusUnknown`.
-
-Volume statuses follow native Kibotos 1:1 semantics: `WorkspaceID` expresses whether a volume is bound to a workspace; `VolumeStatusAvailable` means ready and not currently mounted to a running workspace (including volumes bound to a stopped/failed workspace); `VolumeStatusAttached` means actively mounted to a running workspace; `VolumeStatusLost` means the underlying storage pool was lost and data is unrecoverable.
-
-When `params.Timeout` is zero, `Wait` uses `ctx`'s deadline if set, or defaults to `30s`. Timeouts longer than `60s` automatically chunk across `<= 60s` server wait windows.
-
-## Attach Volumes to a Workspace
-
-Volume bindings are managed on the workspace. Set `Volumes` on `Workspaces.Create`, or replace the full list on a `stopped` or `failed` workspace with `Workspaces.SetVolumes`:
-
-```go
-ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceParams{
-	Template: kibotos.WorkspaceTemplateSpec{ID: "python-3.12"},
-	Zone:     vol.Zone,
-	Volumes: []kibotos.WorkspaceVolumeInput{
-		{ID: vol.ID, MountPath: "/data"},
-	},
-})
-if err != nil {
-	log.Fatal(err)
+if _, err := client.Volumes.Wait(ctx, volume.ID); err != nil {
+	return err
 }
 
-// Replace the bindings later (the workspace must be stopped or failed)
-ws, err = client.Workspaces.SetVolumes(ctx, ws.ID, []kibotos.WorkspaceVolumeInput{
-	{ID: vol.ID, MountPath: "/data"},
-	{ID: "vol_cache", MountPath: "/cache"},
-})
+// Only a volume that no workspace is bound to can be deleted.
+_, err = client.Volumes.Delete(ctx, volume.ID)
 ```
-
-| `WorkspaceVolumeInput` field | Type | Description |
-| --- | --- | --- |
-| `ID` | `string` | Volume ID. The volume must be unbound and in the workspace's zone. |
-| `MountPath` | `string` | Absolute mount path inside the workspace. |
-| `DeleteWithWorkspace` | `bool` | Delete the volume when the workspace is deleted. |
-
-A bound volume reports the workspace in `WorkspaceID`. See [Workspaces](./workspaces#attach-and-detach-volumes) for `SetVolumes` and the single-volume `AttachVolume` / `DetachVolume` methods.

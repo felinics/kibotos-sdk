@@ -42,8 +42,15 @@ func (f networkMetadataFlags) create(cmd *cobra.Command) (map[string]string, err
 	return parseLabels(f.labels)
 }
 
-func (f networkMetadataFlags) update(cmd *cobra.Command) (kibotos.NetworkResourceUpdate, error) {
-	params := kibotos.NetworkResourceUpdate{}
+// metadataUpdate is what an update of an egress or resolver can change besides
+// its configuration.
+type metadataUpdate struct {
+	Name   kibotos.Nullable[string]
+	Labels map[string]*string
+}
+
+func (f networkMetadataFlags) update(cmd *cobra.Command) (metadataUpdate, error) {
+	params := metadataUpdate{}
 	if cmd.Flags().Changed("name") {
 		if f.clearName {
 			return params, usageError("--name and --clear-name cannot be combined")
@@ -80,16 +87,16 @@ func (a *App) networkUpdateMode(cmd *cobra.Command, configFlags ...string) (repl
 
 // promptNetworkRename asks for a new name. The bool is false when the answer
 // leaves the name as it is, which is not an error.
-func (a *App) promptNetworkRename(kind, id, current string) (kibotos.NetworkResourceUpdate, bool, error) {
+func (a *App) promptNetworkRename(kind, id, current string) (metadataUpdate, bool, error) {
 	name, err := a.prompter().Input("New "+kind+" name", current, validateOptionalResourceName)
 	if err != nil {
-		return kibotos.NetworkResourceUpdate{}, false, err
+		return metadataUpdate{}, false, err
 	}
 	if name == "" || name == current {
 		a.printer().Statusf("No changes to %s %s.", kind, resourceLabel(id, current))
-		return kibotos.NetworkResourceUpdate{}, false, nil
+		return metadataUpdate{}, false, nil
 	}
-	return kibotos.NetworkResourceUpdate{Name: kibotos.Some(name)}, true, nil
+	return metadataUpdate{Name: kibotos.Some(name)}, true, nil
 }
 
 func (a *App) newEgressCmd() *cobra.Command {
@@ -144,7 +151,7 @@ func (a *App) newEgressCmd() *cobra.Command {
 			}
 			item, err := client.Egresses.Create(cmd.Context(), kibotos.CreateEgressRequest{
 				Name: name, Zone: createMeta.zone, Labels: labels,
-				Protocol: config.Protocol, Socks5: config.Socks5, WireGuard: config.WireGuard, Shadowsocks: config.Shadowsocks, ICMPEnabled: config.ICMPEnabled, UDPEnabled: config.UDPEnabled,
+				Protocol: config.Protocol, Socks5: config.Socks5, Wireguard: config.Wireguard, Shadowsocks: config.Shadowsocks, ICMPEnabled: config.ICMPEnabled, UDPEnabled: config.UDPEnabled,
 			})
 			if err != nil {
 				return err
@@ -161,7 +168,7 @@ func (a *App) newEgressCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var body kibotos.NetworkResourceUpdate
+			var body metadataUpdate
 			var replacement kibotos.ReplaceEgressRequest
 			var flags egressFlags
 			explicit := cmd.Flags().Changed("protocol")
@@ -203,7 +210,7 @@ func (a *App) newEgressCmd() *cobra.Command {
 			}
 			if rename {
 				var changed bool
-				body, changed, err = a.promptNetworkRename("egress", id, item.Name)
+				body, changed, err = a.promptNetworkRename("egress", id, deref(item.Name))
 				if err != nil || !changed {
 					return err
 				}
@@ -217,16 +224,16 @@ func (a *App) newEgressCmd() *cobra.Command {
 					if err != nil {
 						return err
 					}
-					if err = a.fillMissingEgressSecrets(&replacement, missing, resourceLabelName(item.Name, item.ID)); err != nil {
+					if err = a.fillMissingEgressSecrets(&replacement, missing, resourceLabelName(deref(item.Name), item.ID)); err != nil {
 						return err
 					}
-					if w := replacement.WireGuard; w != nil && w.PresharedKey == nil {
+					if replacement.Protocol == kibotos.EgressProtocolWireGuard && replacement.Wireguard.PresharedKey == "" {
 						a.printer().Warnf("%s", egressPSKWarning)
 					}
 				}
 				item, err = client.Egresses.Replace(ctx, id, replacement)
 			} else {
-				item, err = client.Egresses.Update(ctx, id, body)
+				item, err = client.Egresses.Update(ctx, id, kibotos.UpdateEgressRequest(body))
 			}
 			if err != nil {
 				return err
@@ -239,16 +246,16 @@ func (a *App) newEgressCmd() *cobra.Command {
 
 	root.AddCommand(
 		newCatalogListCmd(a, "egresses", true, []string{"ID", "NAME", "ZONE", "ADDRESS", "UDP", "REVISION", "PROTOCOL", "METHOD", "PUBLIC KEY", "PEER PUBLIC KEY", "ADDRESSES", "MTU", "ICMP"},
-			func(ctx context.Context, c *kibotos.Client, p kibotos.NetworkResourceListParams) (*kibotos.MultiZonePage[kibotos.Egress], error) {
-				return c.Egresses.List(ctx, &p)
-			}, func(e kibotos.Egress) []string {
-				row := []string{e.ID, output.EmptyDash(e.Name), e.Zone, egressEndpoint(e), strconv.FormatBool(e.UDPEnabled), fmt.Sprint(e.Revision), string(e.Protocol)}
+			func(ctx context.Context, c *kibotos.Client, o listOptions) pageSeq[kibotos.Egress] {
+				return c.Egresses.Pages(ctx, kibotos.ListEgressesRequest(o))
+			}, viewEgress, func(e kibotos.Egress) []string {
+				row := []string{e.ID, output.EmptyDash(deref(e.Name)), e.Zone, egressEndpoint(e), strconv.FormatBool(e.UDPEnabled), fmt.Sprint(e.Revision), string(e.Protocol)}
 				method := "-"
 				if e.Shadowsocks != nil {
-					method = e.Shadowsocks.Method
+					method = string(e.Shadowsocks.Method)
 				}
 				row = append(row, method)
-				if w := e.WireGuard; w != nil {
+				if w := e.Wireguard; w != nil {
 					return append(row, w.PublicKey, w.PeerPublicKey, strings.Join(w.Addresses, ", "), strconv.Itoa(w.MTU), strconv.FormatBool(e.ICMPEnabled))
 				}
 				return append(row, "-", "-", "-", "-", "-")
@@ -257,38 +264,41 @@ func (a *App) newEgressCmd() *cobra.Command {
 			return c.Egresses.Get(ctx, id)
 		}, a.renderEgress),
 		create, update,
-		networkDeleteCmd(a, "egress", a.resolveEgressAnyZone, func(e *kibotos.Egress) string { return e.Name },
+		networkDeleteCmd(a, "egress", a.resolveEgressAnyZone, func(e *kibotos.Egress) string { return deref(e.Name) },
 			func(ctx context.Context, c *kibotos.Client, id string) error { return c.Egresses.Delete(ctx, id) }),
 	)
 	return root
 }
 
 func egressEndpoint(e kibotos.Egress) string {
-	if e.WireGuard != nil {
-		return e.WireGuard.Endpoint
+	if e.Wireguard != nil {
+		return e.Wireguard.Endpoint
 	}
 	if e.Shadowsocks != nil {
 		return e.Shadowsocks.Address
 	}
-	return e.Socks5.Address
+	if e.Socks5 != nil {
+		return e.Socks5.Address
+	}
+	return "-"
 }
 
 func (a *App) renderEgress(e *kibotos.Egress) error {
 	items := []output.KV{
-		{Key: "ID", Value: e.ID}, {Key: "Name", Value: output.EmptyDash(e.Name)}, {Key: "Zone", Value: e.Zone},
+		{Key: "ID", Value: e.ID}, {Key: "Name", Value: output.EmptyDash(deref(e.Name))}, {Key: "Zone", Value: e.Zone},
 		{Key: "Protocol", Value: string(e.Protocol)},
 	}
 	switch {
-	case e.WireGuard != nil:
-		w := e.WireGuard
+	case e.Wireguard != nil:
+		w := e.Wireguard
 		items = append(items, output.KV{Key: "Endpoint", Value: w.Endpoint}, output.KV{Key: "Public Key", Value: w.PublicKey}, output.KV{Key: "Peer Public Key", Value: w.PeerPublicKey}, output.KV{Key: "Addresses", Value: strings.Join(w.Addresses, ", ")}, output.KV{Key: "MTU", Value: strconv.Itoa(w.MTU)}, output.KV{Key: "ICMP Enabled", Value: strconv.FormatBool(e.ICMPEnabled)})
 	case e.Shadowsocks != nil:
-		items = append(items, output.KV{Key: "Address", Value: e.Shadowsocks.Address}, output.KV{Key: "Method", Value: e.Shadowsocks.Method})
-	default:
+		items = append(items, output.KV{Key: "Address", Value: e.Shadowsocks.Address}, output.KV{Key: "Method", Value: string(e.Shadowsocks.Method)})
+	case e.Socks5 != nil:
 		items = append(items, output.KV{Key: "Address", Value: e.Socks5.Address}, output.KV{Key: "TLS", Value: strconv.FormatBool(e.Socks5.TLS != nil)})
 	}
 	items = append(items, output.KV{Key: "UDP Enabled", Value: strconv.FormatBool(e.UDPEnabled)}, output.KV{Key: "Revision", Value: fmt.Sprint(e.Revision)}, output.KV{Key: "Labels", Value: output.FormatLabels(e.Labels)})
-	return a.renderCatalogResource(e.ID, e, items)
+	return a.renderCatalogResource(e.ID, viewEgress(*e), items)
 }
 
 type resolverFlags struct {
@@ -387,7 +397,7 @@ func parseResolverUpstream(raw string, protocol kibotos.ResolverProtocol) (kibot
 		if protocol != "" && protocol != kibotos.ResolverProtocolHTTPS {
 			return req, usageError("--protocol %s needs a host or host:port upstream, not a URL", protocol)
 		}
-		req.Protocol, req.HTTPS = kibotos.ResolverProtocolHTTPS, &kibotos.ResolverHTTPS{URL: raw}
+		req.Protocol, req.HTTPS = kibotos.ResolverProtocolHTTPS, kibotos.ResolverHTTPS{URL: raw}
 		return req, nil
 	}
 	if protocol == kibotos.ResolverProtocolHTTPS && raw != "" {
@@ -399,7 +409,7 @@ func parseResolverUpstream(raw string, protocol kibotos.ResolverProtocol) (kibot
 	if protocol == "" {
 		protocol = kibotos.ResolverProtocolUDP
 	}
-	address := &kibotos.ResolverAddress{Address: raw}
+	address := kibotos.ResolverAddress{Address: raw}
 	req.Protocol = protocol
 	switch protocol {
 	case kibotos.ResolverProtocolUDP:
@@ -535,7 +545,7 @@ func (a *App) newResolverCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var body kibotos.NetworkResourceUpdate
+			var body metadataUpdate
 			if replace {
 				if err := updateFlags.validate(cmd); err != nil {
 					return err
@@ -561,7 +571,7 @@ func (a *App) newResolverCmd() *cobra.Command {
 			}
 			if rename {
 				var changed bool
-				body, changed, err = a.promptNetworkRename("resolver", id, item.Name)
+				body, changed, err = a.promptNetworkRename("resolver", id, deref(item.Name))
 				if err != nil || !changed {
 					return err
 				}
@@ -574,7 +584,7 @@ func (a *App) newResolverCmd() *cobra.Command {
 				}
 				item, err = client.Resolvers.Replace(ctx, id, replacement)
 			} else {
-				item, err = client.Resolvers.Update(ctx, id, body)
+				item, err = client.Resolvers.Update(ctx, id, kibotos.UpdateResolverRequest(body))
 			}
 			if err != nil {
 				return err
@@ -586,24 +596,24 @@ func (a *App) newResolverCmd() *cobra.Command {
 
 	root.AddCommand(
 		newCatalogListCmd(a, "resolvers", true, []string{"ID", "NAME", "ZONE", "PROTOCOL", "UPSTREAM", "REVISION"},
-			func(ctx context.Context, c *kibotos.Client, p kibotos.NetworkResourceListParams) (*kibotos.MultiZonePage[kibotos.Resolver], error) {
-				return c.Resolvers.List(ctx, &p)
-			}, func(r kibotos.Resolver) []string {
-				return []string{r.ID, output.EmptyDash(r.Name), r.Zone, string(r.Protocol), resolverUpstream(r), fmt.Sprint(r.Revision)}
+			func(ctx context.Context, c *kibotos.Client, o listOptions) pageSeq[kibotos.Resolver] {
+				return c.Resolvers.Pages(ctx, kibotos.ListResolversRequest(o))
+			}, viewResolver, func(r kibotos.Resolver) []string {
+				return []string{r.ID, output.EmptyDash(deref(r.Name)), r.Zone, string(r.Protocol), resolverUpstream(r), fmt.Sprint(r.Revision)}
 			}),
 		networkGetCmd(a, "resolver", a.resolveResolverAnyZone, func(ctx context.Context, c *kibotos.Client, id string) (*kibotos.Resolver, error) {
 			return c.Resolvers.Get(ctx, id)
 		}, a.renderResolver),
 		create, update,
-		networkDeleteCmd(a, "resolver", a.resolveResolverAnyZone, func(r *kibotos.Resolver) string { return r.Name },
+		networkDeleteCmd(a, "resolver", a.resolveResolverAnyZone, func(r *kibotos.Resolver) string { return deref(r.Name) },
 			func(ctx context.Context, c *kibotos.Client, id string) error { return c.Resolvers.Delete(ctx, id) }),
 	)
 	return root
 }
 
 func (a *App) renderResolver(r *kibotos.Resolver) error {
-	return a.renderCatalogResource(r.ID, r, []output.KV{
-		{Key: "ID", Value: r.ID}, {Key: "Name", Value: output.EmptyDash(r.Name)}, {Key: "Zone", Value: r.Zone},
+	return a.renderCatalogResource(r.ID, viewResolver(*r), []output.KV{
+		{Key: "ID", Value: r.ID}, {Key: "Name", Value: output.EmptyDash(deref(r.Name))}, {Key: "Zone", Value: r.Zone},
 		{Key: "Protocol", Value: string(r.Protocol)}, {Key: "Upstream", Value: resolverUpstream(*r)},
 		{Key: "Revision", Value: fmt.Sprint(r.Revision)}, {Key: "Labels", Value: output.FormatLabels(r.Labels)},
 	})

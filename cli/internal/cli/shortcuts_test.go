@@ -24,12 +24,14 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 		args          []string
 		mutation      expectedRequest
 		readByDefault bool
+		reload        []expectedRequest // read again before the change
 		checks        []expectedRequest // read-only validation between the workspace read and the first stop
 	}{
 		{"resize", "resize", []string{"ws", "resize", "wks_test", "--vcpus", "4"},
-			expectedRequest{"PATCH", wave3Workspace, `{"resources":{"vcpus":4}}`, shortcutStopped}, true, nil},
+			expectedRequest{"PATCH", wave3Workspace, `{"resources":{"vcpus":4}}`, shortcutStopped}, true, nil, nil},
 		{"attach", "update volumes", []string{"ws", "volume", "attach", "wks_test", "vol_new", "--mount", "/data"},
 			expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped}, true,
+			[]expectedRequest{{"GET", wave3Workspace, "", shortcutStopped}},
 			[]expectedRequest{{"GET", "/v1/volumes/vol_new", "", `{"id":"vol_new","zone":"global-1","status":"available"}`}}},
 	} {
 		t.Run(operation.name, func(t *testing.T) {
@@ -39,7 +41,8 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 			before := append([]expectedRequest{current}, operation.checks...)
 			sequence := append(slices.Clone(before),
 				expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopping},
-				expectedRequest{"GET", stopWait, "", shortcutStopped},
+				expectedRequest{"GET", stopWait, "", shortcutStopped})
+			sequence = append(append(sequence, operation.reload...),
 				operation.mutation,
 				expectedRequest{"POST", wave3Workspace + "/start", "", shortcutStarting},
 				expectedRequest{"GET", startWait, "", availableWorkspace},
@@ -106,6 +109,9 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 					if len(operation.checks) > 0 {
 						want = append([]string{"GET " + wave3Workspace, "GET " + operation.checks[0].uri}, want[1:]...)
 					}
+					for range operation.reload {
+						want = slices.Insert(want, len(want)-1, "GET "+wave3Workspace)
+					}
 					if stdout != "" || !slices.Equal(requests, want) {
 						t.Fatalf("requests = %v, want %v, stdout = %q", requests, want, stdout)
 					}
@@ -123,20 +129,24 @@ func TestShortcutVolumeRemoval(t *testing.T) {
 		current  string
 		marker   string // [y/N] when the change clears all volumes
 		mutation expectedRequest
+		reload   bool // the volumes are read again before the change
 		checks   []expectedRequest
 	}{
-		{[]string{"volume", "detach", "wks_test", "vol_old"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}, nil},
-		{[]string{"volume", "detach", "wks_test", "vol_old"}, two, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_keep","mount_path":"/keep"}]}`, shortcutStopped}, nil},
-		{[]string{"volumes", "set", "wks_test", "vol_new:/data"}, one, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped},
+		{[]string{"volume", "detach", "wks_test", "vol_old"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}, true, nil},
+		{[]string{"volume", "detach", "wks_test", "vol_old"}, two, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_keep","mount_path":"/keep"}]}`, shortcutStopped}, true, nil},
+		{[]string{"volumes", "set", "wks_test", "vol_new:/data"}, one, "Y/n", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[{"id":"vol_new","mount_path":"/data"}]}`, shortcutStopped}, false,
 			[]expectedRequest{{"GET", "/v1/volumes/vol_new", "", `{"id":"vol_new","zone":"global-1","status":"available"}`}}},
-		{[]string{"volume", "detach", "wks_test"}, one, "y/N", expectedRequest{"DELETE", wave3Workspace + "/volume", "", shortcutStopped}, nil},
-		{[]string{"volumes", "set", "wks_test", "--clear"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}, nil},
+		{[]string{"volume", "detach", "wks_test"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}, false, nil},
+		{[]string{"volumes", "set", "wks_test", "--clear"}, one, "y/N", expectedRequest{"PUT", wave3Workspace + "/volumes", `{"volumes":[]}`, shortcutStopped}, false, nil},
 	} {
 		t.Run(strings.Join(tc.args, " ")+" "+tc.marker, func(t *testing.T) {
 			get := expectedRequest{"GET", wave3Workspace, "", tc.current}
 			before := append([]expectedRequest{get}, tc.checks...)
-			h := wave3Harness(t, append(slices.Clone(before),
-				expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopped},
+			sequence := append(slices.Clone(before), expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopped})
+			if tc.reload {
+				sequence = append(sequence, expectedRequest{"GET", wave3Workspace, "", strings.Replace(tc.current, "available", "stopped", 1)})
+			}
+			h := wave3Harness(t, append(sequence,
 				tc.mutation,
 				expectedRequest{"POST", wave3Workspace + "/start", "", availableWorkspace},
 			)...)
@@ -158,8 +168,8 @@ func TestShortcutVolumeRemoval(t *testing.T) {
 func TestShortcutWorkspacePacks(t *testing.T) {
 	const current = `{"id":"wks_test","name":"dev","status":"available","zone":"global-1","packs":[{"id":"node"},{"id":"python"}]}`
 	get := expectedRequest{"GET", wave3Workspace, "", current}
-	add := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node","python","desk"]}`, current}
-	remove := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["node"]}`, current}
+	add := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"node"},{"id":"python"},{"id":"desk"}]}`, current}
+	remove := expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"node"}]}`, current}
 	const question = "Workspace dev (wks_test) is running. Save the Pack changes and restart it now? [Y/n]:"
 	t.Run("add and remove are incremental without an implicit restart", func(t *testing.T) {
 		h := wave3Harness(t, get, add, get, remove)
@@ -237,7 +247,7 @@ func TestShortcutWorkspacePacks(t *testing.T) {
 	})
 	t.Run("guided set sends a reorder", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", tagged}, catalog,
-			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":["python-3.12",{"id":"node-22","tag":"lts"}]}`, tagged})
+			expectedRequest{"PUT", wave3Workspace + "/packs", `{"packs":[{"id":"python-3.12"},{"id":"node-22","tag":"lts"}]}`, tagged})
 		_, stderr := guidedResult(t, h, "python-3.12 node-22:lts\n", ExitOK, "ws", "packs", "set", "wks_test")
 		rejectText(t, stderr, "Packs unchanged")
 	})
@@ -348,7 +358,7 @@ func TestShortcutWorkspaceRestart(t *testing.T) {
 			expectedRequest{"GET", wave3Workspace, "", availableWorkspace},
 			expectedRequest{"POST", wave3Workspace + "/stop", "", shortcutStopping},
 			expectedRequest{"GET", wave3Workspace + "/wait?status=stopped&timeout=4", "", shortcutStopped},
-			expectedRequest{"POST", wave3Workspace + "/start", `{"timeout":{"seconds":0}}`, availableWorkspace},
+			expectedRequest{"POST", wave3Workspace + "/start", `{"timeout":{"action":"stop","seconds":0}}`, availableWorkspace},
 		)
 		stdout := expectSuccess(t, h, "ws", "restart", "wks_test", "--no-timeout", "--no-wait", "--wait-timeout", "4s", "--json")
 		requireText(t, stdout, `"status": "available"`)
@@ -390,15 +400,15 @@ func TestShortcutWorkspaceRestart(t *testing.T) {
 }
 
 func TestShortcutCopy(t *testing.T) {
-	const endpoint = wave3Workspace + "/files/content"
+	const endpoint = "/v1/files"
 	dir := t.TempDir()
 	source := filepath.Join(dir, "report.txt")
 	if err := os.WriteFile(source, []byte("upload"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	h := wave3Harness(t,
-		expectedRequest{"PUT", endpoint + "?create_only=true&mode=0640&path=%2Fdata%2Freport.txt&user=app", "upload", `{"path":"/data/report.txt","size_bytes":6}`},
-		expectedRequest{"PUT", endpoint + "?path=.%2Freport.txt", "upload", `{"path":"./report.txt","size_bytes":6}`},
+		expectedRequest{"PUT", endpoint + "?create_only=true&mode=640&path=%2Fdata%2Freport.txt&user=app", "upload", `{"path":"/data/report.txt","size_bytes":6}`},
+		expectedRequest{"PUT", endpoint + "?mode=600&path=.%2Freport.txt", "upload", `{"path":"./report.txt","size_bytes":6}`},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Ftarget.txt&user=app", "", "from workspace"},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Fother.txt", "", "other"},
 		expectedRequest{"GET", endpoint + "?path=%2Fdata%2Ftarget.txt", "", "stream"},
@@ -423,25 +433,6 @@ func TestShortcutCopy(t *testing.T) {
 			t.Errorf("%q parsed as remote=%v, path=%q", local, remote, got)
 		}
 	}
-}
-
-func TestShortcutCopyUploadSizeLimit(t *testing.T) {
-	f, err := os.CreateTemp(t.TempDir(), "oversize-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.Truncate(1<<30 + 1); err != nil {
-		f.Close()
-		t.Fatal(err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	code, stdout, stderr := wave3Harness(t).run("cp", f.Name(), "wks_test:/data/", "--json")
-	if code != ExitUsage || stdout != "" {
-		t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
-	requireText(t, stderr, "exceeds the 1 GiB upload limit")
 }
 
 func TestShortcutNetworkEdits(t *testing.T) {
@@ -920,20 +911,20 @@ func TestShortcutVersionFlags(t *testing.T) {
 }
 
 func TestSamePackSelectors(t *testing.T) {
-	sel := func(id, tag, rev string) kibotos.WorkspacePackSelectorInput {
-		return kibotos.WorkspacePackSelectorInput{ID: id, Tag: tag, Revision: rev}
+	sel := func(id, tag, rev string) kibotos.PackRef {
+		return kibotos.PackRef{ID: id, Tag: tag, Revision: rev}
 	}
 	a, b := sel("node-22", "", ""), sel("python-3.12", "", "")
 	for _, tc := range []struct {
 		name string
-		x, y []kibotos.WorkspacePackSelectorInput
+		x, y []kibotos.PackRef
 		want bool
 	}{
-		{"same order", []kibotos.WorkspacePackSelectorInput{a, b}, []kibotos.WorkspacePackSelectorInput{a, b}, true},
-		{"reordered", []kibotos.WorkspacePackSelectorInput{a, b}, []kibotos.WorkspacePackSelectorInput{b, a}, false},
-		{"bare equals latest", []kibotos.WorkspacePackSelectorInput{a}, []kibotos.WorkspacePackSelectorInput{sel("node-22", "latest", "")}, true},
-		{"different pins", []kibotos.WorkspacePackSelectorInput{sel("node-22", "", "r2")}, []kibotos.WorkspacePackSelectorInput{sel("node-22", "", "r3")}, false},
-		{"different lengths", []kibotos.WorkspacePackSelectorInput{a}, []kibotos.WorkspacePackSelectorInput{a, b}, false},
+		{"same order", []kibotos.PackRef{a, b}, []kibotos.PackRef{a, b}, true},
+		{"reordered", []kibotos.PackRef{a, b}, []kibotos.PackRef{b, a}, false},
+		{"bare equals latest", []kibotos.PackRef{a}, []kibotos.PackRef{sel("node-22", "latest", "")}, true},
+		{"different pins", []kibotos.PackRef{sel("node-22", "", "r2")}, []kibotos.PackRef{sel("node-22", "", "r3")}, false},
+		{"different lengths", []kibotos.PackRef{a}, []kibotos.PackRef{a, b}, false},
 	} {
 		if got := samePackSelectors(tc.x, tc.y); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)

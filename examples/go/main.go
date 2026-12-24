@@ -1,103 +1,119 @@
+// This example creates a workspace, runs commands in it, talks to a web server
+// inside it and deletes it again.
+//
+//	KIBOTOS_API_KEY=kb_... go run .
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
+	"os"
+	"os/signal"
 	"time"
 
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 )
 
-func main() {
-	ctx := context.Background()
+const page = "<h1>Hello from a workspace</h1>\n"
 
-	// Initialize client from KIBOTOS_API_KEY (and optional KIBOTOS_API_URL).
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context) (err error) {
 	client, err := kibotos.NewClientFromEnv()
 	if err != nil {
-		log.Fatalf("init client: %v", err)
+		return err
 	}
 
-	// 1. List available zones.
-	fmt.Println("Available zones:")
-	for zone, err := range client.Zones.Iter(ctx, nil) {
+	fmt.Println("Creating a workspace ...")
+	ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
+		Name:      "go-sdk-example",
+		Template:  kibotos.TemplateRef{ID: "python-3.12"},
+		Resources: kibotos.Resources{Vcpus: 2, MemoryMib: 2048},
+		// Even if this program dies, nothing stays behind.
+		Timeout: kibotos.Timeout{Seconds: 900, Action: kibotos.TimeoutActionDelete},
+		Labels:  map[string]string{"example": "go-sdk"},
+	})
+	if ws != nil {
+		defer func() {
+			// Also after Ctrl+C, when ctx has ended.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancel()
+			err = errors.Join(err, ws.Delete(ctx))
+		}()
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s is %s in zone %s\n", ws.ID, ws.Status, ws.Zone)
+
+	// Run a command.
+	out, err := ws.Command("python3", "--version").Output(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s", out)
+
+	// Write a file and serve it. Paths are relative to the home directory.
+	if err := ws.Files.WriteFile(ctx, "site/index.html", []byte(page), 0o644); err != nil {
+		return err
+	}
+	server := ws.Command("python3", "-m", "http.server", "8000", "--bind", "127.0.0.1")
+	server.Dir = "site"
+	if err := server.Start(ctx); err != nil {
+		return err
+	}
+
+	// Talk to it from here. No public address is needed.
+	body, err := get(ctx, ws, "http://workspace:8000/")
+	if err != nil {
+		return err
+	}
+	fmt.Print(body)
+
+	// Stop it. A process that a signal ended is an ExitError.
+	if err := server.Process.Signal(ctx, kibotos.SIGTERM); err != nil {
+		return err
+	}
+	var exit *kibotos.ExitError
+	if err := server.Wait(ctx); err != nil && !errors.As(err, &exit) {
+		return err
+	}
+	fmt.Println("The server has ended:", server.State)
+	return nil
+}
+
+// get loads a page from a server in the workspace. The server needs a moment
+// to start, so get tries for a while.
+func get(ctx context.Context, ws *kibotos.Workspace, url string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	client := &http.Client{Transport: &http.Transport{DialContext: ws.DialContext}}
+	defer client.CloseIdleConnections()
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
-			log.Fatalf("list zones: %v", err)
+			return "", err
 		}
-		country := "-"
-		if zone.Country != nil {
-			country = *zone.Country
+		response, err := client.Do(request)
+		if err == nil {
+			defer response.Body.Close()
+			body, err := io.ReadAll(response.Body)
+			return string(body), err
 		}
-		fmt.Printf("  - %s (%s, country=%s, status=%s, default=%v)\n", zone.ID, zone.DisplayName, country, zone.Status, zone.Default)
-	}
-
-	// 2. List platform templates.
-	fmt.Println("\nPlatform templates:")
-	for tpl, err := range client.Templates.Iter(ctx, &kibotos.TemplateListParams{
-		Owner: kibotos.TemplateOwnerPlatform,
-	}) {
-		if err != nil {
-			log.Fatalf("list templates: %v", err)
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(200 * time.Millisecond):
 		}
-		fmt.Printf("  - %s (%s, default_revision=%s)\n", tpl.ID, tpl.DisplayName, tpl.DefaultRevision)
 	}
-
-	// 3. Create a workspace and wait until it is available.
-	ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceParams{
-		Name:     "go-sdk-example",
-		Template: kibotos.WorkspaceTemplateSpec{ID: "python-3.12"},
-		Resources: &kibotos.WorkspaceResourcesSpec{
-			VCPUs:     2,
-			MemoryMiB: 4096,
-		},
-		Network: &kibotos.WorkspaceNetworkSpec{
-			Mode: kibotos.NetworkModePublicInternet,
-		},
-		Timeout: &kibotos.TimeoutSpec{
-			Seconds: 1800,
-			Action:  kibotos.TimeoutActionStop,
-		},
-		Labels: map[string]string{
-			"example": "go-sdk",
-		},
-	})
-	if err != nil {
-		log.Fatalf("create workspace: %v", err)
-	}
-	fmt.Printf("\nCreated workspace %s (status=%s), waiting for available...\n", ws.ID, ws.Status)
-
-	ws, err = client.Workspaces.Wait(ctx, ws.ID, kibotos.WaitWorkspaceParams{
-		Statuses: []kibotos.WorkspaceStatus{kibotos.WorkspaceStatusAvailable},
-		Timeout:  3 * time.Minute,
-	})
-	if err != nil {
-		var apiErr *kibotos.APIError
-		if errors.As(err, &apiErr) {
-			log.Fatalf("wait workspace failed (%s, request_id=%s): %s", apiErr.Code, apiErr.RequestID, apiErr.Message)
-		}
-		log.Fatalf("wait workspace: %v", err)
-	}
-	fmt.Printf("Workspace %s is %s in zone %s\n", ws.ID, ws.Status, ws.Zone)
-
-	// 4. Create an HTTPS port exposure and then revoke it.
-	exp, err := client.Exposures.Create(ctx, ws.ID, kibotos.CreateExposureParams{
-		Port:       8080,
-		TTLSeconds: 600,
-	})
-	if err != nil {
-		log.Fatalf("create exposure: %v", err)
-	}
-	fmt.Printf("Exposed port %d at %s (id=%s)\n", exp.Port, exp.URL, exp.ID)
-
-	if _, err := client.Exposures.Revoke(ctx, ws.ID, exp.ID); err != nil {
-		log.Fatalf("revoke exposure: %v", err)
-	}
-	fmt.Printf("Revoked exposure %s\n", exp.ID)
-
-	// 5. Clean up the workspace.
-	if _, err := client.Workspaces.Delete(ctx, ws.ID); err != nil {
-		log.Fatalf("delete workspace: %v", err)
-	}
-	fmt.Printf("Requested deletion of workspace %s\n", ws.ID)
 }

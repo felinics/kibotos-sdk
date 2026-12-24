@@ -2,21 +2,38 @@ package cli
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/felinics/kibotos-sdk/cli/internal/output"
 	kibotos "github.com/felinics/kibotos-sdk/sdks/go"
 	"github.com/spf13/cobra"
 )
 
+func validateRepository(name string) error {
+	if strings.ContainsAny(name, ":@ ") {
+		return errors.New("pass the name without registry, tag or digest")
+	}
+	return validateNonEmpty(name)
+}
+
 func (a *App) newRegistryCmd() *cobra.Command {
 	root := &cobra.Command{Use: "registry", Short: "Access the managed OCI registry"}
 	var body kibotos.CreateRegistryCredentialRequest
 	var lifetime string
 	cmd := &cobra.Command{
-		Use: "credential", Aliases: []string{"credentials", "cred"}, Short: "Issue a short-lived registry push credential",
-		Example: "  kibo registry credential\n  kibo registry credential -z global-1 --lifetime 10m --no-input --json",
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Use: "credential [repository]", Aliases: []string{"credentials", "cred"}, Short: "Issue a short-lived credential to push one image repository",
+		Long:    "Issue a short-lived credential to push one image repository. The repository is a name of your choice,\nwithout prefix, tag or digest, for example images/runner. Images have to be in the right format already;\n`kibo template build` and `kibo pack build` take any image and need no credential.",
+		Example: "  kibo registry credential images/runner\n  kibo registry credential images/runner -z global-1 --lifetime 10m --no-input --json",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				if err := validateRepository(args[0]); err != nil {
+					return usageErrorWithHint("Pass a name such as images/runner.", "repository: %v", err)
+				}
+				body.Repository = args[0]
+			} else if !a.isInteractive() {
+				return usageErrorWithHint("Pass the repository to push to, for example `kibo registry credential images/runner`.", "repository is required")
+			}
 			if err := validateNonEmptyFlag(cmd, "zone", body.Zone); err != nil {
 				return err
 			}
@@ -33,6 +50,12 @@ func (a *App) newRegistryCmd() *cobra.Command {
 					return err
 				}
 				body.LifetimeSeconds = secs
+			}
+			if body.Repository == "" {
+				var err error
+				if body.Repository, err = a.prompter().Input("Repository", "", validateRepository); err != nil {
+					return err
+				}
 			}
 			client, _, err := a.requireClient()
 			if err != nil {
@@ -52,11 +75,12 @@ func (a *App) newRegistryCmd() *cobra.Command {
 			p.Statusf("Login with: docker login %s --username %s --password-stdin", cred.Registry, cred.Username)
 			err = p.Details([]output.KV{
 				{Key: "Zone", Value: cred.Zone}, {Key: "Registry", Value: cred.Registry},
-				{Key: "Repository Prefix", Value: cred.RepositoryPrefix}, {Key: "Username", Value: cred.Username},
+				{Key: "Repository Prefix", Value: cred.RepositoryPrefix}, {Key: "Repository", Value: cred.Repository}, {Key: "Username", Value: cred.Username},
 				{Key: "Password", Value: cred.Password}, {Key: "Expires At", Value: output.FormatTime(cred.ExpiresAt)},
 			})
 			if err == nil {
-				p.Hintf("Push to %s/%s<name>, then run `kibo template register --image %s<name>@sha256:…`.", cred.Registry, cred.RepositoryPrefix, cred.RepositoryPrefix)
+				path := strings.Trim(cred.RepositoryPrefix, "/") + "/" + cred.Repository
+				p.Hintf("Push to %s/%s, then run `kibo template register --image %s@sha256:…`.", cred.Registry, path, path)
 			}
 			return err
 		},

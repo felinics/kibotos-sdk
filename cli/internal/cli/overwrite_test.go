@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const overwriteFiles = wave3Workspace + "/files/content"
+const overwriteFiles = "/v1/files"
 
 func writeLocal(t *testing.T, name, body string) {
 	t.Helper()
