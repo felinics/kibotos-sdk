@@ -42,60 +42,38 @@ kibo login
 kibo whoami --json
 ```
 
-## Installing `use-kibo` in Your AI Coding Agent
+## Install or Update `use-kibo`
 
-Clone or download `skills/use-kibo/` from [`felinics/kibotos-sdk`](https://github.com/felinics/kibotos-sdk):
+Run this command to install the skill for the coding agents on your computer. It needs Node.js:
 
 ```bash
+npx skills add felinics/kibotos-sdk --skill use-kibo -g -y
+```
+
+Run it again to update the skill. Without `-g`, the skill is installed for the current project only.
+
+If you copied the skill to `~/.codex/skills` before, delete that copy.
+
+### Without Node.js
+
+Copy the skill into the skills directory of your agent. The same commands update it:
+
+```bash
+SKILLS=~/.claude/skills
+
 git clone --depth 1 https://github.com/felinics/kibotos-sdk.git /tmp/kibotos-sdk
-```
-
-Then copy `skills/use-kibo` into your agent's skills directory:
-
-### Claude Code
-
-```bash
-# User-global skill
-mkdir -p ~/.claude/skills
-cp -R /tmp/kibotos-sdk/skills/use-kibo ~/.claude/skills/use-kibo
-
-# Or project-scoped skill
-mkdir -p .claude/skills
-cp -R /tmp/kibotos-sdk/skills/use-kibo .claude/skills/use-kibo
-```
-
-### OpenAI Codex
-
-```bash
-mkdir -p ~/.codex/skills
-cp -R /tmp/kibotos-sdk/skills/use-kibo ~/.codex/skills/use-kibo
-```
-
-### Cursor
-
-```bash
-# Project-scoped skill (or ~/.cursor/skills/use-kibo for global)
-mkdir -p .cursor/skills
-cp -R /tmp/kibotos-sdk/skills/use-kibo .cursor/skills/use-kibo
-```
-
-### Antigravity
-
-```bash
-# User-global skill
-mkdir -p ~/.gemini/antigravity/skills
-cp -R /tmp/kibotos-sdk/skills/use-kibo ~/.gemini/antigravity/skills/use-kibo
-
-# Or workspace-scoped skill
-mkdir -p .agents/skills
-cp -R /tmp/kibotos-sdk/skills/use-kibo .agents/skills/use-kibo
-```
-
-Clean up the temporary clone afterwards:
-
-```bash
+mkdir -p "$SKILLS"
+rm -rf "$SKILLS/use-kibo"
+cp -R /tmp/kibotos-sdk/skills/use-kibo "$SKILLS/"
 rm -rf /tmp/kibotos-sdk
 ```
+
+| Agent | For all projects | For one project |
+| --- | --- | --- |
+| Claude Code | `~/.claude/skills` | `.claude/skills` |
+| OpenAI Codex | `~/.codex/skills` | |
+| Cursor | `~/.cursor/skills` | `.cursor/skills` |
+| Antigravity | `~/.gemini/antigravity/skills` | `.agents/skills` |
 
 ## Example Prompts
 
