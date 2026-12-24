@@ -113,14 +113,14 @@ kibo ws delete devbox
 ## Remote desktop
 
 ```bash
-kibo ws create -t debian -n desktop-dev --desktop
+kibo ws create -t kibotos-coding -n desktop-dev --desktop
 kibo desktop desktop-dev --no-open
 ```
 
 `kibo desktop` opens a workspace picker in a terminal. It attaches the `desktop.v1` Pack if needed and asks one `[Y/n]` question before starting a stopped workspace or restarting a running workspace when it has just attached the Pack (`--yes` does not answer it). In a terminal it opens the URL in your browser unless you pass `--no-open`. For automation, pass the workspace and use `--start` or `--restart` to authorize that lifecycle step.
 
 ```bash
-kibo ws create -t debian --desktop --no-input --json
+kibo ws create -t kibotos-coding --desktop --no-input --json
 kibo ws desktop wks_123 --start --restart --no-input --json
 kibo desktop wks_123 --no-input -q
 ```
@@ -139,8 +139,6 @@ kibo desktop press wks_123 ctrl+s --no-input
 [Desktop flags and activation](docs/workspaces.mdx#remote-desktop)
 
 ## Build templates and Packs
-
-> Building on Kibotos is not available yet. It comes with a later release of the platform; until then these commands fail with a 404 error.
 
 Kibotos builds a Containerfile or converts an existing image. You need neither Docker nor Linux.
 

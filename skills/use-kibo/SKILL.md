@@ -72,8 +72,6 @@ kibo template revision list kibotos-coding --json
 
 ### Build a template or a Pack
 
-Building on Kibotos is not available yet. It comes with a later release of the platform; until then these commands fail with a 404 error. Register an image instead when a build answers that way.
-
 ```bash
 # A directory with a Containerfile or Dockerfile. The log goes to stderr, the build to stdout
 kibo template build ./app --display-name App --description 'Runs my app' --add-user --no-input --json
@@ -105,7 +103,7 @@ kibo workspace create \
 ### Enable a Browser Desktop
 
 ```bash
-kibo ws create -t debian --desktop --no-input --json
+kibo ws create -t kibotos-coding --desktop --no-input --json
 kibo desktop wks_... --start --restart --no-input --json
 kibo desktop wks_... --no-input -q
 ```

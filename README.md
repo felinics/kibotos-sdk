@@ -76,7 +76,7 @@ kibo workspace create --template kibotos-coding --name my-sandbox --wait
 kibo cp ./src my-sandbox:project
 kibo exec my-sandbox --workdir project -- python3 main.py
 
-# Build a template of your own from a Containerfile (not available on the platform yet)
+# Build a template of your own from a Containerfile
 kibo template build ./app --display-name App --add-user
 
 # Expose a port over a temporary HTTPS URL

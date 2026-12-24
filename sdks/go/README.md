@@ -75,7 +75,7 @@ session, err := ws.OpenSession(ctx)
 out, err := session.Command("hostname").Output(ctx)
 credential, err := session.Credential(ctx) // renewed when it is due
 
-// Your own templates, built on Kibotos (not available on the platform yet)
+// Your own templates, built on Kibotos
 result, err := client.Templates.Build(ctx, kibotos.BuildRequest{
 	Dir: "./image", DisplayName: "Training", Description: "Python with our libraries", Log: os.Stderr,
 })

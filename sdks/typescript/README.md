@@ -73,7 +73,7 @@ await ws.desktop.type('echo hello');
 await ws.desktop.press('enter');
 ```
 
-**Templates and Packs** from a Containerfile, built on Kibotos (not available on the platform yet):
+**Templates and Packs** from a Containerfile, built on Kibotos:
 
 ```ts
 const template = await kibotos.templates.build(

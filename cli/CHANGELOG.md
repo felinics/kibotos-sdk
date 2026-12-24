@@ -6,8 +6,6 @@ All notable changes to the `kibo` CLI are documented in this file.
 
 Commands, files, tunnels and the desktop use the direct connection to a workspace. Building `kibo` from source needs Go 1.26 or later.
 
-The platform does not build templates and Packs yet: the build commands fail with a 404 error until a later release of it, and may still change.
-
 ### Added
 
 - `kibo template build` and `kibo pack build` build a directory with a Containerfile, or convert an existing image, on Kibotos. Docker and Linux are not needed. `template revision build` and `pack revision build` add a revision. The log is shown while the build runs.

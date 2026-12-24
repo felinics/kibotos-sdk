@@ -6,8 +6,6 @@ All notable changes to `@kibotos/sdk` are documented in this file.
 
 A new SDK for the same platform. Commands, files, ports and the desktop are now on the workspace itself, and everything goes on after a broken connection. Code for 0.2 has to be changed: the endpoints it used for commands, files, tunnels and the desktop no longer exist.
 
-The platform does not build templates and Packs yet: the calls for builds fail with a 404 error until a later release of it, and may still change.
-
 ### Added
 
 - `workspaces.create`, `get`, `list` and `iterate` return a `Workspace` with everything that can be done with it. `create`, `start` and `stop` wait for the result.

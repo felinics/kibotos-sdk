@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kibotos"
-version = "0.3.0"
+dynamic = ["version"]
 description = "Official Python SDK for the Kibotos v1 API"
 readme = "README.md"
 license = { text = "MIT" }
@@ -49,6 +49,9 @@ dev = [
 Homepage = "https://kibo.to"
 Documentation = "https://docs.kibo.to"
 Repository = "https://github.com/felinics/kibotos-sdk"
+
+[tool.hatch.version]
+path = "src/kibotos/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/kibotos"]

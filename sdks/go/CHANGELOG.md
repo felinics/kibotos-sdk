@@ -45,8 +45,6 @@ A workspace is now a handle with methods. `client.Workspaces.Get(ctx, id)` retur
 | `TemplateOwnerPlatform` | `CatalogOwnerPlatform` |
 | `FailureInfo` | `Failure` |
 
-The platform does not build templates and Packs yet: the calls for builds fail with a 404 error until a later release of it, and may still change.
-
 ### Added
 
 - Commands like `os/exec`, processes that survive the program that started them, and a terminal of any size.
@@ -64,6 +62,7 @@ The platform does not build templates and Packs yet: the calls for builds fail w
 
 ### Changed
 
+- `Version` is a variable and no longer a constant.
 - `DrainSeconds` has no effect any more: connections whose route changes are cut.
 - A request option that a call does not know is an error.
 

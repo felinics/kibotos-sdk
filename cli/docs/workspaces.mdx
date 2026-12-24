@@ -71,7 +71,7 @@ If the wait runs out of time instead, the error code is `wait_timeout` (exit 1, 
 ## Remote desktop
 
 ```bash
-kibo ws create -t debian -n desktop-dev --desktop
+kibo ws create -t kibotos-coding -n desktop-dev --desktop
 kibo desktop                        # Pick a workspace
 kibo desktop desktop-dev --no-open  # Use a workspace name or ID; print the URL only
 kibo ws desktop wks_123 --start --restart --no-input --json

@@ -206,7 +206,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 		Use:   "create",
 		Short: "Create a new workspace",
 		Example: `  kibo ws create
-  kibo ws create -t debian --desktop --no-input --json`,
+  kibo ws create -t kibotos-coding --desktop --no-input --json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()

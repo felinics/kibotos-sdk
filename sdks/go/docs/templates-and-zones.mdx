@@ -31,8 +31,6 @@ for revision, err := range client.Templates.IterRevisions(ctx, template.ID, kibo
 
 ## Build from a Containerfile
 
-> Building on Kibotos is not available yet. It comes with a later release of the platform; until then these calls fail with a 404 error.
-
 `Build` sends a directory, builds it on Kibotos and registers the result. You do not need a local container engine.
 
 ```go

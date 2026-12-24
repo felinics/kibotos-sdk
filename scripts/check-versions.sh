@@ -4,8 +4,8 @@
 #
 # Usage:
 #   ./scripts/check-versions.sh            # assert all packages match each other
-#   ./scripts/check-versions.sh 0.2.0      # assert all packages equal 0.2.0
-#   ./scripts/check-versions.sh v0.2.0     # leading 'v' is stripped automatically
+#   ./scripts/check-versions.sh 0.3.0      # assert all packages equal 0.3.0
+#   ./scripts/check-versions.sh v0.3.0     # leading 'v' is stripped automatically
 
 set -euo pipefail
 
@@ -19,29 +19,22 @@ import json
 import pathlib
 import re
 import sys
-import tomllib
 
 repo = pathlib.Path(sys.argv[1])
 expected = sys.argv[2]
 
-def extract_regex(rel_path: str, pattern: str) -> str:
-    text = (repo / rel_path).read_text(encoding="utf-8")
-    m = re.search(pattern, text, re.MULTILINE)
-    if not m:
-        raise RuntimeError(f"Could not find version matching {pattern!r} in {rel_path}")
-    return m.group(1)
+def read(rel_path: str) -> str:
+    return (repo / rel_path).read_text(encoding="utf-8")
 
-ts_pkg = json.loads((repo / "sdks/typescript/package.json").read_text(encoding="utf-8"))["version"]
-py_pkg = tomllib.load((repo / "sdks/python/pyproject.toml").open("rb"))["project"]["version"]
+python_version = re.search(r'^__version__ = "([^"]+)"', read("sdks/python/src/kibotos/_version.py"), re.MULTILINE)
+if not python_version:
+    raise RuntimeError("No version in sdks/python/src/kibotos/_version.py")
 
+# The version of kibo is that of the Go SDK.
 versions = [
-    ("sdks/typescript/package.json", ts_pkg),
-    ("sdks/typescript/src/http.ts", extract_regex("sdks/typescript/src/http.ts", r"export const SDK_VERSION = '([^']+)';")),
-    ("sdks/python/pyproject.toml", py_pkg),
-    ("sdks/python/src/kibotos/_config.py", extract_regex("sdks/python/src/kibotos/_config.py", r'^__version__:\s*Final\s*=\s*"([^"]+)"')),
-    ("sdks/go/client.go", extract_regex("sdks/go/client.go", r'^\s*Version\s*=\s*"([^"]+)"')),
-    ("cli/cmd/kibo/main.go", extract_regex("cli/cmd/kibo/main.go", r'^\s*version\s*=\s*"([^"]+)"')),
-    ("cli/internal/cli/root.go", extract_regex("cli/internal/cli/root.go", r'build\.Version\s*=\s*"([^"]+)"')),
+    ("sdks/typescript/package.json", json.loads(read("sdks/typescript/package.json"))["version"]),
+    ("sdks/python/src/kibotos/_version.py", python_version.group(1)),
+    ("sdks/go/VERSION", read("sdks/go/VERSION").strip()),
 ]
 
 unique = sorted({v for _, v in versions})

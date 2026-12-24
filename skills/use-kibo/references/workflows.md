@@ -141,7 +141,7 @@ kibo ws network "$WS_ID" --mode public_internet \
 For a new workspace, create it with the Desktop Pack and use its ID to get the Dashboard URL.
 
 ```bash
-WS_ID=$(kibo ws create -t debian --desktop --no-input -q)
+WS_ID=$(kibo ws create -t kibotos-coding --desktop --no-input -q)
 DESKTOP_URL=$(kibo desktop "$WS_ID" --no-input -q)
 ```
 

@@ -1,3 +1,4 @@
+import { version } from '../package.json';
 import { createScope, sleep, throwIfAborted, abortReason } from './abort';
 import {
   APIConnectionError,
@@ -13,7 +14,7 @@ import type { KibotosClientOptions, RequestOptions } from './options';
 export const DEFAULT_BASE_URL = 'https://api.kibo.to/v1';
 export const DEFAULT_MAX_RETRIES = 3;
 export const DEFAULT_TIMEOUT_MS = 30_000;
-export const SDK_VERSION = '0.3.0';
+export const SDK_VERSION: string = version;
 export const USER_AGENT = `@kibotos/sdk/${SDK_VERSION}`;
 
 const INITIAL_RETRY_DELAY_MS = 500;

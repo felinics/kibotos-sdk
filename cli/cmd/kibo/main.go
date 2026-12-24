@@ -9,8 +9,9 @@ import (
 	"github.com/felinics/kibotos-sdk/cli/internal/cli"
 )
 
+// Set by the release build.
 var (
-	version = "0.3.0"
+	version = ""
 	commit  = ""
 	date    = ""
 )

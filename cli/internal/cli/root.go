@@ -416,7 +416,7 @@ func newApp(opts Options) *App {
 	}
 	build := opts.Build
 	if build.Version == "" {
-		build.Version = "0.3.0"
+		build.Version = kibotos.Version // both are released together
 	}
 	return &App{
 		stdin:                stdin,
