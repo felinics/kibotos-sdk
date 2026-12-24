@@ -4,6 +4,12 @@ All notable changes to `@kibotos/sdk` are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-24
+
+### Changed
+
+- A build of a directory leaves out what the first that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore` names, as in the other SDKs. `<containerfile>.dockerignore` is new.
+
 ## [0.3.2] - 2026-12-24
 
 ### Changed

@@ -86,7 +86,9 @@ const ws = await kibotos.workspaces.create({ template: template.id });
 
 The API key needs the scopes `templates:write` and `templates:read`, because waiting for a build and following its log read it.
 
-The build runs on Kibotos, so you need no container tools. Files that `.dockerignore` names are not sent. A directory needs Node.js, Bun or Deno.
+The build runs on Kibotos, so you need no container tools. A directory needs Node.js, Bun or Deno.
+
+What the ignore file of the directory names is not sent. The first that exists of these counts: `<containerfile>.dockerignore`, such as `Dockerfile.dockerignore`, then `.containerignore`, then `.dockerignore`.
 
 Instead of `directory`, pass one of these:
 

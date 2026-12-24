@@ -48,7 +48,10 @@ export interface BuildLogsParams {
 /** What to build, one of the three. */
 export type BuildInput =
   | {
-      /** A local directory with a Containerfile or Dockerfile. What its `.dockerignore` names stays here. */
+      /**
+       * A local directory with a Containerfile or Dockerfile. What its ignore file names is not sent:
+       * the first that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore`.
+       */
       directory: string | URL;
       archive?: undefined;
       image?: undefined;

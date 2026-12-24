@@ -7,7 +7,7 @@ interface IgnoreRule {
   pattern: RegExp;
 }
 
-/** Reads the rules of a `.dockerignore` file. */
+/** Reads the rules of an ignore file. */
 export function parseIgnoreFile(content: string): IgnoreRule[] {
   const rules: IgnoreRule[] = [];
   for (const line of content.replace(/^\uFEFF/, '').split(/\r?\n/)) {
@@ -70,7 +70,10 @@ export function isIgnored(path: string, rules: IgnoreRule[]): boolean {
 /** The files a build needs even if they are ignored, which only keeps them out of `COPY`. */
 const ALWAYS = ['Containerfile', 'Dockerfile', '.containerignore', '.dockerignore'];
 
-/** A tar archive of a local directory, without what its `.containerignore` or `.dockerignore` names. */
+/**
+ * A tar archive of a local directory, without what its ignore file names. That is the first that
+ * exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore`.
+ */
 export async function* archiveDirectory(
   directory: string | URL,
   containerfile?: string,
@@ -79,18 +82,24 @@ export async function* archiveDirectory(
   const root = directory instanceof URL ? url.fileURLToPath(directory) : directory;
   if (!(await fs.stat(root)).isDirectory()) throw new KibotosError(`${root} is not a directory`);
 
+  let main = containerfile && paths.posix.normalize(containerfile);
+  if (!main) {
+    const names = await fs.readdir(root);
+    main = ['Containerfile', 'Dockerfile'].find((name) => names.includes(name));
+  }
+  const always = new Set(main ? [...ALWAYS, main] : ALWAYS);
   let rules: IgnoreRule[] = [];
-  for (const name of ['.containerignore', '.dockerignore']) {
+  for (const name of [...(main ? [`${main}.dockerignore`] : []), '.containerignore', '.dockerignore']) {
     const content = await fs.readFile(paths.join(root, name), 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return undefined;
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
       throw error;
     });
     if (content !== undefined) {
       rules = parseIgnoreFile(content);
+      always.add(name);
       break;
     }
   }
-  const always = new Set(containerfile ? [...ALWAYS, paths.posix.normalize(containerfile)] : ALWAYS);
   const exceptions = rules.some((rule) => rule.negated);
   const included = (name: string): boolean => always.has(name) || !isIgnored(name, rules);
 

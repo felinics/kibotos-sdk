@@ -95,6 +95,50 @@ describe('the archive of a directory', () => {
     await rm(target, { recursive: true });
   });
 
+  // The SDKs for Python and Go have the same test.
+  it.each<[string, Record<string, string>, string | undefined, string[]]>([
+    [
+      'the one of the Containerfile',
+      { 'deploy/app': '', 'deploy/app.dockerignore': 'a', '.containerignore': 'b', '.dockerignore': 'c' },
+      'deploy/app',
+      ['a'],
+    ],
+    [
+      'the one of the default Containerfile',
+      {
+        Containerfile: '',
+        Dockerfile: '',
+        'Containerfile.dockerignore': 'a',
+        'Dockerfile.dockerignore': 'b',
+        '.containerignore': 'c',
+      },
+      undefined,
+      ['a'],
+    ],
+    [
+      'the one of the default Dockerfile',
+      { Dockerfile: '', 'Dockerfile.dockerignore': 'a', '.containerignore': 'b', '.dockerignore': 'c' },
+      undefined,
+      ['a'],
+    ],
+    [
+      'not the one of another Containerfile',
+      { 'deploy/app': '', Dockerfile: '', 'Dockerfile.dockerignore': 'a', '.containerignore': 'b' },
+      'deploy/app',
+      ['b'],
+    ],
+    ['.containerignore', { Dockerfile: '', '.containerignore': 'b', '.dockerignore': 'c' }, undefined, ['b']],
+    ['.dockerignore', { Dockerfile: '', '.dockerignore': 'c' }, undefined, ['c']],
+    ['an empty one', { Dockerfile: '', '.containerignore': '', '.dockerignore': 'c' }, undefined, []],
+    ['what the build needs', { 'deploy/app': '', 'deploy/app.dockerignore': '*' }, './deploy/app', ['a', 'b', 'c']],
+  ])('uses the ignore file: %s', async (_, files, containerfile, leftOut) => {
+    await create({ a: '', b: '', c: '', ...files });
+    const { target, names } = await unpack(archiveDirectory(directory, containerfile));
+    const want = ['a', 'b', 'c', ...Object.keys(files)].filter((name) => !leftOut.includes(name));
+    expect(names.filter((name) => name !== 'deploy')).toEqual(want.sort());
+    await rm(target, { recursive: true });
+  });
+
   it('is refused for a file', async () => {
     await create({ a: '' });
     await expect(archiveDirectory(join(directory, 'a')).next()).rejects.toThrow('is not a directory');

@@ -4,6 +4,12 @@ All notable changes to the `kibotos` Python SDK are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-24
+
+### Changed
+
+- A build of a directory leaves out what the first that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore` names, as in the other SDKs. Only `.dockerignore` was read before.
+
 ## [0.3.2] - 2026-12-24
 
 ### Changed
