@@ -77,7 +77,7 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Get workspace
 
-     Retrieve a Kibotos workspace by ID.
+     Retrieve a Kibotos workspace by ID. Requires workspaces:read.
 
     Args:
         id (str):
@@ -108,7 +108,7 @@ def sync(
 ) -> ErrorResponse | Workspace | None:
     """Get workspace
 
-     Retrieve a Kibotos workspace by ID.
+     Retrieve a Kibotos workspace by ID. Requires workspaces:read.
 
     Args:
         id (str):
@@ -134,7 +134,7 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Get workspace
 
-     Retrieve a Kibotos workspace by ID.
+     Retrieve a Kibotos workspace by ID. Requires workspaces:read.
 
     Args:
         id (str):
@@ -163,7 +163,7 @@ async def asyncio(
 ) -> ErrorResponse | Workspace | None:
     """Get workspace
 
-     Retrieve a Kibotos workspace by ID.
+     Retrieve a Kibotos workspace by ID. Requires workspaces:read.
 
     Args:
         id (str):

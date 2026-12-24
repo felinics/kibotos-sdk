@@ -100,6 +100,8 @@ kibo workspace create \
   --json
 ```
 
+A workspace stops one hour after it was created or started, unless you pass `--timeout` or `--no-timeout`. Its processes end then. For longer work, choose the time at the start or extend it with `kibo workspace timeout`.
+
 ### Enable a Browser Desktop
 
 ```bash
@@ -108,7 +110,7 @@ kibo desktop wks_... --start --restart --no-input --json
 kibo desktop wks_... --no-input -q
 ```
 
-`desktop` (also `ws desktop`) looks up the `desktop.v1` Pack and attaches it if missing. Use `--start` or `--restart` when the user wants the corresponding lifecycle action. A restart applies the Pack to a running workspace when it was just attached. Inspect `status` and `restart_required` before using `url`. In a terminal the command opens the browser itself; pass `--no-open` to skip that. `-q` and `--json` never open it.
+`desktop` (also `ws desktop`) looks up the `desktop.v1` Pack and attaches it if missing. Use `--start` or `--restart` when the user wants the corresponding lifecycle action. `--restart` restarts a running workspace only if it was started without the Pack. Inspect `status` and `restart_required` before using `url`. In a terminal the command opens the browser itself; pass `--no-open` to skip that. `-q` and `--json` never open it.
 
 ```bash
 kibo desktop screenshot wks_... ./screen.png --no-input --json

@@ -112,7 +112,9 @@ result, err := client.Templates.Build(ctx, kibotos.BuildRequest{
 | `Log` | Receives the log while the build runs. |
 | `OnCreate` | Is called with the new build, for example to remember its ID. |
 
-What `.dockerignore` names is not sent. When `ctx` ends, the build is canceled.
+What the ignore file names is not sent. The first that exists of these counts: `<containerfile>.dockerignore`, such as `Dockerfile.dockerignore`, then `.containerignore`, then `.dockerignore`.
+
+When `ctx` ends, the build is canceled.
 
 A build that fails returns a `*kibotos.BuildError`:
 

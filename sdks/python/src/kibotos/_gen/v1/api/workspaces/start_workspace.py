@@ -71,6 +71,11 @@ def _parse_response(
 
         return response_409
 
+    if response.status_code == 501:
+        response_501 = ErrorResponse.from_dict(response.json())
+
+        return response_501
+
     if response.status_code == 503:
         response_503 = ErrorResponse.from_dict(response.json())
 
@@ -107,7 +112,7 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Start workspace
 
-     Start a stopped or failed workspace asynchronously.
+     Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 
     Args:
         id (str):
@@ -144,7 +149,7 @@ def sync(
 ) -> ErrorResponse | Workspace | None:
     """Start workspace
 
-     Start a stopped or failed workspace asynchronously.
+     Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 
     Args:
         id (str):
@@ -176,7 +181,7 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Start workspace
 
-     Start a stopped or failed workspace asynchronously.
+     Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 
     Args:
         id (str):
@@ -211,7 +216,7 @@ async def asyncio(
 ) -> ErrorResponse | Workspace | None:
     """Start workspace
 
-     Start a stopped or failed workspace asynchronously.
+     Start a stopped or failed workspace asynchronously. Requires workspaces:write.
 
     Args:
         id (str):

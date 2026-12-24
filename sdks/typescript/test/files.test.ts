@@ -425,6 +425,41 @@ describe('uploads', () => {
   });
 });
 
+describe('Retry-After', () => {
+  /** Answers the first request for each path with a refusal that asks to try again at once. */
+  function busy(server: FakeWorkspace) {
+    const seen = new Set<string>();
+    server.after = (response, { method, url }) => {
+      const call = `${method} ${url.pathname}`;
+      if (method === 'HEAD' || seen.has(call)) return response;
+      seen.add(call);
+      const refusal = errorBody(503, 'unavailable', 'FAILURE_REASON_UNAVAILABLE', { retryable: true });
+      refusal.headers.set('Retry-After', '0');
+      return refusal;
+    };
+    return seen;
+  }
+
+  it('is honored inside a workspace, too', async () => {
+    const api = new FakeFiles();
+    const server = new FakeWorkspace({
+      http: api.handle,
+      rpc: (router) => router.service(FilesystemService, { stat: () => ({ entry: {} }) }),
+    });
+    server.maxRequestBodyBytes = 4000;
+    const seen = busy(server);
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    await server.workspace.files.stat('/a');
+    await server.workspace.files.write('small', 'a');
+    await server.workspace.files.write('large', content(10_000));
+    await server.workspace.files.read('small');
+    // Without the header, the pause would be 125 to 500 ms.
+    expect(timers.mock.calls.filter(([, ms = 0]) => ms > 0 && ms <= 500)).toEqual([]);
+    timers.mockRestore();
+    expect([...seen].map((call) => call.split(' ')[0])).toEqual(['POST', 'PUT', 'POST', 'PATCH', 'GET']);
+  });
+});
+
 describe('directories', () => {
   const modifiedAt = { seconds: 1_800_000_000n, nanos: 250_000_000 };
 

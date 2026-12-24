@@ -78,6 +78,50 @@ func TestArchiveDirIgnores(t *testing.T) {
 	}
 }
 
+// The SDKs for TypeScript and Python have the same test.
+func TestArchiveDirIgnoreFile(t *testing.T) {
+	for name, tt := range map[string]struct {
+		files         map[string]string
+		containerfile string
+		left          string // out of the archive
+	}{
+		"the one of the Containerfile": {
+			map[string]string{"deploy/app": "", "deploy/app.dockerignore": "a", ".containerignore": "b", ".dockerignore": "c"}, "deploy/app", "a",
+		},
+		"the one of the default Containerfile": {
+			map[string]string{"Containerfile": "", "Dockerfile": "", "Containerfile.dockerignore": "a", "Dockerfile.dockerignore": "b", ".containerignore": "c"}, "", "a",
+		},
+		"the one of the default Dockerfile": {
+			map[string]string{"Dockerfile": "", "Dockerfile.dockerignore": "a", ".containerignore": "b", ".dockerignore": "c"}, "", "a",
+		},
+		"not the one of another Containerfile": {
+			map[string]string{"deploy/app": "", "Dockerfile": "", "Dockerfile.dockerignore": "a", ".containerignore": "b"}, "deploy/app", "b",
+		},
+		".containerignore": {map[string]string{"Dockerfile": "", ".containerignore": "b", ".dockerignore": "c"}, "", "b"},
+		".dockerignore":    {map[string]string{"Dockerfile": "", ".dockerignore": "c"}, "", "c"},
+		"an empty one":     {map[string]string{"Dockerfile": "", ".containerignore": "", ".dockerignore": "c"}, "", ""},
+		"what the build needs": {
+			map[string]string{"deploy/app": "", "deploy/app.dockerignore": "*"}, "./deploy/app", "a b c",
+		},
+	} {
+		dir := fstest.MapFS{"a": {}, "b": {}, "c": {}}
+		for file, content := range tt.files {
+			dir[file] = &fstest.MapFile{Data: []byte(content)}
+		}
+		var want []string
+		for file := range dir {
+			if !slices.Contains(strings.Fields(tt.left), file) {
+				want = append(want, file)
+			}
+		}
+		slices.Sort(want)
+		got := slices.DeleteFunc(archiveNames(t, dir, tt.containerfile), func(name string) bool { return strings.HasSuffix(name, "/") })
+		if !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %s\nwant %s", name, got, want)
+		}
+	}
+}
+
 func TestArchiveDirOfADirectory(t *testing.T) {
 	dir, err := os.MkdirTemp("", "kibotos") // a socket needs a short path
 	if err != nil {

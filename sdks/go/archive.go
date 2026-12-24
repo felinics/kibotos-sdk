@@ -19,11 +19,11 @@ import (
 // [BuildsService.Upload] or to look at what is sent.
 //
 // containerfile is the path of the Containerfile inside dir. When it is empty,
-// there must be a Containerfile or Dockerfile at the root. What the file
-// <containerfile>.dockerignore or else .dockerignore names is left out, except
-// for the Containerfile and that file itself, which the build needs. Everything
-// belongs to root, symbolic links stay links, and sockets, pipes and devices
-// are left out.
+// there must be a Containerfile or Dockerfile at the root. What the ignore file
+// names is left out, except for the Containerfile and that file itself. It is
+// the first that exists of <containerfile>.dockerignore, .containerignore and
+// .dockerignore. Everything belongs to root, symbolic links stay links, and
+// sockets, pipes and devices are left out.
 func ArchiveDir(ctx context.Context, w io.Writer, dir fs.FS, containerfile string) error {
 	containerfile, err := findContainerfile(dir, containerfile)
 	if err != nil {
@@ -31,7 +31,8 @@ func ArchiveDir(ctx context.Context, w io.Writer, dir fs.FS, containerfile strin
 	}
 	needed := []string{containerfile}
 	var patterns []string
-	for _, name := range []string{containerfile + ".dockerignore", ".dockerignore"} {
+	ignoreFile := ""
+	for _, name := range []string{containerfile + ".dockerignore", ".containerignore", ".dockerignore"} {
 		file, err := dir.Open(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -44,12 +45,13 @@ func ArchiveDir(ctx context.Context, w io.Writer, dir fs.FS, containerfile strin
 		if err != nil {
 			return fmt.Errorf("kibotos: read %s: %w", name, err)
 		}
+		ignoreFile = name
 		needed = append(needed, name)
 		break
 	}
 	ignored, err := patternmatcher.New(patterns)
 	if err != nil {
-		return fmt.Errorf("kibotos: .dockerignore: %w", err)
+		return fmt.Errorf("kibotos: %s: %w", ignoreFile, err)
 	}
 
 	a := &archive{dir: dir, tar: tar.NewWriter(contextWriter{ctx, w}), dirs: map[string]bool{".": true}}
@@ -63,7 +65,7 @@ func ArchiveDir(ctx context.Context, w io.Writer, dir fs.FS, containerfile strin
 		}
 		skip, match, err := ignored.MatchesUsingParentResults(name, matches[path.Dir(name)])
 		if err != nil {
-			return fmt.Errorf("kibotos: .dockerignore: %w", err)
+			return fmt.Errorf("kibotos: %s: %w", ignoreFile, err)
 		}
 		if entry.IsDir() {
 			matches[name] = match

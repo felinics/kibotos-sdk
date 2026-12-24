@@ -126,7 +126,7 @@ func TestBuildFailureHints(t *testing.T) {
 	for code, hint := range map[string]string{
 		"source_invalid": ".dockerignore", "start_timeout": "Run the command again", "build_failed": logs, "build_timeout": "--builder-vcpus",
 		"image_invalid": "Fix the image", "registration_rejected": logs,
-		"capacity_unavailable": "--zone", "platform_error": "few minutes", "something_new": logs,
+		"capacity_unavailable": "--zone", "platform_error": "workspace of the build", "something_new": logs,
 	} {
 		t.Run(code, func(t *testing.T) {
 			h := wave3Harness(t,
@@ -263,7 +263,7 @@ func TestBuildUsageBeforeAuth(t *testing.T) {
 		{"build list --kind image", "--kind"},
 		{"build list --status broken", "--status"},
 		{"registry credential", "repository"},
-		{"volume wait vol_1 --status attached", "no volume reports"},
+		{"volume wait vol_1 --status attached", "cannot wait for the status attached"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			h := wave3Harness(t)

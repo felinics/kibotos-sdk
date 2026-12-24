@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -122,10 +123,55 @@ func TestRetryAfter(t *testing.T) {
 			t.Errorf("parseRetryAfter(%q) = %v, want %v", header, got, want)
 		}
 	}
-	r, client := newRecorder(t, []func(http.ResponseWriter){answer(429, "", "Retry-After", "0.2"), answer(200, `{}`)})
-	started := time.Now()
-	if _, err := client.Volumes.Get(t.Context(), "vol_1"); err != nil || len(r.requests) != 2 || time.Since(started) < 200*time.Millisecond {
-		t.Errorf("%d requests after %v, %v", len(r.requests), time.Since(started), err)
+	for _, status := range []int{429, 503} {
+		r, client := newRecorder(t, []func(http.ResponseWriter){answer(status, "", "Retry-After", "0.2"), answer(200, `{}`)})
+		started := time.Now()
+		if _, err := client.Volumes.Get(t.Context(), "vol_1"); err != nil || len(r.requests) != 2 || time.Since(started) < 200*time.Millisecond {
+			t.Errorf("%d: %d requests after %v, %v", status, len(r.requests), time.Since(started), err)
+		}
+	}
+}
+
+// busyOnce answers the first request for a path instead of the workspace.
+type busyOnce struct {
+	next http.RoundTripper
+	path string
+	done atomic.Bool
+}
+
+func (b *busyOnce) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !strings.HasSuffix(req.URL.Path, b.path) || b.done.Swap(true) {
+		return b.next.RoundTrip(req)
+	}
+	header := http.Header{"Retry-After": {"0.2"}}
+	return &http.Response{StatusCode: 503, Header: header, Body: io.NopCloser(strings.NewReader("busy")), Request: req}, nil
+}
+
+func TestRetryAfterOfAWorkspace(t *testing.T) {
+	f := newFake(t)
+	files := newFakeFiles(f)
+	files.files["/a"] = []byte("a")
+	close(files.events)
+	f.add("exec-1", newFakeProcess().exit(0))
+	for path, call := range map[string]func(*Workspace) error{
+		"/Stat":     func(ws *Workspace) error { _, err := ws.Files.Stat(t.Context(), "/dir"); return err },
+		"/v1/files": func(ws *Workspace) error { _, err := ws.Files.ReadFile(t.Context(), "/a"); return err },
+		"/WatchDir": func(ws *Workspace) error {
+			for range ws.Files.Watch(t.Context(), "/dir") {
+			}
+			return nil
+		},
+		"/Attach": func(ws *Workspace) error { _, err := ws.Attach(t.Context(), "exec-1", nil); return err },
+	} {
+		transport := &busyOnce{next: f.server.Client().Transport, path: path}
+		client, err := NewClient("key", WithBaseURL(f.server.URL), WithHTTPClient(&http.Client{Transport: transport}), WithRetryBackoff(time.Millisecond, 2*time.Millisecond))
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := time.Now()
+		if err := call(client.Workspaces.Ref("ws_1")); err != nil || !transport.done.Load() || time.Since(started) < 200*time.Millisecond {
+			t.Errorf("%s: %v after %v", path, err, time.Since(started))
+		}
 	}
 }
 

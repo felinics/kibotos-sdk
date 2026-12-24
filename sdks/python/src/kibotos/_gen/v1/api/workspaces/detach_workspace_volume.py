@@ -83,7 +83,7 @@ def sync_detailed(
     """Detach volume from workspace
 
      Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep
-    some of them.
+    some of them. Requires workspaces:write.
 
     Args:
         id (str):
@@ -115,7 +115,7 @@ def sync(
     """Detach volume from workspace
 
      Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep
-    some of them.
+    some of them. Requires workspaces:write.
 
     Args:
         id (str):
@@ -142,7 +142,7 @@ async def asyncio_detailed(
     """Detach volume from workspace
 
      Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep
-    some of them.
+    some of them. Requires workspaces:write.
 
     Args:
         id (str):
@@ -172,7 +172,7 @@ async def asyncio(
     """Detach volume from workspace
 
      Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep
-    some of them.
+    some of them. Requires workspaces:write.
 
     Args:
         id (str):

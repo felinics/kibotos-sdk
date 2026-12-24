@@ -112,7 +112,7 @@ func (a *App) newDesktopTypeCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "type [workspace] [text]",
 		Short:   "Type a text on the desktop",
-		Long:    "Type a text on the desktop, one character after the other. 1000 characters take about 30 seconds.\n\nIf the command fails, the beginning of the text may have been typed.",
+		Long:    "Type a text on the desktop, one character after the other. 1000 characters take about 15 seconds.\n\nIf the command fails, the beginning of the text may have been typed.",
 		Example: "  kibo desktop type dev 'hello world'",
 		Args:    cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -568,7 +568,7 @@ func (a *App) newVolumeWaitCmd() *cobra.Command {
 				return err
 			}
 			if !slices.ContainsFunc(parsed, func(s kibotos.VolumeStatus) bool { return s != kibotos.VolumeStatusAttached }) {
-				return usageErrorWithHint("Read workspace_id with `kibo volume get <id> --json`; it names the workspace the volume is bound to.", "no volume reports the status attached")
+				return usageErrorWithHint("Read workspace_id with `kibo volume get <id> --json`; it names the workspace the volume is bound to.", "cannot wait for the status attached, a volume in use can be reported as available")
 			}
 			waitDur, err := transitionTimeout(waitTimeout)
 			if err != nil {

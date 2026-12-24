@@ -78,15 +78,16 @@ type (
 	GuestCondition = v1.GuestCondition
 	// GuestMemoryCondition tells whether a workspace is short of memory.
 	GuestMemoryCondition = v1.GuestMemoryCondition
-	// GuestMemoryKill is a process that ended because memory ran out.
+	// GuestMemoryKill is a group of processes that was ended to free memory.
 	GuestMemoryKill = v1.GuestMemoryKill
-	// GuestProcessLimits are the limits of processes in a workspace.
+	// GuestProcessLimits tells how often processes reached a limit.
 	GuestProcessLimits = v1.GuestProcessLimits
 	// GuestTmpfsUsage is how full a file system in memory is.
 	GuestTmpfsUsage = v1.GuestTmpfsUsage
 	// GuestDefaultAccount is the account processes run as by default.
 	GuestDefaultAccount = v1.GuestDefaultAccount
-	// GuestAccountUnavailableReason tells why there is no default account.
+	// GuestAccountUnavailableReason tells why the default account cannot be
+	// used.
 	GuestAccountUnavailableReason = v1.GuestAccountUnavailableReason
 	// WorkspaceMetrics is the resource usage of a workspace over time.
 	WorkspaceMetrics = v1.WorkspaceMetrics

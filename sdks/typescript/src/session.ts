@@ -168,7 +168,7 @@ export class Session {
       } catch (error) {
         // Nothing was sent yet, so it can be tried again.
         if (!isUnavailable(error) || attempt >= http.maxRetries) throw error;
-        await sleep(backoffMs(attempt), signal);
+        await sleep(backoffMs(attempt, error), signal);
       }
     }
   }

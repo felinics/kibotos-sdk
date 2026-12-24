@@ -19,7 +19,7 @@ The script installs `kibo` to `~/.local/bin` (or `/usr/local/bin` when run as ro
 
 ```bash
 # Pin a specific version
-curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.3.2
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.3.3
 
 # Install to a custom directory
 curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --dir /usr/local/bin
@@ -152,7 +152,7 @@ In `--json` mode, errors are written to `stderr` using a consistent JSON envelop
     "exit_code": 1,
     "status": 409,
     "request_id": "req_01j9...",
-    "hint": "Stop the workspace first with `kibo workspace stop <id> --wait`."
+    "hint": "The workspace is running. Re-run with `--restart` to stop it, apply the change, and start it again."
   }
 }
 ```
@@ -237,7 +237,7 @@ An unknown subcommand exits with code 2 and suggests the closest match, for exam
 | `request_timeout` | Check your network connection and retry. |
 | `invalid_state` | Re-run with `--restart` or `--start` when the command supports it, otherwise check the resource with `get`. |
 | `operation_in_progress` | Wait for the running change with `kibo workspace wait` or `kibo volume wait`, then retry. |
-| `resource_in_use` | Remove the network policy reference first (`kibo workspace network <workspace>`). |
+| `resource_in_use` | Remove the network policy reference first (`kibo workspace network <workspace>`). For a template or Pack, move or delete the tags that point to it and delete the workspaces that use it. |
 | `resource_exhausted` (failed resource under `unexpected_status`) | Emitted only when the failed resource has `failure.retryable` true and `failure.code` of `resource_exhausted` or `capacity_unavailable`. With a `--zone` flag on the command: ``Zone nrt-1 is out of capacity. Retry with `kibo ws start wks_123` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_123`.`` Without one, it says ``recreate it in another zone (see `kibo zone list`)`` instead. A non-retryable failure gets ``Inspect it with `kibo ws get wks_123`, or delete it with `kibo ws delete wks_123`.`` (zone and IDs above are examples). |
 | `capacity_unavailable` (HTTP 503) | Names the zone when known. With a `--zone` flag on the command: ``Zone nrt-1 is out of capacity. Retry later, or create it in another zone with `--zone` (see `kibo zone list`).`` Without one: ``Zone nrt-1 is out of capacity. Retry later, or recreate it in another zone (see `kibo zone list`).`` (zone is an example). |
 | `resource_exhausted` (standalone, retryable) | `This error is retryable. Retry the command in a few seconds.` |

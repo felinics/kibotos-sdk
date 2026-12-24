@@ -106,8 +106,9 @@ def sync_detailed(
      Start the build, with the archive uploaded before if the source is one. Secrets and registry logins
     belong here: they are never stored outside of the workspace of the build. While the build is
     preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A
-    build that was started before is returned as it is, and keeps the secrets it was started with.
-    Requires templates:write for a template and packs:write for a Pack.
+    build that was started before is returned as it is, and keeps the secrets it was started with. A
+    canceled build, or one that ended before it was started, answers 409. Requires templates:write for a
+    template and packs:write for a Pack.
 
     Args:
         id (str):
@@ -148,8 +149,9 @@ def sync(
      Start the build, with the archive uploaded before if the source is one. Secrets and registry logins
     belong here: they are never stored outside of the workspace of the build. While the build is
     preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A
-    build that was started before is returned as it is, and keeps the secrets it was started with.
-    Requires templates:write for a template and packs:write for a Pack.
+    build that was started before is returned as it is, and keeps the secrets it was started with. A
+    canceled build, or one that ended before it was started, answers 409. Requires templates:write for a
+    template and packs:write for a Pack.
 
     Args:
         id (str):
@@ -185,8 +187,9 @@ async def asyncio_detailed(
      Start the build, with the archive uploaded before if the source is one. Secrets and registry logins
     belong here: they are never stored outside of the workspace of the build. While the build is
     preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A
-    build that was started before is returned as it is, and keeps the secrets it was started with.
-    Requires templates:write for a template and packs:write for a Pack.
+    build that was started before is returned as it is, and keeps the secrets it was started with. A
+    canceled build, or one that ended before it was started, answers 409. Requires templates:write for a
+    template and packs:write for a Pack.
 
     Args:
         id (str):
@@ -225,8 +228,9 @@ async def asyncio(
      Start the build, with the archive uploaded before if the source is one. Secrets and registry logins
     belong here: they are never stored outside of the workspace of the build. While the build is
     preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A
-    build that was started before is returned as it is, and keeps the secrets it was started with.
-    Requires templates:write for a template and packs:write for a Pack.
+    build that was started before is returned as it is, and keeps the secrets it was started with. A
+    canceled build, or one that ended before it was started, answers 409. Requires templates:write for a
+    template and packs:write for a Pack.
 
     Args:
         id (str):

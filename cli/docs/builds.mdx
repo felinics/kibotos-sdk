@@ -13,7 +13,9 @@ kibo template build ./app --display-name App --description 'Runs my app'
 kibo pack build ./tools --tag stable
 ```
 
-The path is a directory with a `Containerfile` or `Dockerfile`, a tar file, or `-` for a tar file on stdin. Name another file inside the directory with `--file`. What a `.dockerignore` file names is not sent.
+The path is a directory with a `Containerfile` or `Dockerfile`, a tar file, or `-` for a tar file on stdin. Name another file inside the directory with `--file`.
+
+What the ignore file of the directory names is not sent. The first that exists of these counts: `<containerfile>.dockerignore`, such as `Dockerfile.dockerignore`, then `.containerignore`, then `.dockerignore`.
 
 `kibo` sends the files, starts the build, and prints its log on stderr. At the end it prints the new template or Pack:
 

@@ -83,7 +83,7 @@ These functions take any value, and also look at the `cause` of an error:
 | `hasErrorCode(error, ...codes)` | One of these values of `code` or `reason`. |
 | `isNotFound`, `isConflict`, `isUnauthenticated`, `isPermissionDenied`, `isRateLimited`, `isStorageFull`, `isCapabilityUnavailable`, `isWaitTimeout`, `isUnexpectedStatus` | The errors of the class with that name. |
 | `isInvalidState`, `isOperationInProgress`, `isResourceInUse`, `isResourceExhausted`, `isCapacityUnavailable`, `isTemplateUnavailable`, `isPackUnavailable` | The `code` with that name. |
-| `isRetryable` | Errors that say so in `retryable`. |
+| `isRetryable` | Errors that say so in `retryable`. An `APIConnectionError` does not, so check for it yourself. |
 
 ## Retries
 
@@ -115,11 +115,12 @@ await kibotos.workspaces.create({ template: 'kibotos-coding', name: 'job-42' }, 
 | `exec`, `spawn` | None. `timeoutMs` ends the command. |
 | `upload`, `download`, `stream` | None, as long as data moves. |
 | `type`, `wait` and `perform` of the desktop | For each request `timeoutMs`, plus 30 ms for every character to type and the time to wait. |
-| `templates.build`, `packs.build` | None. Kibotos ends a build that takes too long. |
+| `templates.build`, `packs.build` | 24 hours. Kibotos ends a build that takes too long before that. |
+| `builds.upload`, `builds.start` | 10 minutes until the build is ready for it. |
 
 ## Cancel a Call
 
-Every method takes a `signal`. It ends the request, a delay before a retry, or the wait:
+Every method takes a `signal`, except `desktop.press`, for which `desktop.perform` is the alternative. It ends the request, a delay before a retry, or the wait:
 
 ```ts
 await ws.files.upload('./model.bin', 'project/model.bin', { signal: AbortSignal.timeout(600_000) });

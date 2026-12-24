@@ -80,7 +80,7 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Exposure]:
     """Get workspace exposure
 
-     Retrieve a port exposure by ID.
+     Retrieve a port exposure by ID. Requires exposures:read.
 
     Args:
         id (str):
@@ -114,7 +114,7 @@ def sync(
 ) -> ErrorResponse | Exposure | None:
     """Get workspace exposure
 
-     Retrieve a port exposure by ID.
+     Retrieve a port exposure by ID. Requires exposures:read.
 
     Args:
         id (str):
@@ -143,7 +143,7 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Exposure]:
     """Get workspace exposure
 
-     Retrieve a port exposure by ID.
+     Retrieve a port exposure by ID. Requires exposures:read.
 
     Args:
         id (str):
@@ -175,7 +175,7 @@ async def asyncio(
 ) -> ErrorResponse | Exposure | None:
     """Get workspace exposure
 
-     Retrieve a port exposure by ID.
+     Retrieve a port exposure by ID. Requires exposures:read.
 
     Args:
         id (str):

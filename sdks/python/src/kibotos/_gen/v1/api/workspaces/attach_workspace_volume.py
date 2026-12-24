@@ -98,7 +98,7 @@ def sync_detailed(
     """Attach volume to workspace
 
      Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes
-    are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+    are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 
     Args:
         id (str):
@@ -133,7 +133,7 @@ def sync(
     """Attach volume to workspace
 
      Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes
-    are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+    are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 
     Args:
         id (str):
@@ -163,7 +163,7 @@ async def asyncio_detailed(
     """Attach volume to workspace
 
      Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes
-    are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+    are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 
     Args:
         id (str):
@@ -196,7 +196,7 @@ async def asyncio(
     """Attach volume to workspace
 
      Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes
-    are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+    are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
 
     Args:
         id (str):

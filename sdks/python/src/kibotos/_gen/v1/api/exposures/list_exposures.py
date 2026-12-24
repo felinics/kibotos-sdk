@@ -100,7 +100,7 @@ def sync_detailed(
 ) -> Response[ErrorResponse | ExposurePage]:
     """List workspace exposures
 
-     List active (and optionally revoked) port exposures for a workspace.
+     List active (and optionally revoked) port exposures for a workspace. Requires exposures:read.
 
     Args:
         id (str):
@@ -140,7 +140,7 @@ def sync(
 ) -> ErrorResponse | ExposurePage | None:
     """List workspace exposures
 
-     List active (and optionally revoked) port exposures for a workspace.
+     List active (and optionally revoked) port exposures for a workspace. Requires exposures:read.
 
     Args:
         id (str):
@@ -175,7 +175,7 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | ExposurePage]:
     """List workspace exposures
 
-     List active (and optionally revoked) port exposures for a workspace.
+     List active (and optionally revoked) port exposures for a workspace. Requires exposures:read.
 
     Args:
         id (str):
@@ -213,7 +213,7 @@ async def asyncio(
 ) -> ErrorResponse | ExposurePage | None:
     """List workspace exposures
 
-     List active (and optionally revoked) port exposures for a workspace.
+     List active (and optionally revoked) port exposures for a workspace. Requires exposures:read.
 
     Args:
         id (str):

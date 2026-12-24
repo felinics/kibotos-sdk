@@ -77,7 +77,7 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Volume]:
     """Get volume
 
-     Retrieve a persistent Kibotos volume by ID.
+     Retrieve a persistent Kibotos volume by ID. Requires volumes:read.
 
     Args:
         id (str):
@@ -108,7 +108,7 @@ def sync(
 ) -> ErrorResponse | Volume | None:
     """Get volume
 
-     Retrieve a persistent Kibotos volume by ID.
+     Retrieve a persistent Kibotos volume by ID. Requires volumes:read.
 
     Args:
         id (str):
@@ -134,7 +134,7 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Volume]:
     """Get volume
 
-     Retrieve a persistent Kibotos volume by ID.
+     Retrieve a persistent Kibotos volume by ID. Requires volumes:read.
 
     Args:
         id (str):
@@ -163,7 +163,7 @@ async def asyncio(
 ) -> ErrorResponse | Volume | None:
     """Get volume
 
-     Retrieve a persistent Kibotos volume by ID.
+     Retrieve a persistent Kibotos volume by ID. Requires volumes:read.
 
     Args:
         id (str):

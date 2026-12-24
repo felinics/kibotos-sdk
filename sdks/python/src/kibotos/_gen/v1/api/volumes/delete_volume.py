@@ -82,7 +82,8 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Volume]:
     """Delete volume
 
-     Delete an unattached persistent volume asynchronously. Idempotent when already deleting.
+     Delete an unattached persistent volume asynchronously. Idempotent when already deleting. Requires
+    volumes:write.
 
     Args:
         id (str):
@@ -113,7 +114,8 @@ def sync(
 ) -> ErrorResponse | Volume | None:
     """Delete volume
 
-     Delete an unattached persistent volume asynchronously. Idempotent when already deleting.
+     Delete an unattached persistent volume asynchronously. Idempotent when already deleting. Requires
+    volumes:write.
 
     Args:
         id (str):
@@ -139,7 +141,8 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Volume]:
     """Delete volume
 
-     Delete an unattached persistent volume asynchronously. Idempotent when already deleting.
+     Delete an unattached persistent volume asynchronously. Idempotent when already deleting. Requires
+    volumes:write.
 
     Args:
         id (str):
@@ -168,7 +171,8 @@ async def asyncio(
 ) -> ErrorResponse | Volume | None:
     """Delete volume
 
-     Delete an unattached persistent volume asynchronously. Idempotent when already deleting.
+     Delete an unattached persistent volume asynchronously. Idempotent when already deleting. Requires
+    volumes:write.
 
     Args:
         id (str):

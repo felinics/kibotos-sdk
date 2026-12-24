@@ -41,8 +41,10 @@ func (a *App) newBuildCmd(kind *catalogKind, revision bool) *cobra.Command {
 	thing := "an organization " + kind.noun
 	const long = `Kibotos builds the image in a workspace of your organization, so you need neither Docker nor Linux.
 The path is a directory with a Containerfile or Dockerfile (default: the current one), a tar file,
-or - for a tar file on stdin. What a .dockerignore file names is not sent. With --image, an
-existing image is converted instead.
+or - for a tar file on stdin. With --image, an existing image is converted instead.
+
+What the ignore file of the directory names is not sent. That is the first that exists of
+<containerfile>.dockerignore, .containerignore and .dockerignore.
 
 The log goes to stderr while the build runs. After Ctrl-C the build continues, unless it had not
 started yet; follow it with ` + "`kibo build logs -f <build>` or end it with `kibo build cancel <build>`."
@@ -270,7 +272,7 @@ func buildFailureHint(build *kibotos.Build) string {
 	logs := fmt.Sprintf("Read the log with `kibo build logs %s`", build.ID)
 	switch build.Failure.Code {
 	case kibotos.BuildFailureCodeSourceInvalid:
-		return "Send a directory, or a tar file that is plain or compressed with gzip, xz or zstd. If it is too large, name what the build does not need in a .dockerignore file."
+		return "Send a directory, or a tar file that is plain or compressed with gzip, xz or zstd. If it is too large, name what the build does not need in its ignore file, such as .dockerignore."
 	case kibotos.BuildFailureCodeStartTimeout:
 		return "The build was not started in time. Run the command again."
 	case kibotos.BuildFailureCodeBuildFailed:
@@ -296,7 +298,7 @@ func buildFailureHint(build *kibotos.Build) string {
 		}
 		return fmt.Sprintf("Zone %s is out of capacity. Build again later, or in another zone with `--zone` (see `kibo zone list`).", build.Zone)
 	case kibotos.BuildFailureCodePlatformError:
-		return "Kibotos failed, not your build. Build again in a few minutes."
+		return "Kibotos failed, or the workspace of the build was stopped or deleted. Build again in a few minutes."
 	}
 	if build.Failure.Retryable {
 		return retryableHint
@@ -477,7 +479,7 @@ func (a *App) newBuildGetCmd() *cobra.Command {
 }
 
 func (a *App) newBuildCancelCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "cancel [build]", Short: "Cancel a build that has not ended", Args: cobra.MaximumNArgs(1),
+	return &cobra.Command{Use: "cancel [build]", Short: "Cancel a build that has not ended", Args: cobra.MaximumNArgs(1),
 		Example: "  kibo build cancel bld_123 --json",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, id, err := a.resolveBuild(cmd, args, "Select a build to cancel:", func(b *kibotos.Build) bool {
@@ -486,15 +488,13 @@ func (a *App) newBuildCancelCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			build, err := client.Builds.Cancel(cmd.Context(), id, templateWriteOptions(cmd)...)
+			build, err := client.Builds.Cancel(cmd.Context(), id)
 			if err != nil {
 				return err
 			}
 			return a.renderBuild(build)
 		},
 	}
-	addTemplateWriteFlags(cmd)
-	return cmd
 }
 
 func (a *App) newBuildLogsCmd() *cobra.Command {

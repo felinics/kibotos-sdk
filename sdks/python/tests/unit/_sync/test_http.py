@@ -144,13 +144,10 @@ def test_retries_end(fake: Fake) -> None:
     assert len(fake.requests) == 3
 
 
-def test_retry_after(fake: Fake) -> None:
-    fake.on(
-        "GET",
-        "/v1/zones",
-        Reply(429, failure("rate_limited", retryable=True), {"retry-after": "0.3"}),
-        ZONES,
-    )
+@pytest.mark.parametrize("status", [429, 503])
+def test_retry_after(fake: Fake, status: int) -> None:
+    busy = Reply(status, failure("unavailable", retryable=True), {"retry-after": "0.3"})
+    fake.on("GET", "/v1/zones", busy, ZONES)
     start = time.monotonic()
     client_for(fake).zones.list()
     assert time.monotonic() - start >= 0.3

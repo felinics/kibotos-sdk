@@ -241,7 +241,9 @@ func IsRateLimited(err error) bool {
 	})
 }
 
-// IsRetryable reports whether the same request can succeed later.
+// IsRetryable reports whether the same request can succeed later. That is what
+// [APIError] says in Retryable. It is also true for a [ConnectionError], unless
+// the certificate is wrong, and for a [WaitTimeoutError].
 func IsRetryable(err error) bool {
 	var timeout *WaitTimeoutError
 	return errors.As(err, &timeout) || retryable(err)
@@ -264,7 +266,7 @@ func IsWaitTimeout(err error) bool {
 // tells why.
 func IsUnexpectedStatus(err error) bool { return HasCode(err, codeUnexpectedStatus) }
 
-// IsStorageFull reports whether a disk or a quota is full.
+// IsStorageFull reports whether a disk is full.
 func IsStorageFull(err error) bool {
 	return matches(err, func(e *APIError) bool {
 		return e.Status == http.StatusInsufficientStorage || e.Code == codeStorageFull
@@ -291,7 +293,8 @@ func IsResourceInUse(err error) bool { return HasCode(err, "resource_in_use") }
 // IsInvalidState reports whether the resource is in the wrong status.
 func IsInvalidState(err error) bool { return HasCode(err, codeInvalidState) }
 
-// IsResourceExhausted reports whether a limit is reached.
+// IsResourceExhausted reports whether a limit of the organization or the zone
+// is reached.
 func IsResourceExhausted(err error) bool { return HasCode(err, "resource_exhausted") }
 
 // IsOperationInProgress reports whether another change has to end first.

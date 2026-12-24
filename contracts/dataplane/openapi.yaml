@@ -15,12 +15,23 @@ info:
     ## Session and credential
 
     These requests do not go to the platform API. Ask the platform API for a
-    data plane session of one Workspace, with the scopes needed. The session
-    carries `endpoint`, the origin to send these requests to, and
-    `credential`, an opaque bearer value. Send the credential as
-    `Authorization: Bearer <credential>`; never place it in a URL, and do not
-    inspect or log it. A session is short-lived: ask for a new one before it
-    expires.
+    data plane session of one Workspace. The session carries `endpoint`, the
+    origin to send these requests to, and `credential`, an opaque bearer
+    value. Send the credential as `Authorization: Bearer <credential>`; never
+    place it in a URL, and do not inspect or log it. A session is short-lived:
+    ask for a new one before it expires.
+
+    A caller does not choose the scopes of a session. They follow from what the
+    caller may do to the Workspace, and the session lists them in `scopes`. The
+    platform API and the data plane name them differently:
+
+    | Data plane                         | `scopes` of the session |
+    |------------------------------------|-------------------------|
+    | `DATA_PLANE_SCOPE_FILE_READ`       | `files:read`            |
+    | `DATA_PLANE_SCOPE_FILE_WRITE`      | `files:write`           |
+    | `DATA_PLANE_SCOPE_PROCESS`         | `processes:execute`     |
+    | `DATA_PLANE_SCOPE_DESKTOP`         | `desktop:control`       |
+    | `DATA_PLANE_SCOPE_SERVICE_CONNECT` | `services:connect`      |
 
     A layer in front of the data plane may limit the size of one request body.
     Send a larger file as a resumable upload in smaller parts.

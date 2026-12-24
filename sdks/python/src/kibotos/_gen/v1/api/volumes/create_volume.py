@@ -96,7 +96,7 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Volume]:
     """Create volume
 
-     Create a new persistent Kibotos volume asynchronously.
+     Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 
     Args:
         idempotency_key (str | Unset):
@@ -130,7 +130,7 @@ def sync(
 ) -> ErrorResponse | Volume | None:
     """Create volume
 
-     Create a new persistent Kibotos volume asynchronously.
+     Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 
     Args:
         idempotency_key (str | Unset):
@@ -159,7 +159,7 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Volume]:
     """Create volume
 
-     Create a new persistent Kibotos volume asynchronously.
+     Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 
     Args:
         idempotency_key (str | Unset):
@@ -191,7 +191,7 @@ async def asyncio(
 ) -> ErrorResponse | Volume | None:
     """Create volume
 
-     Create a new persistent Kibotos volume asynchronously.
+     Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
 
     Args:
         idempotency_key (str | Unset):

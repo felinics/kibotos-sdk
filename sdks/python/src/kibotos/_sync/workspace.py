@@ -186,7 +186,8 @@ class Workspace(WorkspaceFields, SessionMethods):
     ) -> None:
         """Changes the name, which None removes, and the given labels. None deletes a label.
 
-        ``resources`` can change while the workspace is stopped. The disk can only grow.
+        ``resources`` can change while the workspace is stopped or failed. The disk can only
+        grow.
         """
         body = UpdateWorkspaceRequest(
             name=nullable(name),

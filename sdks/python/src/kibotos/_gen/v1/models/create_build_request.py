@@ -22,11 +22,12 @@ class CreateBuildRequest:
 
     Attributes:
         builder_resources (None | WorkspaceResourcesInput): Resources of the workspace the build runs in. Defaults to 2
-            vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
-        description (None | str): Description of the template or Pack, a single line. Required for a new one. With
-            `revision_of`, omit it to keep the current one. Example: Runs my app.
-        display_name (None | str): Display name of the template or Pack, a single line. Required for a new one. With
-            `revision_of`, omit it to keep the current one. Example: My app.
+            vCPUs, 3072 MiB of memory and 16384 MiB of disk. The minimum is 1 vCPU, 1024 MiB of memory and 4096 MiB of disk.
+            A large image needs more disk.
+        description (None | str): Description of the template or Pack, a single line without spaces around it. Required
+            for a new one. With `revision_of`, omit it to keep the current one. Example: Runs my app.
+        display_name (None | str): Display name of the template or Pack, a single line without spaces around it.
+            Required for a new one. With `revision_of`, omit it to keep the current one. Example: My app.
         kind (BuildKind | str):
         revision_of (None | str): ID of a template or Pack of the organization that gets a new revision. Omit it to
             create a new template or Pack. Example: tpl_01jd8k3m9qv7x2n4p6r8t0w2y5.
@@ -34,8 +35,9 @@ class CreateBuildRequest:
             Example: /bin/bash.
         source (BuildSourceInput): Where the content of a build comes from. With `archive`, upload a tar archive that
             contains a Containerfile before you start the build. With `image`, an existing image is converted.
-        tags (list[str] | None): Up to 16 tags that move to the new revision once it is registered. The first revision
-            of a template or Pack always gets the tag `latest`. Example: ['latest'].
+        tags (list[str] | None): Up to 16 different tags that move to the new revision once it is registered. A tag has
+            1 to 63 lowercase letters, digits, `.`, `_` or `-`, and starts with a letter or digit. The first revision of a
+            template or Pack always gets the tag `latest`. Example: ['latest'].
         user (None | str): Account processes run as in the template. It cannot be root. Defaults to the account the
             image names. An image that would run as root gets the account `user`. Only for a template. Example: user.
         zone (None | str): Zone where the template or Pack is created. Defaults to the default zone of the organization,

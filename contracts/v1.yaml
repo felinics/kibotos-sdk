@@ -150,7 +150,7 @@ components:
         - retryable
       type: object
     BuildFailureCode:
-      description: 'Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.'
+      description: 'Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed, one hour unless your organization has another limit. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.'
       enum:
         - source_invalid
         - start_timeout
@@ -232,7 +232,7 @@ components:
           minLength: 1
           type: string
         username:
-          description: Username of the account.
+          description: Username of the account. It cannot contain `:`.
           example: octocat
           minLength: 1
           type: string
@@ -299,7 +299,7 @@ components:
         build_args:
           additionalProperties:
             type: string
-          description: Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
+          description: Values of `ARG` instructions, at most 128. Names and values have at most 32 KiB together. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
           type: object
         containerfile:
           description: Path of the Containerfile in the archive. Defaults to `Containerfile` or `Dockerfile` at its root. Only for an archive.
@@ -374,15 +374,15 @@ components:
       properties:
         builder_resources:
           $ref: '#/components/schemas/WorkspaceResourcesInput'
-          description: Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
+          description: Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. The minimum is 1 vCPU, 1024 MiB of memory and 4096 MiB of disk. A large image needs more disk.
         description:
-          description: Description of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
+          description: Description of the template or Pack, a single line without spaces around it. Required for a new one. With `revision_of`, omit it to keep the current one.
           example: Runs my app
           maxLength: 1024
           minLength: 1
           type: string
         display_name:
-          description: Display name of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
+          description: Display name of the template or Pack, a single line without spaces around it. Required for a new one. With `revision_of`, omit it to keep the current one.
           example: My app
           maxLength: 63
           minLength: 1
@@ -403,7 +403,7 @@ components:
           $ref: '#/components/schemas/BuildSourceInput'
           description: Where the content comes from.
         tags:
-          description: Up to 16 tags that move to the new revision once it is registered. The first revision of a template or Pack always gets the tag `latest`.
+          description: Up to 16 different tags that move to the new revision once it is registered. A tag has 1 to 63 lowercase letters, digits, `.`, `_` or `-`, and starts with a letter or digit. The first revision of a template or Pack always gets the tag `latest`.
           example:
             - latest
           items:
@@ -1957,7 +1957,7 @@ components:
       description: What the build may use and nobody can read afterwards. Kibotos keeps it in the memory of the workspace of the build only, which is deleted when the build ends. Until then, it can be reached by callers with `workspaces:write`, who can open that workspace, and by callers who may create such a build, who can replace the archive before the build starts.
       properties:
         registry_logins:
-          description: Up to 16 accounts of private registries that images are pulled from.
+          description: Up to 16 accounts of private registries that images are pulled from, one for each registry.
           items:
             $ref: '#/components/schemas/BuildRegistryLoginInput'
           maxItems: 16
@@ -2349,7 +2349,7 @@ components:
         - zones
       type: object
     TimeoutAction:
-      description: 'What happens when a workspace expires. `stop`: it stops and keeps its files. `delete`: it is deleted.'
+      description: 'What happens when a workspace expires. `stop`: it stops and keeps its files. Stopping the workspace earlier clears this timeout. `delete`: it is deleted. This timeout stays in force while the workspace is stopped.'
       enum:
         - stop
         - delete
@@ -3338,7 +3338,14 @@ components:
       name: Authorization
       type: apiKey
 info:
-  description: Public v1 REST API for managing Kibotos workspaces, volumes, exposures, templates, and zones.
+  description: |-
+    Public v1 REST API for managing Kibotos workspaces, volumes, exposures, templates, and zones.
+
+    General rules:
+    - A request body may have at most 1 MiB. A larger one is refused with 413 `invalid_request`.
+    - A JSON body with a field that is not documented is refused with 400 `invalid_request`.
+    - Where an operation accepts an `Idempotency-Key`, use a new key for each new request. A key that was used before for a different request to the same operation is refused with 409 `idempotency_key_reused`.
+    - A zone that has reached a limit can answer 429 `resource_exhausted`. An unexpected error is answered with 500 `internal_error`. Both can be retried.
   title: Kibotos API
   version: 1.0.0
 openapi: 3.1.0
@@ -3358,7 +3365,7 @@ paths:
           name: status
           schema:
             $ref: '#/components/schemas/BuildStatus'
-        - description: Filter by zone ID
+        - description: Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
           in: query
           name: zone
           schema:
@@ -3391,19 +3398,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: List builds
@@ -3447,37 +3460,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "501":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
+        "507":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Insufficient Storage
       security:
         - BearerAuth: []
       summary: Create a build
@@ -3512,19 +3531,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Not Found
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Get a build
@@ -3559,25 +3578,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Conflict
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Unauthorized
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Cancel a build
@@ -3622,25 +3641,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Read the log of a build
@@ -3648,7 +3667,7 @@ paths:
         - Builds
   /v1/builds/{id}/start:
     post:
-      description: 'Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. Requires templates:write for a template and packs:write for a Pack.'
+      description: 'Start the build, with the archive uploaded before if the source is one. Secrets and registry logins belong here: they are never stored outside of the workspace of the build. While the build is preparing, the request waits up to 30 seconds for it and then answers 408, which can be retried. A build that was started before is returned as it is, and keeps the secrets it was started with. A canceled build, or one that ended before it was started, answers 409. Requires templates:write for a template and packs:write for a Pack.'
       operationId: startBuild
       parameters:
         - description: Build ID
@@ -3683,37 +3702,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "408":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Request Timeout
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Start a build
@@ -3760,43 +3779,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "408":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Request Timeout
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "501":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Request an upload for a build
@@ -3821,7 +3840,7 @@ paths:
             items:
               $ref: '#/components/schemas/BuildStatus'
             type: array
-        - description: Maximum seconds to wait (default 30, max 60)
+        - description: Maximum seconds to wait, from 1 to 60 (default 30)
           in: query
           name: timeout
           schema:
@@ -3844,37 +3863,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "408":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Request Timeout
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Wait for a build status
@@ -3885,7 +3904,7 @@ paths:
       description: List egresses across zones permitted for the API key. Supports filtering by zone and label.<key>=<value>. Requires workspaces:read.
       operationId: listEgresses
       parameters:
-        - description: Filter by zone ID
+        - description: Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
           in: query
           name: zone
           schema:
@@ -3925,6 +3944,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
         "409":
           content:
             application/json:
@@ -4134,7 +4159,7 @@ paths:
       tags:
         - Egresses
     patch:
-      description: Update an egress's display name and merge-patch labels. Requires workspaces:write.
+      description: Update an egress's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
       operationId: updateEgress
       parameters:
         - description: Egress ID
@@ -4317,7 +4342,7 @@ paths:
       description: List platform Packs across permitted zones. With packs:read, include organization Packs.
       operationId: listPacks
       parameters:
-        - description: Availability zone
+        - description: Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
           in: query
           name: zone
           schema:
@@ -4412,37 +4437,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "501":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Register an organization Pack
@@ -4480,37 +4505,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "501":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete an organization Pack
@@ -4539,6 +4564,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -4607,37 +4638,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "501":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Register a Pack revision
@@ -4681,37 +4712,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "501":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete a Pack revision
@@ -4746,6 +4777,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Unauthorized
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -4813,37 +4850,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "501":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Delete a Pack tag
@@ -4899,37 +4936,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "501":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Set a Pack tag
@@ -5047,7 +5084,7 @@ paths:
       description: List resolvers across zones permitted for the API key. Supports filtering by zone and label.<key>=<value>. Requires workspaces:read.
       operationId: listResolvers
       parameters:
-        - description: Filter by zone ID
+        - description: Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
           in: query
           name: zone
           schema:
@@ -5087,6 +5124,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
         "503":
           content:
             application/json:
@@ -5147,6 +5190,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Zone lacks the requested network capability.
         "503":
           content:
             application/json:
@@ -5254,7 +5303,7 @@ paths:
       tags:
         - Resolvers
     patch:
-      description: Update a resolver's display name and merge-patch labels. Requires workspaces:write.
+      description: Update a resolver's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires workspaces:write.
       operationId: updateResolver
       parameters:
         - description: Resolver ID
@@ -5381,6 +5430,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Zone lacks the requested network capability.
         "503":
           content:
             application/json:
@@ -5404,7 +5459,7 @@ paths:
           name: owner
           schema:
             $ref: '#/components/schemas/CatalogOwner'
-        - description: Filter by zone ID
+        - description: Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
           in: query
           name: zone
           schema:
@@ -5444,6 +5499,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
         "503":
           content:
             application/json:
@@ -5724,7 +5785,7 @@ paths:
   /v1/templates/{id}/revisions:
     get:
       description: |-
-        List the projected revision and all currently tagged revisions in zones permitted for the API key.
+        List all revisions of a template that have not been deleted, in zones permitted for the API key.
         Platform templates are public to authenticated callers. Organization templates require templates:read.
       operationId: listTemplateRevisions
       parameters:
@@ -5751,6 +5812,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/TemplateRevisionPage'
           description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Bad Request
         "401":
           content:
             application/json:
@@ -6308,10 +6375,10 @@ paths:
         - Templates
   /v1/volumes:
     get:
-      description: List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>.
+      description: List persistent volumes across zones permitted for the API key. Supports filtering by zone, attached, and label.<key>=<value>. Requires volumes:read.
       operationId: listVolumes
       parameters:
-        - description: Filter by zone ID
+        - description: Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
           in: query
           name: zone
           schema:
@@ -6356,6 +6423,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
         "503":
           content:
             application/json:
@@ -6368,7 +6441,7 @@ paths:
       tags:
         - Volumes
     post:
-      description: Create a new persistent Kibotos volume asynchronously.
+      description: Create a new persistent Kibotos volume asynchronously. Requires volumes:write.
       operationId: createVolume
       parameters:
         - description: Idempotency key (1-255 chars)
@@ -6435,7 +6508,7 @@ paths:
         - Volumes
   /v1/volumes/{id}:
     delete:
-      description: Delete an unattached persistent volume asynchronously. Idempotent when already deleting.
+      description: Delete an unattached persistent volume asynchronously. Idempotent when already deleting. Requires volumes:write.
       operationId: deleteVolume
       parameters:
         - description: Volume ID
@@ -6487,7 +6560,7 @@ paths:
       tags:
         - Volumes
     get:
-      description: Retrieve a persistent Kibotos volume by ID.
+      description: Retrieve a persistent Kibotos volume by ID. Requires volumes:read.
       operationId: getVolume
       parameters:
         - description: Volume ID
@@ -6533,7 +6606,7 @@ paths:
       tags:
         - Volumes
     patch:
-      description: Update a volume's display name and merge-patch labels.
+      description: Update a volume's display name and merge-patch labels. The name is changed first, then the labels. If changing the labels fails, the new name stays. Requires volumes:write.
       operationId: updateVolume
       parameters:
         - description: Volume ID
@@ -6601,7 +6674,7 @@ paths:
         - Volumes
   /v1/volumes/{id}/resize:
     post:
-      description: Expand an available persistent volume asynchronously.
+      description: Expand an available persistent volume asynchronously. Requires volumes:write.
       operationId: resizeVolume
       parameters:
         - description: Volume ID
@@ -6680,7 +6753,7 @@ paths:
         - Volumes
   /v1/volumes/{id}/wait:
     get:
-      description: Block up to 60 seconds waiting for a volume to enter one of the target statuses.
+      description: Block up to 60 seconds waiting for a volume to enter one of the target statuses. A failed or lost volume answers 409 unexpected_status unless its status is one of them. A deleted volume answers 404. Requires volumes:read.
       operationId: waitVolume
       parameters:
         - description: Volume ID
@@ -6697,7 +6770,7 @@ paths:
             items:
               $ref: '#/components/schemas/VolumeStatus'
             type: array
-        - description: Maximum seconds to wait (default 30, max 60)
+        - description: Maximum seconds to wait, from 1 to 60 (default 30)
           in: query
           name: timeout
           schema:
@@ -6758,7 +6831,7 @@ paths:
         - Volumes
   /v1/workspaces:
     get:
-      description: List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>.
+      description: List workspaces across zones permitted for the API key. Supports filtering by status, guest_condition, zone, and label.<key>=<value>. Requires workspaces:read.
       operationId: listWorkspaces
       parameters:
         - description: Filter by workspace status
@@ -6771,7 +6844,7 @@ paths:
           name: guest_condition
           schema:
             $ref: '#/components/schemas/GuestCondition'
-        - description: Filter by zone ID
+        - description: Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
           in: query
           name: zone
           schema:
@@ -6811,6 +6884,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Found
         "503":
           content:
             application/json:
@@ -6823,7 +6902,7 @@ paths:
       tags:
         - Workspaces
     post:
-      description: Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state.
+      description: Create a new Kibotos workspace asynchronously. Returns 202 with initial workspace state. Requires workspaces:write.
       operationId: createWorkspace
       parameters:
         - description: Idempotency key (1-255 chars)
@@ -6902,7 +6981,7 @@ paths:
         - Workspaces
   /v1/workspaces/{id}:
     delete:
-      description: Delete a Kibotos workspace asynchronously. Idempotent when already deleting.
+      description: Delete a Kibotos workspace asynchronously. Idempotent when already deleting. Requires workspaces:write.
       operationId: deleteWorkspace
       parameters:
         - description: Workspace ID
@@ -6936,6 +7015,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Conflict
         "503":
           content:
             application/json:
@@ -6948,7 +7033,7 @@ paths:
       tags:
         - Workspaces
     get:
-      description: Retrieve a Kibotos workspace by ID.
+      description: Retrieve a Kibotos workspace by ID. Requires workspaces:read.
       operationId: getWorkspace
       parameters:
         - description: Workspace ID
@@ -6994,7 +7079,7 @@ paths:
       tags:
         - Workspaces
     patch:
-      description: Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk.
+      description: Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one after another, in this order. If one of them fails, the changes before it stay. Requires workspaces:write.
       operationId: updateWorkspace
       parameters:
         - description: Workspace ID
@@ -7111,37 +7196,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "501":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Replace writable-layer directories
@@ -7149,7 +7234,7 @@ paths:
         - Workspaces
   /v1/workspaces/{id}/exposures:
     get:
-      description: List active (and optionally revoked) port exposures for a workspace.
+      description: List active (and optionally revoked) port exposures for a workspace. Requires exposures:read.
       operationId: listExposures
       parameters:
         - description: Workspace ID
@@ -7216,7 +7301,7 @@ paths:
       tags:
         - Exposures
     post:
-      description: Create a public HTTPS URL forwarding to a TCP port inside an available workspace.
+      description: Create a public HTTPS URL forwarding to a TCP port inside an available workspace. Requires exposures:write.
       operationId: createExposure
       parameters:
         - description: Workspace ID
@@ -7276,6 +7361,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
         "503":
           content:
             application/json:
@@ -7289,7 +7380,7 @@ paths:
         - Exposures
   /v1/workspaces/{id}/exposures/{exposure_id}:
     delete:
-      description: Revoke a workspace port exposure. Idempotent on already revoked exposures.
+      description: Revoke a workspace port exposure. Idempotent on already revoked exposures. Requires exposures:write.
       operationId: revokeExposure
       parameters:
         - description: Workspace ID
@@ -7341,7 +7432,7 @@ paths:
       tags:
         - Exposures
     get:
-      description: Retrieve a port exposure by ID.
+      description: Retrieve a port exposure by ID. Requires exposures:read.
       operationId: getExposure
       parameters:
         - description: Workspace ID
@@ -7465,7 +7556,7 @@ paths:
         - Workspaces
   /v1/workspaces/{id}/network:
     put:
-      description: Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+      description: Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available. Requires workspaces:write.
       operationId: setWorkspaceNetwork
       parameters:
         - description: Workspace ID
@@ -7531,6 +7622,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Zone lacks the requested network capability.
         "503":
           content:
             application/json:
@@ -7670,37 +7767,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Unauthorized
         "403":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Forbidden
         "404":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Found
         "409":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Conflict
         "501":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Not Implemented
         "503":
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-          description: Bad Request
+          description: Service Unavailable
       security:
         - BearerAuth: []
       summary: Issue a workspace session
@@ -7708,7 +7805,7 @@ paths:
         - Workspaces
   /v1/workspaces/{id}/start:
     post:
-      description: Start a stopped or failed workspace asynchronously.
+      description: Start a stopped or failed workspace asynchronously. Requires workspaces:write.
       operationId: startWorkspace
       parameters:
         - description: Workspace ID
@@ -7767,6 +7864,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
           description: Conflict
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+          description: Not Implemented
         "503":
           content:
             application/json:
@@ -7786,7 +7889,7 @@ paths:
         - Workspaces
   /v1/workspaces/{id}/stop:
     post:
-      description: Stop a workspace asynchronously.
+      description: 'Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action `delete` stays in force: the stopped workspace is deleted when it expires. Requires workspaces:write.'
       operationId: stopWorkspace
       parameters:
         - description: Workspace ID
@@ -7858,7 +7961,7 @@ paths:
         - Workspaces
   /v1/workspaces/{id}/timeout:
     post:
-      description: Reset the expiration policy on an available workspace.
+      description: Reset the expiration policy on an available workspace. Requires workspaces:write.
       operationId: setWorkspaceTimeout
       parameters:
         - description: Workspace ID
@@ -7931,7 +8034,7 @@ paths:
         - Workspaces
   /v1/workspaces/{id}/volume:
     delete:
-      description: Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them.
+      description: Detach all volumes of a stopped or failed workspace. Use PUT /v1/workspaces/{id}/volumes to keep some of them. Requires workspaces:write.
       operationId: detachWorkspaceVolume
       parameters:
         - description: Workspace ID
@@ -7983,7 +8086,7 @@ paths:
       tags:
         - Workspaces
     put:
-      description: Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them.
+      description: Make a volume in the same zone the only volume of a stopped or failed workspace. All other volumes are detached; use PUT /v1/workspaces/{id}/volumes to keep them. Requires workspaces:write.
       operationId: attachWorkspaceVolume
       parameters:
         - description: Workspace ID
@@ -8119,7 +8222,7 @@ paths:
         - Workspaces
   /v1/workspaces/{id}/wait:
     get:
-      description: Block up to 60 seconds waiting for a workspace to enter one of the target statuses.
+      description: Block up to 60 seconds waiting for a workspace to enter one of the target statuses. A failed workspace answers 409 unexpected_status unless failed is one of them. A deleted workspace answers 404. Requires workspaces:read.
       operationId: waitWorkspace
       parameters:
         - description: Workspace ID
@@ -8136,7 +8239,7 @@ paths:
             items:
               $ref: '#/components/schemas/WorkspaceStatus'
             type: array
-        - description: Maximum seconds to wait (default 30, max 60)
+        - description: Maximum seconds to wait, from 1 to 60 (default 30)
           in: query
           name: timeout
           schema:

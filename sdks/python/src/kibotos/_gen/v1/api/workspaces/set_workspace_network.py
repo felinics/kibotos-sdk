@@ -75,6 +75,11 @@ def _parse_response(
 
         return response_409
 
+    if response.status_code == 501:
+        response_501 = ErrorResponse.from_dict(response.json())
+
+        return response_501
+
     if response.status_code == 503:
         response_503 = ErrorResponse.from_dict(response.json())
 
@@ -107,6 +112,7 @@ def sync_detailed(
     """Set workspace network policy
 
      Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+    Requires workspaces:write.
 
     Args:
         id (str):
@@ -145,6 +151,7 @@ def sync(
     """Set workspace network policy
 
      Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+    Requires workspaces:write.
 
     Args:
         id (str):
@@ -178,6 +185,7 @@ async def asyncio_detailed(
     """Set workspace network policy
 
      Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+    Requires workspaces:write.
 
     Args:
         id (str):
@@ -214,6 +222,7 @@ async def asyncio(
     """Set workspace network policy
 
      Update a workspace's outbound network policy. Returns 200 when stopped or 202 when available.
+    Requires workspaces:write.
 
     Args:
         id (str):

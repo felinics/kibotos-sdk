@@ -98,7 +98,7 @@ workspace.set_timeout(0)
 
 `set_timeout` counts from now, and `0` turns the expiration off.
 
-Resources and volumes can only be changed while the workspace is stopped:
+Resources and volumes can only be changed while the workspace is stopped or failed:
 
 ```python
 workspace.stop()

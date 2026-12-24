@@ -71,6 +71,89 @@ def test_the_containerfile_is_always_sent(tmp_path: pathlib.Path) -> None:
     assert sent == [".dockerignore", "build/prod.Containerfile"]
 
 
+# The SDKs for TypeScript and Go have the same test.
+@pytest.mark.parametrize(
+    ("files", "containerfile", "left_out"),
+    [
+        pytest.param(
+            {
+                "deploy/app": "",
+                "deploy/app.dockerignore": "a",
+                ".containerignore": "b",
+                ".dockerignore": "c",
+            },
+            "deploy/app",
+            "a",
+            id="the one of the Containerfile",
+        ),
+        pytest.param(
+            {
+                "Containerfile": "",
+                "Dockerfile": "",
+                "Containerfile.dockerignore": "a",
+                "Dockerfile.dockerignore": "b",
+                ".containerignore": "c",
+            },
+            None,
+            "a",
+            id="the one of the default Containerfile",
+        ),
+        pytest.param(
+            {
+                "Dockerfile": "",
+                "Dockerfile.dockerignore": "a",
+                ".containerignore": "b",
+                ".dockerignore": "c",
+            },
+            None,
+            "a",
+            id="the one of the default Dockerfile",
+        ),
+        pytest.param(
+            {
+                "deploy/app": "",
+                "Dockerfile": "",
+                "Dockerfile.dockerignore": "a",
+                ".containerignore": "b",
+            },
+            "deploy/app",
+            "b",
+            id="not the one of another Containerfile",
+        ),
+        pytest.param(
+            {"Dockerfile": "", ".containerignore": "b", ".dockerignore": "c"},
+            None,
+            "b",
+            id=".containerignore",
+        ),
+        pytest.param({"Dockerfile": "", ".dockerignore": "c"}, None, "c", id=".dockerignore"),
+        pytest.param(
+            {"Dockerfile": "", ".containerignore": "", ".dockerignore": "c"},
+            None,
+            "",
+            id="an empty one",
+        ),
+        pytest.param(
+            {"deploy/app": "", "deploy/app.dockerignore": "*"},
+            "./deploy/app",
+            "abc",
+            id="what the build needs",
+        ),
+    ],
+)
+def test_ignore_file(
+    tmp_path: pathlib.Path, files: dict[str, str], containerfile: str | None, left_out: str
+) -> None:
+    fill(tmp_path, "a", "b", "c", *files)
+    for name, content in files.items():
+        (tmp_path / name).write_text(content)
+    sent = (
+        names(tmp_path) if containerfile is None else names(tmp_path, containerfile=containerfile)
+    )
+    want = {"a", "b", "c", *files} - set(left_out)
+    assert {name for name in sent if not (tmp_path / name).is_dir()} == want
+
+
 @pytest.mark.parametrize(
     ("pattern", "matching", "other"),
     [

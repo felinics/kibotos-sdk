@@ -21,8 +21,9 @@ class BuildSourceInput:
     you start the build. With `image`, an existing image is converted.
 
         Attributes:
-            build_args (BuildSourceBuildArgsInput | None): Values of `ARG` instructions. They stay visible in the image, so
-                pass secret values in `secrets` when you start the build instead. Only for an archive.
+            build_args (BuildSourceBuildArgsInput | None): Values of `ARG` instructions, at most 128. Names and values have
+                at most 32 KiB together. They stay visible in the image, so pass secret values in `secrets` when you start the
+                build instead. Only for an archive.
             containerfile (None | str): Path of the Containerfile in the archive. Defaults to `Containerfile` or
                 `Dockerfile` at its root. Only for an archive. Example: deploy/Containerfile.
             image (None | str): Reference of the image to convert. Required for an image. Example:

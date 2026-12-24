@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import stat
@@ -17,7 +18,11 @@ _CHUNK: Final = 1 << 20
 def directory_archive(
     directory: str | os.PathLike[str], *, containerfile: str | None = None
 ) -> Iterator[bytes]:
-    """A tar archive of a directory without what its ``.dockerignore`` excludes."""
+    """A tar archive of a directory without what its ignore file excludes.
+
+    That is the first that exists of ``<containerfile>.dockerignore``, ``.containerignore`` and
+    ``.dockerignore``.
+    """
     root = os.fspath(directory)
     if not os.path.isdir(root):
         raise NotADirectoryError(f"{root!r} is not a directory")
@@ -25,11 +30,23 @@ def directory_archive(
 
 
 def _archive(root: str, containerfile: str | None) -> Iterator[bytes]:
-    ignored = Ignore.of(root)
     # The build needs these even where the patterns exclude them, as with Docker.
     needed = {"Containerfile", "Dockerfile", ".dockerignore"}
+    ignore_files = [".containerignore", ".dockerignore"]
     if containerfile is not None:
-        needed.add(os.path.normpath(containerfile).replace(os.sep, "/"))
+        containerfile = os.path.normpath(containerfile).replace(os.sep, "/")
+    else:
+        found = (n for n in ("Containerfile", "Dockerfile") if os.path.isfile(f"{root}/{n}"))
+        containerfile = next(found, None)
+    if containerfile is not None:
+        needed.add(containerfile)
+        ignore_files.insert(0, f"{containerfile}.dockerignore")
+    ignored = Ignore([])
+    for ignore_file in ignore_files:
+        with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+            ignored = Ignore.of(os.path.join(root, ignore_file))
+            needed.add(ignore_file)
+            break
     for name, path in _walk(root, "", ignored, needed):
         info = _describe(name, path)
         if info is None:
@@ -89,7 +106,7 @@ def _content(path: str, size: int) -> Iterator[bytes]:
 
 
 class Ignore:
-    """The patterns of a ``.dockerignore`` file. The last one that matches decides."""
+    """The patterns of an ignore file. The last one that matches decides."""
 
     def __init__(self, lines: list[str]) -> None:
         self._rules: list[tuple[re.Pattern[str], bool]] = []
@@ -105,12 +122,9 @@ class Ignore:
         self.has_exceptions = any(included for _, included in self._rules)
 
     @classmethod
-    def of(cls, root: str) -> Ignore:
-        try:
-            with open(os.path.join(root, ".dockerignore"), encoding="utf-8-sig") as file:
-                return cls(file.read().splitlines())
-        except FileNotFoundError:
-            return cls([])
+    def of(cls, path: str) -> Ignore:
+        with open(path, encoding="utf-8-sig") as file:
+            return cls(file.read().splitlines())
 
     def matches(self, name: str) -> bool:
         excluded = False

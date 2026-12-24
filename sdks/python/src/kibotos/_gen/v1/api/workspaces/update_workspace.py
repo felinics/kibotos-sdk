@@ -103,7 +103,9 @@ def sync_detailed(
     """Update workspace
 
      Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also
-    change CPU and memory or grow the root disk.
+    change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one
+    after another, in this order. If one of them fails, the changes before it stay. Requires
+    workspaces:write.
 
     Args:
         id (str):
@@ -138,7 +140,9 @@ def sync(
     """Update workspace
 
      Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also
-    change CPU and memory or grow the root disk.
+    change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one
+    after another, in this order. If one of them fails, the changes before it stay. Requires
+    workspaces:write.
 
     Args:
         id (str):
@@ -168,7 +172,9 @@ async def asyncio_detailed(
     """Update workspace
 
      Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also
-    change CPU and memory or grow the root disk.
+    change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one
+    after another, in this order. If one of them fails, the changes before it stay. Requires
+    workspaces:write.
 
     Args:
         id (str):
@@ -201,7 +207,9 @@ async def asyncio(
     """Update workspace
 
      Update a workspace's display name and merge-patch labels. Stopped or failed workspaces can also
-    change CPU and memory or grow the root disk.
+    change CPU and memory or grow the root disk. CPU, memory, root disk, name and labels are changed one
+    after another, in this order. If one of them fails, the changes before it stay. Requires
+    workspaces:write.
 
     Args:
         id (str):

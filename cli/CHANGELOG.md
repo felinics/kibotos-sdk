@@ -4,12 +4,28 @@ All notable changes to the `kibo` CLI are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-24
+
+### Changed
+
+- A build of a directory reads the first ignore file that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore`, as the SDKs do. `.containerignore` is new.
+- The pause before a retry is what the server asks for with `Retry-After` after every status, not only 429.
+
+### Removed
+
+- `--idempotency-key` of `kibo build cancel`. It has had no effect since 0.3.2.
+
+### Fixed
+
+- The help says that a workspace stops one hour after it was created or started without `--timeout` or `--no-timeout`, and what `--vcpus`, `--memory` and `--disk` default to.
+- The hint for a build that failed with `platform_error` says that its workspace may have been stopped or deleted.
+
 ## [0.3.2] - 2026-12-24
 
 ### Changed
 
 - `kibo build list` goes zone by zone, the oldest build first, and warns about zones that did not answer.
-- `kibo build logs` prints only the last 100 KiB of a build that has ended.
+- `kibo build logs` prints only the last 100 KiB of a build that has ended. Before, the newest 8 MiB were kept for 7 days.
 - Ctrl-C cancels a build from an image that has not started yet, as it does for one from a directory.
 - A secret or registry password without a line of at least four characters is a usage error, and so is a display name or description of several lines.
 - An image that would run as root gets the account `user` when it becomes a template.
@@ -18,6 +34,7 @@ All notable changes to the `kibo` CLI are documented in this file.
 ### Removed
 
 - `--add-user` and `--no-cache`. The account is added when it is needed, and a build has no cache.
+- `base_images` in the JSON of a build, and the failure `quota_exceeded`. The number of builds at the same time has no limit of its own.
 
 ### Fixed
 

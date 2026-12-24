@@ -80,7 +80,7 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Exposure]:
     """Revoke workspace exposure
 
-     Revoke a workspace port exposure. Idempotent on already revoked exposures.
+     Revoke a workspace port exposure. Idempotent on already revoked exposures. Requires exposures:write.
 
     Args:
         id (str):
@@ -114,7 +114,7 @@ def sync(
 ) -> ErrorResponse | Exposure | None:
     """Revoke workspace exposure
 
-     Revoke a workspace port exposure. Idempotent on already revoked exposures.
+     Revoke a workspace port exposure. Idempotent on already revoked exposures. Requires exposures:write.
 
     Args:
         id (str):
@@ -143,7 +143,7 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Exposure]:
     """Revoke workspace exposure
 
-     Revoke a workspace port exposure. Idempotent on already revoked exposures.
+     Revoke a workspace port exposure. Idempotent on already revoked exposures. Requires exposures:write.
 
     Args:
         id (str):
@@ -175,7 +175,7 @@ async def asyncio(
 ) -> ErrorResponse | Exposure | None:
     """Revoke workspace exposure
 
-     Revoke a workspace port exposure. Idempotent on already revoked exposures.
+     Revoke a workspace port exposure. Idempotent on already revoked exposures. Requires exposures:write.
 
     Args:
         id (str):

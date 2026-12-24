@@ -63,9 +63,11 @@ class AsyncPacks:
         """Builds a Pack from a directory with a Containerfile, or from an existing image.
 
         Pass one of ``directory``, ``image`` (its reference) and ``archive`` (a tar file as a path
-        or stream). Files that ``.dockerignore`` names are not sent. ``display_name`` and
-        ``description`` are needed for a new Pack; with ``revision_of`` the build adds a
-        revision to an existing one.
+        or stream). ``display_name`` and ``description`` are needed for a new Pack; with
+        ``revision_of`` the build adds a revision to an existing one.
+
+        What the ignore file of the directory names is not sent. That is the first that exists of
+        ``<containerfile>.dockerignore``, ``.containerignore`` and ``.dockerignore``.
 
         ``on_build`` is called with the build when it was created: with its ``id`` you can follow or
         cancel it elsewhere. ``on_log`` is called with the text of the log as it is written.
@@ -149,7 +151,7 @@ class AsyncPacks:
         return AsyncItems(lambda token: self.list(zone=zone, limit=page_size, page_token=token))
 
     async def delete(self, id: str, *, idempotency_key: str | None = None) -> None:
-        """Deletes a Pack of your organization that no workspace uses."""
+        """Deletes a Pack of your organization. All of its revisions must be deleted first."""
         await self._http.call(
             delete_pack._get_kwargs(id, idempotency_key=request_key(idempotency_key)),
             delete_pack._parse_response,

@@ -202,7 +202,8 @@ func (s *Session) openProcess(ctx, life context.Context, open func(context.Conte
 	var stream processStream
 	var attached *ctrlv1.ProcessAttachedEvent
 	err := s.withGrant(ctx, v1.ServiceTarget{}, func(g *grant) error {
-		streamCtx, cancel := context.WithCancelCause(life)
+		streamCtx, answer := noteAnswer(life)
+		streamCtx, cancel := context.WithCancelCause(streamCtx)
 		stop := context.AfterFunc(ctx, func() { cancel(ctx.Err()) })
 		var timer *time.Timer
 		if s.client.timeout > 0 {
@@ -245,7 +246,7 @@ func (s *Session) openProcess(ctx, life context.Context, open func(context.Conte
 		case errors.Is(cause, context.DeadlineExceeded):
 			return &ConnectionError{Err: cause}
 		}
-		return rpcError(ctx, err)
+		return answer.addTo(rpcError(ctx, err))
 	})
 	return stream, attached, err
 }
@@ -640,10 +641,11 @@ func (p *Process) sendChunk(ctx context.Context, data []byte) error {
 	var response *ctrlv1.SendInputResponse
 	err := p.session.client.retry(ctx, func() error {
 		// No timeout: the process may take its time to read.
-		return p.control(ctx, func(g *grant) (err error) {
+		ctx, answer := noteAnswer(ctx)
+		return answer.addTo(p.control(ctx, func(g *grant) (err error) {
 			response, err = g.processes.SendInput(ctx, req)
 			return err
-		})
+		}))
 	}, func(err error) bool {
 		return !isSessionError(err) && retryable(err) && (repeatable || !ambiguous(err))
 	})

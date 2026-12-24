@@ -102,7 +102,9 @@ def sync_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Stop workspace
 
-     Stop a workspace asynchronously.
+     Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action
+    `delete` stays in force: the stopped workspace is deleted when it expires. Requires
+    workspaces:write.
 
     Args:
         id (str):
@@ -139,7 +141,9 @@ def sync(
 ) -> ErrorResponse | Workspace | None:
     """Stop workspace
 
-     Stop a workspace asynchronously.
+     Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action
+    `delete` stays in force: the stopped workspace is deleted when it expires. Requires
+    workspaces:write.
 
     Args:
         id (str):
@@ -171,7 +175,9 @@ async def asyncio_detailed(
 ) -> Response[ErrorResponse | Workspace]:
     """Stop workspace
 
-     Stop a workspace asynchronously.
+     Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action
+    `delete` stays in force: the stopped workspace is deleted when it expires. Requires
+    workspaces:write.
 
     Args:
         id (str):
@@ -206,7 +212,9 @@ async def asyncio(
 ) -> ErrorResponse | Workspace | None:
     """Stop workspace
 
-     Stop a workspace asynchronously.
+     Stop a workspace asynchronously. A timeout with the action `stop` is cleared. One with the action
+    `delete` stays in force: the stopped workspace is deleted when it expires. Requires
+    workspaces:write.
 
     Args:
         id (str):

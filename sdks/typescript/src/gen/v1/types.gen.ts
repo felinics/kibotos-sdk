@@ -121,7 +121,7 @@ export type BuildFailure = {
 };
 
 /**
- * Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
+ * Why a build failed. `source_invalid`: the archive is missing or cannot be extracted. `start_timeout`: the build was not started in time. `build_failed`: the Containerfile is missing or failed, or an image could not be pulled. `build_timeout`: the build took longer than allowed, one hour unless your organization has another limit. `image_invalid`: the image cannot become a template or Pack as it is. `registration_rejected`: the template or Pack was refused, for example because `revision_of` has been deleted. `capacity_unavailable`: the zone has no room for the workspace the build runs in. `platform_error`: Kibotos failed, or the workspace of the build was stopped or deleted.
  */
 export type BuildFailureCode = 'source_invalid' | 'start_timeout' | 'build_failed' | 'build_timeout' | 'image_invalid' | 'registration_rejected' | 'capacity_unavailable' | 'platform_error';
 
@@ -183,7 +183,7 @@ export type BuildRegistryLoginInput = {
      */
     registry: string;
     /**
-     * Username of the account.
+     * Username of the account. It cannot contain `:`.
      */
     username: string;
 };
@@ -235,7 +235,7 @@ export type BuildSource = {
  */
 export type BuildSourceInput = {
     /**
-     * Values of `ARG` instructions. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
+     * Values of `ARG` instructions, at most 128. Names and values have at most 32 KiB together. They stay visible in the image, so pass secret values in `secrets` when you start the build instead. Only for an archive.
      */
     build_args?: {
         [key: string]: string;
@@ -300,15 +300,15 @@ export type CatalogOwner = 'platform' | 'organization';
  */
 export type CreateBuildRequest = {
     /**
-     * Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. A large image needs more disk.
+     * Resources of the workspace the build runs in. Defaults to 2 vCPUs, 3072 MiB of memory and 16384 MiB of disk. The minimum is 1 vCPU, 1024 MiB of memory and 4096 MiB of disk. A large image needs more disk.
      */
     builder_resources?: WorkspaceResourcesInput;
     /**
-     * Description of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
+     * Description of the template or Pack, a single line without spaces around it. Required for a new one. With `revision_of`, omit it to keep the current one.
      */
     description?: string;
     /**
-     * Display name of the template or Pack, a single line. Required for a new one. With `revision_of`, omit it to keep the current one.
+     * Display name of the template or Pack, a single line without spaces around it. Required for a new one. With `revision_of`, omit it to keep the current one.
      */
     display_name?: string;
     /**
@@ -328,7 +328,7 @@ export type CreateBuildRequest = {
      */
     source: BuildSourceInput;
     /**
-     * Up to 16 tags that move to the new revision once it is registered. The first revision of a template or Pack always gets the tag `latest`.
+     * Up to 16 different tags that move to the new revision once it is registered. A tag has 1 to 63 lowercase letters, digits, `.`, `_` or `-`, and starts with a letter or digit. The first revision of a template or Pack always gets the tag `latest`.
      */
     tags?: Array<string>;
     /**
@@ -1701,7 +1701,7 @@ export type ShadowsocksMethod = '2022-blake3-aes-128-gcm' | '2022-blake3-aes-256
  */
 export type StartBuildRequest = {
     /**
-     * Up to 16 accounts of private registries that images are pulled from.
+     * Up to 16 accounts of private registries that images are pulled from, one for each registry.
      */
     registry_logins?: Array<BuildRegistryLoginInput>;
     /**
@@ -2011,7 +2011,7 @@ export type TemplateWithRevision = {
 };
 
 /**
- * What happens when a workspace expires. `stop`: it stops and keeps its files. `delete`: it is deleted.
+ * What happens when a workspace expires. `stop`: it stops and keeps its files. Stopping the workspace earlier clears this timeout. `delete`: it is deleted. This timeout stays in force while the workspace is stopped.
  */
 export type TimeoutAction = 'stop' | 'delete';
 
@@ -3008,7 +3008,7 @@ export type ListBuildsData = {
          */
         status?: BuildStatus;
         /**
-         * Filter by zone ID
+         * Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
          */
         zone?: string;
         /**
@@ -3029,15 +3029,19 @@ export type ListBuildsErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
+     */
+    404: ErrorResponse;
+    /**
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -3075,29 +3079,33 @@ export type CreateBuildErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Not Implemented
      */
     501: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
+    /**
+     * Insufficient Storage
+     */
+    507: ErrorResponse;
 };
 
 export type CreateBuildError = CreateBuildErrors[keyof CreateBuildErrors];
@@ -3129,15 +3137,15 @@ export type GetBuildErrors = {
      */
     401: ErrorResponse;
     /**
-     * Unauthorized
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Unauthorized
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Unauthorized
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -3171,19 +3179,19 @@ export type CancelBuildErrors = {
      */
     401: ErrorResponse;
     /**
-     * Unauthorized
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Unauthorized
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Unauthorized
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Unauthorized
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -3226,19 +3234,19 @@ export type GetBuildLogsErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -3275,27 +3283,27 @@ export type StartBuildErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Request Timeout
      */
     408: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -3335,31 +3343,31 @@ export type CreateBuildUploadErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Request Timeout
      */
     408: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Not Implemented
      */
     501: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -3389,7 +3397,7 @@ export type WaitBuildData = {
          */
         status: Array<BuildStatus>;
         /**
-         * Maximum seconds to wait (default 30, max 60)
+         * Maximum seconds to wait, from 1 to 60 (default 30)
          */
         timeout?: number;
     };
@@ -3402,27 +3410,27 @@ export type WaitBuildErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Request Timeout
      */
     408: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -3443,7 +3451,7 @@ export type ListEgressesData = {
     path?: never;
     query?: {
         /**
-         * Filter by zone ID
+         * Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
          */
         zone?: string;
         /**
@@ -3471,6 +3479,10 @@ export type ListEgressesErrors = {
      * Forbidden
      */
     403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
     /**
      * Conflict
      */
@@ -3775,7 +3787,7 @@ export type ListPacksData = {
     path?: never;
     query?: {
         /**
-         * Availability zone
+         * Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
          */
         zone?: string;
         /**
@@ -3846,27 +3858,27 @@ export type CreatePackErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Not Implemented
      */
     501: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -3906,27 +3918,27 @@ export type DeletePackErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Not Implemented
      */
     501: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -3959,6 +3971,10 @@ export type GetPackErrors = {
      * Unauthorized
      */
     401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
     /**
      * Not Found
      */
@@ -4011,27 +4027,27 @@ export type CreatePackRevisionErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Not Implemented
      */
     501: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -4075,27 +4091,27 @@ export type DeletePackRevisionErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Not Implemented
      */
     501: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -4132,6 +4148,10 @@ export type GetPackRevisionErrors = {
      * Unauthorized
      */
     401: ErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: ErrorResponse;
     /**
      * Not Found
      */
@@ -4190,27 +4210,27 @@ export type DeletePackTagErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Not Implemented
      */
     501: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -4257,27 +4277,27 @@ export type SetPackTagErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Not Implemented
      */
     501: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -4350,7 +4370,7 @@ export type ListResolversData = {
     path?: never;
     query?: {
         /**
-         * Filter by zone ID
+         * Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
          */
         zone?: string;
         /**
@@ -4378,6 +4398,10 @@ export type ListResolversErrors = {
      * Forbidden
      */
     403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
     /**
      * Service Unavailable
      */
@@ -4428,6 +4452,10 @@ export type CreateResolverErrors = {
      * Conflict
      */
     409: ErrorResponse;
+    /**
+     * Zone lacks the requested network capability.
+     */
+    501: ErrorResponse;
     /**
      * Service Unavailable
      */
@@ -4629,6 +4657,10 @@ export type ReplaceResolverErrors = {
      */
     409: ErrorResponse;
     /**
+     * Zone lacks the requested network capability.
+     */
+    501: ErrorResponse;
+    /**
      * Service Unavailable
      */
     503: ErrorResponse;
@@ -4654,7 +4686,7 @@ export type ListTemplatesData = {
          */
         owner?: CatalogOwner;
         /**
-         * Filter by zone ID
+         * Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
          */
         zone?: string;
         /**
@@ -4682,6 +4714,10 @@ export type ListTemplatesErrors = {
      * Forbidden
      */
     403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
     /**
      * Service Unavailable
      */
@@ -4881,6 +4917,10 @@ export type ListTemplateRevisionsData = {
 };
 
 export type ListTemplateRevisionsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ErrorResponse;
     /**
      * Unauthorized
      */
@@ -5224,7 +5264,7 @@ export type ListVolumesData = {
     path?: never;
     query?: {
         /**
-         * Filter by zone ID
+         * Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
          */
         zone?: string;
         /**
@@ -5256,6 +5296,10 @@ export type ListVolumesErrors = {
      * Forbidden
      */
     403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
     /**
      * Service Unavailable
      */
@@ -5545,7 +5589,7 @@ export type WaitVolumeData = {
          */
         status: Array<VolumeStatus>;
         /**
-         * Maximum seconds to wait (default 30, max 60)
+         * Maximum seconds to wait, from 1 to 60 (default 30)
          */
         timeout?: number;
     };
@@ -5607,7 +5651,7 @@ export type ListWorkspacesData = {
          */
         guest_condition?: GuestCondition;
         /**
-         * Filter by zone ID
+         * Filter by zone ID. A zone that does not exist or that the API key may not use answers 404.
          */
         zone?: string;
         /**
@@ -5635,6 +5679,10 @@ export type ListWorkspacesErrors = {
      * Forbidden
      */
     403: ErrorResponse;
+    /**
+     * Not Found
+     */
+    404: ErrorResponse;
     /**
      * Service Unavailable
      */
@@ -5739,6 +5787,10 @@ export type DeleteWorkspaceErrors = {
      * Not Found
      */
     404: ErrorResponse;
+    /**
+     * Conflict
+     */
+    409: ErrorResponse;
     /**
      * Service Unavailable
      */
@@ -5882,27 +5934,27 @@ export type SetWorkspaceDirectoriesErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Not Implemented
      */
     501: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -6019,6 +6071,10 @@ export type CreateExposureErrors = {
      * Conflict
      */
     409: ErrorResponse;
+    /**
+     * Not Implemented
+     */
+    501: ErrorResponse;
     /**
      * Service Unavailable
      */
@@ -6230,6 +6286,10 @@ export type SetWorkspaceNetworkErrors = {
      */
     409: ErrorResponse;
     /**
+     * Zone lacks the requested network capability.
+     */
+    501: ErrorResponse;
+    /**
      * Service Unavailable
      */
     503: ErrorResponse;
@@ -6334,27 +6394,27 @@ export type CreateWorkspaceSessionErrors = {
      */
     400: ErrorResponse;
     /**
-     * Bad Request
+     * Unauthorized
      */
     401: ErrorResponse;
     /**
-     * Bad Request
+     * Forbidden
      */
     403: ErrorResponse;
     /**
-     * Bad Request
+     * Not Found
      */
     404: ErrorResponse;
     /**
-     * Bad Request
+     * Conflict
      */
     409: ErrorResponse;
     /**
-     * Bad Request
+     * Not Implemented
      */
     501: ErrorResponse;
     /**
-     * Bad Request
+     * Service Unavailable
      */
     503: ErrorResponse;
 };
@@ -6412,6 +6472,10 @@ export type StartWorkspaceErrors = {
      * Conflict
      */
     409: ErrorResponse;
+    /**
+     * Not Implemented
+     */
+    501: ErrorResponse;
     /**
      * Service Unavailable
      */
@@ -6717,7 +6781,7 @@ export type WaitWorkspaceData = {
          */
         status: Array<WorkspaceStatus>;
         /**
-         * Maximum seconds to wait (default 30, max 60)
+         * Maximum seconds to wait, from 1 to 60 (default 30)
          */
         timeout?: number;
     };

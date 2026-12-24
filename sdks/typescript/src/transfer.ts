@@ -8,6 +8,7 @@ import {
   RateLimitError,
   createWorkspaceError,
   parseRetryAfterMs,
+  retryAfterMs,
 } from './errors';
 import type { ErrorBody, PutResult } from './gen/files/types.gen';
 import { USER_AGENT, backoffMs, connectionError } from './http';
@@ -269,13 +270,9 @@ async function put(withAccess: WithAccess, data: Uint8Array, opts: UploadOptions
       // Too many transfers is said before anything is written; anything else may have been written.
       const repeatable = isPassing(error) && (!opts.createOnly || error instanceof RateLimitError);
       if (!repeatable || attempt >= opts.maxRetries) throw error;
-      await sleep(backoffMs(attempt, retryAfter(error)), opts.signal);
+      await sleep(backoffMs(attempt, error), opts.signal);
     }
   }
-}
-
-function retryAfter(error: unknown): number | undefined {
-  return error instanceof RateLimitError ? error.retryAfterMs : undefined;
 }
 
 async function putStream(
@@ -354,7 +351,7 @@ class ResumableUpload {
       } catch (error) {
         // An upload nobody continues expires, so creating another one does no harm.
         if (!isPassing(error) || attempt >= opts.maxRetries) throw error;
-        await sleep(backoffMs(attempt, retryAfter(error)), opts.signal);
+        await sleep(backoffMs(attempt, error), opts.signal);
       }
     }
   }
@@ -427,7 +424,7 @@ class ResumableUpload {
         if (!isPassing(error) && !moved) throw error;
         const now = Date.now();
         failingSince ??= now;
-        const delayMs = backoffMs(attempt, retryAfter(error)) / 2;
+        const delayMs = retryAfterMs(error) ?? backoffMs(attempt) / 2;
         attempt += 1;
         if (now + delayMs - failingSince > RESUME_WINDOW_MS) throw error;
         await sleep(delayMs, this.#opts.signal);
@@ -461,8 +458,9 @@ class ResumableUpload {
           cause: error,
         });
       }
-      if (isPassing(error)) return undefined;
-      throw error;
+      if (!isPassing(error)) throw error;
+      await sleep(retryAfterMs(error) ?? 0, this.#opts.signal);
+      return undefined;
     }
     const offset = Number(response.headers.get('Upload-Offset') ?? NaN);
     if (!(offset >= start && offset <= end)) {
@@ -542,7 +540,7 @@ export async function download(withAccess: WithAccess, range: ReadRange, opts: T
         return await get();
       } catch (error) {
         if (!isPassing(error) || attempt >= opts.maxRetries) throw error;
-        await sleep(backoffMs(attempt, retryAfter(error)), opts.signal);
+        await sleep(backoffMs(attempt, error), opts.signal);
       }
     }
   };

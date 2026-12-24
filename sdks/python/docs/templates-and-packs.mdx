@@ -62,7 +62,9 @@ template = client.templates.build(
 workspace = client.workspaces.create(template.id)
 ```
 
-The SDK packs the directory without what `.dockerignore` names, uploads it, starts the build and waits until the template is registered. Kibotos builds the image; you need no Docker.
+The SDK packs the directory without what its ignore file names, uploads it, starts the build and waits until the template is registered. Kibotos builds the image; you need no Docker.
+
+The ignore file is the first that exists of these: `<containerfile>.dockerignore`, such as `Dockerfile.dockerignore`, then `.containerignore`, then `.dockerignore`.
 
 From an image that exists already:
 

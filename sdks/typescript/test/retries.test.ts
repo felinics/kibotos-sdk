@@ -139,6 +139,21 @@ describe('Retries, Retry-After, Idempotency-Key reuse, and AbortSignal', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it('honors Retry-After after any status that is repeated', async () => {
+    vi.useFakeTimers();
+    const { fetch, requests } = createMockFetch((_req, idx) =>
+      idx === 0
+        ? errorResponse(503, 'unavailable', 'Try later', { retryable: true, headers: { 'Retry-After': '30' } })
+        : jsonResponse(sampleWorkspace),
+    );
+    const promise = new Kibotos({ apiKey: 'kb_test', fetch }).workspaces.get('wks_123');
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(requests).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await promise;
+    expect(requests).toHaveLength(2);
+  });
+
   it('honors HTTP-date Retry-After header on 429', async () => {
     vi.useFakeTimers();
     const baseNow = Date.UTC(2026, 10, 21, 12, 0, 0);

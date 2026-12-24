@@ -4,6 +4,12 @@ All notable changes to the `kibotos` Python SDK are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-24
+
+### Changed
+
+- A build of a directory reads the first ignore file that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore`, as the other SDKs do. Only `.dockerignore` was read before.
+
 ## [0.3.2] - 2026-12-24
 
 ### Changed
@@ -13,10 +19,12 @@ All notable changes to the `kibotos` Python SDK are documented in this file.
 - `workspace_id` of a build is always a string.
 - `builds.list` and `builds.iterate` go zone by zone, the oldest build first, and name the zones that did not answer.
 - An image that would run as root gets the account `user` when it becomes a template.
+- After a build has ended, only the last 100 KiB of its log are left. Before, the newest 8 MiB were kept for 7 days.
+- Each secret and registry password of a build needs a line of at least four characters, and a display name or description is a single line.
 
 ### Removed
 
-- `add_user` and `no_cache`, `base_images` of a result, and the failure `quota_exceeded`. A build has no cache, and the number of builds at the same time has no limit of its own.
+- `add_user` and `no_cache`, `base_images` of a result with the type `BuildBaseImage`, and the failure `quota_exceeded`. A build has no cache, and the number of builds at the same time has no limit of its own.
 - `idempotency_key` of `builds.start` and `builds.cancel`. Repeating these calls is safe without it.
 
 ## [0.3.1] - 2026-12-24

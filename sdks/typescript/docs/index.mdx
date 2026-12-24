@@ -110,7 +110,7 @@ It applies to everything the client sends to the API, [`kibotos.call`](./session
 
 ### Options of a Call
 
-Every method takes these options in its last argument:
+The methods that call the API take these options in their last argument:
 
 | Option | Description |
 | --- | --- |
@@ -119,7 +119,7 @@ Every method takes these options in its last argument:
 | `idempotencyKey` | The `Idempotency-Key` of a change through the API. The SDK makes one up by default. |
 | `headers` | More headers for this request to the API. |
 
-Methods that work inside a workspace, such as those for files, take `signal` and `timeoutMs`. For `exec` and `spawn`, `timeoutMs` ends the command. See [Errors & Retries](./errors-and-retries).
+Methods that work inside a workspace, such as those for files, take `signal` and `timeoutMs`. Only `desktop.press` takes no options. For `exec` and `spawn`, `timeoutMs` ends the command. See [Errors & Retries](./errors-and-retries).
 
 ## Names
 
