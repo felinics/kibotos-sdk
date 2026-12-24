@@ -301,7 +301,7 @@ func (c *Client) retry(ctx context.Context, attempt func() error, again func(err
 func (c *Client) pause(ctx context.Context, n int, err error) error {
 	delay := c.backoff(n)
 	var apiErr *APIError
-	if errors.As(err, &apiErr) && apiErr.retryAfter >= 0 && apiErr.Status == http.StatusTooManyRequests {
+	if errors.As(err, &apiErr) && apiErr.retryAfter >= 0 {
 		delay = apiErr.retryAfter
 	}
 	if delay <= 0 {

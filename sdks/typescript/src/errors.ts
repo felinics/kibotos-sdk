@@ -469,6 +469,12 @@ export function createWorkspaceError(failure: WorkspaceFailure): KibotosAPIError
   });
 }
 
+/** How long the server asked to wait before another attempt, if it said so. */
+export function retryAfterMs(error: unknown): number | undefined {
+  if (error instanceof RateLimitError && error.retryAfterMs !== undefined) return error.retryAfterMs;
+  return error instanceof KibotosAPIError ? parseRetryAfterMs(error.headers?.get('Retry-After')) : undefined;
+}
+
 const MAX_CAUSE_DEPTH = 32;
 
 /** Finds the first error in the `cause` chain (including `err` itself) matching `match`. */
@@ -523,6 +529,7 @@ export function isNotFound(err: unknown): boolean {
   return api !== undefined && (api.status === 404 || NOT_FOUND_CODES.includes(api.code));
 }
 
+/** Reports whether an API error says that the same request can succeed later. False for an {@link APIConnectionError}. */
 export function isRetryable(err: unknown): boolean {
   return findAPIError(err)?.retryable ?? false;
 }

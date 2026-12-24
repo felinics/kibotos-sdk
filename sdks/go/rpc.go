@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	connect "connectrpc.com/connect/v2"
@@ -235,6 +236,25 @@ func rpcError(ctx context.Context, err error) error {
 		}
 	}
 	return f.err()
+}
+
+// rpcAnswer is what the errors of the RPC library do not tell about an answer.
+type rpcAnswer struct{ retryAfter atomic.Pointer[string] }
+
+type rpcAnswerKey struct{}
+
+// noteAnswer makes [sessionDoer] note the answer to the call with this context.
+func noteAnswer(ctx context.Context) (context.Context, *rpcAnswer) {
+	answer := new(rpcAnswer)
+	return context.WithValue(ctx, rpcAnswerKey{}, answer), answer
+}
+
+func (a *rpcAnswer) addTo(err error) error {
+	e, ok := err.(*APIError)
+	if header := a.retryAfter.Load(); ok && header != nil {
+		e.retryAfter = parseRetryAfter(*header, time.Now())
+	}
+	return err
 }
 
 func enumName(name string, unspecified bool) string {

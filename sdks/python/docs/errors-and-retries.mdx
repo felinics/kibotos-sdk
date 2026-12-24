@@ -75,7 +75,7 @@ In both cases the workspace exists. Delete it when you do not need it.
 
 ### Functions
 
-`is_not_found(error)`, `is_conflict(error)`, `is_rate_limited(error)` and others say whether an error, or the one that caused it, is of a kind. `has_error_code(error, "resource_in_use", ...)` compares the code, and `resource_from_error(error)` returns the resource.
+`is_not_found(error)`, `is_conflict(error)`, `is_rate_limited(error)` and others say whether an error, or the one that caused it, is of a kind. `has_error_code(error, "resource_in_use", ...)` compares the code, and `resource_from_error(error)` returns the resource. `is_retryable(error)` returns what an `APIError` says in `retryable`. It is false for an `APIConnectionError`, so check for that yourself.
 
 ## Retries
 

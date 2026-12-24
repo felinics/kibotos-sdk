@@ -9,6 +9,7 @@ All notable changes to `@kibotos/sdk` are documented in this file.
 ### Changed
 
 - A build of a directory leaves out what the first that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore` names, as in the other SDKs. `<containerfile>.dockerignore` is new.
+- Calls into a workspace follow `Retry-After` after every status, not only 429.
 
 ## [0.3.2] - 2026-12-24
 

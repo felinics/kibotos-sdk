@@ -244,6 +244,7 @@ def is_not_found(error: BaseException | None) -> bool:
 
 
 def is_retryable(error: BaseException | None) -> bool:
+    """Whether an ``APIError`` says so in ``retryable``. False for an ``APIConnectionError``."""
     found = _api_error(error)
     return found is not None and found.retryable
 

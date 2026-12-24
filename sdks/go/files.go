@@ -439,7 +439,8 @@ func (f *Files) watch(ctx context.Context, path string) (receive func() (*ctrlv1
 	s := f.session
 	err = s.client.retry(ctx, func() error {
 		return s.withGrant(ctx, v1.ServiceTarget{}, func(g *grant) error {
-			life, cancel := context.WithCancelCause(ctx)
+			life, answer := noteAnswer(ctx)
+			life, cancel := context.WithCancelCause(life)
 			var timer *time.Timer
 			if s.client.timeout > 0 {
 				timer = time.AfterFunc(s.client.timeout, func() { cancel(context.DeadlineExceeded) })
@@ -456,7 +457,7 @@ func (f *Files) watch(ctx context.Context, path string) (receive func() (*ctrlv1
 				if errors.Is(err, io.EOF) {
 					err = &ConnectionError{Err: io.ErrUnexpectedEOF}
 				}
-				return rpcError(ctx, err)
+				return answer.addTo(rpcError(ctx, err))
 			}
 			receive, stop = stream.Receive, func() {
 				cancel(nil)

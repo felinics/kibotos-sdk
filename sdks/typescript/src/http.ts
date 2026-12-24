@@ -4,9 +4,8 @@ import {
   APIConnectionError,
   KibotosAPIError,
   KibotosError,
-  RateLimitError,
   createAPIError,
-  parseRetryAfterMs,
+  retryAfterMs,
 } from './errors';
 import { createClient, createConfig, type Client } from './gen/v1/client';
 import type { KibotosClientOptions, RequestOptions } from './options';
@@ -71,9 +70,10 @@ export function normalizeBaseUrl(rawUrl: string): string {
   return trimmed.endsWith('/v1') ? trimmed : `${trimmed}/v1`;
 }
 
-/** Exponential backoff with jitter, unless the server said how long to wait. */
-export function backoffMs(attempt: number, retryAfterMs?: number): number {
-  if (retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs >= 0) return retryAfterMs;
+/** Exponential backoff with jitter, unless the server said with the error how long to wait. */
+export function backoffMs(attempt: number, error?: unknown): number {
+  const asked = retryAfterMs(error);
+  if (asked !== undefined) return asked;
   const delay = Math.min(INITIAL_RETRY_DELAY_MS * 2 ** attempt, MAX_RETRY_DELAY_MS);
   return Math.round(delay * (0.5 + Math.random() * 0.5));
 }
@@ -197,7 +197,6 @@ export class HttpClient {
     let attemptMs = timeoutMs;
     for (let attempt = 0; ; attempt += 1) {
       let error: APIConnectionError | KibotosAPIError;
-      let retryAfterMs: number | undefined;
       try {
         return await this.attempt(url, { method, headers, body }, attemptMs, opts.signal);
       } catch (caught) {
@@ -207,10 +206,6 @@ export class HttpClient {
           error = caught;
         } else if (caught instanceof KibotosAPIError && caught.retryable) {
           if (budget && caught.status === 408) throw caught;
-          retryAfterMs =
-            caught instanceof RateLimitError
-              ? caught.retryAfterMs
-              : parseRetryAfterMs(caught.headers?.get('Retry-After'));
           error = caught;
         } else {
           throw caught;
@@ -218,7 +213,7 @@ export class HttpClient {
       }
       if (attempt >= this.maxRetries) throw error;
 
-      const delayMs = backoffMs(attempt, retryAfterMs);
+      const delayMs = backoffMs(attempt, error);
       if (budget && Date.now() + delayMs >= budget.deadlineMs) throw new RetryDeadlineError(error);
       await sleep(delayMs, opts.signal);
 

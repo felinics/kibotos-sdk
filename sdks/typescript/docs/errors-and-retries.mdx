@@ -83,7 +83,7 @@ These functions take any value, and also look at the `cause` of an error:
 | `hasErrorCode(error, ...codes)` | One of these values of `code` or `reason`. |
 | `isNotFound`, `isConflict`, `isUnauthenticated`, `isPermissionDenied`, `isRateLimited`, `isStorageFull`, `isCapabilityUnavailable`, `isWaitTimeout`, `isUnexpectedStatus` | The errors of the class with that name. |
 | `isInvalidState`, `isOperationInProgress`, `isResourceInUse`, `isResourceExhausted`, `isCapacityUnavailable`, `isTemplateUnavailable`, `isPackUnavailable` | The `code` with that name. |
-| `isRetryable` | Errors that say so in `retryable`. |
+| `isRetryable` | Errors that say so in `retryable`. An `APIConnectionError` does not, so check for it yourself. |
 
 ## Retries
 

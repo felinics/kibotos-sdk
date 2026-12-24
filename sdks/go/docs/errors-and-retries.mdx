@@ -41,7 +41,7 @@ default:
 | `IsStorageFull` | A disk is full. |
 | `IsWaitTimeout`, `IsUnexpectedStatus` | Waiting took too long, or became pointless. |
 | `IsConnectionError` | There was no answer. |
-| `IsRetryable` | The same request can succeed later. |
+| `IsRetryable` | The same request can succeed later: the error says so in `Retryable`, there was no answer, or waiting took too long. |
 
 `kibotos.HasCode(err, "code")` compares the code of the API. For everything else, look into the error:
 
@@ -74,7 +74,7 @@ A `*kibotos.WaitTimeoutError` also matches `context.DeadlineExceeded`.
 
 ## Retries
 
-A request is repeated up to three times when the connection breaks, when the API says that trying again makes sense, and after the statuses 429, 500, 502, 503 and 504. The pauses grow, and the client follows `Retry-After`. `WithMaxRetries` and `WithRetryBackoff` change this.
+A request is repeated up to three times when the connection breaks, when the API says that trying again makes sense, and after the statuses 429, 500, 502, 503 and 504. The pauses grow, or are what the server asks for with `Retry-After`. `WithMaxRetries` and `WithRetryBackoff` change this.
 
 Repeating is safe, because requests that change something carry an `Idempotency-Key`. Only a repeated request for registry credentials can create a second set, which expires by itself. To make a call safe to repeat after your program was restarted, choose the key yourself:
 

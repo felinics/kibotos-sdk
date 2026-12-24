@@ -210,7 +210,7 @@ export class DataPlane {
         }, signal);
       } catch (error) {
         if (kind !== 'read' || !isUnavailable(error) || attempt >= this.http.maxRetries) throw error;
-        await sleep(backoffMs(attempt), signal);
+        await sleep(backoffMs(attempt, error), signal);
       }
     }
   }

@@ -241,7 +241,9 @@ func IsRateLimited(err error) bool {
 	})
 }
 
-// IsRetryable reports whether the same request can succeed later.
+// IsRetryable reports whether the same request can succeed later. That is what
+// [APIError] says in Retryable. It is also true for a [ConnectionError], unless
+// the certificate is wrong, and for a [WaitTimeoutError].
 func IsRetryable(err error) bool {
 	var timeout *WaitTimeoutError
 	return errors.As(err, &timeout) || retryable(err)

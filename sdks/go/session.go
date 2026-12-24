@@ -403,7 +403,12 @@ type sessionDoer struct {
 func (d *sessionDoer) Do(req *http.Request) (*http.Response, error) {
 	req.Header.Set("Authorization", "Bearer "+d.credential)
 	req.Header.Set("User-Agent", d.client.userAgent)
-	return d.client.stream.Do(req)
+	response, err := d.client.stream.Do(req)
+	if answer, ok := req.Context().Value(rpcAnswerKey{}).(*rpcAnswer); ok && err == nil {
+		header := response.Header.Get("Retry-After")
+		answer.retryAfter.Store(&header)
+	}
+	return response, err
 }
 
 // withGrant calls the workspace. When the workspace does not accept the
@@ -445,12 +450,13 @@ func sessionRejected(err error) bool {
 func (s *Session) call(ctx context.Context, repeatable bool, call func(context.Context, *grant) error) error {
 	return s.client.retry(ctx, func() error {
 		return s.withGrant(ctx, v1.ServiceTarget{}, func(g *grant) error {
-			attempt, cancel := ctx, context.CancelFunc(func() {})
+			attempt, answer := noteAnswer(ctx)
 			if s.client.timeout > 0 {
-				attempt, cancel = context.WithTimeout(ctx, s.client.timeout)
+				var cancel context.CancelFunc
+				attempt, cancel = context.WithTimeout(attempt, s.client.timeout)
+				defer cancel()
 			}
-			defer cancel()
-			return rpcError(ctx, call(attempt, g))
+			return answer.addTo(rpcError(ctx, call(attempt, g)))
 		})
 	}, func(err error) bool {
 		return !isSessionError(err) && retryable(err) && (repeatable || !ambiguous(err))
