@@ -1,0 +1,6 @@
+version: v2
+# A local plugin: the remote ones of the Buf registry are rate limited.
+plugins:
+  - local: sdks/typescript/node_modules/.bin/protoc-gen-es
+    out: sdks/typescript/src/gen/rpc
+    opt: target=ts,import_extension=none

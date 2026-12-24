@@ -1,0 +1,1177 @@
+openapi: 3.1.0
+info:
+  title: Kibotos data plane HTTP API
+  version: 0.4.0-rc.1
+  summary: The plain HTTP endpoints of the node data plane that carry file content.
+  description: |
+    The node data plane serves the content of files in a Workspace over plain
+    HTTP: `/v1/files` reads and writes one whole file, and the resumable
+    uploads below `/v1/uploads/` take a file in parts.
+
+    This document covers only those endpoints. The Connect services that the
+    same listener serves (`/kibotos.ctrl.v1.*`) are described by the protobuf
+    descriptor set, and the `/v1/service` WebSocket is described separately.
+
+    ## Session and credential
+
+    These requests do not go to the platform API. Ask the platform API for a
+    data plane session of one Workspace, with the scopes needed. The session
+    carries `endpoint`, the origin to send these requests to, and
+    `credential`, an opaque bearer value. Send the credential as
+    `Authorization: Bearer <credential>`; never place it in a URL, and do not
+    inspect or log it. A session is short-lived: ask for a new one before it
+    expires.
+
+    A layer in front of the data plane may limit the size of one request body.
+    Send a larger file as a resumable upload in smaller parts.
+
+    ## Order of checks
+
+    The node checks the method first, then the credential and its scope, then
+    that the Workspace generation the credential names is still served and its
+    guest declares what the request needs, then the query. Only a request that
+    passes all of them reaches the guest in the Workspace.
+
+    ## Errors
+
+    Every error response with a body has `Content-Type: application/json` and
+    the `ErrorBody` schema. The HTTP status follows the Connect code in
+    `code` (see `ErrorBody`), except for the situational statuses 415, 416
+    and 429 that the operations below document.
+
+    ## Transfer budget
+
+    All requests of one Workspace to these endpoints, uploads and downloads
+    alike, share a rate of 64 MiB/s with a burst of 1 MiB; a request beyond it
+    waits. A caller that reads slowly slows the transfer down, and one that
+    stops sending or reading pauses it; neither ends the request.
+
+    A Workspace has at most 128 requests that transfer content, GET, PUT, POST
+    and PATCH, at once. One more answers 429.
+
+    Every response, errors included, carries `Cache-Control: no-store`.
+servers:
+  - url: '{endpoint}'
+    description: |
+      The node data plane origin, the `endpoint` of the data plane session. It
+      is an `https` origin without a path.
+      Clients must not send the credential to any other origin.
+    variables:
+      endpoint:
+        default: https://data-plane.invalid
+        description: The `endpoint` of the data-plane session.
+security:
+  - dataPlaneCredential: []
+tags:
+  - name: files
+    description: Whole-file reads and writes, and the creation of resumable uploads.
+  - name: uploads
+    description: |
+      Experimental: it may change incompatibly. Resumable upload
+      resources, a subset of Resumable Uploads for HTTP
+      (draft-ietf-httpbis-resumable-upload-16) with interop version 11.
+    x-experimental: true
+    x-capability: experimental.workspace.filesystem.resumable_upload
+paths:
+  /v1/files:
+    description: |
+      One file in the guest. Methods other than GET, PUT and POST answer 405
+      (`unimplemented`, `FAILURE_REASON_UNSUPPORTED`) before the credential is
+      checked; that response carries no `Allow` header.
+    parameters:
+      - $ref: '#/components/parameters/Path'
+      - $ref: '#/components/parameters/User'
+    get:
+      operationId: readFile
+      tags: [files]
+      summary: Read a file
+      description: |
+        Reads one regular file, whole or as one byte range. Needs the scope
+        `DATA_PLANE_SCOPE_FILE_READ`.
+
+        The response always declares `Content-Length`. Once the status is
+        sent the transfer can still end early (the caller stops reading, the
+        guest stops sending, or the session is revoked); the response then
+        ends without an error body, and a body shorter than `Content-Length`
+        tells the caller it is incomplete.
+
+        Of the request headers, only `Range` and `If-Range` reach the guest.
+      x-data-plane-scope: DATA_PLANE_SCOPE_FILE_READ
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          description: |
+            One byte range in the `bytes` unit: `bytes=<first>-<last>`,
+            `bytes=<first>-`, or a suffix such as `bytes=-500`. A last
+            position past the end of the file is cut to the end. Several
+            ranges, another unit, or a malformed value answer 400; a range
+            that starts at or past the end of the file, or a suffix range of
+            an empty file, answers 416.
+          schema:
+            type: string
+          examples:
+            range:
+              value: bytes=0-1023
+            suffix:
+              value: bytes=-500
+        - name: If-Range
+          in: header
+          required: false
+          description: |
+            An `ETag` from an earlier response for the same file. When it
+            matches the file's current `ETag` the range is served; when it does
+            not, the whole file is served with 200.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The whole file.
+          headers:
+            Content-Length:
+              $ref: '#/components/headers/ContentLength'
+            Accept-Ranges:
+              $ref: '#/components/headers/AcceptRanges'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Last-Modified:
+              $ref: '#/components/headers/LastModified'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                contentMediaType: application/octet-stream
+        '206':
+          description: The requested range of the file.
+          headers:
+            Content-Range:
+              description: The range served and the size of the file, such as `bytes 2-4/10`.
+              schema:
+                type: string
+            Content-Length:
+              $ref: '#/components/headers/ContentLength'
+            Accept-Ranges:
+              $ref: '#/components/headers/AcceptRanges'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Last-Modified:
+              $ref: '#/components/headers/LastModified'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                contentMediaType: application/octet-stream
+        '400':
+          description: |
+            `invalid_argument` (`FAILURE_REASON_INVALID_REQUEST`): a missing or
+            invalid `path`, an invalid `user`, a query parameter GET does not
+            take (`mode` and `create_only` included) or one given twice, a path
+            that is not a regular file, or a `Range` the endpoint does not
+            accept.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: |
+            `permission_denied`: the credential lacks the scope
+            (`FAILURE_REASON_PERMISSION_DENIED`), the session was revoked or
+            the Workspace generation is no longer served
+            (`FAILURE_REASON_SESSION_REVOKED`), or the guest refused to open
+            the file as the selected identity (`FAILURE_REASON_PERMISSION_DENIED`).
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '404':
+          description: '`not_found` (`FAILURE_REASON_NOT_FOUND`): the file does not exist.'
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          $ref: '#/components/responses/Precondition'
+        '416':
+          description: |
+            `invalid_argument` (`FAILURE_REASON_INVALID_REQUEST`): the range
+            is not satisfiable.
+          headers:
+            Content-Range:
+              description: '`bytes */<size>`, the size of the file.'
+              schema:
+                type: string
+                pattern: '^bytes \*/[0-9]+$'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '429':
+          $ref: '#/components/responses/TooManyTransfers'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      operationId: writeFile
+      tags: [files]
+      summary: Write a whole file
+      description: |
+        Replaces the file at `path` with the request body, or creates it.
+        Needs the scope `DATA_PLANE_SCOPE_FILE_WRITE`. Missing parent
+        directories are created with mode `0755`. An existing file is
+        replaced only once the new content is durable, and a failed write
+        leaves it unchanged. 200 means the file is on storage.
+
+        A request carries a whole file of any size; the endpoint sets no
+        limit on one request. A layer in front of it
+        may; send a larger file as a resumable upload.
+      x-data-plane-scope: DATA_PLANE_SCOPE_FILE_WRITE
+      parameters:
+        - $ref: '#/components/parameters/Mode'
+        - $ref: '#/components/parameters/CreateOnly'
+      requestBody:
+        required: false
+        description: The content of the file. `Content-Type` is passed to the guest but not interpreted.
+        content:
+          '*/*':
+            schema:
+              type: string
+              contentMediaType: application/octet-stream
+      responses:
+        '200':
+          description: The file was written.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PutResult'
+        '400':
+          description: |
+            `invalid_argument` (`FAILURE_REASON_INVALID_REQUEST`): a missing or
+            invalid `path`, `mode`, `create_only` or `user`, an unknown query
+            parameter, or a parameter given twice.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/WritePermissionDenied'
+        '409':
+          description: |
+            `already_exists` (`FAILURE_REASON_CONFLICT`): `create_only` is set
+            and the file exists; nothing is written. Otherwise one of the
+            preconditions described for the shared 409 response
+            (`failed_precondition`).
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '413':
+          $ref: '#/components/responses/StorageFull'
+        '429':
+          $ref: '#/components/responses/TooManyTransfers'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createUpload
+      tags: [files, uploads]
+      summary: Create a resumable upload (experimental)
+      description: |
+        Experimental: it may change incompatibly. Needs the scope `DATA_PLANE_SCOPE_FILE_WRITE`.
+
+        Creates a resumable upload of the file at `path`, with the query of a
+        whole-file PUT. The request body, which may be empty, is the first
+        part. The file is written only when the upload completes: until then
+        the path keeps what it had and its directory holds no trace of the
+        upload.
+
+        - With `Upload-Complete: ?0` the upload stays open and the response
+          is 201 with its `Location`.
+        - With `Upload-Complete: ?1` the body is the whole file; the file is
+          written as a PUT would write it and the response is 200 with the
+          PUT result.
+
+        A creation that does not succeed leaves no upload behind. The guest
+        writes an upload to an unnamed temporary file (`O_TMPFILE`); on a
+        filesystem without them creation answers 405 and a whole-file PUT
+        still works.
+
+        Of the request headers, `Content-Type`, `Content-Encoding` and the
+        `Upload-*` fields reach the guest.
+      x-experimental: true
+      x-capability: experimental.workspace.filesystem.resumable_upload
+      x-data-plane-scope: DATA_PLANE_SCOPE_FILE_WRITE
+      parameters:
+        - $ref: '#/components/parameters/Mode'
+        - $ref: '#/components/parameters/CreateOnly'
+        - $ref: '#/components/parameters/UploadDraftInteropVersion'
+        - name: Upload-Complete
+          in: header
+          required: true
+          description: '`?1` when the body is the whole file, `?0` when more parts follow. A Structured Field Boolean.'
+          schema:
+            type: string
+          examples:
+            incomplete:
+              value: '?0'
+            complete:
+              value: '?1'
+        - name: Upload-Length
+          in: header
+          required: false
+          description: |
+            The length of the whole file, when known. A Structured Field
+            Integer. The upload then never grows past it.
+          schema:
+            type: integer
+            minimum: 0
+      requestBody:
+        required: false
+        description: The first part of the file. It must not carry a `Content-Encoding`.
+        content:
+          '*/*':
+            schema:
+              type: string
+              contentMediaType: application/octet-stream
+      responses:
+        '200':
+          description: |
+            The creation carried the whole file (`Upload-Complete: ?1`) and the
+            file was written.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteTrue'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PutResult'
+        '201':
+          description: The upload was created and is incomplete.
+          headers:
+            Location:
+              description: The upload resource, `/v1/uploads/<upload_id>`, relative to the endpoint.
+              required: true
+              schema:
+                type: string
+                pattern: '^/v1/uploads/[0-9a-f]{16}$'
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteFalse'
+            Upload-Offset:
+              $ref: '#/components/headers/UploadOffset'
+            Upload-Limit:
+              $ref: '#/components/headers/UploadLimit'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+        '400':
+          description: |
+            `invalid_argument` (`FAILURE_REASON_INVALID_REQUEST`): the query
+            is invalid as for PUT; `Upload-Draft-Interop-Version` is missing or
+            not 11; `Upload-Complete` is missing or not a Boolean; or
+            `Upload-Length` and the body disagree.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestRefusal'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/WritePermissionDenied'
+        '405':
+          description: |
+            `unimplemented` (`FAILURE_REASON_UNSUPPORTED`): the target directory's
+            filesystem has no unnamed temporary files; write the file with a
+            whole-file PUT instead.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestRefusal'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '409':
+          description: |
+            - `already_exists` (`FAILURE_REASON_CONFLICT`): `create_only` is
+              set and the file exists. Before any content is taken this
+              carries `Upload-Complete: ?0`; when the file appears while a
+              completing creation is written it carries `Upload-Complete: ?1`.
+            - `failed_precondition` (`FAILURE_REASON_CAPABILITY_UNAVAILABLE`):
+              the Workspace's guest predates resumable uploads; it refuses them
+              until the Workspace restarts. A whole-file PUT keeps working.
+            - The other preconditions of the shared 409 response.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestAnswer'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '413':
+          description: |
+            `resource_exhausted`: the guest already holds 64 uploads, completed
+            ones included (`FAILURE_REASON_RESOURCE_EXHAUSTED`, retryable);
+            complete, cancel or wait for the expiry of one. Or the filesystem
+            or its quota is full (`FAILURE_REASON_STORAGE_FULL`).
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestAnswer'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '415':
+          description: '`invalid_argument` (`FAILURE_REASON_INVALID_REQUEST`): the request carries a `Content-Encoding`.'
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestRefusal'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '429':
+          $ref: '#/components/responses/TooManyTransfers'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/uploads/{upload_id}:
+    description: |
+      Experimental: it may change incompatibly.
+
+      One resumable upload, created by `POST /v1/files`. Every request needs
+      the scope `DATA_PLANE_SCOPE_FILE_WRITE`; the credential, its scope and
+      the Workspace generation are checked before the guest looks the upload
+      up, so the upload ID alone grants nothing. An upload takes no query:
+      its path, `user`, `mode` and `create_only` are those of the
+      creation, and a request with a query answers 400.
+
+      An upload, completed ones included, is kept for 3600 s after its last
+      successful request; each successful request starts that time again. A
+      request for an upload that another request is still acting on ends that
+      request and then sees the state it left. Uploads live in the guest's
+      memory only: after the Workspace restarts none exist.
+
+      Not supported: the 104 interim response, OPTIONS, and GET on an upload.
+      Methods other than PATCH, HEAD and DELETE answer 405
+      (`unimplemented`, `FAILURE_REASON_UNSUPPORTED`) with
+      `Allow: PATCH, HEAD, DELETE`, before the credential is checked.
+    x-experimental: true
+    x-capability: experimental.workspace.filesystem.resumable_upload
+    parameters:
+      - name: upload_id
+        in: path
+        required: true
+        description: |
+          The upload ID: 16 lowercase hexadecimal digits. Any other value
+          answers 404.
+        schema:
+          type: string
+          pattern: '^[0-9a-f]{16}$'
+      - $ref: '#/components/parameters/UploadDraftInteropVersion'
+    patch:
+      operationId: appendUpload
+      tags: [uploads]
+      summary: Append a part to an upload (experimental)
+      description: |
+        Appends the request body at `Upload-Offset`, which must be the
+        upload's offset. A part may have any size and shares the Workspace's
+        transfer budget with whole-file requests.
+
+        - With `Upload-Complete: ?0` the upload stays open: 204.
+        - With `Upload-Complete: ?1` the body ends the file, which is then
+          written as a whole-file PUT would write it: 200 with the PUT result.
+
+        A part that breaks off keeps the bytes that arrived; ask for the offset
+        with HEAD and continue from there. A part that fails to be written to
+        storage ends the upload. Once a completing part has arrived the upload
+        is complete: any failure to write the file then answers with
+        `Upload-Complete: ?1` and ends the upload. A completed upload keeps its result
+        while it is kept: a PATCH at its final offset with an empty body and
+        `Upload-Complete: ?1` (and, if given, the same `Upload-Length`)
+        answers the final response again.
+      x-experimental: true
+      x-capability: experimental.workspace.filesystem.resumable_upload
+      x-data-plane-scope: DATA_PLANE_SCOPE_FILE_WRITE
+      parameters:
+        - name: Upload-Offset
+          in: header
+          required: true
+          description: The offset this part starts at. A Structured Field Integer.
+          schema:
+            type: integer
+            minimum: 0
+        - name: Upload-Complete
+          in: header
+          required: true
+          description: '`?1` when this part ends the file, `?0` when more parts follow. A Structured Field Boolean.'
+          schema:
+            type: string
+          examples:
+            incomplete:
+              value: '?0'
+            complete:
+              value: '?1'
+        - name: Upload-Length
+          in: header
+          required: false
+          description: |
+            The length of the whole file. A Structured Field Integer. It must
+            agree with any length the upload already recorded.
+          schema:
+            type: integer
+            minimum: 0
+      requestBody:
+        required: false
+        description: |
+          The part. The media type must be `application/partial-upload`, and
+          the request must not carry a `Content-Encoding`.
+        content:
+          application/partial-upload:
+            schema:
+              type: string
+              contentMediaType: application/partial-upload
+      responses:
+        '200':
+          description: |
+            The part completed the upload and the file was written, or this is
+            the replay of the final response of a completed upload.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteTrue'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PutResult'
+        '204':
+          description: The part was appended and the upload is still incomplete.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteFalse'
+            Upload-Offset:
+              $ref: '#/components/headers/UploadOffset'
+            Upload-Limit:
+              $ref: '#/components/headers/UploadLimit'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+        '400':
+          description: |
+            `invalid_argument` (`FAILURE_REASON_INVALID_REQUEST`):
+            `Upload-Draft-Interop-Version` is missing or not 11;
+            `Upload-Offset` or `Upload-Complete` is missing or invalid; the
+            request has a query; the length indicators disagree with each
+            other or with the upload, or a completing part ends short of the
+            recorded length; the upload is complete and the request is not a
+            replay; or the content goes past the recorded length, which also
+            ends the upload.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestRefusal'
+            Upload-Offset:
+              $ref: '#/components/headers/UploadOffsetOnRefusal'
+            Upload-Limit:
+              $ref: '#/components/headers/UploadLimitOnRefusal'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/WritePermissionDenied'
+        '404':
+          $ref: '#/components/responses/UploadNotFound'
+        '409':
+          description: |
+            - `aborted` (`FAILURE_REASON_CONFLICT`): `Upload-Offset` is not the
+              upload's offset. The response carries `Upload-Complete: ?0` and
+              the upload's `Upload-Offset` to resume from.
+            - `already_exists` (`FAILURE_REASON_CONFLICT`) with
+              `Upload-Complete: ?1`: the completing part found a file at the
+              path of a `create_only` upload. The upload is complete and gone.
+            - `failed_precondition` (`FAILURE_REASON_CAPABILITY_UNAVAILABLE`):
+              the Workspace's guest predates resumable uploads.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestAnswer'
+            Upload-Offset:
+              $ref: '#/components/headers/UploadOffsetOnRefusal'
+            Upload-Limit:
+              $ref: '#/components/headers/UploadLimitOnRefusal'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '413':
+          description: |
+            `resource_exhausted` (`FAILURE_REASON_STORAGE_FULL`, not
+            retryable): the filesystem written to, or its quota, is full. The
+            upload is gone afterwards: with `Upload-Complete: ?0` when a part
+            failed to be written, with `Upload-Complete: ?1` when writing the
+            completed file failed. The file at the path stays unchanged.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestAnswer'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '415':
+          description: |
+            `invalid_argument` (`FAILURE_REASON_INVALID_REQUEST`): the request
+            carries a `Content-Encoding`, or its media type is not
+            `application/partial-upload`.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestRefusal'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '429':
+          $ref: '#/components/responses/TooManyTransfers'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Error'
+    head:
+      operationId: getUploadOffset
+      tags: [uploads]
+      summary: Read the state of an upload (experimental)
+      description: |
+        Answers 204 with the upload's offset and state; send the rest of the
+        file from that offset. A successful HEAD starts the upload's lifetime
+        again.
+
+        A failed HEAD has no body. Its status is the one the endpoint would
+        answer to another method; a server error of the guest other than 503
+        answers 500.
+      x-experimental: true
+      x-capability: experimental.workspace.filesystem.resumable_upload
+      x-data-plane-scope: DATA_PLANE_SCOPE_FILE_WRITE
+      responses:
+        '204':
+          description: The state of the upload.
+          headers:
+            Upload-Complete:
+              description: '`?1` when the upload is complete, `?0` otherwise.'
+              required: true
+              schema:
+                type: string
+                enum: ['?0', '?1']
+            Upload-Offset:
+              $ref: '#/components/headers/UploadOffset'
+            Upload-Length:
+              description: The length of the whole file, present once it is known. A Structured Field Integer.
+              schema:
+                type: integer
+                minimum: 0
+            Upload-Limit:
+              $ref: '#/components/headers/UploadLimit'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+        '400':
+          description: '`Upload-Draft-Interop-Version` is missing or not 11, or the request has a query. No body.'
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestRefusal'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+        '401':
+          description: The credential is missing, malformed, invalid or expired. No body.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+        '403':
+          description: The credential lacks the scope, or the session was revoked. No body.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+        '404':
+          description: The upload does not exist (see `UploadNotFound`). No body.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestRefusal'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+        '409':
+          description: The Workspace's guest predates resumable uploads, or another precondition of the shared 409 response failed. No body.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+        '500':
+          description: An internal error. No body.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+        '503':
+          description: The guest is temporarily unavailable; retry. No body.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+    delete:
+      operationId: cancelUpload
+      tags: [uploads]
+      summary: Cancel an upload (experimental)
+      description: |
+        Cancels the upload and releases what it holds. The file at the path is
+        not touched.
+      x-experimental: true
+      x-capability: experimental.workspace.filesystem.resumable_upload
+      x-data-plane-scope: DATA_PLANE_SCOPE_FILE_WRITE
+      responses:
+        '204':
+          description: The upload was canceled.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+        '400':
+          description: |
+            `invalid_argument` (`FAILURE_REASON_INVALID_REQUEST`):
+            `Upload-Draft-Interop-Version` is missing or not 11, or the request
+            has a query.
+          headers:
+            Upload-Complete:
+              $ref: '#/components/headers/UploadCompleteGuestRefusal'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/WritePermissionDenied'
+        '404':
+          $ref: '#/components/responses/UploadNotFound'
+        '409':
+          $ref: '#/components/responses/Precondition'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    dataPlaneCredential:
+      type: http
+      scheme: bearer
+      description: |
+        The `credential` of a data plane session, an opaque value. A request carries exactly one `Authorization` header with the
+        `Bearer` scheme followed by one space and the credential. The session
+        must have the scope the operation names in `x-data-plane-scope`:
+        `DATA_PLANE_SCOPE_FILE_READ` for GET of `/v1/files`,
+        `DATA_PLANE_SCOPE_FILE_WRITE` for everything else here.
+  parameters:
+    Path:
+      name: path
+      in: query
+      required: true
+      description: |
+        The file: an absolute path in the guest, or a path relative to the
+        home directory of the identity `user` selects.
+        At most 4096 bytes, without NUL, and not `/` itself.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 4096
+    User:
+      name: user
+      in: query
+      required: false
+      description: |
+        The guest identity the request runs as: empty or absent for the
+        account the Template declares, that account's name, or `root`.
+      schema:
+        type: string
+    Mode:
+      name: mode
+      in: query
+      required: false
+      description: |
+        The permissions of the written file in octal, permission bits only
+        (at most `7777`), such as `0644` or `644`. Absent or empty selects
+        `0600`. Values such as `0o644` or `40755` answer 400.
+      schema:
+        type: string
+        pattern: '^[0-7]*$'
+        default: '0600'
+    CreateOnly:
+      name: create_only
+      in: query
+      required: false
+      description: |
+        `true` or `1` fails the request with 409 (`already_exists`) when a
+        file exists at the path; `false`, `0`, empty or absent replaces it.
+        Any other value answers 400.
+      schema:
+        type: string
+        enum: ['true', '1', 'false', '0', '']
+    UploadDraftInteropVersion:
+      name: Upload-Draft-Interop-Version
+      in: header
+      required: true
+      description: |
+        The interop version of the resumable upload draft, which must be 11.
+        A request without it, or with another version, answers 400.
+      schema:
+        type: integer
+        const: 11
+  headers:
+    CacheControl:
+      description: Always `no-store`.
+      schema:
+        type: string
+        const: no-store
+    ContentLength:
+      description: The length of the body. Always present on 200 and 206 of a GET.
+      required: true
+      schema:
+        type: integer
+        minimum: 0
+    AcceptRanges:
+      description: '`bytes`.'
+      schema:
+        type: string
+        const: bytes
+    ETag:
+      description: An opaque entity tag of the file's current content, for `If-Range`.
+      schema:
+        type: string
+    LastModified:
+      description: The modification time of the file.
+      schema:
+        type: string
+    UploadCompleteTrue:
+      description: '`?1`: the upload is complete.'
+      required: true
+      schema:
+        type: string
+        const: '?1'
+    UploadCompleteFalse:
+      description: '`?0`: the upload is incomplete.'
+      required: true
+      schema:
+        type: string
+        const: '?0'
+    UploadCompleteGuestRefusal:
+      description: |
+        `?0`, present when the guest refused the request. Absent when the node
+        refused it before it reached the guest (credential, scope, capability,
+        upload ID, query, method, or a stalled request body).
+      schema:
+        type: string
+        const: '?0'
+    UploadCompleteGuestAnswer:
+      description: |
+        Present when the guest answered: `?1` when the request completed the
+        upload and writing the file failed (the upload is then gone), `?0`
+        otherwise. Absent when the node refused the request before it reached
+        the guest.
+      schema:
+        type: string
+        enum: ['?0', '?1']
+    UploadOffset:
+      description: The upload's offset, the number of bytes it holds. A Structured Field Integer.
+      required: true
+      schema:
+        type: integer
+        minimum: 0
+    UploadOffsetOnRefusal:
+      description: |
+        The upload's offset to resume from, present when the guest refused a
+        part of an upload that stays open, an offset mismatch included.
+      schema:
+        type: integer
+        minimum: 0
+    UploadLimit:
+      description: |
+        A Structured Field Dictionary of limits. This server sends only
+        `max-age`, the seconds the upload is kept from this response; after
+        a successful request that is `3600`.
+      schema:
+        type: string
+      examples:
+        renewed:
+          value: max-age=3600
+    UploadLimitOnRefusal:
+      description: |
+        `max-age=<seconds>`, the lifetime the upload has left, present with
+        `Upload-Offset` on a refusal of an upload that stays open.
+      schema:
+        type: string
+  responses:
+    Unauthenticated:
+      description: |
+        `unauthenticated`: the `Authorization` header is missing, repeated or
+        malformed, or the credential is invalid
+        (`FAILURE_REASON_UNAUTHENTICATED`), or it has expired
+        (`FAILURE_REASON_SESSION_EXPIRED`).
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    WritePermissionDenied:
+      description: |
+        `permission_denied`: the credential lacks `DATA_PLANE_SCOPE_FILE_WRITE`
+        (`FAILURE_REASON_PERMISSION_DENIED`), the session was revoked or the
+        Workspace generation is no longer served
+        (`FAILURE_REASON_SESSION_REVOKED`), or the selected identity may not
+        write there, a read-only filesystem included
+        (`FAILURE_REASON_PERMISSION_DENIED`, not retryable).
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Precondition:
+      description: |
+        `failed_precondition`, among others
+        `FAILURE_REASON_CAPABILITY_UNAVAILABLE` when the Workspace's guest
+        does not provide what the request needs.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    TooManyTransfers:
+      description: |
+        `resource_exhausted` (`FAILURE_REASON_RESOURCE_EXHAUSTED`,
+        retryable): the Workspace already has 128 transfers in
+        progress. Nothing was transferred.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    StorageFull:
+      description: |
+        `resource_exhausted` (`FAILURE_REASON_STORAGE_FULL`, not retryable):
+        the filesystem written to, or its quota, is full; this applies to
+        `root` too. An existing file at the path stays unchanged.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    UploadNotFound:
+      description: |
+        `not_found` (`FAILURE_REASON_NOT_FOUND`): the upload does not exist.
+        It was never created, it was completed or canceled longer ago than it
+        is kept, it expired, it ended after a failure, the Workspace
+        restarted, or the upload ID is malformed.
+      headers:
+        Upload-Complete:
+          $ref: '#/components/headers/UploadCompleteGuestRefusal'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Internal:
+      description: |
+        `internal` (`FAILURE_REASON_INTERNAL`): an error of the node or the
+        guest, including a guest answer the node could not project onto a
+        typed error.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Unavailable:
+      description: |
+        `unavailable` (`FAILURE_REASON_UNAVAILABLE`, retryable): the guest
+        cannot be reached, is restarting, or is shutting down, or the
+        Workspace's previous execution is still being cleaned up.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+    Error:
+      description: |
+        Any other error. The status follows `code` as described in
+        `ErrorBody`.
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/CacheControl'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+  schemas:
+    PutResult:
+      type: object
+      description: |
+        The body of a successful whole-file PUT, and of the request that
+        completes a resumable upload. Compare the size and digest with what
+        was sent.
+      required: [path, size_bytes, sha256]
+      properties:
+        path:
+          type: string
+          description: The cleaned absolute path written.
+        size_bytes:
+          type: integer
+          minimum: 0
+          description: The number of bytes written.
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: The SHA-256 digest of the bytes written, in lowercase hexadecimal.
+    ErrorBody:
+      type: object
+      description: |
+        The body of every error response that has one, with
+        `Content-Type: application/json`.
+
+        The HTTP status follows `code`:
+
+        - 400: `invalid_argument`
+        - 401: `unauthenticated`
+        - 403: `permission_denied`
+        - 404: `not_found`
+        - 405: `unimplemented`
+        - 409: `already_exists`, `failed_precondition`, `aborted`
+        - 413: `resource_exhausted`
+        - 499: `canceled`
+        - 500: `unknown`, `out_of_range`, `internal`, `data_loss`
+        - 503: `unavailable`
+        - 504: `deadline_exceeded`
+
+        The exceptions are 415 for an upload request with a content
+        coding or the wrong media type (`invalid_argument`), 416 for an
+        unsatisfiable range (`invalid_argument`), and 429 for a transfer
+        beyond the number a Workspace may have at once
+        (`resource_exhausted`).
+      required: [code, detail]
+      properties:
+        code:
+          type: string
+          description: The name of the Connect error code.
+          enum:
+            - invalid_argument
+            - unauthenticated
+            - permission_denied
+            - not_found
+            - unimplemented
+            - already_exists
+            - failed_precondition
+            - aborted
+            - resource_exhausted
+            - canceled
+            - unknown
+            - out_of_range
+            - internal
+            - data_loss
+            - unavailable
+            - deadline_exceeded
+        detail:
+          $ref: '#/components/schemas/ErrorDetail'
+    ErrorDetail:
+      type: object
+      description: |
+        The `kibotos.ctrl.v1.ErrorDetail` of the error in protobuf JSON with
+        the field names of the proto file, as the protobuf descriptor set
+        defines it. Fields at their default value are omitted, so
+        `retryable` is absent when false, and the object may be empty.
+        These endpoints set only the fields listed here; ignore unknown
+        fields.
+      properties:
+        reason:
+          type: string
+          description: |
+            The name of a `kibotos.ctrl.v1.FailureReason` value, such as
+            `FAILURE_REASON_NOT_FOUND`.
+          examples: [FAILURE_REASON_NOT_FOUND]
+        stage:
+          type: string
+          description: |
+            The name of a `kibotos.ctrl.v1.FailureStage` value, such as
+            `FAILURE_STAGE_AUTHORIZING_DATA_PLANE`, `FAILURE_STAGE_VALIDATING`,
+            `FAILURE_STAGE_READING_FILE` or `FAILURE_STAGE_WRITING_FILE`.
+          examples: [FAILURE_STAGE_READING_FILE]
+        retryable:
+          type: boolean
+          description: Whether the same request can succeed later.
+        message:
+          type: string
+          description: A human-readable description, not meant to be parsed.

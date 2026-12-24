@@ -1,0 +1,6 @@
+# No generator setting describes these bodies: they are bytes, whatever they hold.
+content_type_overrides:
+  "*/*": application/octet-stream
+  application/partial-upload: application/octet-stream
+  application/yaml: text/plain
+literal_enums: true

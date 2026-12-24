@@ -14,6 +14,22 @@ permissions:
   contents: read
 
 jobs:
+  generated:
+    name: Generated code
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up the pinned tools
+        uses: jdx/mise-action@8418fedb1110381a0d3ba51a7a415d7c1b884550 # v5.2.2
+        with:
+          cache: true
+
+      - name: Generate and compare
+        run: mise run generate-check
+
   go-sdk:
     name: Go SDK
     runs-on: ubuntu-latest
@@ -27,8 +43,8 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
-          cache-dependency-path: sdks/go/go.mod
+          go-version-file: sdks/go/go.mod
+          cache-dependency-path: sdks/go/go.sum
 
       - name: Run tests with race detector
         run: go test -race -v ./...
@@ -49,7 +65,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version-file: cli/go.mod
           cache-dependency-path: cli/go.sum
 
       - name: Run tests with race detector
@@ -85,7 +101,7 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 12
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
