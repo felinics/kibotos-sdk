@@ -1,12 +1,15 @@
 ---
-title: Templates, registry, and zones
-description: Push an OCI image to a Kibotos zone, register an organization template, and manage revisions and tags.
+title: Templates & Packs
+description: Find Kibotos templates and Packs, push and register images of your own, and manage revisions and tags with the kibo CLI.
 ---
 
-## Find a template in a zone
+A template is what a workspace starts from. A Pack adds something to a workspace, such as a language runtime or a desktop, whatever its template. Use those of the platform, or [build your own](builds).
+
+## Templates
+
+`kibo template` has the aliases `tpl` and `templates`. Filter the list with `--owner` (`platform` or `organization`) and `--zone`.
 
 ```bash
-kibo zone list --no-input --json
 kibo template list --zone nrt-1 --owner organization --no-input --json
 kibo template get "$TEMPLATE_ID" --no-input --json
 kibo template revision list "$TEMPLATE_ID" --no-input --json
@@ -15,17 +18,40 @@ kibo template revision get "$TEMPLATE_ID" "$REVISION" --no-input --json
 
 In a terminal, `kibo template get` and `kibo template revision list` offer a template picker, and `kibo template revision get` also offers a revision picker that preselects the default revision and shows each revision's status, selection state, and tags. The catalog shows each template's owner and tags. Organization templates also carry their registry zone. Inspect `selection_state` to see whether a revision can be selected and `delivery_state` to check delivery readiness. The corresponding reason fields give more detail when available. If some zones do not respond, a picker warns `Some zones did not respond, so their templates are not listed: <zones>` on stderr before it opens.
 
-## Build a template
+## Packs
 
-`kibo template build` builds a Containerfile or converts an image on Kibotos and registers the result. This is the simplest way to a template of your own. [Build templates and Packs](builds)
+Run `kibo pack list` to browse Packs. Run `kibo pack get` to pick a Pack by ID, with its version and available zones shown. Pack details include tags and supported architectures. Use `kibo pack revision get [pack] [revision]` to inspect selection and delivery states and reasons. In a terminal it asks for the Pack and then offers the revisions named by the Pack's tags (plus the default revision when no tag names it) (for example `r3 · latest, beta`), with the default revision first and preselected, plus `Enter another revision…` to type one. A Pack without tags asks for the revision directly.
+
+```bash
+kibo pack list --zone nrt-1 --no-input --json
+kibo pack get node-22 --no-input --json
+kibo pack revision get node-22 r42 --no-input --json
+```
+
+### Use Packs in a workspace
+
+```bash
+kibo ws packs set wks_123 node-22:latest kibotos-desktop-env --no-input --json
+kibo ws pack add wks_123 node-22:latest --restart --no-input --json
+kibo ws pack remove wks_123 node-22 --no-input --json
+```
+
+A workspace can bind up to four unique Pack IDs. A bare ID follows latest, `id:tag` follows a named tag, and `id@revision` pins a revision. Use `ws pack add` and `ws pack remove` to change one binding or `ws packs set` to replace the ordered list. Both `pack` and `packs` work under `ws`. `ws packs set` keeps the current list as the default in a terminal and compares the new list in order, so setting the same list prints a notice and changes nothing. Clearing every Pack defaults to No in a terminal and needs `--clear` in automation. Use `--restart` in automation when the new list should take effect immediately on a running workspace. [Workspace configuration](workspaces#apply-configuration-changes-on-a-running-workspace)
+
+## Build your own
+
+This is the simplest way to a template or Pack of your own: `kibo template build` and `kibo pack build` build a Containerfile or convert an image on Kibotos, and register the result. [Build templates and Packs](builds)
 
 ```bash
 kibo template build ./app --display-name App --add-user
+kibo pack build ./tools --display-name Tools
 ```
 
-## Push an OCI image
+The image of a Pack needs [labels that describe it](builds#write-the-containerfile-of-a-pack).
 
-This section is for images that are already in the format of Kibotos. `kibo template build` needs none of it.
+## Push an image yourself
+
+This section is for images that are already in the format of Kibotos. A [build](#build-your-own) needs none of it.
 
 Use a key with `templates:write`. Run `kibo registry credential <repository>` to issue a credential for one repository. The repository is a name of your choice, for example `tools` or `images/runner`, without the prefix of your organization, a tag or a digest. The output has the registry, repository prefix, repository, username, password and expiry. The aliases are `credentials` and `cred`. Pass `-z` or `--zone` to select the registry zone and `--lifetime` (for example `15m`) for a lifetime of 1 minute to 1 hour. The server default is 1 hour. In a terminal, a hint on stderr shows where to push and the matching `kibo template register --image` command.
 
@@ -43,7 +69,7 @@ docker tag tools:build "$registry/$repository:build"
 docker push "$registry/$repository:build"
 ```
 
-## Register the image and promote a revision
+### Register the image
 
 Set `DIGEST` to the manifest digest printed by the push, including `sha256:` and all 64 lowercase hex digits. Use the repository path under the returned prefix. Pass the pushed image with `--image "$repository@$DIGEST"` (the registry host and tag are ignored), or use `--repository` and `--digest` separately; the two forms are mutually exclusive. In a terminal, `kibo template register` asks for the image, then the display name (default: the last part of the repository) and description (default: the display name), so `--image ... --no-input` is enough in automation. The alias is `create`. The image has to run as an ordinary user: set `USER` in the image, or pass `--user`.
 
@@ -53,6 +79,8 @@ TEMPLATE_ID=$(kibo template register --zone nrt-1 --display-name Tools \
   --user runner --shell /bin/sh --tag stable --no-input -q)
 kibo template get "$TEMPLATE_ID" --no-input --json
 ```
+
+## Revisions and tags
 
 After pushing another image, set `NEXT_DIGEST` to its digest. Register it as a revision of the same template; in a terminal, `kibo template revision register` asks for the template first and then the image. Optional metadata includes `--display-name`, `--description`, `--user`, and `--shell`. Repeat `--tag` to assign multiple names during registration. The aliases for `revision register` are `revision add` and `revision create`. A tag (here, in `kibo template tag set/delete`, `--template-tag`, and Pack selectors such as `<id>:<tag>`) is 1 to 63 lowercase letters, digits, `.`, `_` or `-`, starting with a letter or digit; kibo rejects anything else with exit 2 before contacting the API, and a prompt asks again. Every template write accepts `--idempotency-key` to retry the same request.
 
@@ -73,7 +101,7 @@ kibo ws create --template "$TEMPLATE_ID" --template-tag stable --no-input --json
 
 `kibo pack register`, `revision register`, `tag set`, `tag delete`, `revision delete` and `delete` work in the same way for the Packs of your organization, with a key that has `packs:write`. `--user` and `--shell` exist only for templates. The image of a Pack needs [labels that describe it](builds#write-the-containerfile-of-a-pack).
 
-## Remove a tag, revision, or template
+### Remove a tag, revision, or template
 
 Each deletion asks for confirmation in a terminal. Use `--yes` to accept it. Automation skips the prompt. In a terminal, `kibo template tag delete` picks the tag (shown as `→ r2`) and fills in the expected revision itself; automation still passes `--expected-revision`. `kibo template revision delete` never preselects the default revision and offers only revisions that no tag references; when none are left it exits 1 with `no_deletable_revisions` and tells you to move or delete tags first. Human output reads `Deleted template base.`, `Deleted revision r1 of template base.` or `Deleted tag stable from template base.`; `-q` prints the ID. The following are independent examples. Remove referencing tags and workspaces before deleting a revision, and remove all revisions before deleting the template.
 

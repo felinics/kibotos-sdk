@@ -1,11 +1,11 @@
 ---
-title: Templates, Builds and Zones
-description: Find templates and zones, and build your own Kibotos templates and Packs from a Containerfile or an image in Python.
+title: Templates & Packs
+description: Find Kibotos templates and Packs, build your own from a Containerfile or an image, and manage their revisions and tags in Python.
 ---
 
-## Find a template
+A template is what a workspace starts from: an image with an operating system and tools. A Pack is read-only software that can be mounted into any workspace, on top of its template: a language runtime, an editor or a desktop. Use those of Kibotos, or [build your own](#build-a-template).
 
-Every workspace starts from a template: an image with an operating system and tools.
+## Templates
 
 ```python
 for template in client.templates.iterate():
@@ -22,6 +22,29 @@ client.workspaces.create({"id": "kibotos-coding", "revision": "r1"})
 
 for revision in client.templates.iterate_revisions("kibotos-coding"):
     print(revision.id, revision.selection_state, revision.zones)
+```
+
+## Packs
+
+```python
+for pack in client.packs.iterate():
+    print(pack.id, pack.display_name, pack.version, pack.provided_capabilities)
+```
+
+### Use Packs in a workspace
+
+```python
+workspace = client.workspaces.create("kibotos-coding", packs=["node-22"])
+```
+
+A workspace has up to four Packs. An ID follows the tag `latest`; `{"id": "node-22", "tag": "stable"}` follows another one, and `{"id": "node-22", "revision": "r1"}` never changes.
+
+`set_packs` replaces the list. The next start mounts it:
+
+```python
+workspace.set_packs(["node-22", {"id": "code-editor", "tag": "stable"}])
+workspace.stop()
+workspace.start()
 ```
 
 ## Build a template
@@ -81,7 +104,7 @@ The API key needs `templates:read` besides `templates:write`, because following 
 
 ### Build a Pack
 
-`client.packs.build` makes a [Pack](./packs-and-networking) in the same way, without `user`, `shell` and `add_user`. Two labels make an image a Pack:
+`client.packs.build` makes a Pack in the same way, without `user`, `shell` and `add_user`. Two labels make an image a Pack:
 
 ```dockerfile
 FROM scratch
@@ -157,16 +180,3 @@ print(template.id, template.revision.id)
 ```
 
 `create_revision` adds an image to an existing template, and `client.packs` has both, too.
-
-## Zones
-
-A zone is where workspaces, volumes, egresses and resolvers are. They work together only within one zone.
-
-```python
-for zone in client.zones.iterate():
-    print(zone.id, zone.display_name, zone.region, zone.status, zone.default)
-
-workspace = client.workspaces.create("kibotos-coding", zone="nrt-1")
-```
-
-What you create without a zone goes to the default zone of your organization.

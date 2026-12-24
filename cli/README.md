@@ -157,7 +157,7 @@ The log goes to stderr and the new template or Pack to stdout. Ctrl-C leaves a s
 
 ## Registry and organization templates
 
-If you build images yourself and they are already in the format of Kibotos, push and register them. Run `kibo registry credential <repository>` to issue a short-lived credential for one repository. Its JSON contains the registry, repository prefix, repository, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image as `repository@sha256:digest` (`--image`). [Registry login and template lifecycle](docs/templates-and-zones.mdx)
+If you build images yourself and they are already in the format of Kibotos, push and register them. Run `kibo registry credential <repository>` to issue a short-lived credential for one repository. Its JSON contains the registry, repository prefix, repository, username, password, zone, and expiry. Quiet output is the password. Capture the response privately and pass its password to `docker login --password-stdin`. Register the pushed image as `repository@sha256:digest` (`--image`). [Registry login and template lifecycle](docs/templates-and-packs.mdx)
 
 ```bash
 credential=$(kibo registry credential tools --zone nrt-1 --lifetime 10m --no-input --json)
@@ -276,7 +276,7 @@ kibo ws network use-resolver wks_123 rsv_123 --via-egress --no-input --json
 
 After removing references from workspace policies, delete the resources with `kibo egress delete egr_123 --no-input --json` and `kibo resolver delete rsv_123 --no-input --json`.
 
-Both networking resources support `list`, `get`, `create`, `update`, and `delete`. Updates accept metadata flags or a complete replacement configuration. Use `--mode` together with rule flags to replace the whole workspace policy. The network subcommands edit one field while retaining the rest. [Packs and networking](docs/packs-and-networking.mdx)
+Both networking resources support `list`, `get`, `create`, `update`, and `delete`. Updates accept metadata flags or a complete replacement configuration. Use `--mode` together with rule flags to replace the whole workspace policy. The network subcommands edit one field while retaining the rest. [Networking](docs/networking.mdx)
 
 ## Ergonomics: Interactive vs. Scripting / AI Agents
 

@@ -103,7 +103,7 @@ client = Kibotos(base_url="https://api.example.com")
 print(client.base_url)  # https://api.example.com/v1
 ```
 
-Commands, files and connections do not go through that address: the API names the one of the workspace in every [session](./exec-files-and-tunnels#sessions).
+Commands, files and connections do not go through that address: the API names the one of the workspace in every [session](./sessions).
 
 ## Conventions
 
@@ -111,29 +111,13 @@ Commands, files and connections do not go through that address: the API names th
 - **`list`** returns one page, with `next_page_token`. **`iterate`** walks through all pages. When a zone does not answer, its items are missing and `unavailable_zones` names it.
 - **Newer servers** can send fields and statuses this version does not know. Fields are in `to_dict()`, and an unknown status is a plain string.
 
-## Call an operation directly
-
-The methods of the SDK are written by hand on top of code that is generated from the [API](https://docs.kibo.to/en/docs/api). When the API has an operation or a parameter that a method does not have yet, call the operation. `client.call` uses the address, API key, retries and errors of the client:
-
-```python
-from kibotos.api import volumes
-from kibotos.models import CreateVolumeRequest
-
-page = client.call(volumes.list_volumes, zone="nrt-1", limit=10)
-print([item.id for item in page.data])
-
-created = client.call(volumes.create_volume, body=CreateVolumeRequest(size_gib=10))
-print(created.id, created.status)
-```
-
-`kibotos.api` has all operations by their tag, and `kibotos.models` all types. The type checker knows the parameters and the result. An operation returns at once, also where a method waits until something is ready. Its name and parameters are those of the API and change with it, while the methods stay the same where they can.
-
 ## Pages
 
-- [Workspaces](./workspaces): create, find, change, start and stop
-- [Commands, files and connections](./exec-files-and-tunnels): everything inside a workspace, the desktop included
+- [Workspaces](./workspaces): create, find, change, start and stop, and the zones they run in
 - [Volumes](./volumes): storage that outlives a workspace
 - [Exposures](./exposures): public addresses for ports
-- [Packs and networking](./packs-and-networking): software to mount, and rules for outbound traffic
-- [Templates, builds and zones](./templates-and-zones): make your own templates and Packs
-- [Errors and retries](./errors-and-retries)
+- [Exec, Files & Tunnels](./exec-files-and-tunnels): everything inside a workspace, the desktop included
+- [Sessions & Direct Access](./sessions): the session behind these calls, and calls of your own to the API or a workspace
+- [Templates & Packs](./templates-and-packs): what a workspace starts from and what it can mount, and how to build your own
+- [Networking](./networking): rules for outbound traffic, egresses and resolvers
+- [Errors & Retries](./errors-and-retries): exceptions, retries and timeouts

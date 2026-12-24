@@ -1,76 +1,9 @@
 ---
-title: Packs & Networking
-description: Add Packs to Kibotos workspaces, and control what they can reach with network policies, egresses, and DNS resolvers, with @kibotos/sdk.
+title: Networking
+description: Control what Kibotos workspaces can reach with network policies, egresses and DNS resolvers, with @kibotos/sdk.
 ---
 
-## Packs
-
-A Pack adds something to a workspace, such as a language runtime or a desktop, whatever its template. `kibotos.packs` has those of the platform and of your organization.
-
-```ts
-for await (const pack of kibotos.packs.iterate({ zone: 'nrt-1' })) {
-  console.log(pack.id, pack.display_name, pack.version, pack.provided_capabilities);
-}
-
-const pack = await kibotos.packs.get('node-22');
-if (pack.tags.latest) {
-  const revision = await kibotos.packs.getRevision(pack.id, pack.tags.latest);
-  console.log(revision.version, revision.architectures);
-}
-```
-
-### Use Packs in a Workspace
-
-A workspace has up to four different Packs. A string is the ID of a Pack and follows its tag `latest`. Name a tag or an exact revision with an object:
-
-```ts
-const ws = await kibotos.workspaces.create({
-  template: 'kibotos-coding',
-  packs: ['node-22', { id: 'compiler', tag: 'stable' }],
-});
-for (const pack of ws.packs) console.log(pack.id, pack.revision);
-```
-
-`ws.setPacks` replaces the list. The change takes effect on the next start, and an empty list removes all Packs.
-
-```ts
-await ws.setPacks([{ id: 'compiler', revision: 'rev_01j9...' }]);
-await ws.stop();
-await ws.start();
-```
-
-A Pack with `desktop.v1` in `provided_capabilities` adds a [desktop](./exec-files-and-tunnels#desktop).
-
-### Build a Pack
-
-`kibotos.packs.build(params: BuildParams, opts?: BuildOptions): Promise<PackWithRevision>`
-
-Builds a Pack of your organization from a local directory with a Containerfile. The image needs two labels: `app.kibotos.pack.schema=v1`, and `app.kibotos.pack.mount` with a name of up to 63 lowercase letters, digits and hyphens.
-
-```dockerfile
-FROM scratch
-LABEL app.kibotos.pack.schema=v1
-LABEL app.kibotos.pack.mount=my-tools
-COPY bin/ /bin/
-```
-
-```ts
-const pack = await kibotos.packs.build({
-  directory: './my-tools',
-  display_name: 'My tools',
-  description: 'What our jobs need',
-});
-await ws.setPacks([pack.id]);
-await ws.stop();
-await ws.start();
-await ws.exec(['/opt/kibotos/packs/my-tools/bin/hello']);
-```
-
-A workspace has the content of the image, read-only, in `/opt/kibotos/packs/` and the name from the label. Without the labels the build fails with `image_invalid`.
-
-The API key needs the scopes `packs:write` and `packs:read`, because waiting for a build and following its log read it.
-
-Otherwise it works the same as [for a template](./templates-and-zones#build-a-template), except that a Pack has no `user`, `shell` or `add_user`. The other methods, from `create` for an image that you pushed to `deleteTag`, are also [those of templates](./templates-and-zones#manage-templates). Only the revisions of a Pack cannot be listed: its `tags` name them.
+By default a workspace can reach the public internet. A policy narrows this down, or sends traffic and DNS queries through servers of yours.
 
 ## Network Policy
 

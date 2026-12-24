@@ -30,11 +30,11 @@ console.log(ws.id, ws.status); // wks_... available
 | --- | --- | --- |
 | `template` | `string \| { id, tag?, revision? }` | The template to start from. The ID alone uses the tag `latest`. |
 | `name` | `string` | Display name. |
-| `zone` | `string` | Defaults to the default zone of the organization. |
+| `zone` | `string` | The [zone](#zones) to create it in. Defaults to the default zone of the organization. |
 | `resources` | `{ vcpus?, memory_mib?, disk_mib? }` | Each one you omit has a default. |
-| `network` | `WorkspaceNetworkCreateInput` | What the workspace can reach. See [Packs & Networking](./packs-and-networking#network-policy). |
+| `network` | `WorkspaceNetworkCreateInput` | What the workspace can reach. See [Networking](./networking#network-policy). |
 | `volumes` | `WorkspaceVolumeInput[]` | Up to four [volumes](./volumes#use-a-volume-in-a-workspace). |
-| `packs` | `WorkspacePackSelectorInput[]` | Up to four [Packs](./packs-and-networking#use-packs-in-a-workspace). |
+| `packs` | `WorkspacePackSelectorInput[]` | Up to four [Packs](./templates-and-packs#use-packs-in-a-workspace). |
 | `directories` | `string[]` | Up to 16 directories to mount from the writable layer. See [Directories](#directories). |
 | `timeout` | `{ seconds, action? }` | When the workspace expires, and whether it then stops (`'stop'`, the default) or is deleted (`'delete'`). By default it stops after one hour. |
 | `labels` | `Record<string, string>` | Your own key-value pairs. |
@@ -64,6 +64,18 @@ try {
   await ws.delete();
 }
 ```
+
+## Zones
+
+A zone is a place where workspaces run. Workspaces, volumes, egresses and resolvers belong to one, and only those of the same zone work together.
+
+```ts
+for await (const zone of kibotos.zones.iterate()) {
+  console.log(zone.id, zone.display_name, zone.region, zone.country, zone.status, zone.default);
+}
+```
+
+Nothing new can be created in a zone whose `status` is `'draining'`. The zone with `default: true` is used when you name none.
 
 ## Find a Workspace
 
@@ -161,7 +173,7 @@ await ws.setTimeout({ seconds: 0 }); // Never, if the organization allows it.
 
 ### Network
 
-`setNetwork` replaces the [network policy](./packs-and-networking#network-policy), also while the workspace runs:
+`setNetwork` replaces the [network policy](./networking#network-policy), also while the workspace runs:
 
 ```ts
 await ws.setNetwork({ mode: 'deny_all' });

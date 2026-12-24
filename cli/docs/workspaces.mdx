@@ -33,7 +33,7 @@ kibo workspace create \
 | `--vcpus <n>` | No | template default | vCPU count override. |
 | `--memory <size>` | No | template default | Memory allocation (`4Gi`, `4096`; bare integer is MiB). |
 | `--disk <size>` | No | template default | Root disk size (`20Gi`, `20480`; bare integer is MiB). |
-| `--network <mode>` | No | API default | Outbound network mode: `public_internet` or `deny_all`. Add allow, deny, egress, and resolver rules after creation with [`kibo ws network`](packs-and-networking#referencing-networking-resources). |
+| `--network <mode>` | No | API default | Outbound network mode: `public_internet` or `deny_all`. Add allow, deny, egress, and resolver rules after creation with [`kibo ws network`](networking#network-policy). |
 | `--volume <vol_id:/path>` | No | — | Repeat for multiple bindings. A single volume ID or name can be paired with `--mount`. |
 | `--pack <pack_id>` | No | — | Use `id` to follow latest, `id:tag` to follow a named tag, or `id@revision` to pin. Repeat for up to four unique IDs. |
 | `--desktop` | No | `false` | Attach a Pack that provides `desktop.v1` and show the Desktop URL in human output. The Pack counts toward the four-Pack limit. |
@@ -67,6 +67,19 @@ WS_ID=$(kibo ws create -t kibotos-coding --no-input -q) || { [ -n "$WS_ID" ] && 
 ```
 
 If the wait runs out of time instead, the error code is `wait_timeout` (exit 1, retryable) and the workspace keeps changing in Kibotos. Resume with `kibo ws wait <id> --wait-timeout 10m`. If the hint says the workspace has settled in another status, act on the hint instead of waiting again.
+
+## Zones
+
+A zone is a place where workspaces run. Workspaces, volumes, egresses and resolvers belong to one, and only those of the same zone work together.
+
+Aliases: `zones`.
+
+List compute zones accessible to your organization (`--limit` and `--page-token` optional; auto-paginates when omitted). Table output includes `ID`, `NAME`, `REGION`, `COUNTRY` (ISO 3166-1 alpha-2 code or `-` when unset), `STATUS`, and `DEFAULT`; JSON output includes the nullable `country` field:
+
+```bash
+kibo zone list
+kibo zone list --json
+```
 
 ## Remote desktop
 
@@ -198,7 +211,7 @@ kibo ws network agent-sandbox --mode public_internet \
   --deny 10.0.0.0/8 --allow 10.1.2.3 --no-input --json
 ```
 
-To edit one rule and keep the rest, use `kibo ws network allow`, `deny`, `use-egress`, and `use-resolver`. [Packs and networking](packs-and-networking#edit-one-workspace-network-rule)
+To edit one rule and keep the rest, use `kibo ws network allow`, `deny`, `use-egress`, and `use-resolver`. [Networking](networking#edit-one-rule)
 
 ## Attach and detach persistent volumes
 

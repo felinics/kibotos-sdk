@@ -49,7 +49,7 @@ def module(code: str) -> str:
 
 
 def test_every_page_has_code() -> None:
-    assert len(PAGES) == 9
+    assert len(PAGES) == 10
     for page in PAGES:
         assert blocks(page), page.name
 
