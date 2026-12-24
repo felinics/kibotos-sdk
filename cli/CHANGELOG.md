@@ -8,7 +8,7 @@ All notable changes to the `kibo` CLI are documented in this file.
 
 ### Changed
 
-- A build of a directory leaves out what the first that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore` names, as in the SDKs. `.containerignore` is new.
+- A build of a directory reads the first ignore file that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore`, as the SDKs do. `.containerignore` is new.
 - The pause before a retry is what the server asks for with `Retry-After` after every status, not only 429.
 
 ### Removed

@@ -8,7 +8,7 @@ All notable changes to `@kibotos/sdk` are documented in this file.
 
 ### Changed
 
-- A build of a directory leaves out what the first that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore` names, as in the other SDKs. `<containerfile>.dockerignore` is new.
+- A build of a directory reads the first ignore file that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore`, as the other SDKs do. `<containerfile>.dockerignore` is new.
 - Calls into a workspace follow `Retry-After` after every status, not only 429.
 - `templates.build` and `packs.build` from an image pass `containerfile`, `target` and `build_args` on, so that the API refuses them. They were ignored before.
 

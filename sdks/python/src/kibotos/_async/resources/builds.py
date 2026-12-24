@@ -141,9 +141,8 @@ class AsyncBuilds:
         """Sends the files of a build that has a Containerfile.
 
         ``archive`` is the path of a directory or tar file, a file opened in binary mode, or an
-        iterable of bytes. Of a directory, all but the files that ``.containerignore`` or
-        ``.dockerignore`` names are sent. The build has to be ready for it, which this waits for up to ``timeout``
-        seconds.
+        iterable of bytes. What the ignore file of a directory names is not sent. The build has
+        to be ready for the archive, which this waits for up to ``timeout`` seconds.
         """
         if isinstance(archive, (str, os.PathLike)) and await blocking(os.path.isdir, archive):
             archive = directory_archive(archive)

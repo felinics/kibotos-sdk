@@ -8,7 +8,7 @@ All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks
 
 ### Changed
 
-- A build of a directory leaves out what the first that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore` names, as in the other SDKs. `.containerignore` is new.
+- A build of a directory reads the first ignore file that exists of `<containerfile>.dockerignore`, `.containerignore` and `.dockerignore`, as the other SDKs do. `.containerignore` is new.
 - The pause before a retry is what the server asks for with `Retry-After` after every status, not only 429.
 
 ## [0.3.2] - 2026-12-24
