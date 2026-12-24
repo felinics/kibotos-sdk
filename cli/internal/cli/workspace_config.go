@@ -210,17 +210,10 @@ func formatMiB(mib int) string {
 // defaults and returns the requested values; the caller drops unchanged fields.
 func (a *App) promptResize(current kibotos.WorkspaceResources) (kibotos.Resources, error) {
 	var req kibotos.Resources
-	input, err := a.prompter().Input("vCPUs", strconv.Itoa(current.Vcpus), func(raw string) error {
-		value, err := strconv.Atoi(strings.TrimSpace(raw))
-		if err != nil || value < minVCPUs || value > maxVCPUs {
-			return fmt.Errorf("enter an integer between %d and %d", minVCPUs, maxVCPUs)
-		}
-		return nil
-	})
-	if err != nil {
+	var err error
+	if req.Vcpus, err = a.promptVCPUs(current.Vcpus); err != nil {
 		return req, err
 	}
-	req.Vcpus, _ = strconv.Atoi(strings.TrimSpace(input))
 	if req.MemoryMib, err = a.promptSize("Memory", current.MemoryMib, parseWorkspaceMemoryMiB); err != nil {
 		return req, err
 	}
@@ -236,6 +229,20 @@ func (a *App) promptResize(current kibotos.WorkspaceResources) (kibotos.Resource
 	}
 	req.DiskMib, err = a.promptSize("Root disk (grow only)", current.DiskMib, validateDisk)
 	return req, err
+}
+
+func (a *App) promptVCPUs(current int) (int, error) {
+	input, err := a.prompter().Input("vCPUs", strconv.Itoa(current), func(raw string) error {
+		value, err := strconv.Atoi(strings.TrimSpace(raw))
+		if err != nil || value < minVCPUs || value > maxVCPUs {
+			return fmt.Errorf("enter an integer between %d and %d", minVCPUs, maxVCPUs)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(input))
 }
 
 func (a *App) promptSize(label string, current int, parse func(string) (int, error)) (int, error) {

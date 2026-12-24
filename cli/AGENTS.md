@@ -23,13 +23,14 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
 - Some operations need multiple essential values. File move and upload can ask for
   two paths. Resolver creation asks for one upstream (an IP, host:port, or https:// URL; the protocol is inferred) and an optional name.
   Guided resize asks for three current resource values after choosing the workspace.
+  Between the template and the name, guided workspace creation asks for a vCPU and memory preset and for the root disk.
   Resource flags and prompts accept units such as `4Gi` and `512Mi`, and a bare
   integer means MiB; the volume size flag keeps GiB.
   These flows stay inline and use defaults where the command has them.
 - Keep optional tuning on flags. Examples include `--zone`, `--label`, `--workdir`,
   `--env`, `--timeout`, `--user`, `--tls`, `--ca-cert`, `--udp-enabled`,
   file `--mode`, `--range`, `--family`, `--listen`, `--revision`, `--start`,
-  `--end`, and resource overrides during workspace creation.
+  and `--end`.
 - Use only `internal/prompt` for questions. `Select` handles arrow keys,
   `Input` handles a short validated line, `Password` reads a masked secret, and `Confirm` handles an explicit
   yes or no. Prompts go to stderr. Terminal selectors collapse to

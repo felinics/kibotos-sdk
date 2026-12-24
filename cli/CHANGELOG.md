@@ -4,6 +4,15 @@ All notable changes to the `kibo` CLI are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `kibo ws create` without `--template` asks for the resources of the workspace again: vCPUs and memory from a list, then the size of the root disk.
+- The root disk of a workspace created without `--disk` is 10 GiB.
+
+### Fixed
+
+- `install.sh` says why it cannot write to the target directory. A full disk was reported as missing permissions.
+
 ## [0.3.3] - 2026-12-24
 
 ### Changed
