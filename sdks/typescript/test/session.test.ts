@@ -253,8 +253,15 @@ describe('a session object', () => {
     const fake = server();
     const opened = await fake.workspace.openSession();
     fake.validFrom = 99;
-    fake.sessionError = () => errorResponse(409, 'invalid_state', 'The workspace is stopped');
+    const refuse = (status: string) => () =>
+      errorResponse(409, 'invalid_state', 'The workspace state does not allow this operation.', {
+        details: { current_status: status },
+      });
+    fake.sessionError = refuse('stopped');
     await expect(opened.files.stat('/a')).rejects.toMatchObject({ code: 'invalid_state' });
+    // With the same code for a workspace that runs, the API says that the execution is another one.
+    fake.sessionError = refuse('available');
+    await expect(opened.files.stat('/a')).rejects.toMatchObject({ code: 'workspace_restarted' });
     fake.sessionError = undefined;
     fake.generation = 8;
     await expect(opened.files.stat('/a')).rejects.toMatchObject({ code: 'workspace_restarted' });
