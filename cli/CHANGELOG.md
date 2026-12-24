@@ -12,7 +12,7 @@ All notable changes to the `kibo` CLI are documented in this file.
 - A secret or registry password with less than four characters is a usage error.
 - A build that is not started in time fails with `start_timeout` instead of `source_timeout`.
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-12-24
 
 Commands, files, tunnels and the desktop use the direct connection to a workspace. Building `kibo` from source needs Go 1.26 or later.
 

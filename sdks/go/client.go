@@ -18,8 +18,6 @@ const (
 	// DefaultMaxRetries is how often a request is repeated after a failure
 	// that can pass.
 	DefaultMaxRetries = 3
-	// Version is the version of this SDK.
-	Version = "0.2.0"
 
 	defaultMinBackoff = 500 * time.Millisecond
 	defaultMaxBackoff = 8 * time.Second

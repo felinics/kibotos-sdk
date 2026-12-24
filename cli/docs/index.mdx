@@ -19,7 +19,7 @@ The script installs `kibo` to `~/.local/bin` (or `/usr/local/bin` when run as ro
 
 ```bash
 # Pin a specific version
-curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.2.0
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.3.0
 
 # Install to a custom directory
 curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --dir /usr/local/bin
@@ -167,12 +167,12 @@ An error that concerns a specific resource also carries a `resource` object. A u
     "exit_code": 1,
     "status": 409,
     "request_id": "req_01j9...",
-    "hint": "Zone global-1 is out of capacity. Retry with `kibo ws start wks_01j9...` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_01j9...`.",
+    "hint": "Zone nrt-1 is out of capacity. Retry with `kibo ws start wks_01j9...` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_01j9...`.",
     "resource": {
       "kind": "workspace",
       "id": "wks_01j9...",
       "status": "failed",
-      "zone": "global-1",
+      "zone": "nrt-1",
       "failure": {
         "code": "resource_exhausted",
         "message": "The zone has insufficient resources for this operation.",
@@ -180,7 +180,7 @@ An error that concerns a specific resource also carries a `resource` object. A u
       }
     },
     "details": {
-      "workspace": { "id": "wks_01j9...", "status": "failed", "zone": "global-1", ... }
+      "workspace": { "id": "wks_01j9...", "status": "failed", "zone": "nrt-1", ... }
     }
   }
 }
@@ -204,9 +204,9 @@ Without `--json`, the same information is written to `stderr` on up to five labe
 
 ```text
 Error: Workspace wks_… failed: The zone has insufficient resources for this operation.
-Details: status=failed; failure=resource_exhausted (retryable); zone=global-1; template=kibotos-minimal; 4 vCPU / 4096 MiB
+Details: status=failed; failure=resource_exhausted (retryable); zone=nrt-1; template=kibotos-minimal; 4 vCPU / 4096 MiB
 Request ID: req_…
-Hint: Zone global-1 is out of capacity. Retry with `kibo ws start wks_…` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_…`.
+Hint: Zone nrt-1 is out of capacity. Retry with `kibo ws start wks_…` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_…`.
 ```
 
 A wait that runs out of time reports the last status it saw and how to keep waiting:
@@ -238,8 +238,8 @@ An unknown subcommand exits with code 2 and suggests the closest match, for exam
 | `invalid_state` | Re-run with `--restart` or `--start` when the command supports it, otherwise check the resource with `get`. |
 | `operation_in_progress` | Wait for the running change with `kibo workspace wait` or `kibo volume wait`, then retry. |
 | `resource_in_use` | Remove the network policy reference first (`kibo workspace network <workspace>`). |
-| `resource_exhausted` (failed resource under `unexpected_status`) | Emitted only when the failed resource has `failure.retryable` true and `failure.code` of `resource_exhausted` or `capacity_unavailable`. With a `--zone` flag on the command: ``Zone global-1 is out of capacity. Retry with `kibo ws start wks_123` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_123`.`` Without one, it says ``recreate it in another zone (see `kibo zone list`)`` instead. A non-retryable failure gets ``Inspect it with `kibo ws get wks_123`, or delete it with `kibo ws delete wks_123`.`` (zone and IDs above are examples). |
-| `capacity_unavailable` (HTTP 503) | Names the zone when known. With a `--zone` flag on the command: ``Zone global-1 is out of capacity. Retry later, or create it in another zone with `--zone` (see `kibo zone list`).`` Without one: ``Zone global-1 is out of capacity. Retry later, or recreate it in another zone (see `kibo zone list`).`` (zone is an example). |
+| `resource_exhausted` (failed resource under `unexpected_status`) | Emitted only when the failed resource has `failure.retryable` true and `failure.code` of `resource_exhausted` or `capacity_unavailable`. With a `--zone` flag on the command: ``Zone nrt-1 is out of capacity. Retry with `kibo ws start wks_123` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_123`.`` Without one, it says ``recreate it in another zone (see `kibo zone list`)`` instead. A non-retryable failure gets ``Inspect it with `kibo ws get wks_123`, or delete it with `kibo ws delete wks_123`.`` (zone and IDs above are examples). |
+| `capacity_unavailable` (HTTP 503) | Names the zone when known. With a `--zone` flag on the command: ``Zone nrt-1 is out of capacity. Retry later, or create it in another zone with `--zone` (see `kibo zone list`).`` Without one: ``Zone nrt-1 is out of capacity. Retry later, or recreate it in another zone (see `kibo zone list`).`` (zone is an example). |
 | `resource_exhausted` (standalone, retryable) | `This error is retryable. Retry the command in a few seconds.` |
 | `resource_exhausted` (standalone, not retryable, HTTP 409) | `The request exceeds a Kibotos resource limit. Request fewer resources, or delete workspaces and volumes you no longer need.` |
 | `rate_limited` | Wait a few seconds and avoid running many `kibo` commands in parallel. |

@@ -17,7 +17,7 @@ for template, err := range client.Templates.Iter(ctx, kibotos.ListTemplatesReque
 	fmt.Println(template.ID, template.DisplayName, template.Tags)
 }
 
-template, err := client.Templates.Get(ctx, "python-3.12")
+template, err := client.Templates.Get(ctx, "kibotos-coding")
 if err != nil {
 	return err
 }

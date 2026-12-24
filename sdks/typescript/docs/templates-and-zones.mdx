@@ -12,7 +12,7 @@ for await (const template of kibotos.templates.iterate({ owner: 'platform' })) {
   console.log(template.id, template.display_name, template.tags);
 }
 
-const template = await kibotos.templates.get('python-3.12');
+const template = await kibotos.templates.get('kibotos-coding');
 console.log(template.description, template.zones);
 ```
 
@@ -21,9 +21,9 @@ console.log(template.description, template.zones);
 A template has revisions, and tags that point to them. A workspace uses the tag `latest` unless you name another tag or a revision:
 
 ```ts
-await kibotos.workspaces.create({ template: 'python-3.12' });
-await kibotos.workspaces.create({ template: { id: 'python-3.12', tag: 'stable' } });
-await kibotos.workspaces.create({ template: { id: 'python-3.12', revision: 'rev_01j9...' } });
+await kibotos.workspaces.create({ template: 'kibotos-coding' });
+await kibotos.workspaces.create({ template: { id: 'kibotos-coding', tag: 'stable' } });
+await kibotos.workspaces.create({ template: { id: 'kibotos-coding', revision: 'rev_01j9...' } });
 ```
 
 ## Build a Template

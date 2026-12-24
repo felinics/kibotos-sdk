@@ -1,63 +1,48 @@
 name: Notify Docs Sync
 
+# Asks felinics/kibotos-docs for a pull request with the docs of a release.
 on:
   workflow_call:
     inputs:
-      sdk:
-        description: Released package identifier (typescript, python, go, or cli)
-        required: true
-        type: string
       version:
-        description: Semantic version without v prefix (e.g. 0.1.0)
+        description: Semantic version without v prefix (e.g. 0.3.0)
         required: true
         type: string
       tag:
-        description: Git tag that triggered the release (e.g. v0.2.0)
+        description: Git tag that triggered the release (e.g. v0.3.0)
         required: true
         type: string
     secrets:
-      FELINICS_BOT_TOKEN:
-        required: false
+      CONTRACTS_APP_PRIVATE_KEY:
+        required: true
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   dispatch:
     name: Dispatch sync-sdk-docs to felinics/kibotos-docs
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
+      # Fails without the app. The packages are published by then, so configure the
+      # app and run this job again.
+      - name: Get a token for kibotos-docs
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.CONTRACTS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CONTRACTS_APP_PRIVATE_KEY }}
+          owner: felinics
+          repositories: kibotos-docs
+          permission-contents: write
+
       - name: Send repository_dispatch to felinics/kibotos-docs
         env:
-          BOT_TOKEN: ${{ secrets.FELINICS_BOT_TOKEN }}
-          SDK_NAME: ${{ inputs.sdk }}
-          SDK_VERSION: ${{ inputs.version }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ inputs.tag }}
         run: |
-          if [ -z "$BOT_TOKEN" ]; then
-            echo "::warning::FELINICS_BOT_TOKEN is not configured; skipping sync-sdk-docs dispatch to felinics/kibotos-docs for ${SDK_NAME}@${SDK_VERSION} (${RELEASE_TAG})."
-            exit 0
-          fi
-
-          PAYLOAD="$(python3 -c '
-          import json, os
-          print(json.dumps({
-              "event_type": "sync-sdk-docs",
-              "client_payload": {
-                  "sdk": os.environ["SDK_NAME"],
-                  "version": os.environ["SDK_VERSION"],
-                  "tag": os.environ["RELEASE_TAG"],
-                  "source_repo": "felinics/kibotos-sdk",
-              },
-          }))
-          ')"
-
-          curl -fsSL \
-            -X POST \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${BOT_TOKEN}" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/felinics/kibotos-docs/dispatches" \
-            -d "$PAYLOAD"
-
-          echo "Dispatched sync-sdk-docs for ${SDK_NAME}@${SDK_VERSION} (${RELEASE_TAG})."
+          gh api repos/felinics/kibotos-docs/dispatches \
+            -f event_type=sync-sdk-docs \
+            -f "client_payload[version]=$VERSION" \
+            -f "client_payload[tag]=$TAG"

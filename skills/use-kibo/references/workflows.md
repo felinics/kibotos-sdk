@@ -15,7 +15,7 @@ kibo template list --json
 
 # 3. Create workspace (waits until available by default; -q prints just the ID)
 WS_ID=$(kibo workspace create \
-  --template python-3.12 \
+  --template kibotos-coding \
   --name preview-sandbox \
   --timeout 30m --timeout-action stop \
   --label task=preview \
@@ -34,18 +34,18 @@ kibo workspace delete "$WS_ID" --json
 Keep datasets, caches, or build artifacts across workspace lifecycles:
 
 ```bash
-# 1. Create a 50 GiB volume in global-1 (waits until available by default)
+# 1. Create a 50 GiB volume in nrt-1 (waits until available by default)
 VOL_ID=$(kibo volume create \
   --size 50Gi \
   --name project-cache \
-  --zone global-1 \
+  --zone nrt-1 \
   --label project=alpha \
   -q)
 
 # 2. Create a workspace in the SAME zone mounting that volume at /data
 WS_ID=$(kibo workspace create \
-  --template python-3.12 \
-  --zone global-1 \
+  --template kibotos-coding \
+  --zone nrt-1 \
   --name alpha-worker \
   --volume "$VOL_ID" \
   --mount /data \
@@ -67,7 +67,7 @@ Run untrusted code with outbound internet disabled, or toggle outbound access dy
 ```bash
 # Start with no outbound internet
 WS_ID=$(kibo workspace create \
-  --template python-3.12 \
+  --template kibotos-coding \
   --name isolated-eval \
   --network deny_all \
   -q)
@@ -119,7 +119,7 @@ Use `--restart` for a single change that needs to take effect immediately. For s
 kibo ws stop "$WS_ID" --no-input --json
 kibo ws resize "$WS_ID" --memory 4Gi --no-input --json
 kibo ws volume set "$WS_ID" "$VOL_ID:/data" --no-input --json
-kibo pack list --zone global-1 --no-input --json
+kibo pack list --zone nrt-1 --no-input --json
 kibo ws pack add "$WS_ID" node-22 --no-input --json
 kibo ws start "$WS_ID" --no-input --json
 ```
@@ -141,7 +141,7 @@ kibo ws network "$WS_ID" --mode public_internet \
 For a new workspace, create it with the Desktop Pack and use its ID to get the Dashboard URL.
 
 ```bash
-WS_ID=$(kibo ws create -t debian --desktop --no-input -q)
+WS_ID=$(kibo ws create -t kibotos-coding --desktop --no-input -q)
 DESKTOP_URL=$(kibo desktop "$WS_ID" --no-input -q)
 ```
 
@@ -158,7 +158,7 @@ Use the `url` field when the workspace is available and `restart_required` is fa
 Use a Kibotos key with `templates:write`. Build the first revision from a directory with a Containerfile, or from an image with `--image`. Kibotos runs the build; the log goes to stderr.
 
 ```bash
-TEMPLATE_ID=$(kibo template build ./tools --zone global-1 --display-name Tools \
+TEMPLATE_ID=$(kibo template build ./tools --zone nrt-1 --display-name Tools \
   --description 'Build environment' --add-user --tag stable --no-input -q)
 ```
 
@@ -185,7 +185,7 @@ After checking the new revision is selectable and ready for delivery, promote it
 ```bash
 kibo template tag set "$TEMPLATE_ID" stable "$next" --expected-revision "$current" --no-input --json
 kibo ws create --template "$TEMPLATE_ID" --template-tag stable \
-  --pack node-22:lts --pack python-3.12@r2 --no-input --json
+  --pack node-22:latest --pack kibotos-desktop-env --no-input --json
 kibo template tag delete "$TEMPLATE_ID" candidate --expected-revision "$next" --yes --no-input --json
 ```
 
@@ -257,7 +257,7 @@ kibo volume resize "$VOL_ID" --size "$NEW_VOLUME_SIZE" --no-input --json
 | `cancelled` (exit `1`) | The command was interrupted while waiting | The change continues in Kibotos. Check it with `kibo workspace get <id>` |
 | `request_timeout` (retryable) | One request timed out, not a wait window | Check network connectivity and retry |
 | `resource_in_use` (`409`) | A workspace network policy still references the resource | Remove the reference (`kibo workspace network <workspace>`), then retry |
-| `resource_exhausted` inside `unexpected_status` (`error.resource.failure.code`) | The zone is out of capacity | Zone hint only when `failure.retryable` is true and `failure.code` is `resource_exhausted` or `capacity_unavailable`. With `--zone` on the command: ``Zone global-1 is out of capacity. Retry with `kibo ws start wks_123` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_123`.`` Without it: ``Zone global-1 is out of capacity. Retry with `kibo ws start wks_123` later, recreate it in another zone (see `kibo zone list`), or delete it with `kibo ws delete wks_123`.`` Non-retryable failure: ``Inspect it with `kibo ws get wks_123`, or delete it with `kibo ws delete wks_123`.`` (zone and IDs are examples) |
+| `resource_exhausted` inside `unexpected_status` (`error.resource.failure.code`) | The zone is out of capacity | Zone hint only when `failure.retryable` is true and `failure.code` is `resource_exhausted` or `capacity_unavailable`. With `--zone` on the command: ``Zone nrt-1 is out of capacity. Retry with `kibo ws start wks_123` later, create it in another zone with `--zone` (see `kibo zone list`), or delete it with `kibo ws delete wks_123`.`` Without it: ``Zone nrt-1 is out of capacity. Retry with `kibo ws start wks_123` later, recreate it in another zone (see `kibo zone list`), or delete it with `kibo ws delete wks_123`.`` Non-retryable failure: ``Inspect it with `kibo ws get wks_123`, or delete it with `kibo ws delete wks_123`.`` (zone and IDs are examples) |
 | `resource_exhausted` (standalone, retryable) | Transient capacity or limit condition | Hint: `This error is retryable. Retry the command in a few seconds.` Advice (not emitted): if it persists, try another `--zone` |
 | `resource_exhausted` (standalone, not retryable, `409`) | The request exceeds a Kibotos resource limit | Hint: `The request exceeds a Kibotos resource limit. Request fewer resources, or delete workspaces and volumes you no longer need.` |
 | `unexpected_status` (`409`) | Resource transitioned to `failed` (or `lost` for volumes) during `--wait` | Read `error.resource.failure` from the JSON error. If `retryable` is true, `kibo ws start <id>`, or for `resource_exhausted` and `capacity_unavailable` failures recreate it in another zone; otherwise delete it. Or run `kibo workspace get <id> --json` (or `volume get`) and inspect `.status`, `.failure.code`, and `.failure.message` |
