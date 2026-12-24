@@ -139,7 +139,7 @@ Pass `--json` (or `-o json`, or set `KIBO_OUTPUT=json`) whenever piping output t
 
 - `stdout` contains JSON on success. `exec --stream --json` emits one JSON event per line. `files get --json` requires a local destination and emits download metadata.
 - `desktop --json` and `open --json` include the URL in `url`. Both commands print a bare URL with `-q`. `open` launches a browser only in human output mode unless you pass `--no-open`.
-- Progress updates, interactive login URLs/codes, multi-zone warnings, and structured error envelopes are always written to `stderr`.
+- JSON mode omits wait and restart progress. On a wait timeout, parse the JSON error on `stderr` directly. Login instructions, build logs and warnings still use `stderr` when applicable.
 - All async lifecycle commands wait for completion by default; pass `--no-wait` (or `--wait=false`) to skip the final wait. A restart still waits for the workspace to stop before sending the start request.
 
 In `--json` mode, errors are written to `stderr` using a consistent JSON envelope:

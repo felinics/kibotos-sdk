@@ -65,7 +65,7 @@ func TestWorkspaceCreateFailureGuidance(t *testing.T) {
 				} `json:"resource"`
 			} `json:"error"`
 		}
-		if err := json.Unmarshal([]byte(jsonPart(stderr)), &env); err != nil || code != ExitError || env.Error.Resource.ID != "wks_test" {
+		if err := json.Unmarshal([]byte(stderr), &env); err != nil || code != ExitError || env.Error.Resource.ID != "wks_test" {
 			t.Fatalf("json code=%d err=%v stderr=%q", code, err, stderr)
 		}
 

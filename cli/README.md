@@ -283,7 +283,7 @@ Both networking resources support `list`, `get`, `create`, `update`, and `delete
 
 - **Interactive terminal (TTY)**:
   - Omitting required flags or resource IDs opens minimal inline arrow-key pickers (`↑`/`↓` + `Enter`, e.g., `kibo ws create`, `kibo ws stop`, `kibo exp create`) — no heavy full-screen TUI.
-  - Async mutations (`workspace create/start/stop/delete/network`, `volume create/resize/delete`) **wait by default** with a live stderr spinner; pass `--no-wait` to return immediately.
+  - Async mutations (`workspace create/start/stop/delete/network`, `volume create/resize/delete`) **wait by default**. Human output shows progress on stderr. JSON mode omits wait and restart progress so scripts can parse wait errors directly. Use `--no-wait` to return immediately.
   - Destructive commands (`delete`, `revoke`, `stop --force`, and clearing Packs, volumes, or network rules) ask `[y/N]` confirmation in interactive terminals (skip with `-y` / `--yes`, which never starts or restarts a workspace).
   - Supports human-friendly units (`--memory 4Gi`, `--disk 20Gi`, `--size 50Gi`, `--timeout 1h30m`, `--template kibotos-coding@r42`) and unique workspace, volume, egress, and resolver names in place of IDs.
   - Colored status output via ANSI (automatically disabled on non-TTY or when `NO_COLOR` / `--no-color` is set).

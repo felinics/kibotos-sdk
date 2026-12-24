@@ -230,7 +230,14 @@ func (p *Printer) Details(items []KV) error {
 	return nil
 }
 
-// Statusf writes a progress/informational line to stderr (suppressed in --quiet mode).
+// Progressf keeps lifecycle progress out of JSON error output.
+func (p *Printer) Progressf(format string, args ...any) {
+	if !p.IsJSON() {
+		p.Statusf(format, args...)
+	}
+}
+
+// Statusf writes an informational line to stderr (suppressed in --quiet mode).
 func (p *Printer) Statusf(format string, args ...any) {
 	if p.IsQuiet() {
 		return
@@ -262,13 +269,13 @@ func (p *Printer) Warnf(format string, args ...any) {
 }
 
 // StartSpinner starts a single-line progress indicator on stderr for interactive TTY sessions.
-// In non-TTY or JSON mode, it writes a single static status line instead of carriage-return frames.
+// Non-TTY output gets a single status line. JSON and quiet modes skip progress.
 // Call the returned stop function with a final message (optional) and success boolean.
 func (p *Printer) StartSpinner(msg string) func(finalMsg string, ok bool) {
-	if p.IsQuiet() {
+	if p.IsQuiet() || p.IsJSON() {
 		return func(string, bool) {}
 	}
-	if !p.TTYErr || p.IsJSON() {
+	if !p.TTYErr {
 		p.Statusf("%s", msg)
 		return func(string, bool) {}
 	}

@@ -69,7 +69,9 @@ func TestShortcutOfflineOrchestration(t *testing.T) {
 				h := wave3Harness(t, sequence...)
 				stdout, stderr := guidedResult(t, h, "", ExitOK, append(slices.Clone(args), "--restart", "--json")...)
 				requireText(t, stdout, `"status": "available"`)
-				rejectText(t, stderr, "[Y/n]")
+				if stderr != "" {
+					t.Fatalf("unexpected JSON mode stderr: %q", stderr)
+				}
 			})
 			for _, flag := range []string{"--no-input", "--json", "-q", "CI"} {
 				t.Run("running default "+flag, func(t *testing.T) {
