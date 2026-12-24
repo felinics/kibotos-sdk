@@ -485,7 +485,7 @@ func summarizeResource(res *kibotos.ResourceSnapshot) (message, details string) 
 		if ws.Resources.Vcpus > 0 || ws.Resources.MemoryMib > 0 {
 			r := fmt.Sprintf("%d vCPU / %d MiB", ws.Resources.Vcpus, ws.Resources.MemoryMib)
 			if ws.Resources.DiskMib > 0 {
-				r += fmt.Sprintf(" / %d MiB disk", ws.Resources.DiskMib)
+				r += fmt.Sprintf(" / %d MiB RootFS", ws.Resources.DiskMib)
 			}
 			parts = append(parts, r)
 		}

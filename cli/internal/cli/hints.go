@@ -87,7 +87,7 @@ func hintFor(code string, d jsonErrorDetail, res *kibotos.ResourceSnapshot, hc h
 	case "unauthenticated":
 		return unauthenticatedHint(hc)
 	case "storage_full":
-		return "Free disk space inside the workspace or resize its root disk or attached volume."
+		return "Free space inside the workspace or expand its RootFS or the affected Volume."
 	case "capability_unavailable":
 		return "This capability is not enabled in the target zone; check zone support or choose another zone."
 	case "template_unavailable":

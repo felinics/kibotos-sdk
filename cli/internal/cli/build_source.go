@@ -53,7 +53,7 @@ func (f *buildFlags) register(cmd *cobra.Command, kind *catalogKind, revision bo
 	}
 	flags.IntVar(&f.vcpus, "builder-vcpus", 0, "vCPUs of the workspace the build runs in (default 2)")
 	flags.StringVar(&f.memory, "builder-memory", "", "Memory of the workspace the build runs in, for example 4Gi (default 3Gi)")
-	flags.StringVar(&f.disk, "builder-disk", "", "Disk of the workspace the build runs in, for example 40Gi (default 16Gi; large images need more)")
+	flags.StringVar(&f.disk, "builder-disk", "", "RootFS capacity of the build workspace (default 16Gi, e.g. 40Gi)")
 	flags.BoolVar(&f.noWait, "no-wait", false, "Return once the build has started and print the build")
 }
 

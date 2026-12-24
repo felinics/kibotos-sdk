@@ -109,7 +109,7 @@ result, err := client.Templates.Build(ctx, kibotos.BuildRequest{
 | `Containerfile`, `Target`, `Args` | As for other build tools. The values of `Args` stay visible in the image. |
 | `Secrets` | Values for `RUN --mount=type=secret,id=NAME`, each with a line of at least four characters. They do not end up in the image, and the log has a `*` for each character of such lines. |
 | `RegistryLogins` | Accounts of private registries to pull images from. |
-| `Resources` | Resources of the workspace the build runs in. A large image needs more `DiskMib`. |
+| `Resources` | Resources of the workspace the build runs in. `DiskMib` sets the build RootFS capacity (default 16 GiB). |
 | `User`, `Shell` | Account and shell of a template. A template cannot run as `root`: an image that names no other account with `USER` gets the account `user`. |
 | `Log` | Receives the log while the build runs. |
 | `OnCreate` | Is called with the new build, for example to remember its ID. |

@@ -25,7 +25,7 @@ Only `template` is required.
 | `template` | ID of a template, or `{"id": ..., "tag": ...}` or `{"id": ..., "revision": ...}` |
 | `name` | Name to show. It does not have to be unique |
 | `zone` | The [zone](#zones) to create it in. Defaults to the default zone of the organization |
-| `resources` | `vcpus`, `memory_mib` and `disk_mib`. What you omit has a default |
+| `resources` | `vcpus`, `memory_mib` and `disk_mib`. `disk_mib` sets the RootFS writable layer capacity in MiB (default 10240). Volumes are separate. |
 | `timeout` | When it expires: `seconds` from now, and `action` `stop` or `delete`. Without it a workspace stops after an hour |
 | `volumes` | Up to four [volumes](./volumes), as IDs or `{"id": ..., "mount_path": ...}` |
 | `packs` | Up to four [Packs](./templates-and-packs#use-packs-in-a-workspace) |
@@ -98,7 +98,7 @@ workspace.set_timeout(0)
 
 `set_timeout` counts from now, and `0` turns the expiration off.
 
-Resources and volumes can only be changed while the workspace is stopped or failed:
+Resources and Volumes can only be changed while the workspace is stopped or failed. To expand the RootFS, set `disk_mib` to the new total capacity in MiB. It cannot shrink.
 
 ```python
 workspace.stop()

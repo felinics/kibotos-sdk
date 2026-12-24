@@ -225,7 +225,7 @@ Check the last stop cause, durability, and message. If the guest reported an obs
 On `storage_full`, use `storage_observations[].target` and `volume_id` to identify the affected filesystem. Free space inside the workspace or increase the relevant disk. For `writable_layer`, choose a new total root size (for example `40Gi`, or MiB as a bare integer) above the existing size. For a volume, match the reported ID to the binding and inspect its size and status before growing it. The following commands apply to separate recovery cases. Allow a restart only when the user has authorized the interruption.
 
 ```bash
-# Grow the root disk on an offline workspace.
+# Set the new total RootFS capacity on an offline workspace.
 kibo ws resize "$WS_ID" --disk "${NEW_ROOT_MIB}Mi" --no-input --json
 
 # Grow the affected volume when it is available.

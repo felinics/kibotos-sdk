@@ -31,7 +31,7 @@ console.log(ws.id, ws.status); // wks_... available
 | `template` | `string \| { id, tag?, revision? }` | The template to start from. The ID alone uses the tag `latest`. |
 | `name` | `string` | Display name. |
 | `zone` | `string` | The [zone](#zones) to create it in. Defaults to the default zone of the organization. |
-| `resources` | `{ vcpus?, memory_mib?, disk_mib? }` | Each one you omit has a default. |
+| `resources` | `{ vcpus?, memory_mib?, disk_mib? }` | `disk_mib` sets the RootFS writable layer capacity in MiB (default 10240). Volumes are separate. |
 | `network` | `WorkspaceNetworkCreateInput` | What the workspace can reach. See [Networking](./networking#network-policy). |
 | `volumes` | `WorkspaceVolumeInput[]` | Up to four [volumes](./volumes#use-a-volume-in-a-workspace). |
 | `packs` | `WorkspacePackSelectorInput[]` | Up to four [Packs](./templates-and-packs#use-packs-in-a-workspace). |
@@ -154,7 +154,7 @@ Labels you do not name stay as they are, and `name: null` removes the name.
 
 ### Resources
 
-While a workspace is stopped or failed, `update` also changes its CPUs and memory and grows its disk. A disk cannot shrink.
+While a workspace is stopped or failed, `update` also changes its CPUs and memory and can expand the RootFS. Set `disk_mib` to the new total capacity in MiB. It cannot shrink.
 
 ```ts
 await ws.stop();

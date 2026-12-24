@@ -97,7 +97,7 @@ The build runs in a workspace of your organization, which `kibo ws list` shows u
 | `--target` | Stage of the Containerfile to build |
 | `--tag` | Tag to move to the new revision (repeatable) |
 | `--user`, `--shell` | Account and shell of the processes (templates only) |
-| `--builder-vcpus`, `--builder-memory`, `--builder-disk` | Size of the workspace the build runs in, by default 2 vCPUs, 3Gi and 16Gi. Large images need more disk |
+| `--builder-vcpus`, `--builder-memory`, `--builder-disk` | Build workspace size. Defaults to 2 vCPUs, 3 GiB of memory and a 16 GiB RootFS. |
 | `--no-wait` | Return once the build has started |
 
 ## Follow and cancel builds

@@ -108,7 +108,7 @@ Instead of `directory`, pass one of these:
 | `containerfile`, `target`, `build_args` | The path of the Containerfile, the stage to build, and values for `ARG`. Not for an `image`. |
 | `secrets` | Values for `RUN --mount=type=secret,id=NAME`, by name, each with a line of at least four characters. They do not end up in the image, and the log has a `*` for each character of such lines. |
 | `registry_logins` | Accounts of private registries that images are pulled from. |
-| `builder_resources` | The CPUs, memory and disk of the build. A large image needs more disk than the default of 16 GiB. |
+| `builder_resources` | The CPUs, memory and RootFS of the build. `disk_mib` sets the build RootFS capacity (default 16 GiB). |
 | `zone` | Defaults to the default zone of the organization. |
 
 | Option | Description |

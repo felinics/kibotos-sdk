@@ -330,7 +330,7 @@ func TestWorkspaceResizeComparesCurrent(t *testing.T) {
 		if code != ExitUsage || stdout != "" {
 			t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 		}
-		requireText(t, stderr, "--disk must be at least the current root disk size (10Gi)", "The root disk can only grow.")
+		requireText(t, stderr, "--disk must be at least the current RootFS capacity (10Gi)", "RootFS capacity can only increase.")
 	})
 	t.Run("only changed fields are sent", func(t *testing.T) {
 		h := wave3Harness(t,
@@ -387,7 +387,7 @@ func TestWorkspaceCreateGuidedTemplateAndName(t *testing.T) {
 		)
 		_, stderr := guidedResult(t, h, "1\n\n\nquickbox\n", ExitOK, "ws", "create")
 		requireText(t, stderr, "Select a template for zone global-1:", "Python 3.12 (python-3.12)", "default r42 · platform",
-			"Select vCPUs and memory:", "1 vCPU, 1Gi memory", "Custom", "Root disk [10Gi]:", "Name (optional):")
+			"Select vCPUs and memory:", "1 vCPU, 1Gi memory", "Custom", "RootFS capacity [10Gi]:", "Name (optional):")
 		rejectText(t, stderr, "EU Only", "Draft", "vCPUs [")
 	})
 	t.Run("custom size", func(t *testing.T) {
@@ -398,7 +398,7 @@ func TestWorkspaceCreateGuidedTemplateAndName(t *testing.T) {
 			wait,
 		)
 		_, stderr := guidedResult(t, h, "1\n6\n3\n\n64Mi\n40Gi\n\n", ExitOK, "ws", "create")
-		requireText(t, stderr, "vCPUs [1]:", "Memory [1Gi]:", "Root disk [10Gi]:", "--disk must be at least 128 MiB")
+		requireText(t, stderr, "vCPUs [1]:", "Memory [1Gi]:", "RootFS capacity [10Gi]:", "--disk must be at least 128 MiB")
 	})
 	t.Run("a resource flag skips the size", func(t *testing.T) {
 		h := wave3Harness(t,
@@ -408,7 +408,7 @@ func TestWorkspaceCreateGuidedTemplateAndName(t *testing.T) {
 			wait,
 		)
 		_, stderr := guidedResult(t, h, "1\n\n", ExitOK, "ws", "create", "--disk", "20Gi")
-		rejectText(t, stderr, "Select vCPUs and memory", "Root disk [")
+		rejectText(t, stderr, "Select vCPUs and memory", "RootFS capacity [")
 	})
 	t.Run("template tag", func(t *testing.T) {
 		h := wave3Harness(t,

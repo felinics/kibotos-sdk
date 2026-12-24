@@ -464,7 +464,7 @@ func (a *App) newWorkspaceCreateCmd() *cobra.Command {
 	f.StringVarP(&zone, "zone", "z", "", "Target zone ID (defaults to organization default zone)")
 	f.IntVar(&vcpus, "vcpus", 0, "Number of vCPUs (default 1)")
 	f.StringVar(&memoryRaw, "memory", "", "Memory allocation (e.g. 4Gi, 4096; bare integer is MiB; default 1Gi)")
-	f.StringVar(&diskRaw, "disk", "", "Root disk size (e.g. 20Gi, 20480; bare integer is MiB; default 10Gi)")
+	f.StringVar(&diskRaw, "disk", "", "RootFS capacity (default 10Gi). Use 20Gi or 20480 for 20 GiB. Bare integers are in MiB.")
 	f.StringVar(&networkMode, "network", "", "Outbound network mode: public_internet or deny_all")
 	f.StringArrayVar(&volumeRefs, "volume", nil, "Volume ID and mount as vol_id:/path (repeatable), or one volume ID or name")
 	f.StringArrayVar(&packIDs, "pack", nil, "Pack selector ID, ID:tag or ID@revision (repeatable, at most four)")
@@ -1021,7 +1021,7 @@ func (a *App) renderWorkspace(ws *kibotos.Workspace) error {
 	if ws.Template.Revision != "" {
 		tpl += "@" + ws.Template.Revision
 	}
-	resStr := fmt.Sprintf("%d vCPU / %d MiB RAM / %d MiB disk",
+	resStr := fmt.Sprintf("%d vCPU / %d MiB RAM / %d MiB RootFS",
 		ws.Resources.Vcpus, ws.Resources.MemoryMib, ws.Resources.DiskMib)
 	applied := "pending start"
 	if ws.Network.Applied != nil {
@@ -1207,7 +1207,7 @@ func (a *App) promptCreateResources() (kibotos.Resources, error) {
 			return size, err
 		}
 	}
-	size.DiskMib, err = a.promptSize("Root disk", defaultDiskMiB, parseWorkspaceDiskMiB)
+	size.DiskMib, err = a.promptSize("RootFS capacity", defaultDiskMiB, parseWorkspaceDiskMiB)
 	return size, err
 }
 

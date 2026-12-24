@@ -7,7 +7,7 @@ Manage microVM workspaces using `kibo workspace` (aliases: `ws`, `workspaces`).
 
 ## Create a Workspace
 
-Run `kibo ws create` with no flags in an interactive terminal to choose a template (filtered by the effective zone), pick the vCPUs and memory, enter the size of the root disk (`10Gi` by default), and optionally name the workspace. Choose `Custom` to enter vCPUs and memory yourself. The questions about resources are skipped when you pass `--vcpus`, `--memory`, or `--disk`. Other settings are flags. Async lifecycle commands (`create`, `start`, `stop`, `restart`, `delete`, `network`) **wait until completion by default** (pass `--no-wait` to return immediately):
+Run `kibo ws create` with no flags in an interactive terminal to choose a template (filtered by the effective zone), pick the vCPUs and memory, enter the RootFS capacity (`10Gi` by default), and optionally name the workspace. Choose `Custom` to enter vCPUs and memory yourself. The questions about resources are skipped when you pass `--vcpus`, `--memory`, or `--disk`. Other settings are flags. Async lifecycle commands (`create`, `start`, `stop`, `restart`, `delete`, `network`) **wait until completion by default** (pass `--no-wait` to return immediately):
 
 ```bash
 kibo workspace create \
@@ -32,7 +32,7 @@ kibo workspace create \
 | `-z`, `--zone <zone>` | No | org default zone | Target zone ID. |
 | `--vcpus <n>` | No | `1` | Number of vCPUs. |
 | `--memory <size>` | No | `1Gi` | Memory allocation (`4Gi`, `4096`; bare integer is MiB). |
-| `--disk <size>` | No | `10Gi` | Root disk size (`20Gi`, `20480`; bare integer is MiB). |
+| `--disk <size>` | No | `10Gi` | Capacity of the writable layer of the RootFS. Both `20Gi` and `20480` request 20 GiB. Attached Volumes are sized separately. |
 | `--network <mode>` | No | API default | Outbound network mode: `public_internet` or `deny_all`. Add allow, deny, egress, and resolver rules after creation with [`kibo ws network`](networking#network-policy). |
 | `--volume <vol_id:/path>` | No | — | Repeat for multiple bindings. A single volume ID or name can be paired with `--mount`. |
 | `--pack <pack_id>` | No | — | Use `id` to follow latest, `id:tag` to follow a named tag, or `id@revision` to pin. Repeat for up to four unique IDs. |
@@ -136,7 +136,7 @@ kibo workspace get "$WS_ID" --no-input --json |
   jq '{last_stop, storage_observations, guest_observation, packs}'
 ```
 
-Use `--guest-condition responding` or `unresponsive` to filter by guest health independently of workspace lifecycle status. When present, `last_stop` records the cause, durability, and message. Storage observations identify the writable layer or the affected volume ID. Guest observations summarize responsiveness, memory condition and kill count, the default account, process limits, and tmpfs usage. On `storage_full`, free space on the reported filesystem or grow the corresponding root disk or volume.
+Use `--guest-condition responding` or `unresponsive` to filter by guest health independently of workspace lifecycle status. When present, `last_stop` records the cause, durability, and message. Storage observations identify the writable layer or the affected volume ID. Guest observations summarize responsiveness, memory condition and kill count, the default account, process limits, and tmpfs usage. On `storage_full`, free space on the reported filesystem or grow the affected RootFS or Volume.
 
 ## Update Name and Labels
 
@@ -233,7 +233,7 @@ The script form `kibo ws volume detach wks_123 --all --no-input --json` detaches
 
 ## Resize and read metrics
 
-Run `kibo ws resize` to select a running, stopped, or failed workspace and change its vCPUs, memory, or root disk. Enter keeps the current value and only values that differ from the current configuration are sent. If nothing differs, the command prints a notice and changes nothing. The root disk can only grow; a smaller `--disk` is a usage error. `--memory` and `--disk` accept units such as `4Gi` and `512Mi`, and a bare integer means MiB. Supplying any resource flag skips the resource questions.
+Run `kibo ws resize` to select a running, stopped, or failed workspace and change its vCPUs, memory, or RootFS capacity. Enter keeps the current value and only values that differ from the current configuration are sent. If nothing differs, the command prints a notice and changes nothing. Use `--disk` for the new total RootFS capacity. For example, `--disk 40Gi` expands a 20 GiB RootFS to 40 GiB. Smaller sizes are rejected. `--memory` and `--disk` accept units such as `4Gi` and `512Mi`, and a bare integer means MiB. Supplying any resource flag skips the resource questions.
 
 Run `kibo ws metrics` to pick a workspace and inspect the default metrics interval. Pass the optional interval bounds as RFC3339 timestamps.
 

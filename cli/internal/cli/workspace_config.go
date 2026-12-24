@@ -105,7 +105,7 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 	var waitTimeout string
 	cmd := &cobra.Command{
 		Use:     "resize [id-or-name]",
-		Short:   "Change CPU or memory or grow the root disk of a workspace",
+		Short:   "Change CPU or memory or grow the RootFS of a workspace",
 		Example: "  kibo ws resize\n  kibo ws resize wks_123 --vcpus 4 --memory 8Gi --disk 40Gi --restart --no-input --json",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -174,7 +174,7 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 	}
 	cmd.Flags().IntVar(&vcpus, "vcpus", 0, "New vCPU count")
 	cmd.Flags().StringVar(&memoryRaw, "memory", "", "New memory size (e.g. 4Gi, 4096; bare integer is MiB)")
-	cmd.Flags().StringVar(&diskRaw, "disk", "", "New root disk size, grow only (e.g. 40Gi, 40960; bare integer is MiB)")
+	cmd.Flags().StringVar(&diskRaw, "disk", "", "New total RootFS capacity (grow only). Use 40Gi or 40960 for 40 GiB. Bare integers are in MiB.")
 	cmd.Flags().BoolVar(&restart, "restart", false, "If the workspace is running, stop it, apply the resize, and start it again")
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the restarted workspace reaches available")
 	return cmd
@@ -184,7 +184,7 @@ func (a *App) newWorkspaceResizeCmd() *cobra.Command {
 // and rejects a root disk smaller than the current one.
 func resizeChanges(current kibotos.WorkspaceResources, req kibotos.Resources) (kibotos.Resources, error) {
 	if req.DiskMib != 0 && current.DiskMib != 0 && req.DiskMib < current.DiskMib {
-		return req, usageErrorWithHint("The root disk can only grow.", "--disk must be at least the current root disk size (%s)", formatMiB(current.DiskMib))
+		return req, usageErrorWithHint("RootFS capacity can only increase.", "--disk must be at least the current RootFS capacity (%s)", formatMiB(current.DiskMib))
 	}
 	if req.Vcpus == current.Vcpus {
 		req.Vcpus = 0
@@ -227,7 +227,7 @@ func (a *App) promptResize(current kibotos.WorkspaceResources) (kibotos.Resource
 		}
 		return mib, nil
 	}
-	req.DiskMib, err = a.promptSize("Root disk (grow only)", current.DiskMib, validateDisk)
+	req.DiskMib, err = a.promptSize("Total RootFS capacity (grow only)", current.DiskMib, validateDisk)
 	return req, err
 }
 

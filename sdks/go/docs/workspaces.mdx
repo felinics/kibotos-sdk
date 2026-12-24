@@ -54,7 +54,7 @@ ws, err := client.Workspaces.Create(ctx, kibotos.CreateWorkspaceRequest{
 | Field | Meaning |
 | --- | --- |
 | `Template` | Template to start from, with a `Tag` or a `Revision` if you want a certain version. The default is the tag `latest`. |
-| `Resources` | 1 vCPU and 1024 MiB of memory by default. The default size of the disk depends on the zone. |
+| `Resources` | 1 vCPU and 1024 MiB of memory by default. `DiskMib` sets the RootFS writable layer capacity in MiB (default 10240). Volumes are separate. |
 | `Timeout` | When the workspace expires. See [below](#when-a-workspace-expires). |
 | `Zone` | The [zone](#zones) to create it in. The default zone of your organization by default. |
 | `Volumes` | Up to four [volumes](./volumes) in the same zone. |
@@ -209,7 +209,7 @@ err := ws.Update(ctx, kibotos.UpdateWorkspaceRequest{
 })
 ```
 
-`Resources` can change while the workspace is stopped or failed. Fields you leave out keep their value, and the disk can only grow:
+`Resources` can change while the workspace is stopped or failed. Set `DiskMib` to the new total RootFS capacity in MiB. It can only grow. Fields you leave out keep their value.
 
 ```go
 if err := ws.Stop(ctx); err != nil {

@@ -503,7 +503,7 @@ func TestWave3GuidedWorkspaceConfig(t *testing.T) {
 			expectedRequest{"PATCH", wave3Workspace, `{"resources":{"memory_mib":4096,"disk_mib":20480}}`, stopped},
 		)
 		_, stderr := guidedResult(t, h, "2\n\n4096\n8192\n20480\n", ExitOK, "ws", "resize")
-		requireText(t, stderr, "Select a workspace to resize:", "busy (wks_busy)", "vCPUs [2]:", "Memory [2Gi]:", "Root disk (grow only) [10Gi]:", "--disk must be at least the current root disk size (10Gi)")
+		requireText(t, stderr, "Select a workspace to resize:", "busy (wks_busy)", "vCPUs [2]:", "Memory [2Gi]:", "Total RootFS capacity (grow only) [10Gi]:", "--disk must be at least the current RootFS capacity (10Gi)")
 	})
 	t.Run("resize with no changes", func(t *testing.T) {
 		h := wave3Harness(t, expectedRequest{"GET", wave3Workspace, "", stopped})

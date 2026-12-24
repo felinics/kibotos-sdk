@@ -428,7 +428,7 @@ func TestParityErrorHints(t *testing.T) {
 		status     int
 		code, hint string
 	}{
-		{507, "storage_full", "Free disk space inside the workspace or resize its root disk or attached volume."},
+		{507, "storage_full", "Free space inside the workspace or expand its RootFS or the affected Volume."},
 		{501, "capability_unavailable", "This capability is not enabled in the target zone; check zone support or choose another zone."},
 		{409, "template_unavailable", "The template or revision is unavailable in this zone; check available templates with `kibo template list`."},
 		{409, "pack_unavailable", "A selected Pack is unavailable in this zone; check available Packs with `kibo pack list`."},

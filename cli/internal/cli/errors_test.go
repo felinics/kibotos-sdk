@@ -382,7 +382,7 @@ func TestHintTable(t *testing.T) {
 		{"expired_token", &auth.DeviceAuthError{Code: "expired_token"}, get, "The login code expired before it was approved. Run `kibo login` again and approve it promptly."},
 		{"access_denied", &auth.DeviceAuthError{Code: "access_denied"}, get, "The login request was denied. Run `kibo login` again, or use `kibo login --api-key <key>` on headless machines."},
 		{"401 empty code", api("", 401, false, nil), get, "Run `kibo login` or set KIBOTOS_API_KEY to authenticate."},
-		{"507 empty code", api("", 507, false, nil), get, "Free disk space inside the workspace or resize its root disk or attached volume."},
+		{"507 empty code", api("", 507, false, nil), get, "Free space inside the workspace or expand its RootFS or the affected Volume."},
 		{"501 empty code", api("", 501, false, nil), get, "This capability is not enabled in the target zone; check zone support or choose another zone."},
 		{"429 empty code", api("", 429, true, nil), get, "Kibotos is rate limiting requests. Wait a few seconds before retrying, and avoid running many kibo commands in parallel."},
 		{"retryable fallback", api("upstream_busy", 503, true, nil), get, "This error is retryable. Retry the command in a few seconds."},

@@ -98,7 +98,7 @@ client.templates.build("./image", revision_of=template.id, tags=["latest"])
 | `secrets` | Values for `RUN --mount=type=secret,id=NAME`, each with a line of at least four characters. They do not end up in the image, and the log has a `*` for each character of such lines |
 | `registry_logins` | Accounts for private registries: `registry`, `username` and `password` |
 | `user`, `shell` | Account and shell of the template. `user` has to exist in the image |
-| `builder_resources` | `vcpus`, `memory_mib` and `disk_mib` for the build |
+| `builder_resources` | `vcpus`, `memory_mib` and `disk_mib` for the build. `disk_mib` sets the build RootFS capacity (default 16 GiB). |
 | `on_build`, `on_log` | Called with the build once it is created, and with new text of the log |
 | `timeout` | Seconds to wait for all of it, 3600 by default |
 
