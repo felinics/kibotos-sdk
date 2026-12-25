@@ -2573,7 +2573,7 @@ export type WorkspaceResources = {
  */
 export type WorkspaceResourcesInput = {
     /**
-     * Size in MiB of the writable layer. It can only grow. A new workspace gets the default of the zone; an update keeps the current value when omitted.
+     * Size in MiB of the writable layer. It can only grow. A new workspace gets 10240 by default; an update keeps the current value when omitted.
      */
     disk_mib?: number;
     /**

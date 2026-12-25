@@ -2227,7 +2227,7 @@ type WorkspaceResources struct {
 
 // WorkspaceResourcesInput Compute resources to set. The zone may set upper limits.
 type WorkspaceResourcesInput struct {
-	// DiskMib Size in MiB of the writable layer. It can only grow. A new workspace gets the default of the zone; an update keeps the current value when omitted.
+	// DiskMib Size in MiB of the writable layer. It can only grow. A new workspace gets 10240 by default; an update keeps the current value when omitted.
 	//
 	// Example: 20480
 	DiskMib int `json:"disk_mib,omitzero"`

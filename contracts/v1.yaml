@@ -3036,7 +3036,7 @@ components:
       description: Compute resources to set. The zone may set upper limits.
       properties:
         disk_mib:
-          description: Size in MiB of the writable layer. It can only grow. A new workspace gets the default of the zone; an update keeps the current value when omitted.
+          description: Size in MiB of the writable layer. It can only grow. A new workspace gets 10240 by default; an update keeps the current value when omitted.
           example: 20480
           type: integer
         memory_mib:
