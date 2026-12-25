@@ -16,7 +16,7 @@ By default, `kibo` is installed to `~/.local/bin` (or `/usr/local/bin` when run 
 
 ```bash
 # Pin a specific version
-curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.3.3
+curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --version 0.4.0
 
 # Install to a custom directory
 curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.sh | sh -s -- --dir /usr/local/bin
