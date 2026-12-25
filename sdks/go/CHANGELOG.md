@@ -4,6 +4,12 @@ All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+### Changed
+
+- The root disk of a workspace created without `DiskMib` is 10 GiB.
+
 ## [0.3.3] - 2026-12-24
 
 ### Changed

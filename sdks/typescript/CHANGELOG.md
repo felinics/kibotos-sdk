@@ -4,6 +4,12 @@ All notable changes to `@kibotos/sdk` are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+### Changed
+
+- The root disk of a workspace created without `disk_mib` is 10 GiB.
+
 ## [0.3.3] - 2026-12-24
 
 ### Changed
