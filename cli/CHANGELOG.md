@@ -4,6 +4,8 @@ All notable changes to the `kibo` CLI are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
 ### Added
 
 - `kibo update --check` checks for a newer stable CLI release. `kibo update` verifies and installs it.
