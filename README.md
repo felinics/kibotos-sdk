@@ -64,6 +64,8 @@ curl -fsSL https://raw.githubusercontent.com/felinics/kibotos-sdk/main/install.s
 
 To pin a version or choose a custom directory, pass `--version <ver>` or `--dir <path>` via `sh -s --`. Windows `.zip` archives and manual downloads are available on [GitHub Releases](https://github.com/felinics/kibotos-sdk/releases).
 
+Run `kibo update --check` to check for a newer stable release, or `kibo update` to install it. If your version predates this command, run the installer again.
+
 Sign in to your Kibotos account (opens a browser authorization flow and saves a local profile) and spin up your first workspace:
 
 ```bash

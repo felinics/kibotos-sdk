@@ -4,6 +4,11 @@ All notable changes to the `kibo` CLI are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `kibo update --check` checks for a newer stable CLI release. `kibo update` verifies and installs it.
+- Stable builds give an interactive update hint at most once every 24 hours. Set `KIBO_NO_UPDATE_CHECK=1` to turn it off.
+
 ### Changed
 
 - A workspace that never expires stays that way when `kibo` restarts it: `kibo ws restart`, `--restart` of `ws resize`, `ws volume`, `ws packs` and `desktop`, and the same restarts in a terminal. Before, it stopped one hour later. `kibo ws start` still needs `--no-timeout`.

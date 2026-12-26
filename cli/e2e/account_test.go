@@ -5,7 +5,10 @@ package e2e
 import (
 	"cmp"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -83,4 +86,35 @@ func TestOrganizations(t *testing.T) {
 	used := parse(t, nil, as("org", "use", fmt.Sprint(list[0]["id"]), "--json").ok(t))
 	check(t, strings.Contains(fmt.Sprint(used), fmt.Sprint(list[0]["id"])), "used %v", used)
 	as("zone", "list").ok(t)
+}
+
+// Keep the deployment suite offline with respect to GitHub. The internal
+// update tests exercise downloads and replacement on a disposable executable.
+func TestUpdateCommand(t *testing.T) {
+	t.Parallel()
+	help := kibo(t, "update", "--help")
+	check(t, strings.Contains(help, "--check") && strings.Contains(help, "SHA256SUMS"), "update help: %s", help)
+	fails(t, 2, "invalid_usage", "update", "unexpected", "--check")
+
+	// Exercise a real metadata check without reaching GitHub or replacing
+	// the suite's executable. A failed check must only emit the JSON error.
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect || r.Host != "api.github.com:443" {
+			t.Errorf("unexpected update request: %s %s", r.Method, r.Host)
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer proxy.Close()
+	args := []string{"update", "--check", "--json"}
+	cmd, cancel := call{args: args}.command()
+	defer cancel()
+	cmd.Env = append(cmd.Env, "HTTPS_PROXY="+proxy.URL, "NO_PROXY=")
+	out, err := cmd.Output()
+	exit, ok := err.(*exec.ExitError)
+	if !ok || exit.ExitCode() != 1 || len(out) != 0 {
+		t.Fatalf("update --check: stdout=%q err=%v", out, err)
+	}
+	if code := parse(t, args, string(exit.Stderr)).at("error", "code"); code != "update_check_failed" {
+		t.Fatalf("unexpected check error: %v", code)
+	}
 }

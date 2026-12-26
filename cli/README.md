@@ -41,6 +41,20 @@ Or run directly during development:
 go run ./cmd/kibo --help
 ```
 
+## Updates
+
+```bash
+kibo update --check             # Check without installing
+kibo update                     # Install the latest stable version
+kibo update --check --json      # Check from a script
+```
+
+These commands work without signing in. An update verifies the release archive against `SHA256SUMS` before replacing the executable. The installation directory must be writable. A newer local version is kept.
+
+Stable release builds check for updates at most once every 24 hours after a successful interactive API command. A new version produces one hint on stderr. Checks never install anything automatically. A failed check also counts toward the 24 hours. CI, non-interactive sessions, JSON, quiet mode, and local commands such as `kibo version` and `kibo whoami --offline` skip automatic checks.
+
+Set `KIBO_NO_UPDATE_CHECK=1` to disable automatic checks. Explicit checks and updates always contact GitHub. See [Updates](docs/updates.mdx) for the output and cache behavior.
+
 ## Authentication
 
 ### Interactive Browser Login (Device Authorization Flow)
