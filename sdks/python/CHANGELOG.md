@@ -4,6 +4,10 @@ All notable changes to the `kibotos` Python SDK are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
+No changes. This version is released together with `kibo` 0.4.1.
+
 ## [0.4.0] - 2026-12-25
 
 ### Changed

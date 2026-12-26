@@ -4,6 +4,10 @@ All notable changes to the Kibotos Go SDK (`github.com/felinics/kibotos-sdk/sdks
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
+No changes. This version is released together with `kibo` 0.4.1.
+
 ## [0.4.0] - 2026-12-25
 
 ### Changed

@@ -1,6 +1,6 @@
 {
   "name": "@kibotos/sdk",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Official TypeScript and JavaScript SDK for Kibotos: create workspaces, run commands in them and move files, without dependencies",
   "license": "MIT",
   "homepage": "https://docs.kibo.to",
