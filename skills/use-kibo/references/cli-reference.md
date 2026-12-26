@@ -234,7 +234,7 @@ All workspace commands accepting `[id-or-name]` accept either a `wks_...` ID or 
 - `kibo workspace start [id-or-name] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-wait] [--wait-timeout <dur>]`
 - `kibo workspace stop [id-or-name] [--force] [--no-wait] [--wait-timeout <dur>] [-y]`
 - `kibo workspace restart [id-or-name] [--force] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-wait] [--wait-timeout <dur>]`
-  - Every start sets a new timeout: one hour, unless `--timeout` or `--no-timeout` says otherwise.
+  - Every start sets a new timeout: one hour, unless `--timeout` or `--no-timeout` says otherwise. A restart, also one with `--restart` of another command, keeps a running workspace that never expires that way.
   - Pickers list workspaces in states the API accepts: `start` lists stopped or failed, and `stop` and `restart` list available. Restarting a stopped or failed workspace starts it without a stop. Always waits for `stopped` before starting again. `--no-wait` skips the final wait for `available`. In a terminal, `--force` asks a default-no confirmation unless `-y` is set.
 - `kibo workspace timeout [workspace] [duration] [--timeout <dur>] [--timeout-action <stop|delete>] [--no-timeout]`
   - Pass the duration as an argument or with `--timeout`, not both. `--no-timeout` cannot be combined with a duration. Automation requires a duration or `--no-timeout`. In a terminal the duration prompt defaults to `1h`. The flags are `--timeout`, `--timeout-action`, and `--no-timeout`.

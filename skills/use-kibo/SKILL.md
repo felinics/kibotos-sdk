@@ -39,7 +39,7 @@ Follow these rules on every `kibo` invocation:
    - Pass resource IDs, required paths, and required flags without relying on pickers. Human users can omit essential inputs in a terminal for a guided flow.
    - Missing inputs return exit 2 before authentication. For egresses and resolvers, use canonical IDs or unique names and resolve an `ambiguous_name` error with one of the candidate IDs.
    - In `--json` mode, `stdout` carries JSON and interactive prompts are disabled. `exec --stream --json` emits one JSON event per line. Plain `files get` and `cp workspace:path -` stream file bytes to stdout. Use a local destination for JSON download metadata.
-   - JSON mode omits wait and restart progress. Read structured errors (`{"error": {...}}`) from `stderr`. Login instructions, build logs and warnings can also appear there.
+   - JSON mode omits wait and restart progress. Read structured errors (`{"error": {...}}`) from `stderr`. Login instructions, build logs and warnings can also appear there, so never pipe both streams into a JSON parser (`2>&1 | jq`).
    - For shell capture, `-q` (`--quiet`) prints bare IDs for resource commands and the bare URL for `desktop` and `open`. `open` also skips launching a browser with `--no-open` or `--json`.
    - Pass `--restart` only when a running workspace may be restarted for resize, volume, or Pack changes. Pack changes without this flag take effect on the next start. Use `--start` only when a stopped workspace may be powered on. `--yes` only answers destructive confirmations (delete, revoke, clear, force-stop); it never starts or restarts a workspace. Clearing every Pack in automation needs `--clear`.
 2. **Async lifecycle commands wait by default (`--no-wait` for parallel fan-out)**:
@@ -102,7 +102,7 @@ kibo workspace create \
   --json
 ```
 
-A workspace stops one hour after it was created or started, unless you pass `--timeout` or `--no-timeout`. Its processes end then. For longer work, choose the time at the start or extend it with `kibo workspace timeout`.
+A workspace stops one hour after it was created or started, unless you pass `--timeout` or `--no-timeout`. Its processes end then. For longer work, choose the time at the start or extend it with `kibo workspace timeout`. A restart by `kibo` keeps a workspace that never expires that way; `kibo ws start` needs `--no-timeout` again.
 
 ### Enable a Browser Desktop
 
@@ -162,6 +162,31 @@ kibo tunnel wks_... 8080 --listen 127.0.0.1:18080 --no-input --json
 ```
 
 Remote paths start at the home directory of the user; most directories outside of it belong to root. A command runs until it ends unless you pass `--timeout <seconds>`, which kills it and exits `124`. With `--json` the output is printed at the end; add `--stream` for one event per line while it runs. A user can run `kibo shell` from a Unix terminal to open a login shell; a stopped or failed workspace needs one `[Y/n]` answer or `--start` (also accepted by `exec -it`), and `--yes` does not answer it. Use `kibo exec` for machine-readable execution. A tunnel listens on `127.0.0.1:<port>` by default and falls back to a free local port with a notice when it is busy or cannot be bound; an explicit busy `--listen` fails with `listen_failed`. A tunnel emits its listener address at startup and stays open until canceled.
+
+Run a longer script from a copy: `kibo cp ./setup.sh wks_...:setup.sh`, then `kibo exec wks_... -- bash setup.sh`. With `--stdin - -- bash -s`, a command that reads stdin takes the rest of the script, and the exit status can still be `0`.
+
+### Keep programs running and use Docker
+
+A background program goes on after `kibo exec` returns, but only if its output goes to a file: otherwise it ends when it next prints something. It also ends when the workspace stops, so start it again after every start:
+
+```bash
+kibo exec wks_... --no-input -- sh -c 'setsid python3 -m http.server 8000 > server.log 2>&1 < /dev/null &'
+```
+
+Docker works in workspaces of the template `kibotos-coding`. It needs its nftables backend:
+
+```bash
+# Once
+kibo exec wks_... --user root --no-input -- sh -c 'curl -fsSL https://get.docker.com | sh'
+echo '{"firewall-backend":"nftables"}' | kibo exec wks_... --user root --no-input --stdin - -- tee /etc/docker/daemon.json
+# After every start of the workspace. Images, containers, and volumes are kept
+kibo exec wks_... --user root --no-input -- sh -c '
+  sysctl -w net.ipv4.ip_forward=1
+  setsid dockerd > /var/log/dockerd.log 2>&1 < /dev/null &
+  timeout 30 sh -c "until docker info > /dev/null 2>&1; do sleep 1; done"'
+```
+
+Run `docker` with `--user root`. Published ports (`-p 8080:80`) work, and `kibo tunnel` reaches them. Give the workspace enough root disk for the images.
 
 ### Configure Packs, resources, and networking
 

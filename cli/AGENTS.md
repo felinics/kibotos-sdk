@@ -75,6 +75,7 @@ This standard applies to the Kibotos CLI, its tests, and its user-facing documen
 - Finish every check before the first question or stop. This includes volume zone, volume state, mount path, and no-op detection (`checkVolumeEligibility` and similar). A change that equals the current state prints a notice and returns without a transition.
 - When a step fails after the stop, `transitionFailure` prints the current status and a recovery command (`kibo ws start` or `kibo ws restart`) and does not start the workspace after a failed change. JSON errors carry `transition.phase`.
 - When `a.isInteractive()` is false, implicit transitions require explicit `--restart` or `--start` where supported. `--yes` alone does not authorize a transition. Without opt-in, offline mutations let the API enforce state and Pack changes take effect on the next start. Explicit opt-in runs without a transition prompt. Required inputs still fail with exit 2 before auth.
+- A start sets a timeout of one hour unless the request says otherwise. Every stop-then-start of a running workspace passes `restartTimeout`, read before the stop, so that a workspace that never expires stays that way. An explicit timeout flag wins.
 - A restart always waits for `stopped` before starting. For commands that support `--no-wait`, it skips only the final wait for `available`. Keep destructive `--force` confirmation default-no in a terminal unless `--yes` is set.
 
 ## Preserve the automation contract
