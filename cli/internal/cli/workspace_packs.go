@@ -364,11 +364,12 @@ func (a *App) setWorkspacePacks(ctx context.Context, client *kibotos.Client, ws 
 		return err
 	}
 	if running {
+		start := restartTimeout(ws)
 		stopped, err := a.stopWorkspaceAndWait(ctx, client, ws, false, timeout)
 		if err != nil {
 			return a.transitionFailure(ctx, client, err, ws, "stop", true)
 		}
-		if ws, err = a.startWorkspace(ctx, client, stopped, nil, shouldWait, timeout); err != nil {
+		if ws, err = a.startWorkspace(ctx, client, stopped, start, shouldWait, timeout); err != nil {
 			return a.transitionFailure(ctx, client, err, stopped, "start", true)
 		}
 	}

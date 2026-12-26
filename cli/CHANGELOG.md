@@ -4,6 +4,10 @@ All notable changes to the `kibo` CLI are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- A workspace that never expires stays that way when `kibo` restarts it: `kibo ws restart`, `--restart` of `ws resize`, `ws volume`, `ws packs` and `desktop`, and the same restarts in a terminal. Before, it stopped one hour later. `kibo ws start` still needs `--no-timeout`.
+
 ## [0.4.0] - 2026-12-25
 
 ### Changed

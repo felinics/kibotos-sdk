@@ -794,7 +794,7 @@ func (a *App) newWorkspaceRestartCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.BoolVar(&force, "force", false, "Force immediate power-off before starting again")
-	f.StringVar(&timeoutRaw, "timeout", "", "Time until the workspace expires after starting (e.g. 1h, 30m, 3600; default 1h, or less if the organization has a shorter limit)")
+	f.StringVar(&timeoutRaw, "timeout", "", "Time until the workspace expires after starting (e.g. 1h, 30m, 3600; default 1h, or less if the organization has a shorter limit; a running workspace that never expires stays that way)")
 	f.StringVar(&timeoutAction, "timeout-action", "", "Action on timeout expiration: stop (default) or delete")
 	f.BoolVar(&noTimeout, "no-timeout", false, "Disable automatic expiration after starting")
 	addWaitFlags(cmd, &wait, &noWait, &waitTimeout, "the workspace reaches available again")

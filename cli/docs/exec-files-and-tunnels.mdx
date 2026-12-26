@@ -36,6 +36,53 @@ Output is printed as it arrives. A command runs until it ends; `--timeout` kills
 
 `--json` prints one object at the end with `exit_code`, `signal`, `termination_reason`, `stdout`, `stderr`, `truncated`, and `duration_ms`. It keeps the first 8 MiB of each stream and then sets `truncated`. `--stream --json` prints one event per line instead: `started`, `stdout` and `stderr` with `data`, and `exited` with the exit status. `-it` cannot be combined with `--stream`, `--stdin`, or `--json`. `exec` forwards the remote exit status, reports timeouts as `124`, and reports signals as `128 + signal`.
 
+### Run a script
+
+Copy a longer script to the workspace and run the copy:
+
+```bash
+kibo cp ./setup.sh devbox:setup.sh
+kibo exec devbox -- bash setup.sh
+```
+
+Do not send it with `--stdin - -- bash -s`. A command in the script that reads stdin takes the rest of the script, and the exit status can still be `0`.
+
+### Keep a program running
+
+A program in the background goes on after `kibo exec` returns. Redirect its output to a file, or the program ends when it next prints something:
+
+```bash
+kibo exec devbox -- sh -c 'setsid python3 -m http.server 8000 > server.log 2>&1 < /dev/null &'
+```
+
+It ends when the workspace stops. Start it again after every start.
+
+## Run Docker
+
+The `kibotos-coding` template keeps the data of Docker in a directory that supports it. Install Docker once, and let it use nftables, because the kernel of a workspace has no iptables:
+
+```bash
+kibo ws create -t kibotos-coding -n devbox --vcpus 4 --memory 8Gi --disk 40Gi
+kibo exec devbox --user root -- sh -c 'curl -fsSL https://get.docker.com | sh'
+echo '{"firewall-backend":"nftables"}' | kibo exec devbox --user root --stdin - -- tee /etc/docker/daemon.json
+```
+
+Start Docker after every start of the workspace. Images, containers, and volumes are still there:
+
+```bash
+kibo exec devbox --user root -- sh -c '
+  sysctl -w net.ipv4.ip_forward=1
+  setsid dockerd > /var/log/dockerd.log 2>&1 < /dev/null &
+  timeout 30 sh -c "until docker info > /dev/null 2>&1; do sleep 1; done"'
+```
+
+Published ports work as usual, and `kibo tunnel` reaches them:
+
+```bash
+kibo exec devbox --user root -- docker run -d -p 8080:80 nginx:alpine
+kibo tunnel devbox 8080
+```
+
 ## Browse and transfer files
 
 | Interactive command | After choosing a workspace |

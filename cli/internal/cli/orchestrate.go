@@ -32,6 +32,16 @@ func (a *App) startWorkspace(ctx context.Context, client *kibotos.Client, ws *ki
 	return a.waitForWorkspaceStatus(ctx, client, ws, kibotos.WorkspaceStatusAvailable, timeout)
 }
 
+// restartTimeout returns the options for the start that follows a stop of ws. A
+// start without a timeout sets one hour, so a workspace that never expires would
+// begin to expire. Call it before the stop, which clears the timeout of ws.
+func restartTimeout(ws *kibotos.Workspace) []kibotos.RequestOption {
+	if ws.Timeout != nil {
+		return nil
+	}
+	return []kibotos.RequestOption{kibotos.WithStartTimeout(kibotos.Timeout{Seconds: kibotos.NoTimeout})}
+}
+
 // restartOptions control one stop-then-start sequence. Applied reports that a
 // change (such as a Pack list) is already saved, which changes the recovery hint
 // when the stop fails. Wait covers only the final wait for available; the stop
@@ -47,11 +57,15 @@ type restartOptions struct {
 // restartWorkspaceAndWait stops a running workspace, waits for stopped, and
 // starts it again. Failures carry the transition phase and a recovery hint.
 func (a *App) restartWorkspaceAndWait(ctx context.Context, client *kibotos.Client, ws *kibotos.Workspace, opts restartOptions) (*kibotos.Workspace, error) {
+	start := opts.Start
+	if len(start) == 0 {
+		start = restartTimeout(ws)
+	}
 	stopped, err := a.stopWorkspaceAndWait(ctx, client, ws, opts.Force, opts.Timeout)
 	if err != nil {
 		return nil, a.transitionFailureFor(ctx, client, err, ws, "stop", opts.Applied, true)
 	}
-	started, err := a.startWorkspace(ctx, client, stopped, opts.Start, opts.Wait, opts.Timeout)
+	started, err := a.startWorkspace(ctx, client, stopped, start, opts.Wait, opts.Timeout)
 	if err != nil {
 		return nil, a.transitionFailureFor(ctx, client, err, ws, "start", opts.Applied, true)
 	}
@@ -102,6 +116,7 @@ func (a *App) withStoppedWorkspace(ctx context.Context, client *kibotos.Client, 
 			return nil, prompt.ErrCancelled
 		}
 	}
+	start := restartTimeout(ws)
 	if _, err := a.stopWorkspaceAndWait(ctx, client, ws, false, opts.Timeout); err != nil {
 		return nil, a.transitionFailure(ctx, client, err, ws, "stop", false)
 	}
@@ -109,7 +124,7 @@ func (a *App) withStoppedWorkspace(ctx context.Context, client *kibotos.Client, 
 	if err := mutate(ws); err != nil {
 		return nil, a.transitionFailure(ctx, client, err, ws, "apply", false)
 	}
-	started, err := a.startWorkspace(ctx, client, ws, nil, opts.Wait, opts.Timeout)
+	started, err := a.startWorkspace(ctx, client, ws, start, opts.Wait, opts.Timeout)
 	if err != nil {
 		return nil, a.transitionFailure(ctx, client, err, ws, "start", true)
 	}

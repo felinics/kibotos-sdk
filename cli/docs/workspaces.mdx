@@ -197,6 +197,8 @@ kibo ws timeout agent-sandbox --no-timeout
 
 Pass `--no-timeout` on `kibo ws create`, `kibo ws start`, `kibo ws restart`, or `kibo ws timeout` to keep a workspace running without automatic expiration. `--no-timeout` cannot be combined with `--timeout` / `--timeout-action` or a duration argument.
 
+A running workspace without expiration keeps running without it after `kibo ws restart` and after a restart for a resize, volume, Pack, or desktop change. Any other workspace gets a new timeout of one hour. `kibo ws start` always sets one, so pass `--no-timeout` again when you start a stopped workspace.
+
 ## Configure Outbound Network
 
 Switch between `public_internet` and `deny_all` (waits until `network.applied` becomes `true` by default; pass `--no-wait` for immediate return):
