@@ -48,6 +48,10 @@ cd kibotos-sdk/cli
 go build -o /usr/local/bin/kibo ./cmd/kibo
 ```
 
+## Updates
+
+Use `kibo update --check` to check for a newer stable version and `kibo update` to install it. Stable builds also check at most once every 24 hours after successful interactive API commands. Set `KIBO_NO_UPDATE_CHECK=1` to opt out. See [Updates](updates).
+
 ## Quickstart
 
 ```bash
@@ -102,6 +106,7 @@ kibo ws delete devbox
 | `kibo pack` | `packs` | `list`, `get`, `build`, `register`, `delete`, `revision get/build/register/delete`, `tag set/delete` |
 | `kibo egress` | `egresses` | `list`, `get`, `create`, `update`, `delete` |
 | `kibo resolver` | `resolvers` | `list`, `get`, `create`, `update`, `delete` |
+| [`kibo update`](updates) | — | Install the latest stable CLI release, or use `--check` to check only |
 | `kibo version` | `kibo --version`, `kibo -v` | Print CLI version, Go SDK version, Go runtime, and platform. Use `-q` for just the CLI version |
 
 [Workspaces](workspaces) · [Volumes](volumes) · [Exposures](exposures) · [Exec, files, and tunnels](exec-files-and-tunnels) · [Templates and Packs](templates-and-packs) · [Build templates and Packs](builds) · [Networking](networking)

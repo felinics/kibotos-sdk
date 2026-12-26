@@ -136,6 +136,12 @@ Show active profile, auth source, organization, email, API URL, masked key, and 
 
 Show CLI version, Go SDK version, Go runtime, and platform. Root options `kibo --version` and `kibo -v` produce the same result. Use `--json` for structured output or `-q` for only the CLI version.
 
+### `kibo update`
+
+- `kibo update --check --json` checks for a newer stable CLI version without installing it. Read `current_version`, `latest_version`, `update_available` and `updated`.
+- `kibo update --no-input --json` installs a newer stable CLI from GitHub Releases after SHA-256 verification. It requires write access to the installation directory and no Kibotos credentials.
+- Automatic checks run at most once per 24 hours in interactive use. They are disabled in JSON, quiet and non-interactive modes. `KIBO_NO_UPDATE_CHECK=1` disables only automatic checks.
+
 ## Zone Commands
 
 ### `kibo zone` (alias: `zones`)

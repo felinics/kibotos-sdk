@@ -1,0 +1,50 @@
+---
+title: Updates
+description: Check for a new kibo CLI release, upgrade the executable, and control automatic update notices.
+---
+
+## Check or install
+
+```bash
+kibo update --check
+kibo update
+kibo version -q
+```
+
+`kibo update --check` reads release metadata from GitHub. `kibo update` installs the latest stable version only if it is newer than the running version. Both commands work before you sign in to Kibotos. Each explicit invocation checks GitHub immediately, regardless of the automatic check interval.
+
+The updater uses the [Kibotos releases](https://github.com/felinics/kibotos-sdk/releases) for macOS, Linux, and Windows on amd64 and arm64. It verifies the platform archive against `SHA256SUMS`, checks the executable's package and platform, and stages it beside the installed binary. A download or verification failure leaves the installed version in place. A symbolic link continues to point to the updated executable.
+
+You need write access to the installation directory. If a package manager owns the executable, use that manager to update it. If your copy predates the update command, follow the [installation instructions](index#installation) to upgrade once.
+
+## Automatic checks
+
+After a successful interactive command that used the Kibotos API client, a stable release build can print a hint on stderr. It never installs an update on its own.
+
+- Processes sharing a configuration directory share one 24-hour interval across profiles. The modification time of `.last-update-check` beside `config.json` records the most recent attempt. Concurrent commands share the same interval.
+- An automatic check has a two-second timeout. Failures are silent and count toward the interval. If the timestamp cannot be saved, the automatic request is skipped.
+- CI, non-interactive terminals, `--no-input`, `--json`, `-o json`, and `-q` skip automatic checks. Help, completion, `kibo version`, and `kibo whoami --offline` remain local.
+- To opt out, set `KIBO_NO_UPDATE_CHECK=1` or `KIBOTOS_NO_UPDATE_CHECK=1`.
+
+## Scripts
+
+```bash
+kibo update --check --json
+```
+
+For example, a check might return
+
+```json
+{
+  "current_version": "1.0.0",
+  "latest_version": "1.1.0",
+  "update_available": true,
+  "updated": false
+}
+```
+
+A successful check exits with status 0 whether or not an update is available. Read `update_available` to decide whether to upgrade. A failed check or installation exits with status 1. In JSON mode, errors go to stderr.
+
+`kibo update --no-input --json` installs the update immediately. The result reports the version that started the command in `current_version`, the stable release in `latest_version`, and whether the executable was replaced in `updated`. After a successful upgrade, `update_available` is false.
+
+`kibo update --check -q` prints the latest stable version. `kibo update -q` prints the installed version after the command.

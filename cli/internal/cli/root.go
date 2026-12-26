@@ -20,6 +20,7 @@ import (
 	"github.com/felinics/kibotos-sdk/cli/internal/config"
 	"github.com/felinics/kibotos-sdk/cli/internal/output"
 	"github.com/felinics/kibotos-sdk/cli/internal/prompt"
+	"github.com/felinics/kibotos-sdk/cli/internal/update"
 )
 
 const (
@@ -43,6 +44,8 @@ type Options struct {
 	EnvLookup   func(string) string
 	HTTPClient  *http.Client
 	OpenBrowser func(string) error
+	// ReleaseTransport is separate from the authenticated API client.
+	ReleaseTransport http.RoundTripper
 	// ListenTCP replaces the tunnel listener factory (tests).
 	ListenTCP            func(context.Context, string, string) (net.Listener, error)
 	PollIntervalOverride time.Duration
@@ -60,6 +63,8 @@ type App struct {
 	store                *config.Store
 	envLookup            func(string) string
 	httpClient           *http.Client
+	updater              update.Client
+	usedAPIClient        bool
 	openBrowser          func(string) error
 	listenTCP            func(context.Context, string, string) (net.Listener, error)
 	pollIntervalOverride time.Duration
@@ -164,6 +169,7 @@ func newRootCommand(app *App) *cobra.Command {
 		app.newEgressCmd(),
 		app.newResolverCmd(),
 		app.newVersionCmd(),
+		app.newUpdateCmd(),
 	)
 
 	root.SuggestionsMinimumDistance = 2
@@ -340,6 +346,9 @@ func Execute(ctx context.Context, args []string, opts Options) int {
 		}
 		return code
 	}
+	if opts.Build.Version != "" {
+		app.notifyUpdate(ctx)
+	}
 	return ExitOK
 }
 
@@ -425,6 +434,7 @@ func newApp(opts Options) *App {
 		store:                store,
 		envLookup:            envLookup,
 		httpClient:           opts.HTTPClient,
+		updater:              update.Client{Transport: opts.ReleaseTransport},
 		openBrowser:          openBrowser,
 		listenTCP:            listenTCP,
 		pollIntervalOverride: opts.PollIntervalOverride,
@@ -577,6 +587,7 @@ func (a *App) newClientFromResolved(res config.Resolved) (*kibotos.Client, error
 	if err != nil {
 		return nil, usageError("%v", err)
 	}
+	a.usedAPIClient = true
 	return client, nil
 }
 

@@ -29,6 +29,8 @@ kibo whoami --json
   - **Headless / CI**: Set `KIBOTOS_API_KEY=kb_...` in the environment, or save it with `kibo login --api-key kb_...`.
 - Use `kibo whoami --offline --json` only when you need to inspect local profile metadata without making a network call.
 
+To check for an update when requested, run `kibo update --check --json`. Read `update_available` and `latest_version`. Run `kibo update --no-input --json` only when asked to upgrade the executable. Neither command requires Kibotos credentials. Skip update checks during routine preflight.
+
 ## 2. Agent Operating Discipline
 
 Follow these rules on every `kibo` invocation:
