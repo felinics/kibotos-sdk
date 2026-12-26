@@ -9,6 +9,7 @@ require (
 	github.com/felinics/kibotos-sdk/sdks/go v0.0.0
 	github.com/mattn/go-isatty v0.0.20
 	github.com/spf13/cobra v1.9.1
+	golang.org/x/mod v0.43.0
 	golang.org/x/sys v0.30.0
 	golang.org/x/term v0.29.0
 	google.golang.org/protobuf v1.36.12

@@ -2,6 +2,7 @@
   "title": "kibo CLI",
   "pages": [
     "index",
+    "updates",
     "authentication",
     "workspaces",
     "volumes",
